@@ -21,6 +21,7 @@ import { speakingClock, speakingTakeLine } from '@shared/lesson/speakingTake';
 import { useSpeakingTake } from '../../hooks/useSpeakingTake';
 import { useLessonAnswerCheck } from './useLessonAnswerCheck';
 import { FeedbackSentence, SayItAgain } from './LessonFeedback';
+import { CardVerdict } from './CardVerdict';
 import { TakeLockActions } from '../voice/TakeLock';
 import { EXAMPLE_LABEL } from '@shared/lesson/feedback';
 import { ExplorableText } from '../explorer/ExplorableText';
@@ -133,6 +134,7 @@ export function SpeakingAnswer(props: {
 
   return (
     <>
+      <CardVerdict signal="shown" />
       {blob && (
         <TakeLockActions role="secondary">
           <button className="practice-btn" onClick={listen}>▶ Your answer</button>

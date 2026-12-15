@@ -226,6 +226,63 @@ object HomeworkStack {
         return LessonResult(correct, total, attempt, LessonRevision.runOutcome(attempt) ?: LessonRevision.Outcome())
     }
 
+    // ============ The card turns round (the answer's feel) ============
+    // Port of shared/homework/stack.ts "The card turns round": the card turns round when the exercise shows its answer
+    // side and wears the FIRST verdict — right: a small burst + success; close: the nearly tick; wrong: a shake + miss.
+
+    /** Port of StackCardSignal. */
+    const val SHOWN = "shown"
+    const val RIGHT = ResultState.RIGHT
+    const val CLOSE = ResultState.CLOSE
+    const val WRONG = ResultState.WRONG
+    val CARD_SIGNALS = listOf(SHOWN, RIGHT, CLOSE, WRONG)
+
+    /** Port of StackCardFace: one showing of a card — turned to its answer side yet, and its first verdict. */
+    data class CardFace(val flipped: Boolean = false, val verdict: String? = null)
+
+    /** Port of STACK_CARD_FRONT. */
+    val CARD_FRONT = CardFace()
+
+    /** Port of StackCardMoment. */
+    data class CardMoment(val face: CardFace, val flip: Boolean, val feel: String?, val confetti: Int, val shake: Boolean)
+
+    private fun verdictFeel(verdict: String): String = when (verdict) {
+        RIGHT -> HardMode.FEEL_SUCCESS
+        CLOSE -> HardMode.FEEL_NEARLY
+        else -> HardMode.FEEL_MISS
+    }
+
+    /** Port of stackCardMoment. */
+    fun cardMoment(face: CardFace, signal: String, reduceMotion: Boolean = false): CardMoment {
+        val flip = !face.flipped && !reduceMotion
+        if (signal == SHOWN || face.verdict != null || signal !in CARD_SIGNALS) {
+            return CardMoment(if (face.flipped) face else face.copy(flipped = true), flip, null, 0, false)
+        }
+        return CardMoment(
+            face = CardFace(flipped = true, verdict = signal),
+            flip = flip,
+            feel = verdictFeel(signal),
+            confetti = if (signal == RIGHT && !reduceMotion) RightMoment.PIECES else 0,
+            shake = signal == WRONG && !reduceMotion,
+        )
+    }
+
+    /** Port of stackAdvanceFeel: a self-assessed ✓ is felt as the card goes; a verdict already felt, or a miss he called, is not. */
+    fun advanceFeel(face: CardFace, correct: Boolean?): String? = if (face.verdict == null && correct == true) HardMode.FEEL_SUCCESS else null
+
+    /** Port of stackSignalOf: any surface's verdict word → right / close / wrong; waiting → null. */
+    fun signalOf(verdict: String?): String? = ResultState.of(verdict).takeIf { it != ResultState.PENDING }
+
+    /** Port of stackSignalOfMoment: the lesson feedback moments the CARD owns in the stack (never Say it again). */
+    fun signalOfMoment(moment: String): String? = when (moment) {
+        LessonFeedback.CHECKED_RIGHT, LessonFeedback.MATCHED_ANSWER, LessonFeedback.CLAUDE_RIGHT -> RIGHT
+        LessonFeedback.CHECKED_WRONG -> WRONG
+        else -> null
+    }
+
+    /** Port of stackBannerSignal: partly right is close. */
+    fun bannerSignal(ok: Boolean, partial: Boolean = false): String = if (ok) RIGHT else if (partial) CLOSE else WRONG
+
     // ============ Words ============
 
     private fun plural(n: Int, one: String, other: String) = "$n ${if (n == 1) one else other}"

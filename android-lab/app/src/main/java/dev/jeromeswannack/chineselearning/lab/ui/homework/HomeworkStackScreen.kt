@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.homework
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -40,11 +42,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -74,7 +84,16 @@ import dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
 import dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData
 import dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStore
 import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime
+import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiRain
+import dev.jeromeswannack.chineselearning.lab.ui.fx.ShakeState
+import dev.jeromeswannack.chineselearning.lab.fx.rememberStudyFeel
+import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.RightMoment
+import dev.jeromeswannack.chineselearning.lab.ui.kit.StudyCardFlip
+import dev.jeromeswannack.chineselearning.lab.ui.lessons.LocalCardVerdict
+import dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors
+import dev.jeromeswannack.chineselearning.lab.ui.study.rememberReduceMotion
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LocalTakeLock
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
@@ -319,7 +338,8 @@ fun NavGraphBuilder.homeworkStackGraph(nav: LabNav) {
         val from = if (backStack.arguments?.getString("from") == "homework") "homework" else "home"
         val vm: HomeworkStackViewModel = viewModel(factory = HomeworkStackViewModel.Factory(nav.app, from))
         val ui by vm.ui.collectAsStateWithLifecycle()
-        val env = rememberExerciseEnv(nav.app)
+        // The card plays a verdict's feel (StackCard): the exercises' own right / wrong feel steps aside.
+        val env = rememberExerciseEnv(nav.app, cardOwnsFeel = true)
         HomeworkStackScreen(
             ui, env,
             HomeworkStackActions(
@@ -430,34 +450,96 @@ private fun Offer(title: String, actions: HomeworkStackActions) {
     }
 }
 
+/**
+ * One showing of the card on top (AnimatedContent gives every showing its own, so nothing carries over or queues up).
+ * The exercise inside tells it what it showed ([LocalCardVerdict]): the card turns round once — the study card's flip
+ * ([StudyCardFlip], a half turn that lands face on) — and wears the FIRST verdict: its colour + icon (✓ ≈ ✗), a small burst
+ * and the success feel when right, the nearly tick when close, a short shake + the miss feel when wrong (core
+ * HomeworkStack.cardMoment; web StackCardFrame). Nothing waits on it: Continue / Got it move on at once. Reduce motion
+ * (Remove animations): no turn, shake or burst — the colour, the icon and the feel stay.
+ */
 @Composable
 private fun StackCard(card: StackCardUi, env: ExerciseEnv, claudeTarget: ExerciseClaudeTarget?, claudeState: ExerciseClaudeState, actions: HomeworkStackActions) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.faint, RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp).testTag(STACK_CARD_TAG),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val reduce = rememberReduceMotion()
+    val playFeel = rememberStudyFeel()
+    val scope = rememberCoroutineScope()
+    var face by remember { mutableStateOf(HomeworkStack.CARD_FRONT) }
+    var burst by remember { mutableIntStateOf(0) }
+    val turn = remember { Animatable(0f) }
+    val shake = remember { ShakeState() }
+    val wash = remember { Animatable(0f) }
+    val report: (String) -> Unit = remember(reduce, playFeel, scope) {
+        { signal ->
+            val m = HomeworkStack.cardMoment(face, signal, reduce)
+            if (m.face != face) {
+                face = m.face
+                if (m.flip) scope.launch { turn.snapTo(0f); turn.animateTo(180f, StudyCardFlip) }
+                if (m.shake) scope.launch { shake.shake() }
+                if (m.confetti > 0) burst = m.confetti
+                if (m.face.verdict != null && !reduce) scope.launch { wash.snapTo(0f); wash.animateTo(1f, tween(200)); wash.animateTo(0f, tween(450)) }
+                playFeel(m.feel)
+            }
+        }
+    }
+    val verdict = face.verdict
+    val tone = verdict?.let { ResultColors.tone(it) }
+    Box(
+        Modifier.fillMaxWidth()
+            .offset { IntOffset(shake.offset.value.roundToInt(), 0) }
+            .graphicsLayer {
+                // 0 → 90: turning away; 90 → 180: coming back round, face on (never mirrored).
+                val r = turn.value
+                rotationY = if (r <= 90f) r else r - 180f
+                cameraDistance = 14f * density
+            },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${card.icon ?: "🎓"} ${card.lessonTitle}", color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag(STACK_SOURCE_TAG),
-            )
-            if (card.again) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lab.colors.card)
+                .background(tone?.copy(alpha = 0.05f + 0.13f * wash.value) ?: Color.Transparent)
+                .border(if (tone != null) 1.5.dp else 1.dp, tone?.copy(alpha = 0.6f) ?: Lab.colors.faint, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp).testTag(STACK_CARD_TAG),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "🔁 Back again", color = Palette.Hard, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                    modifier = Modifier.clip(CircleShape).background(Palette.Hard.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag(STACK_AGAIN_TAG),
+                    "${card.icon ?: "🎓"} ${card.lessonTitle}", color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag(STACK_SOURCE_TAG),
                 )
+                if (card.again) {
+                    Text(
+                        "🔁 Back again", color = Palette.Hard, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                        modifier = Modifier.clip(CircleShape).background(Palette.Hard.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag(STACK_AGAIN_TAG),
+                    )
+                }
+                if (verdict != null && tone != null) {
+                    // The verdict's icon (never colour alone).
+                    Text(
+                        ResultState.ICON[verdict] ?: "", color = ResultColors.ink(verdict), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.clip(CircleShape).background(tone.copy(alpha = 0.14f)).widthIn(min = 28.dp).padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag(STACK_VERDICT_TAG).semantics { contentDescription = "Verdict: $verdict" },
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalLessonFocus provides card.lessonTitle, LocalCardVerdict provides report) {
+                ExerciseClaudeHost(claudeTarget, claudeState) {
+                    ExerciseView(card.exercise, env, null) { c, a, _ ->
+                        playFeel(HomeworkStack.advanceFeel(face, c))
+                        actions.onAnswer(c, a)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (card.canExplain) Tool("💡 Explain", STACK_EXPLAIN_TAG, actions.onExplain)
+                Spacer(Modifier.weight(1f))
+                if (card.canLater) Tool("Later ›", STACK_LATER_TAG, actions.onLater)
             }
         }
-        CompositionLocalProvider(LocalLessonFocus provides card.lessonTitle) {
-            ExerciseClaudeHost(claudeTarget, claudeState) {
-                ExerciseView(card.exercise, env, null) { c, a, _ -> actions.onAnswer(c, a) }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (card.canExplain) Tool("💡 Explain", STACK_EXPLAIN_TAG, actions.onExplain)
-            Spacer(Modifier.weight(1f))
-            if (card.canLater) Tool("Later ›", STACK_LATER_TAG, actions.onLater)
+        // The small burst from the card (the lesson feedback's), over its upper part, never catching a tap.
+        if (burst > 0) {
+            ConfettiBurst(
+                key = "stack-burst", colors = Palette.Confetti, pieces = burst, durationMs = RightMoment.MS + 150,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(260.dp).testTag(STACK_BURST_TAG),
+            )
         }
     }
 }
@@ -552,6 +634,8 @@ const val STACK_OFFER_TAG = "hw-stack-offer"
 const val STACK_OFFER_OPEN_TAG = "hw-stack-offer-open"
 const val STACK_OFFER_DISMISS_TAG = "hw-stack-offer-dismiss"
 const val STACK_CARD_TAG = "hw-stack-card"
+const val STACK_VERDICT_TAG = "hw-stack-verdict"
+const val STACK_BURST_TAG = "hw-stack-burst"
 const val STACK_SOURCE_TAG = "hw-stack-source"
 const val STACK_AGAIN_TAG = "hw-stack-again"
 const val STACK_EXPLAIN_TAG = "hw-stack-explain"

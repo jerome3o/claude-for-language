@@ -472,7 +472,7 @@ fun MatchView(ex: MatchExercise, env: ExerciseEnv, onNext: (Boolean, ExerciseAns
         }
     }
     if (done) {
-        ResultBanner(mistakes == 0, if (mistakes == 0) "✓ All matched!" else "Matched with $mistakes miss${if (mistakes == 1) "" else "es"}")
+        ResultBanner(mistakes == 0, if (mistakes == 0) "✓ All matched!" else "Matched with $mistakes miss${if (mistakes == 1) "" else "es"}", partial = true)
         ActionRow { Primary("Continue") { onNext(mistakes == 0, ExerciseAnswer(mistakes = mistakes)) } }
     }
 }

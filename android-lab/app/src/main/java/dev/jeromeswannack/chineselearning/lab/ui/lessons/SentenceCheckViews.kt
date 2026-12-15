@@ -249,6 +249,7 @@ fun SentenceCheckPanel(
     }
 
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CardVerdict(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.signalOf(first.state))
         FeelBox(if (first.right) LessonFeedback.CLAUDE_RIGHT else null, env, key = feedback.grade ?: feedback.verdict) {
             SentenceVerdictLine(feedback, words)
         }

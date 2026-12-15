@@ -6,7 +6,8 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
  * - Home shows "📚 Homework stack · N exercises" (notes and the talk-for-a-minute oral_expression left out);
  * - a miss comes back 3 cards later ("🔁 Back again"), the 2nd miss from a lesson offers its explanation;
  * - a lesson whose cards are all right completes its assignment (the tutor's sees it as done);
- * - leaving keeps everything: the stack resumes where it was, and the last lesson completes too.
+ * - leaving keeps everything: the stack resumes where it was, and the last lesson completes too;
+ * - an answer turns the card round and the card wears its verdict (✓ with a small burst / ✗).
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -30,11 +31,22 @@ async function seedUser(request: APIRequestContext, tag: string, name: string) {
 const choice = (question: string, right: string, wrong: string) => ({ type: 'choice', question, options: [{ hanzi: right }, { hanzi: wrong }], correct: 0 });
 const note = (title: string, body: string) => ({ type: 'note', title, body });
 
-/** Answer the choice card on top: the option with `text`, then Continue. */
-async function pick(page: Page, question: string, text: string) {
+/**
+ * Answer the choice card on top: the option with `text`, then Continue. With `verdict`, the card first turns round to
+ * its answer side and wears that verdict (✓ / ✗ on the card — docs/HOMEWORK.md "The card turns round").
+ */
+async function pick(page: Page, question: string, text: string, verdict?: 'right' | 'wrong') {
   const card = page.getByTestId('hw-stack-card');
   await expect(card).toContainText(question, { timeout: 20_000 });
+  await expect(card).toHaveAttribute('data-face', 'question');
   await card.locator('.contrast-option', { hasText: text }).click();
+  if (verdict) {
+    await expect(card).toHaveAttribute('data-face', 'answer');
+    await expect(card).toHaveAttribute('data-verdict', verdict);
+    await expect(page.getByTestId('hw-stack-verdict')).toHaveText(verdict === 'right' ? '✓' : '✗');
+    // The small burst is the card's own (from the card, not the banner); only on a right answer.
+    await expect(card.getByTestId('hw-stack-burst')).toHaveCount(verdict === 'right' ? 1 : 0);
+  }
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 
@@ -91,10 +103,10 @@ test('homework stack: open → answer → miss → it comes back → explanation
 
   // No intro note first: the oldest lesson's first QUESTION, then the next lesson's (interleaved).
   await expect(page.getByTestId('hw-stack-source')).toContainText('把字句');
-  await pick(page, 'Which one is a 把 sentence?', '我把书放在桌子上了。');
+  await pick(page, 'Which one is a 把 sentence?', '我把书放在桌子上了。', 'right');
   await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
   // A miss: back in 3 cards.
-  await pick(page, 'Which one means "I ate"?', '我吃饭了吗？');
+  await pick(page, 'Which one means "I ate"?', '我吃饭了吗？', 'wrong');
   await expect(page.getByTestId('hw-stack-flash')).toHaveText('↻ Back in 3 cards');
   await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
   // The tutor's lesson's last card: the lesson is done (its talk-for-a-minute left out).

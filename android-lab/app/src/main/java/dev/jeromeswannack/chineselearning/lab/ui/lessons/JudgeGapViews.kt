@@ -135,7 +135,7 @@ private fun CheckFooter(results: List<Boolean?>, checked: Boolean, onCheck: () -
         val left = results.count { it == null }
         ActionRow { Primary(if (ready) "Check" else "Check · $left to go", enabled = ready, onClick = onCheck) }
     } else {
-        ResultBanner(results.all { it == true }, JudgeGap.scoreLine(results))
+        ResultBanner(results.all { it == true }, JudgeGap.scoreLine(results), partial = results.any { it == true })
         ActionRow { Primary("Continue", onClick = onContinue) }
     }
 }

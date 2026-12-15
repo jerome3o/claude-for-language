@@ -37,6 +37,10 @@ import type { ExerciseAttempt, LessonAttemptData } from '../lesson/attempt';
 import { exerciseKey, lessonSteps, type LessonStepOptions } from '../study/lessonRun';
 import { runOutcome, type LessonRunOutcome } from '../study/lessonRevision';
 import { compareDue } from './due';
+import type { StudyFeel } from '../study/hardMode';
+import type { LessonFeelMoment } from '../lesson/feedback';
+import { resultStateOf } from '../study/resultState';
+import { RIGHT_MOMENT_PIECES } from '../study/rightMoment';
 
 // ============ The rules' numbers ============
 
@@ -341,6 +345,98 @@ export function stackLessonResult(rows: readonly ExerciseAttempt[], startedAt: s
   }
   const attempt: LessonAttemptData = { started_at: startedAt, duration_ms: duration, exercises: [...rows] };
   return { correct, total, attempt, outcome: runOutcome(attempt) ?? { keys: [], missed: [] } };
+}
+
+// ============ The card turns round (the answer's feel) ============
+
+/*
+ * Jerome (Dec 2026): "when you submit an answer, I kind of want the card to spin round like it does in the other view
+ * … a little bit of haptics and like something good or bad … a small confetti." The card on top is ONE card: when the
+ * exercise shows its answer side it turns round (the study card's flip), and its verdict is shown ON THE CARD —
+ * right: a small confetti burst from the card + the success feel; close (almost / partly right): the nearly tick;
+ * wrong: a short shake + the miss feel. The card wears the verdict's colour and its icon (✓ ≈ ✗ — never colour
+ * alone). The exercise's own banner burst / feel step aside in the stack, so nothing is felt twice. Only the FIRST
+ * verdict on a showing counts (the device's, else Claude's when it lands); the turn happens once. Reduce motion: no
+ * turn, no shake, no confetti — the colour, the icon and the feel stay. Nothing here waits: the next card is never held.
+ */
+
+/** What the card on top showed: its answer side (no verdict yet), or a verdict. */
+export type StackCardSignal = 'shown' | 'right' | 'close' | 'wrong';
+export const STACK_CARD_SIGNALS: readonly StackCardSignal[] = ['shown', 'right', 'close', 'wrong'];
+export type StackCardVerdict = Exclude<StackCardSignal, 'shown'>;
+
+/** One showing of a card: turned to its answer side yet, and its verdict (the first one). */
+export interface StackCardFace {
+  flipped: boolean;
+  verdict: StackCardVerdict | null;
+}
+
+export const STACK_CARD_FRONT: Readonly<StackCardFace> = Object.freeze({ flipped: false, verdict: null });
+
+/** What a signal does to the card. */
+export interface StackCardMoment {
+  face: StackCardFace;
+  /** Turn the card round now. */
+  flip: boolean;
+  /** The StudyFeel to play (haptic + its sound). */
+  feel: StudyFeel | null;
+  /** Confetti pieces from the card (0 = none). */
+  confetti: number;
+  /** A short shake of the card. */
+  shake: boolean;
+}
+
+/** The card's verdict → its feel. */
+const STACK_VERDICT_FEEL: Record<StackCardVerdict, StudyFeel> = { right: 'success', close: 'nearly', wrong: 'miss' };
+
+export function stackCardMoment(face: StackCardFace, signal: StackCardSignal, reduceMotion = false): StackCardMoment {
+  const flip = !face.flipped && !reduceMotion;
+  if (signal === 'shown' || face.verdict !== null) {
+    return { face: face.flipped ? face : { ...face, flipped: true }, flip, feel: null, confetti: 0, shake: false };
+  }
+  return {
+    face: { flipped: true, verdict: signal },
+    flip,
+    feel: STACK_VERDICT_FEEL[signal],
+    confetti: signal === 'right' && !reduceMotion ? RIGHT_MOMENT_PIECES : 0,
+    shake: signal === 'wrong' && !reduceMotion,
+  };
+}
+
+/**
+ * The card goes (Continue / ✓ Got it): felt only when it showed no verdict — a self-assessed "✓ Got it" is felt as it
+ * goes; a miss he called himself is not rubbed in, and a verdict already felt is never felt again.
+ */
+export function stackAdvanceFeel(face: StackCardFace, correct: boolean | null): StudyFeel | null {
+  return face.verdict === null && correct === true ? 'success' : null;
+}
+
+/** Any surface's verdict word (Claude's correct / almost / wrong, a sentence's right / close …) → a signal; waiting → none. */
+export function stackSignalOf(verdict: string | null | undefined): StackCardVerdict | null {
+  const state = resultStateOf(verdict);
+  return state === 'pending' ? null : state;
+}
+
+/**
+ * A lesson feedback moment (shared/lesson/feedback.ts) → the card's verdict, for the moments the CARD owns in the stack;
+ * 🎤 Say it again (practice) keeps its own feel, and Claude's "not right" comes with its verdict word (`stackSignalOf`).
+ */
+export function stackSignalOfMoment(moment: LessonFeelMoment): StackCardVerdict | null {
+  switch (moment) {
+    case 'checked_right':
+    case 'matched_answer':
+    case 'claude_right':
+      return 'right';
+    case 'checked_wrong':
+      return 'wrong';
+    default:
+      return null;
+  }
+}
+
+/** A result banner (✓ Correct / ✗ Not quite / "3/5 right") → the card's verdict: partly right is close. */
+export function stackBannerSignal(ok: boolean, partial = false): StackCardVerdict {
+  return ok ? 'right' : partial ? 'close' : 'wrong';
 }
 
 // ============ Words ============

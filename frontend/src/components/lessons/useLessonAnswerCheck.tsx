@@ -23,6 +23,8 @@ import { AnswerCheckCard } from './AnswerCheckCard';
 import { AskAboutAnswerSheet } from './AskAboutAnswerSheet';
 import { exerciseAnswerOf, useExerciseClaude } from './ExerciseClaude';
 import { LessonFeel, SayItAgain } from './LessonFeedback';
+import { CardVerdict } from './CardVerdict';
+import { stackSignalOf } from '@shared/homework/stack';
 import { claudeVerdictMoment, sayAgainFix } from '@shared/lesson/feedback';
 import { track } from '../../services/analytics';
 import { InstantWhileChecking } from '../instantFeedback/InstantWhileChecking';
@@ -97,6 +99,8 @@ export function useLessonAnswerCheck(ctx: {
     return (
       <div className="lesson-claude-slot lesson-feel-host" data-testid="lesson-claude-slot">
         {moment && <LessonFeel key={`${input.answer}:${check?.verdict}`} moment={moment} celebrated={opts.celebrated} />}
+        {/* The stack's card wears Claude's verdict when nothing on the device judged it first (CardVerdict.tsx). */}
+        <CardVerdict signal={check ? stackSignalOf(check.verdict) : null} />
         <AnswerCheckCard
           state={state}
           answer={answer}

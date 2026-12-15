@@ -10,9 +10,12 @@
  * - "Later ›" puts a card he can't do now at the bottom (no miss) — the way out offline / without a mic.
  * - A lesson whose every card is right is recorded as one run of it through the ordinary completion path,
  *   so the assignment completes and the tutor sees it as before.
+ * - The card turns round when the exercise shows its answer side (the study card's flip) and wears the verdict:
+ *   right = a small confetti burst from the card + the success feel; close = the nearly tick; wrong = a short shake +
+ *   the miss feel (`StackCardFrame`, shared/homework/stack.ts `stackCardMoment`). Reduce motion: no turn / shake / burst.
  * Works offline: everything comes from the device; the exercises check themselves offline as in the player.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   exercisePoints,
@@ -34,9 +37,14 @@ import {
   stackLessonDoneLine,
   HOMEWORK_STACK_ICON,
   HOMEWORK_STACK_TITLE,
+  STACK_CARD_FRONT,
   STACK_EMPTY_LINE,
   STACK_EMPTY_TITLE,
   NEW_STACK,
+  stackAdvanceFeel,
+  stackCardMoment,
+  type StackCardFace,
+  type StackCardSignal,
   type StackItem,
   type StackState,
 } from '@shared/homework/stack';
@@ -46,6 +54,10 @@ import { LessonNoteCard } from '../components/lesson-exercises';
 import { ExerciseClaudeProvider, useExerciseClaude } from '../components/lessons/ExerciseClaude';
 import { TakeLockProvider, useTakeLock } from '../components/voice/TakeLock';
 import { Confetti } from '../components/Confetti';
+import { ConfettiBurst } from '../components/ConfettiBurst';
+import { CardVerdictContext } from '../components/lessons/CardVerdict';
+import { studyFeel } from '../services/studyFeel';
+import { RESULT_STATE_ICON } from '@shared/study/resultState';
 import { useLessonAudio } from '../hooks/useLessonAudio';
 import { stopAllPlayback } from '../utils/audioPlayback';
 import { readSkipHandwriting } from '../services/skipHandwriting';
@@ -92,6 +104,8 @@ function HomeworkStack() {
   const [explain, setExplain] = useState<{ lessonId: string; keys: string[] } | null>(null);
   const [answeredHere, setAnsweredHere] = useState(0);
   const exerciseStart = useRef(Date.now());
+  // The card on top's showing (StackCardFrame): what it showed, so a self-assessed ✓ is felt as it goes.
+  const cardFace = useRef<{ key: string; face: StackCardFace } | null>(null);
   // Completions and saves run one after another, in answer order.
   const chain = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -129,6 +143,8 @@ function HomeworkStack() {
   const rawExercise: LessonExercise | null = current && lesson ? lesson.spec.sections[current.section]?.exercises[current.index] ?? null : null;
   const exercise = rawExercise && skipHandwriting ? typedInsteadOfHandwriting(rawExercise) : rawExercise;
   const flatIndex = current && pool ? pool.items.indexOf(current) : 0;
+  // One showing of the card on top (a missed card come back is a new showing).
+  const cardKey = current ? `${current.key}-${state.answered}-${state.queue.length}` : '';
   const { speak, cancelPending } = useLessonAudio(audioSpec, Math.max(0, flatIndex), 'homework_stack');
   useEffect(() => () => stopAllPlayback('left'), []);
 
@@ -167,6 +183,8 @@ function HomeworkStack() {
       ...(answer ? { answer } : {}),
     };
     const again = s.state.missed.includes(current.key);
+    const face = cardFace.current?.key === cardKey ? cardFace.current.face : STACK_CARD_FRONT;
+    studyFeel(stackAdvanceFeel(face, wrong ? false : correct));
     const { saved: next, answer: res } = applyStackAnswer(s, pool.items, current, row, !wrong);
     let after = next;
     const doneLesson = res.completed ? pool.lessons.get(res.completed) ?? null : null;
@@ -267,14 +285,19 @@ function HomeworkStack() {
           )}
 
           {current && lesson && exercise ? (
-            <div className="hw-stack-card" data-testid="hw-stack-card" data-key={current.key}>
-              <div className="hw-stack-card-head">
-                <span className="hw-stack-source" lang="zh" data-testid="hw-stack-source">{lesson.icon || lesson.spec.icon || '🎓'} {lesson.title}</span>
-                {state.missed.includes(current.key) && <span className="hw-stack-again" data-testid="hw-stack-again">🔁 Back again</span>}
-              </div>
+            <StackCardFrame
+              key={cardKey}
+              itemKey={current.key}
+              onFace={(face) => { cardFace.current = { key: cardKey, face }; }}
+              head={(
+                <>
+                  <span className="hw-stack-source" lang="zh" data-testid="hw-stack-source">{lesson.icon || lesson.spec.icon || '🎓'} {lesson.title}</span>
+                  {state.missed.includes(current.key) && <span className="hw-stack-again" data-testid="hw-stack-again">🔁 Back again</span>}
+                </>
+              )}
+            >
               <div className="practice-page" style={{ padding: 0, minHeight: 'auto' }}>
                 <ExerciseView
-                  key={`${current.key}-${state.answered}-${state.queue.length}`}
                   exercise={exercise}
                   speak={speak}
                   focus={lesson.title}
@@ -289,7 +312,7 @@ function HomeworkStack() {
                   <button type="button" className="hw-stack-tool" onClick={() => guarded(later)} data-testid="hw-stack-later">Later ›</button>
                 )}
               </div>
-            </div>
+            </StackCardFrame>
           ) : (
             <div className="practice-page center hw-stack-empty" style={{ minHeight: 'auto' }} data-testid="hw-stack-empty">
               {answeredHere > 0 && <Confetti />}
@@ -316,6 +339,73 @@ function HomeworkStack() {
         )}
       </div>
     </ExerciseClaudeProvider>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One showing of the card on top (keyed by it, so every card starts fresh and nothing carries over or queues up).
+ * The exercise inside tells it what it showed (components/lessons/CardVerdict.tsx): the card turns round once — the
+ * study card's flip (`study-face-flip`) — and wears the FIRST verdict: its colour + icon (✓ ≈ ✗), a small burst and
+ * the success feel when right, the nearly tick when close, a short shake + the miss feel when wrong
+ * (shared/homework/stack.ts `stackCardMoment`). Nothing waits on it: Continue / Got it move on at once.
+ */
+function StackCardFrame({ itemKey, head, onFace, children }: {
+  itemKey: string;
+  head: ReactNode;
+  onFace: (face: StackCardFace) => void;
+  children: ReactNode;
+}) {
+  const [reduce] = useState(prefersReducedMotion);
+  const [face, setFace] = useState<StackCardFace>(STACK_CARD_FRONT);
+  const faceRef = useRef<StackCardFace>(STACK_CARD_FRONT);
+  const [turn, setTurn] = useState(false);
+  const [shake, setShake] = useState(false);
+  const [burst, setBurst] = useState(0);
+  const onFaceRef = useRef(onFace);
+  onFaceRef.current = onFace;
+  const report = useCallback((signal: StackCardSignal) => {
+    const m = stackCardMoment(faceRef.current, signal, reduce);
+    if (m.face === faceRef.current) return;
+    faceRef.current = m.face;
+    setFace(m.face);
+    onFaceRef.current(m.face);
+    if (m.flip) setTurn(true);
+    if (m.shake) setShake(true);
+    if (m.confetti > 0) setBurst(m.confetti);
+    studyFeel(m.feel);
+  }, [reduce]);
+  const verdict = face.verdict;
+  return (
+    <div className={`hw-stack-card-shell${shake ? ' is-shaking' : ''}`}>
+      <div
+        className={`hw-stack-card${turn ? ' study-face-flip' : ''}${verdict ? ` is-${verdict}` : ''}`}
+        data-testid="hw-stack-card"
+        data-key={itemKey}
+        data-face={face.flipped ? 'answer' : 'question'}
+        data-verdict={verdict ?? ''}
+      >
+        <div className="hw-stack-card-head">
+          {head}
+          {verdict && (
+            <span className={`hw-stack-verdict is-${verdict}`} aria-hidden="true" data-testid="hw-stack-verdict">{RESULT_STATE_ICON[verdict]}</span>
+          )}
+        </div>
+        <CardVerdictContext.Provider value={report}>{children}</CardVerdictContext.Provider>
+        {burst > 0 && (
+          <span className="hw-stack-card-burst">
+            <ConfettiBurst count={burst} testId="hw-stack-burst" />
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 

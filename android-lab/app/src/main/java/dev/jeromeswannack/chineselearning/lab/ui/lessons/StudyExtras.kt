@@ -132,7 +132,7 @@ class StudyExtras(private val app: LabApp, private val deckId: String?) {
  * the recorder (not in a preview), haptics and sounds.
  */
 @Composable
-fun rememberExerciseEnv(app: LabApp, preview: Boolean = false, prefetch: Boolean = true): ExerciseEnv {
+fun rememberExerciseEnv(app: LabApp, preview: Boolean = false, prefetch: Boolean = true, cardOwnsFeel: Boolean = false): ExerciseEnv {
     val runtime = remember(app) { LessonRuntime.of(app) }
     val scope = rememberCoroutineScope()
     val playing by runtime.audio.playing.collectAsState()
@@ -175,9 +175,11 @@ fun rememberExerciseEnv(app: LabApp, preview: Boolean = false, prefetch: Boolean
         speaking = remember(app) { AppSpeakingTranscriber(app, scope) },
         playFile = { runtime.audio.playFile(it) },
         // A right answer is felt like Hard mode's (StudyFeel success: the firm haptic + the chime).
-        onCorrect = { feelPlayer.play(dev.jeromeswannack.chineselearning.lab.core.HardMode.FEEL_SUCCESS) },
+        // [cardOwnsFeel] (the 📚 homework stack): the CARD plays a verdict's feel once (HomeworkStackScreen's StackCardFrame,
+        // core HomeworkStack.cardMoment) — here a right answer is silent and a wrong tap only ticks, so nothing is felt twice.
+        onCorrect = { if (!cardOwnsFeel) feelPlayer.play(dev.jeromeswannack.chineselearning.lab.core.HardMode.FEEL_SUCCESS) },
         feel = { feelPlayer.play(it) },
-        onWrong = { app.sounds.play(Sounds.Sfx.WRONG, 0.6f); app.haptics.wrong() },
+        onWrong = { if (cardOwnsFeel) app.haptics.tick() else { app.sounds.play(Sounds.Sfx.WRONG, 0.6f); app.haptics.wrong() } },
         onTap = { app.haptics.tick() },
         strokeLoader = remember(app) { dev.jeromeswannack.chineselearning.lab.data.strokes.StrokeStore.of(app)::get },
     )

@@ -338,6 +338,7 @@ fun SpeakingAnswerView(
             }
         }
     } else {
+        CardVerdict(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.SHOWN)
         if (file != null) ActionRow(secondary = true) { Secondary("▶ Your answer") { env.playFile(file) } }
         if (file != null) SpeakingTranscriptBlock(take.transcript, onRetry = take::retry)
         example?.let { Reference(it, env, label = dev.jeromeswannack.chineselearning.lab.core.LessonFeedback.EXAMPLE_LABEL, exerciseType = exerciseType) }
