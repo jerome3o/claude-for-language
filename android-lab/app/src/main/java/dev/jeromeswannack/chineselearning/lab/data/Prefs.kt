@@ -252,6 +252,18 @@ class Prefs(context: Context) {
         }
 
     /**
+     * "Revisions in the homework stack a day" (core HomeworkStack; Settings → Study, 5 by default, 0 = Off). From
+     * /api/auth/me, /api/sync/changes or a save; the 📚 Homework stack reads it (data/homework/StackRevisions.kt).
+     */
+    var stackRevisionsADay: Int
+        get() = dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.revisionsADay(if (sp.contains("stack_revisions_a_day")) sp.getInt("stack_revisions_a_day", 5) else null)
+        set(v) {
+            if (!dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.isRevisionsChoice(v)) return
+            sp.edit().putInt("stack_revisions_a_day", v).apply()
+            dev.jeromeswannack.chineselearning.lab.data.homework.StackRevisions.state.value = v
+        }
+
+    /**
      * "New day starts at" (core StudyDay; Settings → Study, 4 am by default). From /api/auth/me,
      * /api/sync/changes or a save; StudyDayClock follows it (every "today" of study reads that).
      */
@@ -325,6 +337,7 @@ class Prefs(context: Context) {
         dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore.enabled.value = sp.getBoolean("real_voices", false)
         dev.jeromeswannack.chineselearning.lab.data.lessons.SkipHandwriting.state.value = sp.getBoolean("skip_handwriting", false)
         dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state.value = revisionBoxMinutes
+        dev.jeromeswannack.chineselearning.lab.data.homework.StackRevisions.state.value = stackRevisionsADay
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle
         ToneCheckStore.mode.value = toneCheck

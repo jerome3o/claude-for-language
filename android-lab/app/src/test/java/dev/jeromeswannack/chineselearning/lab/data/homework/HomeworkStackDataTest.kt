@@ -9,10 +9,15 @@ import dev.jeromeswannack.chineselearning.lab.core.LessonSection
 import dev.jeromeswannack.chineselearning.lab.core.OralExpressionExercise
 import dev.jeromeswannack.chineselearning.lab.data.api.CustomLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.api.LessonCompletionDto
+import dev.jeromeswannack.chineselearning.lab.core.HomeworkStack
+import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonEntry
+import dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData
 import dev.jeromeswannack.chineselearning.lab.ui.lessons.LessonSamples
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** 📚 The homework stack from the phone's stores (web services/homeworkStack.ts): which lessons, their order, answers kept. */
 class HomeworkStackDataTest {
@@ -72,5 +77,65 @@ class HomeworkStackDataTest {
         assertEquals(listOf(null, null, 1), s3.rows["x"]!!.map { it.retry })
         assertEquals("2026-12-10T10:00:00Z", s3.started["x"])
         assertEquals(emptyMap(), HomeworkStackData.withoutLesson(s3, "x").rows)
+    }
+
+    /** A lesson run on 1 Dec with s0e1 missed: its revision is due on the 8th. */
+    private fun revisionEntry(id: String, runAt: String = "2026-12-01T10:00:00Z"): LessonEntry {
+        val dtos = listOf(LessonCompletionDto("$id-run", id, 1, 2, runAt, outcome = LessonRevision.Outcome(listOf("s0e1", "s0e3"), listOf("s0e1"))))
+        val records = dtos.map { LessonRevision.RunRecord(it.id, it.completedAt, it.outcome, it.rating) }
+        return LessonEntry(CustomLessonDto(id, id, null, "🧩", "chat", "active", "2026-11-01T00:00:00Z", null, spec, dtos), records, LessonRevision.state(records))
+    }
+
+    private val dayStart = Js.parseDate("2026-12-10T04:00:00Z")
+    private val cutoff = Js.parseDate("2026-12-11T03:59:59Z")
+
+    private fun revisionState(entries: List<LessonEntry>, covered: Set<String> = emptySet()) =
+        RevisionPoolData.load(entries, covered, null, dayStart, cutoff, today, skipHandwriting = false)
+
+    @Test
+    fun revisionsDueBecomeGreenCardsAfterTheHomework() {
+        val entries = listOf(entry("hw"), revisionEntry("rev"), entry("fresh"))
+        val assignments = listOf(lesson("a1", "hw", due = "2026-12-10"))
+        val pool = HomeworkStackData.pool(assignments, emptyList(), entries, today, false, revisionState(entries, setOf("hw")))
+        val rev = pool.sources.single { it.revision }
+        assertEquals("rev", rev.lessonId)
+        assertEquals("rev@rev-run", rev.id)
+        assertTrue(rev.exercises.any { it.section == 0 && it.index == 1 }, "the missed one is in its revision")
+        assertTrue(rev.exercises.none { it.type == "oral_expression" }, "never talk-for-a-minute")
+        val revItems = pool.items.filter { it.revision }
+        assertTrue(revItems.isNotEmpty() && revItems.all { it.lessonId == "rev" && it.key.startsWith("rev@rev-run#") })
+        assertEquals(pool.revisionKeys["rev@rev-run"], revisionState(entries).keys["rev"])
+        // Up to N a day join, spread through the homework; Off = none.
+        val on = HomeworkStackData.reconcile(pool, null, revisions = 1, day = today)
+        assertEquals(1, on.state.queue.count { k -> revItems.any { it.key == k } })
+        assertEquals(HomeworkStack.Counts(2, 0, 1), HomeworkStack.counts(on.state, pool.items))
+        assertEquals(2, HomeworkStackData.count(pool, null, revisions = 0, day = today))
+    }
+
+    @Test
+    fun aLessonWithOpenHomeworkOrInATodaysRevisionRunIsNotARevisionCard() {
+        val entries = listOf(revisionEntry("rev"))
+        val assignments = listOf(lesson("a1", "rev", due = "2026-12-10"))
+        val covered = HomeworkStackData.covered(assignments, emptyList(), today)
+        assertEquals(setOf("rev"), covered)
+        val pool = HomeworkStackData.pool(assignments, emptyList(), entries, today, false, revisionState(entries, covered))
+        assertTrue(pool.items.none { it.revision })
+        assertTrue(pool.items.isNotEmpty(), "it is in the stack as homework")
+        val st = revisionState(entries)
+        val running = st.copy(saved = dev.jeromeswannack.chineselearning.lab.data.lessons.SavedLessonRun(
+            lessonId = dev.jeromeswannack.chineselearning.lab.core.RevisionPool.RUN_ID,
+            shape = "",
+            state = dev.jeromeswannack.chineselearning.lab.core.LessonRun.NEW_RUN,
+            startedAt = 0L,
+            savedAt = 0L,
+            pool = dev.jeromeswannack.chineselearning.lab.core.RevisionPool.Plan(today, "today", listOf(dev.jeromeswannack.chineselearning.lab.core.RevisionPool.PlanLesson("rev", listOf("s0e1")))),
+        ))
+        assertTrue(HomeworkStackData.revisionSources(running, false).first.isEmpty())
+    }
+
+    @Test
+    fun aRevisionRunTodayIsNotOffered() {
+        val entries = listOf(revisionEntry("rev", runAt = "2026-12-10T09:00:00Z"))
+        assertNull(HomeworkStackData.revisionSources(revisionState(entries), false).first.firstOrNull())
     }
 }

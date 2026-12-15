@@ -7,12 +7,19 @@
  *   To do list as /homework) and the new lessons a tutor sent for long-term review (Home's "🎓 … new"
  *   rows); locked lessons and lessons not on the device wait. Word lists, readers, links and audio
  *   lessons are not exercises: they stay under By assignment.
- * - **Saved after every answer** (`homeworkStack`, Dexie v40): the stack's state and each lesson's
- *   answers (attempt rows) until that lesson is finished. Leaving at any point loses nothing.
+ * - **Revision cards** (green): the mini lesson revisions due (the same pool as Today's revision —
+ *   services/revisionPool.ts `loadPoolState`: not locked, no open assignment of their own), minus the
+ *   lessons of a Today's-revision run in progress (that run will record them); up to "Revisions in the
+ *   homework stack a day" (services/stackRevisions.ts) join a study day (`reconcileStack`).
+ * - **Saved after every answer** (`homeworkStack`, Dexie v40): the stack's state and each source's
+ *   answers (attempt rows) until it is finished. Leaving at any point loses nothing.
  * - **A lesson finished in the stack** (`completeStackLesson`): its answers become one run of that
  *   lesson, recorded through the ordinary `completeCustomLesson` — completion event (attempt + outcome,
  *   uploaded by the sync), revision state, and the homework `done` for its assignment, so the tutor sees
- *   it exactly as if it had been done in the lesson player.
+ *   it exactly as if it had been done in the lesson player. A lesson's REVISION finished in the stack is
+ *   recorded the same way (one run of the lesson: its revision's answers, outcome = missed first time),
+ *   so its next revision is scheduled as after any revision run; it then drops out of Today's revision
+ *   (a box lesson run today is done) — and one recorded there drops out of the stack.
  */
 import {
   answerStack,
@@ -20,6 +27,8 @@ import {
   stackExercises,
   stackLessonResult,
   stackOrder,
+  stackRevisionItems,
+  stackRevisionSource,
   NEW_STACK,
   type StackItem,
   type StackSource,
@@ -28,10 +37,13 @@ import {
 } from '@shared/homework/stack';
 import { isSkipped } from '@shared/homework';
 import { lessonLockStatus, skippedHandwritingRows, type ExerciseAttempt } from '@shared/lesson';
+import type { LessonRunOutcome } from '@shared/study/lessonRevision';
 import { db, getStudyCutoff, type LocalCustomLesson } from '../db/database';
 import { sortHomeworkItems, toHomeworkItems } from './homework';
 import { homeLessonOf } from './lessonLearn';
 import { completeCustomLesson } from './custom-lesson-study';
+import { coveredLessons, loadPoolState } from './revisionPool';
+import { studyToday } from './studyDay';
 
 export const HOMEWORK_STACK_ID = 'stack';
 
@@ -47,14 +59,54 @@ export interface SavedHomeworkStack {
 }
 
 export interface StackPool {
+  /** Homework sources, then revision sources. */
   sources: StackSource[];
+  /** Every card on offer: the homework order, then the revision cards in intake order (not all of them join). */
   items: StackItem[];
   /** The lessons by id (titles, specs). */
   lessons: Map<string, LocalCustomLesson>;
+  /** A revision source's revision keys (by source id) — its completion's skipped-handwriting rows. */
+  revisionKeys: Map<string, string[]>;
 }
 
 /** The lessons in the stack, from the device (`skipHandwriting`: write_handwriting left out). */
 export async function loadStackSources(skipHandwriting: boolean): Promise<StackPool> {
+  const pool = await loadHomeworkSources(skipHandwriting);
+  const revisions = await loadRevisionSources(skipHandwriting, pool.covered).catch((err) => {
+    console.warn('[homeworkStack] revisions unavailable:', err);
+    return { sources: [] as StackSource[], keys: new Map<string, string[]>() };
+  });
+  return {
+    sources: [...pool.sources, ...revisions.sources],
+    items: [...stackOrder(pool.sources), ...stackRevisionItems(revisions.sources)],
+    lessons: pool.lessons,
+    revisionKeys: revisions.keys,
+  };
+}
+
+/**
+ * The mini lesson revisions due as stack sources: Today's revision's pool (not locked, no open homework row),
+ * due now and not run today, minus a Today's-revision run in progress (it will record them).
+ */
+async function loadRevisionSources(skipHandwriting: boolean, covered: ReadonlySet<string>): Promise<{ sources: StackSource[]; keys: Map<string, string[]> }> {
+  const state = await loadPoolState(covered, skipHandwriting);
+  const inRun = new Set((state.saved?.pool?.lessons ?? []).map((l) => l.id));
+  const sources: StackSource[] = [];
+  const keys = new Map<string, string[]>();
+  for (const l of state.lessons) {
+    if (!l.due_now || l.ran_today || inRun.has(l.id)) continue;
+    const row = state.rows.get(l.id);
+    const rev = state.revisions.get(l.id);
+    const k = state.keys.get(l.id);
+    if (!row || !rev || !k) continue;
+    const src = stackRevisionSource({ lesson_id: l.id, run_id: rev.run_id, due_ms: rev.due_ms, keys: k }, row.spec, { skipHandwriting });
+    sources.push(src);
+    keys.set(src.id, k);
+  }
+  return { sources, keys };
+}
+
+async function loadHomeworkSources(skipHandwriting: boolean): Promise<{ sources: StackSource[]; lessons: Map<string, LocalCustomLesson>; covered: Set<string> }> {
   const [assignments, events, rows] = await Promise.all([
     db.homeworkAssignments.toArray(),
     db.homeworkEvents.toArray(),
@@ -93,7 +145,7 @@ export async function loadStackSources(skipHandwriting: boolean): Promise<StackP
     add(a.target_id, a.id, null, a.created_at);
   }
   const sources = [...bySource.values()];
-  return { sources, items: stackOrder(sources), lessons };
+  return { sources, lessons, covered: coveredLessons(todo) };
 }
 
 /** The saved stack, or null. */
@@ -114,10 +166,10 @@ export async function saveStack(saved: SavedHomeworkStack): Promise<void> {
   }
 }
 
-/** The stack as it opens: the pool, and where it stood (resumed when something was answered). */
-export async function openStack(skipHandwriting: boolean): Promise<{ pool: StackPool; saved: SavedHomeworkStack; resumed: boolean }> {
+/** The stack as it opens: the pool, and where it stood (resumed when something was answered). `revisions` = a day's revision cards. */
+export async function openStack(skipHandwriting: boolean, revisions: number): Promise<{ pool: StackPool; saved: SavedHomeworkStack; resumed: boolean }> {
   const [pool, prev] = await Promise.all([loadStackSources(skipHandwriting), loadSavedStack()]);
-  const state = reconcileStack(pool.items, prev?.state ?? NEW_STACK);
+  const state = reconcileStack(pool.items, prev?.state ?? NEW_STACK, { revisions, day: studyToday() });
   const live = new Set(pool.sources.map((s) => s.id));
   const rows: Record<string, ExerciseAttempt[]> = {};
   const started: Record<string, string> = {};
@@ -131,9 +183,9 @@ export async function openStack(skipHandwriting: boolean): Promise<{ pool: Stack
 }
 
 /** How many exercises the stack holds now (the entry's count). */
-export async function stackCount(skipHandwriting: boolean): Promise<number> {
+export async function stackCount(skipHandwriting: boolean, revisions: number): Promise<number> {
   const [pool, prev] = await Promise.all([loadStackSources(skipHandwriting), loadSavedStack()]);
-  return reconcileStack(pool.items, prev?.state ?? NEW_STACK).queue.length;
+  return reconcileStack(pool.items, prev?.state ?? NEW_STACK, { revisions, day: studyToday() }).queue.length;
 }
 
 /**
@@ -158,28 +210,35 @@ export function applyStackAnswer(saved: SavedHomeworkStack, items: readonly Stac
 }
 
 /**
- * Every pooled exercise of a lesson answered right: its answers (`rows`, taken out of the stack's rows by the
+ * Every pooled exercise of a source answered right: its answers (`rows`, taken out of the stack's rows by the
  * caller) are recorded as ONE run of the lesson through the ordinary completion path — completion event with
- * attempt + outcome (uploaded by the sync), revision state, the homework `done` for its assignment. False when
- * it could not be recorded (the caller puts the rows back).
+ * attempt + outcome (uploaded by the sync), revision state, the homework `done` for its assignment. For a
+ * revision source `revisionKeys` = its revision's keys (the run asked only those). Returns the outcome, or null
+ * when it could not be recorded (the caller puts the rows back).
  */
-export async function recordStackLessonDone(lesson: LocalCustomLesson, rows: readonly ExerciseAttempt[], startedAt: string | undefined, skipHandwriting: boolean): Promise<boolean> {
+export async function recordStackLessonDone(
+  lesson: LocalCustomLesson,
+  rows: readonly ExerciseAttempt[],
+  startedAt: string | undefined,
+  skipHandwriting: boolean,
+  revisionKeys: readonly string[] | null = null,
+): Promise<LessonRunOutcome | null> {
   const result = stackLessonResult(rows, startedAt ?? new Date().toISOString());
-  const attempt = skipHandwriting ? { ...result.attempt, exercises: [...result.attempt.exercises, ...skippedHandwritingRows(lesson.spec, null)] } : result.attempt;
+  const attempt = skipHandwriting ? { ...result.attempt, exercises: [...result.attempt.exercises, ...skippedHandwritingRows(lesson.spec, revisionKeys)] } : result.attempt;
   try {
     await completeCustomLesson(lesson.id, result.correct, result.total, attempt, [], { source: 'homework_stack', outcome: result.outcome });
-    return true;
+    return result.outcome;
   } catch (err) {
     console.error('[homeworkStack] completion failed:', lesson.id, err);
-    return false;
+    return null;
   }
 }
 
-/** The stack without a finished lesson's rows (they went into its completion). */
-export function withoutLessonRows(saved: SavedHomeworkStack, lessonId: string): SavedHomeworkStack {
+/** The stack without a finished source's rows (they went into its completion). */
+export function withoutLessonRows(saved: SavedHomeworkStack, sourceId: string): SavedHomeworkStack {
   const rows = { ...saved.rows };
-  delete rows[lessonId];
+  delete rows[sourceId];
   const started = { ...saved.started };
-  delete started[lessonId];
+  delete started[sourceId];
   return { ...saved, rows, started };
 }

@@ -40,6 +40,8 @@ export interface PoolState {
   rows: Map<string, LocalCustomLesson>;
   /** Each lesson's revision keys (as of the start of the day, or now). */
   keys: Map<string, string[]>;
+  /** The revision those keys belong to: its latest run's id and when it fell due (the 📚 stack's revision cards). */
+  revisions: Map<string, { run_id: string; due_ms: number }>;
   /** A pool run half-done on this device (something answered), with its plan. */
   saved: SavedPoolRun | null;
   day: string;
@@ -75,6 +77,7 @@ export async function loadPoolState(covered: ReadonlySet<string>, skipHandwritin
   };
   const lessons: PoolLesson[] = [];
   const keys = new Map<string, string[]>();
+  const revisions = new Map<string, { run_id: string; due_ms: number }>();
   const byId = new Map<string, LocalCustomLesson>();
   for (const row of rows) {
     byId.set(row.id, row);
@@ -93,6 +96,7 @@ export async function loadPoolState(covered: ReadonlySet<string>, skipHandwritin
     const k = revisionKeys(state, all, row.id);
     const steps = lessonSteps(row.spec, k, { skipHandwriting });
     keys.set(row.id, k);
+    revisions.set(row.id, { run_id: state.last_run_id ?? '', due_ms: state.due_ms ?? 0 });
     lessons.push({
       id: row.id,
       due_ms: dueBefore ? startState.due_ms : null,
@@ -103,7 +107,7 @@ export async function loadPoolState(covered: ReadonlySet<string>, skipHandwritin
     });
   }
   const savedRun = saved && saved.pool && canResumeRun(saved, REVISION_POOL_RUN_ID, saved.shape) ? saved : null;
-  return { lessons, rows: byId, keys, saved: savedRun, day };
+  return { lessons, rows: byId, keys, revisions, saved: savedRun, day };
 }
 
 /** The box for `minutes` (todaysRevision with the setting). */

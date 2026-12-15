@@ -4,7 +4,9 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
  * 📚 The homework stack (experimental; shared/homework/stack.ts, docs/HOMEWORK.md "Homework stack (experimental)"):
  * every open homework lesson's exercises as ONE pile of cards.
  * - Home shows "📚 Homework stack · N exercises" (notes and the talk-for-a-minute oral_expression left out);
- * - a miss comes back 3 cards later ("🔁 Back again"), the 2nd miss from a lesson offers its explanation;
+ * - the counts at the top (blue new · red coming back · green revision);
+ * - a miss comes back 3–10 cards later — at the end when fewer remain ("🔁 Back again"); no explanation offer, ever
+ *   (💡 Explain opens it on demand);
  * - a lesson whose cards are all right completes its assignment (the tutor's sees it as done);
  * - leaving keeps everything: the stack resumes where it was, and the last lesson completes too;
  * - an answer turns the card round and the card wears its verdict (✓ with a small burst / ✗).
@@ -100,27 +102,34 @@ test('homework stack: open → answer → miss → it comes back → explanation
   await entry.click();
   await expect(page).toHaveURL(/\/homework-stack/);
   await expect(page.getByTestId('hw-stack-left')).toHaveText('5 exercises left', { timeout: 20_000 });
+  const counts = page.getByTestId('hw-stack-counts');
+  await expect(counts.getByTestId('hw-stack-counts-new')).toHaveText('5');
+  await expect(counts.getByTestId('hw-stack-counts-again')).toHaveText('0');
+  await expect(counts.getByTestId('hw-stack-counts-review')).toHaveText('0');
 
   // No intro note first: the oldest lesson's first QUESTION, then the next lesson's (interleaved).
   await expect(page.getByTestId('hw-stack-source')).toContainText('把字句');
   await pick(page, 'Which one is a 把 sentence?', '我把书放在桌子上了。', 'right');
   await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
-  // A miss: back in 3 cards.
+  // A miss: back 3–10 cards later — here only 3 others are left, so after them (at the end).
   await pick(page, 'Which one means "I ate"?', '我吃饭了吗？', 'wrong');
-  await expect(page.getByTestId('hw-stack-flash')).toHaveText('↻ Back in 3 cards');
+  await expect(page.getByTestId('hw-stack-flash')).toHaveText(/^↻ (Back in 3 cards|Back at the end)$/);
   await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
+  await expect(counts.getByTestId('hw-stack-counts-new')).toHaveText('3');
+  await expect(counts.getByTestId('hw-stack-counts-again')).toHaveText('1');
   // The tutor's lesson's last card: the lesson is done (its talk-for-a-minute left out).
   await pick(page, 'Which one means "I closed the door"?', '我把门关上了。');
   await expect(page.getByTestId('hw-stack-flash')).toContainText('done — it counts as homework');
-  // A second miss from 了: its explanation is offered.
+  // A second miss from 了: no "read the explanation" banner (removed) — 💡 Explain opens it on demand.
   await pick(page, 'Which one means "he went"?', '他去吗？');
-  await expect(page.getByTestId('hw-stack-offer')).toContainText('Two misses from “了 · 我吃了饭”');
-  await page.getByTestId('hw-stack-offer-open').click();
+  await expect(page.getByTestId('hw-stack-card')).toContainText('Which one means "she bought it"?');
+  await expect(page.getByTestId('hw-stack-offer')).toHaveCount(0);
+  await page.getByTestId('hw-stack-explain').click();
   await expect(page.getByTestId('hw-stack-explain-sheet')).toContainText('了 marks a finished action');
   await page.getByTestId('hw-stack-explain-close').click();
   await expect(page.getByTestId('hw-stack-explain-sheet')).toHaveCount(0);
   await pick(page, 'Which one means "she bought it"?', '她买了。');
-  // The first miss is back, three cards later.
+  // The first miss is back, three cards later (the end of the stack).
   await expect(page.getByTestId('hw-stack-card')).toContainText('Which one means "I ate"?');
   await expect(page.getByTestId('hw-stack-again')).toHaveText('🔁 Back again');
   await expect(page.getByTestId('hw-stack-left')).toHaveText('2 exercises left');

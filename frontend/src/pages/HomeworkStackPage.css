@@ -41,30 +41,9 @@
   color: #047857;
 }
 
-.hw-stack-offer {
-  padding: 0.75rem 0.85rem;
-  border-radius: 12px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
-}
 
-.hw-stack-offer p {
-  margin: 0 0 0.6rem;
-  font-size: 1rem;
-  font-weight: 600;
-  color: #92400e;
-}
 
-.hw-stack-offer-actions {
-  display: flex;
-  gap: 0.5rem;
-}
 
-.hw-stack-offer-actions .practice-btn {
-  flex: 1 1 0;
-  min-height: 44px;
-  margin: 0;
-}
 
 /* The card's shell: carries the wrong answer's shake, so it never fights the card's own turn (study-face-flip). */
 .hw-stack-card-shell {
@@ -194,6 +173,25 @@
   font-size: 0.8rem;
   font-weight: 600;
   color: #6b7280;
+}
+
+/* A revision card (green, like the flashcards' review count). */
+.hw-stack-revision {
+  flex-shrink: 0;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* The top bar: 📚 + the counts (blue new · red coming back · green revision). */
+.hw-stack-topbar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .hw-stack-again {
@@ -333,16 +331,14 @@
   color: #6ee7b7;
 }
 
-:root[data-theme='dark'] .hw-stack-offer {
-  background: rgba(251, 191, 36, 0.12);
-  border-color: rgba(251, 191, 36, 0.4);
-}
 
-:root[data-theme='dark'] .hw-stack-offer p {
-  color: #fcd34d;
-}
 
 :root[data-theme='dark'] .hw-stack-left {
   background: rgba(129, 140, 248, 0.18);
   color: #c7d2fe;
+}
+
+:root[data-theme='dark'] .hw-stack-revision {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
 }

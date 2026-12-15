@@ -6,6 +6,7 @@ import dev.jeromeswannack.chineselearning.lab.core.HomeworkAssignment
 import dev.jeromeswannack.chineselearning.lab.core.HomeworkEvent
 import dev.jeromeswannack.chineselearning.lab.core.HomeworkStack
 import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonEntry
+import dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData
 import kotlinx.serialization.Serializable
 
 /**
@@ -16,9 +17,13 @@ import kotlinx.serialization.Serializable
  * - **Sources** ([pool]): the open lesson assignments (the tutor's and self-set — /homework's To do) and the new lessons a
  *   tutor sent for long-term review (Home's "🎓 … new" rows); locked lessons and lessons not on the phone wait. Word lists,
  *   readers, links and audio lessons are not exercises: they stay under By assignment.
- * - **Saved after every answer** ([Saved] in the JsonCache under [KEY]): the stack's state and each lesson's answers until that
- *   lesson is finished — then they become one run of it through the ordinary completion (`TodayData.completeLesson`), which
- *   records its homework `done`, so the tutor sees it as before.
+ * - **Revision cards** (green, [revisionSources]): the mini lesson revisions due — Today's revision's pool
+ *   ([RevisionPoolData.load]: not locked, no open assignment of their own), due now and not run today, minus the lessons of a
+ *   Today's-revision run in progress (that run records them); up to "Revisions in the homework stack a day" ([StackRevisions])
+ *   join a study day ([HomeworkStack.reconcile]).
+ * - **Saved after every answer** ([Saved] in the JsonCache under [KEY]): the stack's state and each source's answers until it
+ *   is finished — then they become one run of the lesson through the ordinary completion (`TodayData.completeLesson`), which
+ *   records its homework `done` / schedules its next revision, so the tutor sees it as before.
  */
 object HomeworkStackData {
     const val KEY = "homework/stack"
@@ -33,10 +38,46 @@ object HomeworkStackData {
         val started: Map<String, String> = emptyMap(),
     )
 
-    data class Pool(val sources: List<HomeworkStack.Source>, val items: List<HomeworkStack.Item>, val lessons: Map<String, LessonEntry>)
+    /**
+     * [sources] = homework sources, then revision sources; [items] = the homework order, then every revision card in intake
+     * order (not all of them join); [revisionKeys] = a revision source's revision keys (by source id).
+     */
+    data class Pool(
+        val sources: List<HomeworkStack.Source>,
+        val items: List<HomeworkStack.Item>,
+        val lessons: Map<String, LessonEntry>,
+        val revisionKeys: Map<String, List<String>> = emptyMap(),
+    )
 
-    /** Port of loadStackSources (web services/homeworkStack.ts). */
-    fun pool(assignments: List<HomeworkAssignment>, events: List<HomeworkEvent>, entries: List<LessonEntry>, today: String, skipHandwriting: Boolean): Pool {
+    /** Port of loadRevisionSources (web services/homeworkStack.ts): the revisions due as stack sources. */
+    fun revisionSources(state: RevisionPoolData.State, skipHandwriting: Boolean): Pair<List<HomeworkStack.Source>, Map<String, List<String>>> {
+        val inRun = state.saved?.pool?.lessons.orEmpty().map { it.id }.toHashSet()
+        val sources = ArrayList<HomeworkStack.Source>()
+        val keys = HashMap<String, List<String>>()
+        for (l in state.lessons) {
+            if (!l.dueNow || l.ranToday || l.id in inRun) continue
+            val e = state.entries[l.id] ?: continue
+            val rev = state.revisions[l.id] ?: continue
+            val k = state.keys[l.id] ?: continue
+            val src = HomeworkStack.revisionSource(HomeworkStack.RevisionLesson(l.id, rev.runId, rev.dueMs, k), e.lesson.spec, skipHandwriting)
+            sources += src
+            keys[src.id] = k
+        }
+        return sources to keys
+    }
+
+    /**
+     * Port of loadStackSources (web services/homeworkStack.ts). [revisions] = Today's revision's pool state
+     * ([RevisionPoolData.load] with the lessons covered by open homework); null = no revision cards.
+     */
+    fun pool(
+        assignments: List<HomeworkAssignment>,
+        events: List<HomeworkEvent>,
+        entries: List<LessonEntry>,
+        today: String,
+        skipHandwriting: Boolean,
+        revisions: RevisionPoolData.State? = null,
+    ): Pool {
         val lessons = entries.associateBy { it.id }
         val bySource = LinkedHashMap<String, HomeworkStack.Source>()
         fun add(lessonId: String, assignmentId: String?, due: String?, created: String) {
@@ -62,17 +103,26 @@ object HomeworkStackData {
             add(a.target_id, a.id, null, a.created_at)
         }
         val sources = bySource.values.toList()
-        return Pool(sources, HomeworkStack.order(sources), lessons)
+        val (revSources, revKeys) = revisions?.let { revisionSources(it, skipHandwriting) } ?: (emptyList<HomeworkStack.Source>() to emptyMap())
+        return Pool(sources + revSources, HomeworkStack.order(sources) + HomeworkStack.revisionItems(revSources), lessons, revKeys)
     }
 
-    /** Exercises in the stack now (the entry's count). */
-    fun count(pool: Pool, saved: Saved?): Int = HomeworkStack.reconcile(pool.items, saved?.state).queue.size
+    /** Lesson ids with an open homework row of their own — never revision cards (web coveredLessons). */
+    fun covered(assignments: List<HomeworkAssignment>, events: List<HomeworkEvent>, today: String): Set<String> =
+        Homework.sortHomeworkItems(Homework.toHomeworkItems(assignments, events, today)).todo
+            .filter { !it.done && !it.skipped && it.assignment.kind == "lesson" }
+            .map { it.assignment.target_id }
+            .toSet()
 
-    /** The saved stack against the pool: its state reconciled, rows kept for lessons still in it. */
-    fun reconcile(pool: Pool, saved: Saved?): Saved {
+    /** Exercises in the stack now (the entry's count). [revisions] = a day's revision cards, [day] = the study day. */
+    fun count(pool: Pool, saved: Saved?, revisions: Int = HomeworkStack.REVISIONS_DEFAULT, day: String = ""): Int =
+        HomeworkStack.reconcile(pool.items, saved?.state, revisions, day).queue.size
+
+    /** The saved stack against the pool: its state reconciled, rows kept for sources still in it. */
+    fun reconcile(pool: Pool, saved: Saved?, revisions: Int = HomeworkStack.REVISIONS_DEFAULT, day: String = ""): Saved {
         val live = pool.sources.map { it.id }.toHashSet()
         return Saved(
-            HomeworkStack.reconcile(pool.items, saved?.state),
+            HomeworkStack.reconcile(pool.items, saved?.state, revisions, day),
             saved?.rows.orEmpty().filterKeys { it in live },
             saved?.started.orEmpty().filterKeys { it in live },
         )
@@ -89,6 +139,6 @@ object HomeworkStackData {
         return saved.copy(state = answer.state, rows = saved.rows + (item.sourceId to (list + withRetry)), started = started) to answer
     }
 
-    /** The stack without a finished lesson's rows (they went into its completion). */
-    fun withoutLesson(saved: Saved, lessonId: String): Saved = saved.copy(rows = saved.rows - lessonId, started = saved.started - lessonId)
+    /** The stack without a finished source's rows (they went into its completion). */
+    fun withoutLesson(saved: Saved, sourceId: String): Saved = saved.copy(rows = saved.rows - sourceId, started = saved.started - sourceId)
 }

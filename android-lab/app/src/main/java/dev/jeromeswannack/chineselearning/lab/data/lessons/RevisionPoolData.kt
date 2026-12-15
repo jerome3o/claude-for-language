@@ -23,12 +23,17 @@ object RevisionPoolData {
         /** A pool run half-done on this phone, with its plan. */
         val saved: SavedLessonRun?,
         val day: String,
+        /** The revision those keys belong to: its latest run's id and when it fell due (the 📚 stack's revision cards). */
+        val revisions: Map<String, Revision> = emptyMap(),
     )
+
+    data class Revision(val runId: String, val dueMs: Long)
 
     /** Every lesson as the pool sees it; [covered] = lessons with an open homework row of their own. */
     fun load(entries: List<LessonEntry>, covered: Set<String>, saved: SavedLessonRun?, dayStartMs: Long, cutoffMs: Long, day: String, skipHandwriting: Boolean): State {
         val lessons = ArrayList<RevisionPool.Lesson>()
         val keys = HashMap<String, List<String>>()
+        val revisions = HashMap<String, Revision>()
         fun before(at: String) = runCatching { Js.parseDate(at) }.getOrNull()?.let { it < dayStartMs } ?: false
         for (e in entries) {
             if (e.id in covered || e.locked) continue
@@ -43,6 +48,7 @@ object RevisionPoolData {
             val k = LessonRevision.revisionKeys(st, LessonRun.steps(e.lesson.spec, null, skipHandwriting), e.id)
             val steps = LessonRun.steps(e.lesson.spec, k, skipHandwriting)
             keys[e.id] = k
+            revisions[e.id] = Revision(st.lastRunId ?: "", st.dueMs ?: 0L)
             lessons += RevisionPool.Lesson(
                 id = e.id,
                 dueMs = if (dueBefore) start.dueMs else null,
@@ -53,7 +59,7 @@ object RevisionPoolData {
             )
         }
         val savedRun = saved?.takeIf { it.pool != null && LessonRun.canResume(it.lessonId, it.shape, it.state, RevisionPool.RUN_ID, it.shape) }
-        return State(lessons, entries.associateBy { it.id }, keys, savedRun, day)
+        return State(lessons, entries.associateBy { it.id }, keys, savedRun, day, revisions)
     }
 
     fun poolFor(state: State, minutes: Int): RevisionPool.Pool = RevisionPool.today(state.lessons, minutes, state.day)

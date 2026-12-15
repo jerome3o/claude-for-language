@@ -20,10 +20,21 @@
  * - **The order** (`stackOrder`): sources oldest / most overdue first (due date, then sent, then id);
  *   `STACK_WINDOW` sources are interleaved at a time, one exercise from each in turn, each keeping
  *   its own order (so a lesson still builds up); when one runs out the next oldest joins. Deterministic.
- * - **Missed cards come back** (`answerStack`): a wrong answer puts the exercise back
- *   `STACK_RETRY_GAP` (3) cards later — at the end when fewer remain. It is done once answered right.
- * - **Explanations on demand**: after `STACK_EXPLAIN_AFTER` (2) misses from one lesson in the stack its
- *   explanation is offered once (`explain`); `stackExplanation` picks which notes explain an exercise.
+ * - **Missed cards come back** (`answerStack`): a wrong answer puts the exercise back a random-looking
+ *   3–10 cards later (`stackRetryGap`: an FNV-1a hash of the card + how many answers the stack has had, so
+ *   both apps agree) — at the end when fewer remain. It is done once answered right.
+ * - **Revisions folded in** (Jerome, Dec 2026: "have those as green cards … some customizable amount of
+ *   revisions that you can get each day"): up to `revisions` ("Revisions in the homework stack a day",
+ *   default 5, 0 = off) exercises of the mini lesson revisions due join the stack each study day
+ *   (`stackRevisionSource` / `stackRevisionItems`: most overdue first, a lesson's revision in its own
+ *   order; `reconcileStack` admits them, spread through the queue — never more than that many waiting).
+ *   A lesson's revision is recorded — as ONE run of it, through the ordinary completion — once every
+ *   exercise of its revision (as pooled) is answered right in the stack, possibly over several days;
+ *   outcome = what was missed first time (docs/HOMEWORK.md "Homework stack").
+ * - **Counts** (`stackCounts`): blue = new, red = missed and coming back, green = revisions — like the
+ *   flashcards' new / learning / review.
+ * - **Explanations on demand** (💡 Explain on the card): `stackExplanation` picks which notes explain an
+ *   exercise. (The automatic offer after two misses is gone: Jerome saw it too often.)
  * - **Later ›** (`laterStack`): a card he can't do now goes to the bottom, no miss.
  * - **Saved after every answer** and reconciled with the live pool when it opens again
  *   (`reconcileStack`): it resumes where he was; lessons finished elsewhere drop out, new ones join
@@ -35,7 +46,8 @@
 import type { CustomLessonSpec } from '../lesson/types';
 import type { ExerciseAttempt, LessonAttemptData } from '../lesson/attempt';
 import { exerciseKey, lessonSteps, type LessonStepOptions } from '../study/lessonRun';
-import { runOutcome, type LessonRunOutcome } from '../study/lessonRevision';
+import { fnv1a32, runOutcome, type LessonRunOutcome } from '../study/lessonRevision';
+import { poolLessonEndLine } from '../study/revisionPool';
 import { compareDue } from './due';
 import type { StudyFeel } from '../study/hardMode';
 import type { LessonFeelMoment } from '../lesson/feedback';
@@ -50,12 +62,12 @@ import { RIGHT_MOMENT_PIECES } from '../study/rightMoment';
  * (By assignment), and a lesson finished through the stack completes without them.
  */
 export const STACK_HIDDEN_TYPES: readonly string[] = ['oral_expression'];
-/** A missed exercise comes back this many cards later (at the end when fewer remain). */
-export const STACK_RETRY_GAP = 3;
+/** A missed exercise comes back between this many… */
+export const STACK_RETRY_MIN = 3;
+/** …and this many cards later (`stackRetryGap`; at the end when fewer remain). */
+export const STACK_RETRY_MAX = 10;
 /** How many lessons are interleaved at a time (oldest first). */
 export const STACK_WINDOW = 3;
-/** Misses from one lesson in the stack before its explanation is offered. */
-export const STACK_EXPLAIN_AFTER = 2;
 /** The stack's route (both apps). */
 export const HOMEWORK_STACK_ROUTE = '/homework-stack';
 /** The stack's icon and name. */
@@ -83,17 +95,25 @@ export interface StackSource {
   created_at: string;
   /** Its pooled exercises (`stackExercises`), in lesson order. */
   exercises: StackExercise[];
+  /** The lesson it records into (defaults to `id`; a revision source's id carries its run, see `stackRevisionSourceId`). */
+  lesson_id?: string;
+  /** A mini lesson revision due (a green card), not homework. */
+  revision?: boolean;
 }
 
 /** One card of the stack. */
 export interface StackItem {
-  /** `<lesson id>#s<section>e<index>` */
+  /** `<source id>#s<section>e<index>` */
   key: string;
   source_id: string;
+  /** The lesson whose exercise it is (a homework source's id; a revision's lesson). */
+  lesson_id: string;
   assignment_id: string | null;
   section: number;
   index: number;
   type: string;
+  /** A revision card (green). */
+  revision: boolean;
 }
 
 /** Is this exercise type left out of the stack? */
@@ -143,12 +163,118 @@ export function stackOrder(sources: readonly StackSource[], window: number = STA
     const still: typeof active = [];
     for (const a of active) {
       const ex = a.s.exercises[a.next++];
-      out.push({ key: stackItemKey(a.s.id, ex.section, ex.index), source_id: a.s.id, assignment_id: a.s.assignment_id, section: ex.section, index: ex.index, type: ex.type });
+      out.push(itemOf(a.s, ex));
       if (a.next < a.s.exercises.length) still.push(a);
     }
     active = still;
     while (active.length < w && waiting.length > 0) active.push(waiting.shift()!);
   }
+  return out;
+}
+
+function itemOf(s: StackSource, ex: StackExercise): StackItem {
+  return {
+    key: stackItemKey(s.id, ex.section, ex.index),
+    source_id: s.id,
+    lesson_id: s.lesson_id ?? s.id,
+    assignment_id: s.assignment_id,
+    section: ex.section,
+    index: ex.index,
+    type: ex.type,
+    revision: !!s.revision,
+  };
+}
+
+// ============ Revisions (green cards) ============
+
+/** "Revisions in the homework stack a day": this many by default (Jerome: "maybe just start with … 5"). */
+export const STACK_REVISIONS_DEFAULT = 5;
+/** …at most this many (a sanity cap on what the server stores). */
+export const STACK_REVISIONS_MAX = 50;
+/** Off: no revision cards in the stack. */
+export const STACK_REVISIONS_OFF = 0;
+/** Settings' choices (plus Off). */
+export const STACK_REVISIONS_CHOICES: readonly number[] = [3, 5, 10, 20];
+
+/** A value the setting may hold: a whole number 0 (Off) … STACK_REVISIONS_MAX. */
+export function isStackRevisionsChoice(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= STACK_REVISIONS_MAX;
+}
+
+/** The stored value (`users.stack_revisions_a_day`, NULL = default) as a count; 0 = Off. */
+export function stackRevisionsADay(stored: unknown): number {
+  return isStackRevisionsChoice(stored) ? stored : STACK_REVISIONS_DEFAULT;
+}
+
+/** The setting's words: "5 a day" · "Off". */
+export function stackRevisionsLabel(n: number): string {
+  return n === STACK_REVISIONS_OFF ? 'Off' : `${n} a day`;
+}
+
+/** The line under the setting. */
+export function stackRevisionsSummary(n: number): string {
+  if (n === STACK_REVISIONS_OFF) return "Off — the stack holds homework only. Revisions stay in Today's revision.";
+  return `Up to ${n} ${n === 1 ? 'exercise' : 'exercises'} a day from your lesson revisions join the 📚 Homework stack as green cards, most overdue first. A lesson's revision counts once all of its cards are right.`;
+}
+
+/** A mini lesson whose revision is due, as the stack sees it. */
+export interface StackRevisionLesson {
+  lesson_id: string;
+  /** Its latest run (the revision's seed): a new run is a new revision, with its own cards. */
+  run_id: string;
+  /** When its revision fell due (ms). */
+  due_ms: number;
+  /** Its revision's scored keys (`revisionKeys`). */
+  keys: readonly string[];
+}
+
+/** A revision source's id: `<lesson id>@<run id>` — so cards of an earlier revision of the lesson never match. */
+export function stackRevisionSourceId(lessonId: string, runId: string): string {
+  return `${lessonId}@${runId}`;
+}
+
+/**
+ * A due revision as a stack source: its revision's scored exercises in lesson order, minus
+ * `STACK_HIDDEN_TYPES` (and handwriting when skipped); ordered by when it fell due (`created_at`).
+ */
+export function stackRevisionSource(lesson: StackRevisionLesson, spec: Pick<CustomLessonSpec, 'sections'>, opts: LessonStepOptions = {}): StackSource {
+  return {
+    id: stackRevisionSourceId(lesson.lesson_id, lesson.run_id),
+    lesson_id: lesson.lesson_id,
+    revision: true,
+    assignment_id: null,
+    due_date: null,
+    created_at: new Date(Math.max(0, lesson.due_ms)).toISOString(),
+    exercises: lessonSteps(spec, [...lesson.keys], opts)
+      .filter((st) => st.scored && !stackHides(st.type))
+      .map((st) => ({ section: st.section, index: st.index, type: st.type })),
+  };
+}
+
+/** The revision cards on offer, in intake order: most overdue lesson first, each lesson's cards in its own order. */
+export function stackRevisionItems(sources: readonly StackSource[]): StackItem[] {
+  const out: StackItem[] = [];
+  for (const s of sources.filter((x) => x.exercises.length > 0).slice().sort(compareStackSources)) {
+    for (const ex of s.exercises) out.push(itemOf({ ...s, revision: true }, ex));
+  }
+  return out;
+}
+
+/**
+ * `fresh` spread evenly through `queue` (the j-th of m after about (j+1)/(m+1) of it), in order; all at
+ * the end of an empty queue.
+ */
+export function spreadIn(queue: readonly string[], fresh: readonly string[]): string[] {
+  const out: string[] = [];
+  const n = queue.length;
+  const m = fresh.length;
+  let qi = 0;
+  for (let j = 0; j < m; j++) {
+    const upto = Math.floor(((j + 1) * n) / (m + 1));
+    while (qi < upto) out.push(queue[qi++]);
+    out.push(fresh[j]);
+  }
+  while (qi < n) out.push(queue[qi++]);
   return out;
 }
 
@@ -159,44 +285,58 @@ export interface StackState {
   queue: string[];
   /** Cards answered right in the stack. */
   done: string[];
-  /** Cards missed and not answered right since (they show "🔁 Back again"). */
+  /** Cards missed and not answered right since (they show "🔁 Back again"; the red count). */
   missed: string[];
-  /** Misses in the stack, by lesson. */
-  misses: Record<string, number>;
-  /** Lessons whose explanation was offered after STACK_EXPLAIN_AFTER misses (offered once). */
-  offered: string[];
-  /** Answers given in the stack. */
+  /** Answers given in the stack (also seeds where a miss comes back). */
   answered: number;
+  /** The study day revision cards last joined on ('YYYY-MM-DD', '' = never)… */
+  rev_day: string;
+  /** …and how many joined that day. */
+  rev_taken: number;
 }
 
-export const NEW_STACK: Readonly<StackState> = Object.freeze({ queue: [], done: [], missed: [], misses: {}, offered: [], answered: 0 });
+export const NEW_STACK: Readonly<StackState> = Object.freeze({ queue: [], done: [], missed: [], answered: 0, rev_day: '', rev_taken: 0 });
+
+export interface StackReconcileOptions {
+  /** "Revisions in the homework stack a day" (0 = Off: no revision cards). Default STACK_REVISIONS_DEFAULT. */
+  revisions?: number;
+  /** Today's study day (shared/study/studyDay.ts): the intake starts afresh on a new one. */
+  day?: string;
+}
 
 /**
  * The saved stack against today's pool: cards still in the pool keep their place (and their misses);
- * cards of lessons finished elsewhere drop out; cards new to the pool join at the end in stack order.
+ * cards of lessons finished elsewhere drop out; homework cards new to the pool join at the end in stack
+ * order. Revision cards (`revision: true`, in intake order) join only as today's allowance lets them —
+ * at most `revisions` a study day, and never more than `revisions` waiting in the queue — spread evenly
+ * through the queue (`spreadIn`). With `revisions` 0 no revision card is in the stack. A stack saved
+ * before (with misses / offered, no rev_day) loads: the old fields are ignored.
  */
-export function reconcileStack(items: readonly StackItem[], saved: StackState | null | undefined): StackState {
-  const keys = new Set(items.map((i) => i.key));
-  const sources = new Set(items.map((i) => i.source_id));
+export function reconcileStack(items: readonly StackItem[], saved: StackState | null | undefined, opts: StackReconcileOptions = {}): StackState {
+  const cap = Math.max(0, Math.min(STACK_REVISIONS_MAX, Math.floor(opts.revisions ?? STACK_REVISIONS_DEFAULT)));
+  const day = opts.day ?? '';
+  const pool = cap > 0 ? items : items.filter((i) => !i.revision);
+  const keys = new Set(pool.map((i) => i.key));
   const s = saved ?? NEW_STACK;
   const done = uniq((s.done ?? []).filter((k) => keys.has(k)));
   const doneSet = new Set(done);
   const queue = uniq((s.queue ?? []).filter((k) => keys.has(k) && !doneSet.has(k)));
   const inQueue = new Set(queue);
-  for (const it of items) if (!inQueue.has(it.key) && !doneSet.has(it.key)) queue.push(it.key);
-  const queued = new Set(queue);
-  const misses: Record<string, number> = {};
-  for (const id of Object.keys(s.misses ?? {}).sort()) {
-    const n = s.misses[id];
-    if (sources.has(id) && typeof n === 'number' && n > 0) misses[id] = Math.floor(n);
-  }
+  for (const it of pool) if (!it.revision && !inQueue.has(it.key) && !doneSet.has(it.key)) queue.push(it.key);
+  const revKeys = new Set(pool.filter((i) => i.revision).map((i) => i.key));
+  const taken = (s.rev_day ?? '') === day ? Math.max(0, Math.floor(s.rev_taken ?? 0)) : 0;
+  const waiting = queue.filter((k) => revKeys.has(k)).length;
+  const room = Math.max(0, Math.min(cap - taken, cap - waiting));
+  const fresh = pool.filter((i) => i.revision && !inQueue.has(i.key) && !doneSet.has(i.key)).slice(0, room).map((i) => i.key);
+  const merged = spreadIn(queue, fresh);
+  const queued = new Set(merged);
   return {
-    queue,
+    queue: merged,
     done,
     missed: uniq((s.missed ?? []).filter((k) => queued.has(k))),
-    misses,
-    offered: uniq((s.offered ?? []).filter((id) => sources.has(id))),
     answered: Math.max(0, Math.floor(s.answered ?? 0)),
+    rev_day: day,
+    rev_taken: taken + fresh.length,
   };
 }
 
@@ -216,6 +356,29 @@ export function stackCurrent(state: StackState): string | null {
   return state.queue[0] ?? null;
 }
 
+/** The counts at the top (the flashcards' blue / red / green): new, missed and coming back, revisions. */
+export interface StackCounts {
+  /** Homework cards not yet missed (blue). */
+  new: number;
+  /** Cards missed and coming back (red). */
+  missed: number;
+  /** Revision cards not yet missed (green). */
+  revision: number;
+}
+
+/** What is left in the stack, by colour. */
+export function stackCounts(state: StackState, items: readonly StackItem[]): StackCounts {
+  const rev = new Set(items.filter((i) => i.revision).map((i) => i.key));
+  const missed = new Set(state.missed);
+  const c: StackCounts = { new: 0, missed: 0, revision: 0 };
+  for (const k of state.queue) {
+    if (missed.has(k)) c.missed++;
+    else if (rev.has(k)) c.revision++;
+    else c.new++;
+  }
+  return c;
+}
+
 /** Every card of a lesson answered right in the stack (a lesson with no cards never is). */
 export function stackSourceDone(state: StackState, items: readonly StackItem[], sourceId: string): boolean {
   const mine = items.filter((i) => i.source_id === sourceId);
@@ -226,25 +389,32 @@ export function stackSourceDone(state: StackState, items: readonly StackItem[], 
 
 export interface StackAnswer {
   state: StackState;
-  /** A lesson whose explanation to offer now (its STACK_EXPLAIN_AFTER-th miss), else null. */
-  explain: string | null;
-  /** A lesson this answer finished (every card right): record its completion. */
+  /** A source this answer finished (every card right): record its lesson's completion. */
   completed: string | null;
   /** A miss: how many cards come before it again (null on a right answer). */
   back_in: number | null;
-  /** A miss put back at the end because fewer than STACK_RETRY_GAP other cards were left. */
+  /** A miss put back at the end because fewer cards than its gap were left. */
   at_end: boolean;
 }
 
 /**
- * One answer on card `key` (normally the top one). Right → done (and the lesson finished when it was its
- * last card). Wrong → back `STACK_RETRY_GAP` cards later (at the end when fewer remain), one more miss for
- * its lesson, and its explanation offered on the STACK_EXPLAIN_AFTER-th miss. A key not in the queue
- * changes nothing.
+ * Where a miss comes back: STACK_RETRY_MIN–STACK_RETRY_MAX cards later, from an FNV-1a hash of the card
+ * and the stack's answer count before it — random to him, the same on every device and in the Lab app.
+ */
+export function stackRetryGap(key: string, answered: number): number {
+  const span = STACK_RETRY_MAX - STACK_RETRY_MIN + 1;
+  return STACK_RETRY_MIN + (fnv1a32(`${key}|${Math.max(0, Math.floor(answered))}`) % span);
+}
+
+/**
+ * One answer on card `key` (normally the top one). Right → done (and its source finished when it was its
+ * last card — for a revision, every card of its revision, joined yet or not). Wrong → back
+ * `stackRetryGap` (3–10) cards later, at the end when fewer remain. A key not in the queue changes nothing.
+ * `items` = every card on offer (homework + all revision cards), so a revision completes only when whole.
  */
 export function answerStack(state: StackState, items: readonly StackItem[], key: string, right: boolean): StackAnswer {
   const at = state.queue.indexOf(key);
-  if (at < 0) return { state, explain: null, completed: null, back_in: null, at_end: false };
+  if (at < 0) return { state, completed: null, back_in: null, at_end: false };
   const item = items.find((i) => i.key === key);
   const sourceId = item?.source_id ?? '';
   const rest = state.queue.filter((k) => k !== key);
@@ -254,32 +424,22 @@ export function answerStack(state: StackState, items: readonly StackItem[], key:
       queue: rest,
       done: state.done.includes(key) ? [...state.done] : [...state.done, key],
       missed: state.missed.filter((k) => k !== key),
-      misses: { ...state.misses },
-      offered: [...state.offered],
       answered: state.answered + 1,
     };
     const completed = item && stackSourceDone(next, items, sourceId) ? sourceId : null;
-    return { state: next, explain: null, completed, back_in: null, at_end: false };
+    return { state: next, completed, back_in: null, at_end: false };
   }
-  const pos = Math.min(STACK_RETRY_GAP, rest.length);
+  const gap = stackRetryGap(key, state.answered);
+  const pos = Math.min(gap, rest.length);
   const queue = [...rest.slice(0, pos), key, ...rest.slice(pos)];
-  const misses = { ...state.misses };
-  if (sourceId) misses[sourceId] = (misses[sourceId] ?? 0) + 1;
-  let explain: string | null = null;
-  const offered = [...state.offered];
-  if (sourceId && misses[sourceId] >= STACK_EXPLAIN_AFTER && !offered.includes(sourceId)) {
-    offered.push(sourceId);
-    explain = sourceId;
-  }
   const next: StackState = {
+    ...state,
     queue,
     done: [...state.done],
     missed: state.missed.includes(key) ? [...state.missed] : [...state.missed, key],
-    misses,
-    offered,
     answered: state.answered + 1,
   };
-  return { state: next, explain, completed: null, back_in: pos, at_end: rest.length < STACK_RETRY_GAP };
+  return { state: next, completed: null, back_in: pos, at_end: rest.length < gap };
 }
 
 /**
@@ -465,14 +625,22 @@ export function stackBackLine(backIn: number, atEnd: boolean): string {
   return `Back in ${backIn} ${backIn === 1 ? 'card' : 'cards'}`;
 }
 
-/** The offer after two misses from one lesson. */
-export function stackExplainOffer(title: string): string {
-  return `Two misses from “${title}” — want its explanation?`;
-}
-
 /** A lesson finished through the stack. */
 export function stackLessonDoneLine(title: string): string {
   return `✓ “${title}” done — it counts as homework`;
+}
+
+/** A lesson's revision finished through the stack: "✓ “了” revised · Back in a week · 2 to get right". */
+export function stackRevisionDoneLine(title: string, outcome: LessonRunOutcome): string {
+  return `✓ “${title}” revised · ${poolLessonEndLine(outcome)}`;
+}
+
+/** The tag on a revision card. */
+export const STACK_REVISION_TAG = '🔁 Revision';
+
+/** The counts, read aloud: "5 new, 2 coming back, 3 revision". */
+export function stackCountsLabel(c: StackCounts): string {
+  return `${c.new} new, ${c.missed} coming back, ${c.revision} revision`;
 }
 
 /** The empty stack. */
