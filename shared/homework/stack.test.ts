@@ -31,6 +31,13 @@ import {
   STACK_RETRY_MAX,
   STACK_REVISIONS_DEFAULT,
   type StackItem,
+  STACK_CARD_FRONT,
+  stackAdvanceFeel,
+  stackBannerSignal,
+  stackCardMoment,
+  stackSignalOf,
+  stackSignalOfMoment,
+  type StackCardFace,
   type StackSource,
   type StackState,
 } from './stack';
@@ -366,5 +373,70 @@ describe('words', () => {
     expect(stackBackLine(3, false)).toBe('Back in 3 cards');
     expect(stackBackLine(1, true)).toBe('Back at the end');
     expect(stackBackLine(0, true)).toBe('Try it again now');
+  });
+});
+
+describe('the card turns round (stackCardMoment)', () => {
+  it('turns once when the answer side shows, with nothing felt yet', () => {
+    const m = stackCardMoment(STACK_CARD_FRONT, 'shown');
+    expect(m).toEqual({ face: { flipped: true, verdict: null }, flip: true, feel: null, confetti: 0, shake: false });
+    const again = stackCardMoment(m.face, 'shown');
+    expect(again.flip).toBe(false);
+    expect(again.face).toBe(m.face);
+  });
+
+  it('right: a small burst from the card and the success feel; the turn too when it had not turned', () => {
+    const m = stackCardMoment(STACK_CARD_FRONT, 'right');
+    expect(m).toEqual({ face: { flipped: true, verdict: 'right' }, flip: true, feel: 'success', confetti: 12, shake: false });
+    const shown = stackCardMoment(STACK_CARD_FRONT, 'shown').face;
+    expect(stackCardMoment(shown, 'right').flip).toBe(false);
+    expect(stackCardMoment(shown, 'right').confetti).toBe(12);
+  });
+
+  it('close: the nearly tick, no burst, no shake', () => {
+    expect(stackCardMoment(STACK_CARD_FRONT, 'close')).toMatchObject({ feel: 'nearly', confetti: 0, shake: false, face: { verdict: 'close' } });
+  });
+
+  it('wrong: a shake and the miss feel, never confetti', () => {
+    expect(stackCardMoment(STACK_CARD_FRONT, 'wrong')).toMatchObject({ feel: 'miss', confetti: 0, shake: true, face: { verdict: 'wrong' } });
+  });
+
+  it('only the first verdict counts (the device, then Claude agreeing or not, is felt once)', () => {
+    const right = stackCardMoment(STACK_CARD_FRONT, 'right').face;
+    for (const s of ['right', 'close', 'wrong', 'shown'] as const) {
+      const m = stackCardMoment(right, s);
+      expect(m).toEqual({ face: right, flip: false, feel: null, confetti: 0, shake: false });
+    }
+  });
+
+  it('reduce motion: no turn, no shake, no confetti — the verdict and its feel stay', () => {
+    expect(stackCardMoment(STACK_CARD_FRONT, 'right', true)).toEqual({ face: { flipped: true, verdict: 'right' }, flip: false, feel: 'success', confetti: 0, shake: false });
+    expect(stackCardMoment(STACK_CARD_FRONT, 'wrong', true)).toMatchObject({ flip: false, shake: false, feel: 'miss' });
+  });
+
+  it('a self-assessed ✓ Got it is felt as the card goes; a verdict already felt, or a miss he called, is not', () => {
+    const face: StackCardFace = { flipped: true, verdict: null };
+    expect(stackAdvanceFeel(face, true)).toBe('success');
+    expect(stackAdvanceFeel(face, false)).toBeNull();
+    expect(stackAdvanceFeel(face, null)).toBeNull();
+    expect(stackAdvanceFeel({ flipped: true, verdict: 'right' }, true)).toBeNull();
+  });
+
+  it('maps verdict words, feedback moments and banners to the card', () => {
+    expect(stackSignalOf('correct')).toBe('right');
+    expect(stackSignalOf('acceptable')).toBe('right');
+    expect(stackSignalOf('almost')).toBe('close');
+    expect(stackSignalOf('close')).toBe('close');
+    expect(stackSignalOf('wrong')).toBe('wrong');
+    expect(stackSignalOf(null)).toBeNull();
+    expect(stackSignalOf('checking')).toBeNull();
+    expect(stackSignalOfMoment('matched_answer')).toBe('right');
+    expect(stackSignalOfMoment('claude_right')).toBe('right');
+    expect(stackSignalOfMoment('checked_wrong')).toBe('wrong');
+    expect(stackSignalOfMoment('claude_not_right')).toBeNull();
+    expect(stackSignalOfMoment('say_again_right')).toBeNull();
+    expect(stackBannerSignal(true)).toBe('right');
+    expect(stackBannerSignal(false, true)).toBe('close');
+    expect(stackBannerSignal(false)).toBe('wrong');
   });
 });

@@ -468,6 +468,29 @@ assignments**: nothing migrated, nothing deleted, the old list one tap away.
 - **Offline**: everything comes from the device. No pooled exercise needs the network to be answered: the ones Claude
   checks (translate, listen & translate, speak, make a sentence) check themselves offline as in the lesson player, and the
   recorded `oral_expression` (whose check waits on an upload) is not in the stack. Anything else he can't do now → Later ›.
+- **The card turns round (Dec 2026)** — Jerome: "when you submit an answer, I kind of want the card to spin round like it
+  does in the other view … a little bit of haptics and like something good or bad … a small confetti." The card on top
+  is ONE card: when its exercise shows the answer side (the model sentence, a result banner, "Your sentence"…) the card
+  turns round — the study card's flip (web `study-face-flip`, Lab `StudyCardFlip`, a half turn that lands face on) — and
+  it wears the FIRST verdict on it: **right** → a small confetti burst from the card (the lesson feedback's
+  `ConfettiBurst`, a dozen pieces — never the session-end rain) + the success feel (haptic + chime); **close** (Claude's
+  "almost", partly right: "3/5 right", matched with misses, strokes needed help) → the nearly tick; **wrong** → a short
+  shake + the miss feel. The card's edge takes the result colour (`--result-*` / `ResultColors`) and the head shows its
+  icon ✓ ≈ ✗ (never colour alone). A verdict that lands later (Claude's check of a translation) is shown then; Claude
+  agreeing after the device adds nothing. A self-assessed "✓ Got it" (nothing judged on the card) is felt as the card
+  goes; a miss he called himself is not rubbed in. Reduce motion: no turn, shake or burst — colour, icon and feel stay.
+  Nothing waits on it: Continue / Got it move on at once, and each showing starts fresh (keyed), so fast tapping never
+  stacks animations. **How**: the exercise's feedback pieces tell the card what they showed through a sink only the stack
+  provides — web `CardVerdictContext` / `<CardVerdict>` (`components/lessons/CardVerdict.tsx`), Lab `LocalCardVerdict` /
+  `CardVerdict` (`ui/lessons/LessonFeedbackViews.kt`): `FeedbackSentence` / `Reference` and the answer side of
+  sentence making / speaking say *shown*; `ResultBanner` (`partial` = close), `LessonFeel` / `FeelBox` moments, Claude's
+  answer check and the sentence check say the verdict — and inside the stack they no longer burst or buzz themselves
+  (Lab's env `cardOwnsFeel`: `onCorrect` silent, `onWrong` a tick), so nothing is felt twice; 🎤 Say it again keeps its
+  own. Outside the stack (the lesson player, previews) nothing changes. Rules: `stackCardMoment`, `stackAdvanceFeel`,
+  `stackSignalOf`, `stackSignalOfMoment`, `stackBannerSignal` (`shared/homework/stack.ts`, parity-tested `cards`); web
+  `StackCardFrame` in `HomeworkStackPage.tsx`, Lab `StackCard` (`HomeworkStackCardTest`, Roborazzi
+  `homework-stack-09-right` / `-10-wrong`); web `CardVerdict.test.tsx`; e2e `homework-stack.spec.ts` checks ✓ / ✗ on the
+  card. No new analytics event (polish on the stack's `homework_stack.answer`).
 - **Not in the stack (experiment)**: ↺ Undo, the instant ✓ on "Make a sentence" (its Claude check runs as usual).
 - **Rules**: `shared/homework/stack.ts` (unit tests `stack.test.ts`), Lab core `HomeworkStack.kt`, parity-tested
   (`android-lab/parity/fixtures/homework-stack.ts` → `HomeworkStackParityTest`). Screens: web `pages/HomeworkStackPage.tsx`,

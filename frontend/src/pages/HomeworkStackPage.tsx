@@ -4,15 +4,21 @@
  * flashcards. Pick it up, do a card or two, put it down: every answer is saved at once (services/homeworkStack.ts)
  * and the stack resumes where it was.
  *
- * - No intros: a lesson's notes are not cards. Its explanation is offered after 2 misses from it
- *   (dismissible), and "💡 Explain" on every card opens it any time.
- * - A miss comes back 3 cards later (at the end when fewer remain); it is done once answered right.
+ * - No intros: a lesson's notes are not cards. "💡 Explain" on every card opens its explanation any time
+ *   (the automatic offer after 2 misses is gone — Jerome saw it too often).
+ * - A miss comes back 3–10 cards later (`stackRetryGap`; at the end when fewer remain); it is done once answered right.
+ * - Counts at the top like the flashcards (`stackCounts`, `TriCounts`): blue new · red coming back · green revision.
+ * - Revisions (green, "🔁 Revision"): up to "Revisions in the homework stack a day" exercises of the mini lesson
+ *   revisions due join each study day; a lesson's revision whose cards are all right is recorded as one run of it.
  * - "Later ›" puts a card he can't do now at the bottom (no miss) — the way out offline / without a mic.
  * - A lesson whose every card is right is recorded as one run of it through the ordinary completion path,
  *   so the assignment completes and the tutor sees it as before.
+ * - The card turns round when the exercise shows its answer side (the study card's flip) and wears the verdict:
+ *   right = a small confetti burst from the card + the success feel; close = the nearly tick; wrong = a short shake +
+ *   the miss feel (`StackCardFrame`, shared/homework/stack.ts `stackCardMoment`). Reduce motion: no turn / shake / burst.
  * Works offline: everything comes from the device; the exercises check themselves offline as in the player.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   exercisePoints,
@@ -27,16 +33,25 @@ import {
   laterStack,
   stackBackLine,
   stackCurrent,
+  stackCounts,
+  stackCountsLabel,
   stackExerciseKey,
-  stackExplainOffer,
   stackExplanation,
   stackLeftLabel,
   stackLessonDoneLine,
+  stackLessonResult,
+  stackRevisionDoneLine,
+  STACK_REVISION_TAG,
   HOMEWORK_STACK_ICON,
   HOMEWORK_STACK_TITLE,
+  STACK_CARD_FRONT,
   STACK_EMPTY_LINE,
   STACK_EMPTY_TITLE,
   NEW_STACK,
+  stackAdvanceFeel,
+  stackCardMoment,
+  type StackCardFace,
+  type StackCardSignal,
   type StackItem,
   type StackState,
 } from '@shared/homework/stack';
@@ -46,9 +61,15 @@ import { LessonNoteCard } from '../components/lesson-exercises';
 import { ExerciseClaudeProvider, useExerciseClaude } from '../components/lessons/ExerciseClaude';
 import { TakeLockProvider, useTakeLock } from '../components/voice/TakeLock';
 import { Confetti } from '../components/Confetti';
+import { ConfettiBurst } from '../components/ConfettiBurst';
+import { CardVerdictContext } from '../components/lessons/CardVerdict';
+import { studyFeel } from '../services/studyFeel';
+import { RESULT_STATE_ICON } from '@shared/study/resultState';
 import { useLessonAudio } from '../hooks/useLessonAudio';
 import { stopAllPlayback } from '../utils/audioPlayback';
 import { readSkipHandwriting } from '../services/skipHandwriting';
+import { readStackRevisions } from '../services/stackRevisions';
+import { TriCounts } from '../components/QueueCountsHeader';
 import {
   applyStackAnswer,
   openStack,
@@ -83,21 +104,24 @@ function HomeworkStack() {
   const takeLock = useTakeLock();
   // "Skip handwriting": read once, as a lesson run does.
   const [skipHandwriting] = useState(readSkipHandwriting);
+  // "Revisions in the homework stack a day": read once, as it opens.
+  const [revisions] = useState(readStackRevisions);
   const [pool, setPool] = useState<StackPool | null>(null);
   const [resumed, setResumed] = useState(false);
   const [state, setState] = useState<StackState>(NEW_STACK);
   const saved = useRef<SavedHomeworkStack | null>(null);
   const [flash, setFlash] = useState<Flash>(null);
-  const [offer, setOffer] = useState<string | null>(null);
   const [explain, setExplain] = useState<{ lessonId: string; keys: string[] } | null>(null);
   const [answeredHere, setAnsweredHere] = useState(0);
   const exerciseStart = useRef(Date.now());
+  // The card on top's showing (StackCardFrame): what it showed, so a self-assessed ✓ is felt as it goes.
+  const cardFace = useRef<{ key: string; face: StackCardFace } | null>(null);
   // Completions and saves run one after another, in answer order.
   const chain = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
-    void openStack(skipHandwriting).then((o) => {
+    void openStack(skipHandwriting, revisions).then((o) => {
       if (cancelled) return;
       saved.current = o.saved;
       setPool(o.pool);
@@ -106,29 +130,32 @@ function HomeworkStack() {
       exerciseStart.current = Date.now();
       track('homework_stack.open', {
         exercises: o.saved.state.queue.length,
-        lessons: new Set(o.pool.items.filter((i) => o.saved.state.queue.includes(i.key)).map((i) => i.source_id)).size,
+        lessons: new Set(o.pool.items.filter((i) => o.saved.state.queue.includes(i.key)).map((i) => i.lesson_id)).size,
+        revisions: stackCounts(o.saved.state, o.pool.items).revision,
         resumed: o.resumed,
         from,
       });
     });
     return () => { cancelled = true; };
-  }, [skipHandwriting, from]);
+  }, [skipHandwriting, revisions, from]);
 
   const itemsByKey = useMemo(() => new Map((pool?.items ?? []).map((i) => [i.key, i])), [pool]);
   // One spec over every card (in pool order) for the lesson audio prefetch: current card first.
   const audioSpec = useMemo<CustomLessonSpec>(() => ({
     title: HOMEWORK_STACK_TITLE,
     sections: (pool?.items ?? []).map((it) => {
-      const ex = pool?.lessons.get(it.source_id)?.spec.sections[it.section]?.exercises[it.index];
+      const ex = pool?.lessons.get(it.lesson_id)?.spec.sections[it.section]?.exercises[it.index];
       return { title: '', exercises: ex ? [ex] : [] };
     }),
   }), [pool]);
   const currentKey = stackCurrent(state);
   const current: StackItem | null = currentKey ? itemsByKey.get(currentKey) ?? null : null;
-  const lesson = current ? pool?.lessons.get(current.source_id) ?? null : null;
+  const lesson = current ? pool?.lessons.get(current.lesson_id) ?? null : null;
   const rawExercise: LessonExercise | null = current && lesson ? lesson.spec.sections[current.section]?.exercises[current.index] ?? null : null;
   const exercise = rawExercise && skipHandwriting ? typedInsteadOfHandwriting(rawExercise) : rawExercise;
   const flatIndex = current && pool ? pool.items.indexOf(current) : 0;
+  // One showing of the card on top (a missed card come back is a new showing).
+  const cardKey = current ? `${current.key}-${state.answered}-${state.queue.length}` : '';
   const { speak, cancelPending } = useLessonAudio(audioSpec, Math.max(0, flatIndex), 'homework_stack');
   useEffect(() => () => stopAllPlayback('left'), []);
 
@@ -167,28 +194,36 @@ function HomeworkStack() {
       ...(answer ? { answer } : {}),
     };
     const again = s.state.missed.includes(current.key);
+    const face = cardFace.current?.key === cardKey ? cardFace.current.face : STACK_CARD_FRONT;
+    studyFeel(stackAdvanceFeel(face, wrong ? false : correct));
     const { saved: next, answer: res } = applyStackAnswer(s, pool.items, current, row, !wrong);
     let after = next;
-    const doneLesson = res.completed ? pool.lessons.get(res.completed) ?? null : null;
-    if (doneLesson) after = withoutLessonRows(next, doneLesson.id);
+    // The source this answer finished: a homework lesson, or a lesson's revision (green cards).
+    const doneSource = res.completed;
+    const doneItem = doneSource ? pool.items.find((i) => i.source_id === doneSource) ?? null : null;
+    const doneLesson = doneItem ? pool.lessons.get(doneItem.lesson_id) ?? null : null;
+    const doneRows = doneSource ? next.rows[doneSource] ?? [] : [];
+    if (doneSource && doneLesson) after = withoutLessonRows(next, doneSource);
     saved.current = after;
     setState(after.state);
     setAnsweredHere((n) => n + 1);
     moveOn();
     if (wrong) setFlash({ kind: 'back', text: `↻ ${stackBackLine(res.back_in ?? 0, res.at_end)}` });
+    else if (doneLesson && doneItem?.revision) setFlash({ kind: 'done', text: stackRevisionDoneLine(doneLesson.title, stackLessonResult(doneRows, '').outcome) });
     else if (doneLesson) setFlash({ kind: 'done', text: stackLessonDoneLine(doneLesson.title) });
     else setFlash(null);
-    if (res.explain) {
-      setOffer(res.explain);
-      track('homework_stack.explain', { trigger: 'offer', action: 'shown' });
-    }
-    track('homework_stack.answer', { exercise_type: current.type, right: !wrong, again, left: after.state.queue.length, lesson_done: !!doneLesson });
+    track('homework_stack.answer', { exercise_type: current.type, right: !wrong, again, revision: current.revision, left: after.state.queue.length, lesson_done: !!doneLesson });
     // Saved at once; a finished lesson is recorded as its own run first (then its rows leave the stack).
     chain.current = chain.current.then(async () => {
-      if (doneLesson) {
-        const ok = await recordStackLessonDone(doneLesson, next.rows[doneLesson.id] ?? [], next.started[doneLesson.id], skipHandwriting);
-        if (!ok && saved.current) {
-          saved.current = { ...saved.current, rows: { ...saved.current.rows, [doneLesson.id]: next.rows[doneLesson.id] ?? [] } };
+      if (doneLesson && doneSource) {
+        const outcome = await recordStackLessonDone(doneLesson, doneRows, next.started[doneSource], skipHandwriting, pool.revisionKeys.get(doneSource) ?? null);
+        if (!outcome && saved.current) {
+          // Not recorded: its answers stay in the stack (the lesson is still there next time).
+          saved.current = {
+            ...saved.current,
+            rows: { ...saved.current.rows, [doneSource]: doneRows },
+            started: { ...saved.current.started, [doneSource]: next.started[doneSource] ?? new Date().toISOString() },
+          };
         } else if (navigator.onLine) {
           void syncCustomLessons().catch(() => undefined);
         }
@@ -208,22 +243,19 @@ function HomeworkStack() {
     chain.current = chain.current.then(() => (saved.current ? saveStack(saved.current) : undefined));
   }
 
-  function openExplain(lessonId: string, trigger: 'offer' | 'button') {
-    const l = pool?.lessons.get(lessonId);
-    if (!l) return;
-    // From the offer: the explanation of the card on top when it is from that lesson, else of its first card.
-    const it = current && current.source_id === lessonId ? current : pool?.items.find((i) => i.source_id === lessonId);
-    const keys = it ? stackExplanation(l.spec, it.section, it.index) : [];
-    if (keys.length === 0) return;
-    setOffer(null);
-    setExplain({ lessonId, keys });
-    track('homework_stack.explain', { trigger, action: 'opened' });
+  /** 💡 Explain: the notes that explain the card on top (its own lesson's). */
+  function openExplain() {
+    if (!current || !lesson || explainKeys.length === 0) return;
+    setExplain({ lessonId: lesson.id, keys: explainKeys });
+    track('homework_stack.explain', { trigger: 'button', action: 'opened' });
   }
 
   if (!pool) return <div className="study-fullscreen" />;
 
   const left = state.queue.length;
-  const offerLesson = offer ? pool.lessons.get(offer) ?? null : null;
+  const counts = stackCounts(state, pool.items);
+  const isRevision = !!current?.revision;
+  const activeBucket = !current ? null : state.missed.includes(current.key) ? 'again' : isRevision ? 'review' : 'new';
   const claudeTarget = current && lesson && exercise
     ? { lessonId: lesson.id, lessonTitle: lesson.title, exerciseKey: stackExerciseKey(current.key), exerciseType: exercise.type }
     : null;
@@ -232,7 +264,14 @@ function HomeworkStack() {
     <ExerciseClaudeProvider target={claudeTarget}>
       <div className="study-fullscreen hw-stack" data-testid="homework-stack">
         <div className="study-topbar">
-          <span className="study-topbar-label">{HOMEWORK_STACK_ICON} {HOMEWORK_STACK_TITLE}</span>
+          <span className="study-topbar-label hw-stack-topbar-label">
+            <span aria-hidden="true">{HOMEWORK_STACK_ICON}</span>
+            {current ? (
+              <TriCounts fresh={counts.new} again={counts.missed} review={counts.revision} active={activeBucket} label={stackCountsLabel(counts)} testId="hw-stack-counts" />
+            ) : (
+              <span>{HOMEWORK_STACK_TITLE}</span>
+            )}
+          </span>
           <div className="study-topbar-controls">
             {current && <span className="hw-stack-left" data-testid="hw-stack-left">{stackLeftLabel(left)}</span>}
             {claudeTarget && <StackAskClaude />}
@@ -249,32 +288,24 @@ function HomeworkStack() {
           {flash && current && (
             <div className={`hw-stack-flash hw-stack-flash-${flash.kind}`} role="status" data-testid="hw-stack-flash">{flash.text}</div>
           )}
-          {offerLesson && current && (
-            <div className="hw-stack-offer" role="dialog" aria-label="Explanation offer" data-testid="hw-stack-offer">
-              <p>💡 {stackExplainOffer(offerLesson.title)}</p>
-              <div className="hw-stack-offer-actions">
-                <button type="button" className="practice-btn primary" onClick={() => openExplain(offerLesson.id, 'offer')} data-testid="hw-stack-offer-open">Show explanation</button>
-                <button
-                  type="button"
-                  className="practice-btn"
-                  onClick={() => { setOffer(null); track('homework_stack.explain', { trigger: 'offer', action: 'dismissed' }); }}
-                  data-testid="hw-stack-offer-dismiss"
-                >
-                  Not now
-                </button>
-              </div>
-            </div>
-          )}
-
           {current && lesson && exercise ? (
-            <div className="hw-stack-card" data-testid="hw-stack-card" data-key={current.key}>
-              <div className="hw-stack-card-head">
-                <span className="hw-stack-source" lang="zh" data-testid="hw-stack-source">{lesson.icon || lesson.spec.icon || '🎓'} {lesson.title}</span>
-                {state.missed.includes(current.key) && <span className="hw-stack-again" data-testid="hw-stack-again">🔁 Back again</span>}
-              </div>
+            <StackCardFrame
+              key={cardKey}
+              itemKey={current.key}
+              onFace={(face) => { cardFace.current = { key: cardKey, face }; }}
+              head={(
+                <>
+                  <span className="hw-stack-source" lang="zh" data-testid="hw-stack-source">{lesson.icon || lesson.spec.icon || '🎓'} {lesson.title}</span>
+                  {state.missed.includes(current.key) ? (
+                    <span className="hw-stack-again" data-testid="hw-stack-again">🔁 Back again</span>
+                  ) : isRevision ? (
+                    <span className="hw-stack-revision" data-testid="hw-stack-revision">{STACK_REVISION_TAG}</span>
+                  ) : null}
+                </>
+              )}
+            >
               <div className="practice-page" style={{ padding: 0, minHeight: 'auto' }}>
                 <ExerciseView
-                  key={`${current.key}-${state.answered}-${state.queue.length}`}
                   exercise={exercise}
                   speak={speak}
                   focus={lesson.title}
@@ -283,13 +314,13 @@ function HomeworkStack() {
               </div>
               <div className="hw-stack-tools">
                 {explainKeys.length > 0 && (
-                  <button type="button" className="hw-stack-tool" onClick={() => openExplain(lesson.id, 'button')} data-testid="hw-stack-explain">💡 Explain</button>
+                  <button type="button" className="hw-stack-tool" onClick={openExplain} data-testid="hw-stack-explain">💡 Explain</button>
                 )}
                 {left > 1 && (
                   <button type="button" className="hw-stack-tool" onClick={() => guarded(later)} data-testid="hw-stack-later">Later ›</button>
                 )}
               </div>
-            </div>
+            </StackCardFrame>
           ) : (
             <div className="practice-page center hw-stack-empty" style={{ minHeight: 'auto' }} data-testid="hw-stack-empty">
               {answeredHere > 0 && <Confetti />}
@@ -316,6 +347,73 @@ function HomeworkStack() {
         )}
       </div>
     </ExerciseClaudeProvider>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One showing of the card on top (keyed by it, so every card starts fresh and nothing carries over or queues up).
+ * The exercise inside tells it what it showed (components/lessons/CardVerdict.tsx): the card turns round once — the
+ * study card's flip (`study-face-flip`) — and wears the FIRST verdict: its colour + icon (✓ ≈ ✗), a small burst and
+ * the success feel when right, the nearly tick when close, a short shake + the miss feel when wrong
+ * (shared/homework/stack.ts `stackCardMoment`). Nothing waits on it: Continue / Got it move on at once.
+ */
+function StackCardFrame({ itemKey, head, onFace, children }: {
+  itemKey: string;
+  head: ReactNode;
+  onFace: (face: StackCardFace) => void;
+  children: ReactNode;
+}) {
+  const [reduce] = useState(prefersReducedMotion);
+  const [face, setFace] = useState<StackCardFace>(STACK_CARD_FRONT);
+  const faceRef = useRef<StackCardFace>(STACK_CARD_FRONT);
+  const [turn, setTurn] = useState(false);
+  const [shake, setShake] = useState(false);
+  const [burst, setBurst] = useState(0);
+  const onFaceRef = useRef(onFace);
+  onFaceRef.current = onFace;
+  const report = useCallback((signal: StackCardSignal) => {
+    const m = stackCardMoment(faceRef.current, signal, reduce);
+    if (m.face === faceRef.current) return;
+    faceRef.current = m.face;
+    setFace(m.face);
+    onFaceRef.current(m.face);
+    if (m.flip) setTurn(true);
+    if (m.shake) setShake(true);
+    if (m.confetti > 0) setBurst(m.confetti);
+    studyFeel(m.feel);
+  }, [reduce]);
+  const verdict = face.verdict;
+  return (
+    <div className={`hw-stack-card-shell${shake ? ' is-shaking' : ''}`}>
+      <div
+        className={`hw-stack-card${turn ? ' study-face-flip' : ''}${verdict ? ` is-${verdict}` : ''}`}
+        data-testid="hw-stack-card"
+        data-key={itemKey}
+        data-face={face.flipped ? 'answer' : 'question'}
+        data-verdict={verdict ?? ''}
+      >
+        <div className="hw-stack-card-head">
+          {head}
+          {verdict && (
+            <span className={`hw-stack-verdict is-${verdict}`} aria-hidden="true" data-testid="hw-stack-verdict">{RESULT_STATE_ICON[verdict]}</span>
+          )}
+        </div>
+        <CardVerdictContext.Provider value={report}>{children}</CardVerdictContext.Provider>
+        {burst > 0 && (
+          <span className="hw-stack-card-burst">
+            <ConfettiBurst count={burst} testId="hw-stack-burst" />
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 

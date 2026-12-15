@@ -11,7 +11,15 @@ import {
   answerStack,
   laterStack,
   reconcileStack,
+  stackAdvanceFeel,
   stackBackLine,
+  stackBannerSignal,
+  stackCardMoment,
+  stackSignalOf,
+  stackSignalOfMoment,
+  STACK_CARD_FRONT,
+  STACK_CARD_SIGNALS,
+  type StackCardFace,
   stackCountLabel,
   stackEntryLabel,
   stackExerciseKey,
@@ -37,6 +45,7 @@ import {
   type StackState,
 } from '../../../shared/homework/stack';
 import type { ExerciseAttempt } from '../../../shared/lesson/attempt';
+import { LESSON_FEEL_MOMENTS } from '../../../shared/lesson/feedback';
 import type { CustomLessonSpec, LessonExercise } from '../../../shared/lesson/types';
 
 const OUT = process.argv[2];
@@ -237,4 +246,23 @@ const words = {
   keys: ['L1#s2e3', 'plain', 'a#b#s0e1'].map((k) => ({ key: k, exercise: stackExerciseKey(k) })),
 };
 
-writeFileSync(join(OUT, 'homework-stack.json'), JSON.stringify({ pooled, orders, runs, gaps, spreads, revisionSources, revisionRuns, reconciles, explanations, results, words }));
+// ---- The card turns round: a showing's signals → each moment, then the advance feel
+const cards = Array.from({ length: 60 }, () => {
+  const reduce = r() < 0.2;
+  let face: StackCardFace = STACK_CARD_FRONT;
+  const signals = Array.from({ length: int(0, 5) }, () => pick([...STACK_CARD_SIGNALS]));
+  const moments = signals.map((s) => {
+    const m = stackCardMoment(face, s, reduce);
+    face = m.face;
+    return m;
+  });
+  const correct = r() < 0.15 ? null : r() < 0.6;
+  return { reduce, signals, moments, correct, advance: stackAdvanceFeel(face, correct) };
+});
+const cardWords = {
+  verdicts: ['correct', 'acceptable', 'almost', 'close', 'wrong', 'right', 'checking', '', null, 'needs_work', 'missed_it'].map((v) => ({ verdict: v, signal: stackSignalOf(v) })),
+  moments: LESSON_FEEL_MOMENTS.map((m) => ({ moment: m, signal: stackSignalOfMoment(m) })),
+  banners: [[true, false], [true, true], [false, true], [false, false]].map(([ok, partial]) => ({ ok, partial, signal: stackBannerSignal(ok, partial) })),
+};
+
+writeFileSync(join(OUT, 'homework-stack.json'), JSON.stringify({ pooled, orders, runs, gaps, spreads, revisionSources, revisionRuns, reconciles, explanations, results, words, cards, card_words: cardWords }));

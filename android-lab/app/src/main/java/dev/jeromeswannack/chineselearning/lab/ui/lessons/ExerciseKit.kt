@@ -108,9 +108,14 @@ fun Explanation(text: String, modifier: Modifier = Modifier, center: Boolean = t
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, textAlign = if (center) TextAlign.Center else TextAlign.Start, modifier = modifier.fillMaxWidth())
 }
 
-/** `result-banner`: ✓ Correct / ✗ Not quite, popping in with a spring. */
+/**
+ * `result-banner`: ✓ Correct / ✗ Not quite, popping in with a spring. [partial] = partly right ("3/5 right", matched with
+ * misses): the homework stack's card shows it as close. On the stack's card the card owns the burst ([LocalCardVerdict]).
+ */
 @Composable
-fun ResultBanner(correct: Boolean, text: String) {
+fun ResultBanner(correct: Boolean, text: String, partial: Boolean = false) {
+    val onCard = LocalCardVerdict.current != null
+    if (onCard) CardVerdict(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.bannerSignal(correct, partial))
     AnimatedVisibility(true, enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn()) {
         val color = if (correct) Palette.Good else Palette.Again
         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
@@ -123,7 +128,7 @@ fun ResultBanner(correct: Boolean, text: String) {
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(color.copy(alpha = 0.12f)).padding(vertical = 12.dp, horizontal = 14.dp),
             )
             // A right answer: a small burst from the banner (core LessonFeedback; the feel itself played at the check).
-            if (correct) dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst(
+            if (correct && !onCard) dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst(
                 key = text, colors = Palette.Confetti,
                 modifier = Modifier.matchParentSize().testTag(LessonFeedbackTags.BURST),
             )
@@ -168,6 +173,8 @@ fun RowScope.Secondary(label: String, enabled: Boolean = true, onClick: () -> Un
  */
 @Composable
 fun Reference(sentence: LessonSentence, env: ExerciseEnv, label: String? = null, missedBy: String? = null, exerciseType: String = "lesson", tag: String = "lesson-feedback-sentence") {
+    // The model sentence is on the answer side: the stack's card turns round (nothing elsewhere).
+    CardVerdict(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.SHOWN)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label != null) Explanation(label)
         Column(

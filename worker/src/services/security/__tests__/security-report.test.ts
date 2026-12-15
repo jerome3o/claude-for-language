@@ -461,6 +461,25 @@ describe('counting what is really wrong: crashes, server-error causes, CSP, sent
     expect(renderReportText(report)).toContain('- Crashes & errors: no crashes · 0 errors shown to people · 3 system kills');
   });
 
+  it('the person closing a frozen Lab app is counted apart: never a crash, its own FYI line', async () => {
+    expect(crashKind('exit_info', 'user_closed_frozen')).toBe('user_close');
+    expect(crashKind('exit_info', 'user_closed')).toBe('user_close');
+    expect(crashKind('freeze', null)).toBe('crash'); // the freeze itself (main blocked / UI held) still is one
+    await fresh();
+    db.raw.run(`INSERT INTO crash_reports (id, user_id, client, source, reason, created_at) VALUES
+      ('f', 'stu-1', 'lab', 'freeze', NULL, '2026-12-02 10:00:00'),
+      ('g', 'stu-1', 'lab', 'exit_info', 'user_closed_frozen', '2026-12-02 10:01:00'),
+      ('h', 'stu-1', 'lab', 'exit_info', 'user_closed_frozen', '2026-12-04 10:01:00'),
+      ('i', 'stu-1', 'lab', 'exit_info', 'user_closed', '2026-12-05 10:01:00')`);
+    const report = await build();
+    expect(report.health.crashes).toEqual([{ client: 'lab', count: 1 }]);
+    expect(report.trends.find((m) => m.key === 'crashes')?.now).toBe(1);
+    expect(report.health.user_closes).toEqual([{ reason: 'user_closed_frozen', count: 2 }, { reason: 'user_closed', count: 1 }]);
+    expect(report.flags.map((f) => f.rule)).toEqual(['crashes', 'user_closes']);
+    expect(report.flags[1].message).toMatch(/^3 time\(s\) the Lab app was closed by the person while frozen/);
+    expect(renderReportText(report)).toContain('closed by the person 3× while frozen / right after leaving (not crashes: user_closed_frozen 2, user_closed 1)');
+  });
+
   it('server errors: each top route shows the error class it threw', async () => {
     await fresh();
     await ev('http.request', 3, 300, { pathClass: '2xx' });

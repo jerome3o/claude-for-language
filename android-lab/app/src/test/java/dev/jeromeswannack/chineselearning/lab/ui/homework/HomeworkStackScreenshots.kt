@@ -13,8 +13,8 @@ import org.junit.Test
 
 /**
  * 📚 The homework stack (`./gradlew :app:recordRoborazziDebug` → app/screenshots/homework-stack-*.png): the entry on Home's
- * homework card, a card, a missed card coming back, the explanation offer after 2 misses, the explanation sheet, the
- * resumed stack and the cleared stack.
+ * homework card, a card with the counts, a missed card coming back, a green revision card, a revision done, the
+ * explanation sheet, the resumed stack, the cleared stack and the "Revisions in the homework stack a day" setting.
  */
 class HomeworkStackScreenshots : LabScreenshotTest() {
     private val ba = ChoiceExercise(
@@ -45,7 +45,7 @@ class HomeworkStackScreenshots : LabScreenshotTest() {
     }
 
     @Test fun card() = shoot("homework-stack-02-card") {
-        HomeworkStackScreen(HomeworkStackUi(loading = false, left = 9, card = baCard), ExerciseEnv(), HomeworkStackActions())
+        HomeworkStackScreen(HomeworkStackUi(loading = false, left = 9, counts = HomeworkStack.Counts(6, 0, 3), card = baCard), ExerciseEnv(), HomeworkStackActions())
     }
 
     @Test fun backIn3() = shoot("homework-stack-03-back-in-3") {
@@ -56,14 +56,37 @@ class HomeworkStackScreenshots : LabScreenshotTest() {
     }
 
     @Test fun missedCardBack() = shoot("homework-stack-04-missed-card-back") {
-        HomeworkStackScreen(HomeworkStackUi(loading = false, left = 6, card = card(ba, "把字句 · 我把书放好了", "🧩", again = true)), ExerciseEnv(), HomeworkStackActions())
+        HomeworkStackScreen(HomeworkStackUi(loading = false, left = 6, card = card(ba, "把字句 · 我把书放好了", "🧩", again = true), counts = HomeworkStack.Counts(4, 2, 0)), ExerciseEnv(), HomeworkStackActions())
     }
 
-    @Test fun explainOffer() = shoot("homework-stack-05-explain-offer") {
+    /** Revisions folded in: the counts at the top (blue new · red coming back · green revision) and a green revision card. */
+    @Test fun revisionCard() = shoot("homework-stack-05-revision-card") {
         HomeworkStackScreen(
-            HomeworkStackUi(loading = false, left = 6, card = noodleCard, flash = "↻ ${HomeworkStack.backLine(3, false)}", offerLessonId = "l", offerTitle = "把字句 · 我把书放好了"),
+            HomeworkStackUi(
+                loading = false, left = 9, counts = HomeworkStack.Counts(new = 5, missed = 1, revision = 3),
+                card = card(ba.copy(question = "Which one means “it's getting colder and colder”?", options = listOf(
+                    LessonSentence("天气越来越冷了。", "Tiānqì yuè lái yuè lěng le.", "It's getting colder and colder."),
+                    LessonSentence("天气越冷越来了。", "Tiānqì yuè lěng yuè lái le.", "(wrong order)"),
+                )), "越…越… · 天气越来越冷", "🔁").copy(revision = true),
+                flash = "↻ ${HomeworkStack.backLine(7, false)}",
+            ),
             ExerciseEnv(), HomeworkStackActions(),
         )
+    }
+
+    @Test fun revisionDone() = shoot("homework-stack-11-revision-done") {
+        HomeworkStackScreen(
+            HomeworkStackUi(
+                loading = false, left = 4, counts = HomeworkStack.Counts(new = 3, missed = 0, revision = 1), card = noodleCard,
+                flash = HomeworkStack.revisionDoneLine("把字句 · 我把书放好了", dev.jeromeswannack.chineselearning.lab.core.LessonRevision.Outcome(listOf("s0e1", "s0e2"), emptyList())),
+                flashDone = true,
+            ),
+            ExerciseEnv(), HomeworkStackActions(),
+        )
+    }
+
+    @Test fun revisionsSetting() = shoot("homework-stack-12-setting") {
+        LabScreen("Settings") { item { dev.jeromeswannack.chineselearning.lab.ui.settings.StackRevisionsSettingsView(5) {} } }
     }
 
     @Test fun explanation() = shoot("homework-stack-06-explanation") {

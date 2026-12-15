@@ -129,6 +129,14 @@ class LiveTranscriptionTest {
         assertEquals("Timed out waiting for 4000 ms", out.liveError)
     }
 
+    /** A stalled upload must not hold the take lock ("Checking what you said…") for minutes: past the ceiling it is a retryable failure. */
+    @Test fun aStalledUploadEndsAsAFailureAtTheCeiling() = kotlinx.coroutines.test.runTest {
+        val out = TakeTranscription.outcome(failed("closed early"), online = { true }, compare = cmp) { kotlinx.coroutines.awaitCancellation() }
+        assertEquals(TranscriptionUi.Failed, out.ui)
+        assertEquals("closed early", out.liveError)
+        assertTrue("virtual time ran to the ceiling", testScheduler.currentTime >= TakeTranscription.UPLOAD_CEILING_MS)
+    }
+
     @Test fun offlineSaysSo() = runBlocking {
         assertEquals(TranscriptionUi.Offline, TakeTranscription.outcome(null, online = { false }, compare = cmp) { fail("no upload"); "" }.ui)
         val o = TakeTranscription.outcome(failed("socket failure"), online = { false }, compare = cmp) { fail("no upload"); "" }

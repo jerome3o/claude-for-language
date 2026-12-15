@@ -32,6 +32,8 @@ import { VoiceTextInput, type DictatedAnswer } from '../voice/VoiceTextInput';
 import { AnswerDiff } from '../study/AnswerDiff';
 import { ConfettiBurst } from '../ConfettiBurst';
 import { LessonFeel, SayItAgain } from './LessonFeedback';
+import { CardVerdict } from './CardVerdict';
+import { stackSignalOf } from '@shared/homework/stack';
 import { spokenCheckAnswer } from '@shared/cards/answer';
 import '../study/AnswerDiff.css';
 import './SentenceCheck.css';
@@ -198,6 +200,7 @@ export function SentenceCheckPanel({ feedback, claude = null, sentence, input, w
   return (
     <div className="sentence-check lesson-feel-host" data-testid="sentence-check">
       {first.right && <LessonFeel moment="claude_right" />}
+      <CardVerdict signal={stackSignalOf(first.state)} />
       <SentenceVerdictLine feedback={feedback} words={words} />
       <InstantWhileChecking request={pillsRequest(sentence, input)} checking={false} done claude={claude} testId="sentence" />
 

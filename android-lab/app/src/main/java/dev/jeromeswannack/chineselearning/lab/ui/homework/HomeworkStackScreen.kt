@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.homework
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -40,11 +42,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -72,9 +82,24 @@ import dev.jeromeswannack.chineselearning.lab.core.LessonRun
 import dev.jeromeswannack.chineselearning.lab.core.NoteExercise
 import dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
 import dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData
+import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore
+import dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData
+import dev.jeromeswannack.chineselearning.lab.core.RevisionPool
+import dev.jeromeswannack.chineselearning.lab.ui.study.CountBucket
+import dev.jeromeswannack.chineselearning.lab.ui.study.StudyTopBarFit
+import dev.jeromeswannack.chineselearning.lab.ui.study.TriCountsBar
 import dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStore
 import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime
+import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiRain
+import dev.jeromeswannack.chineselearning.lab.ui.fx.ShakeState
+import dev.jeromeswannack.chineselearning.lab.fx.rememberStudyFeel
+import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.RightMoment
+import dev.jeromeswannack.chineselearning.lab.ui.kit.StudyCardFlip
+import dev.jeromeswannack.chineselearning.lab.ui.lessons.LocalCardVerdict
+import dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors
+import dev.jeromeswannack.chineselearning.lab.ui.study.rememberReduceMotion
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LocalTakeLock
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
@@ -107,9 +132,12 @@ import kotlinx.coroutines.sync.withLock
  * `/homework-stack` — 📚 the homework stack (experimental; web pages/HomeworkStackPage.tsx; core HomeworkStack;
  * docs/HOMEWORK.md "Homework stack (experimental)"): every open homework lesson's exercises in ONE pool, one per card,
  * like flashcards. Every answer is saved at once (HomeworkStackData in the JsonCache) and the stack resumes where it was.
- * No intros: a lesson's explanation is offered after 2 misses from it (dismissible) and "💡 Explain" opens it any time. A
- * miss comes back 3 cards later; "Later ›" puts a card at the bottom. A lesson whose every card is right is recorded as one
- * run of it through the ordinary completion (TodayData.completeLesson → its homework `done`). Offline: all from the phone.
+ * No intros: "💡 Explain" opens a lesson's explanation any time (the automatic offer after 2 misses is gone). A miss comes
+ * back 3–10 cards later (core HomeworkStack.retryGap); "Later ›" puts a card at the bottom. Counts at the top like the
+ * flashcards (TriCountsBar): blue new · red coming back · green revision. Up to "Revisions in the homework stack a day"
+ * exercises of the mini lesson revisions due join each study day ("🔁 Revision"). A lesson (or a lesson's revision) whose
+ * every card is right is recorded as one run of it through the ordinary completion (TodayData.completeLesson → its homework
+ * `done` / its next revision). Offline: all from the phone.
  */
 
 /** The card on top. */
@@ -121,6 +149,8 @@ data class StackCardUi(
     val exercise: LessonExercise,
     /** A missed card come back ("🔁 Back again"). */
     val again: Boolean,
+    /** A revision card (green, "🔁 Revision"). */
+    val revision: Boolean = false,
     val canExplain: Boolean,
     val canLater: Boolean,
 )
@@ -131,15 +161,14 @@ data class StackExplainUi(val lessonTitle: String, val notes: List<NoteExercise>
 data class HomeworkStackUi(
     val loading: Boolean = true,
     val left: Int = 0,
+    /** The counts at the top (core HomeworkStack.counts): blue new · red coming back · green revision. */
+    val counts: HomeworkStack.Counts = HomeworkStack.Counts(0, 0, 0),
     val card: StackCardUi? = null,
     /** Opened with answers already in it: "Picking up where you left off". */
     val resumed: Boolean = false,
     /** About the card just answered: "↻ Back in 3 cards", "✓ “…” done — it counts as homework". */
     val flash: String? = null,
     val flashDone: Boolean = false,
-    /** A lesson whose explanation is offered (its 2nd miss). */
-    val offerLessonId: String? = null,
-    val offerTitle: String? = null,
     val explain: StackExplainUi? = null,
     val answeredHere: Int = 0,
     /** Answers in the stack (keys the exercise so a card come back starts fresh). */
@@ -150,8 +179,6 @@ class HomeworkStackActions(
     val onAnswer: (Boolean?, ExerciseAnswer?) -> Unit = { _, _ -> },
     val onLater: () -> Unit = {},
     val onExplain: () -> Unit = {},
-    val onOfferOpen: () -> Unit = {},
-    val onOfferDismiss: () -> Unit = {},
     val onExplainClose: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onByAssignment: () -> Unit = {},
@@ -163,6 +190,7 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
     private var pool: HomeworkStackData.Pool? = null
     private var saved = HomeworkStackData.Saved()
     private val skipHandwriting = app.prefs.skipHandwriting
+    private val revisionsADay = app.prefs.stackRevisionsADay
     private var exerciseStart = System.currentTimeMillis()
     // Completions and saves run one after another, in answer order.
     private val writes = Mutex()
@@ -172,8 +200,17 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
             app.safely("homework stack load") {
                 val entries = LessonRuntime.of(app).store.entries()
                 val (assignments, events) = HomeworkStore.observe(app.cache).first() ?: (emptyList<dev.jeromeswannack.chineselearning.lab.core.HomeworkAssignment>() to emptyList())
-                val p = HomeworkStackData.pool(assignments, events, entries, StudyDayClock.todayKey(), skipHandwriting)
-                val s = HomeworkStackData.reconcile(p, app.cache.get<HomeworkStackData.Saved>(HomeworkStackData.KEY))
+                val today = StudyDayClock.todayKey()
+                // The revisions due (Today's revision's pool, minus lessons with open homework) for the green cards.
+                val revisions = if (revisionsADay <= 0) null else app.safely("homework stack revisions") {
+                    RevisionPoolData.load(
+                        entries, HomeworkStackData.covered(assignments, events, today),
+                        LessonProgressStore.get(app).inProgress()[RevisionPool.RUN_ID],
+                        StudyDayClock.dayStart(), StudyDayClock.cutoff().ts, today, skipHandwriting,
+                    )
+                }
+                val p = HomeworkStackData.pool(assignments, events, entries, today, skipHandwriting, revisions)
+                val s = HomeworkStackData.reconcile(p, app.cache.get<HomeworkStackData.Saved>(HomeworkStackData.KEY), revisionsADay, today)
                 pool = p
                 saved = s
                 exerciseStart = System.currentTimeMillis()
@@ -182,14 +219,17 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
                 val queued = s.state.queue.toHashSet()
                 app.analytics.track(
                     "homework_stack.open",
-                    mapOf("exercises" to s.state.queue.size, "lessons" to p.items.filter { it.key in queued }.map { it.sourceId }.toSet().size, "resumed" to resumed, "from" to from),
+                    mapOf(
+                        "exercises" to s.state.queue.size, "lessons" to p.items.filter { it.key in queued }.map { it.lessonId }.toSet().size,
+                        "revisions" to HomeworkStack.counts(s.state, p.items).revision, "resumed" to resumed, "from" to from,
+                    ),
                 )
             } ?: run { _ui.value = HomeworkStackUi(loading = false) }
         }
     }
 
     private fun exerciseOf(item: HomeworkStack.Item): LessonExercise? {
-        val ex = pool?.lessons?.get(item.sourceId)?.lesson?.spec?.sections?.getOrNull(item.section)?.exercises?.getOrNull(item.index) ?: return null
+        val ex = pool?.lessons?.get(item.lessonId)?.lesson?.spec?.sections?.getOrNull(item.section)?.exercises?.getOrNull(item.index) ?: return null
         return if (skipHandwriting) Handwriting.typedInsteadOfHandwriting(ex) else ex
     }
 
@@ -201,7 +241,7 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
     /** The UI for where the stack stands now (the transient lines from [base]). */
     private fun render(base: HomeworkStackUi): HomeworkStackUi {
         val item = currentItem()
-        val entry = item?.let { pool?.lessons?.get(it.sourceId) }
+        val entry = item?.let { pool?.lessons?.get(it.lessonId) }
         val exercise = item?.let { exerciseOf(it) }
         val card = if (item != null && entry != null && exercise != null) {
             StackCardUi(
@@ -211,11 +251,13 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
                 icon = entry.lesson.icon ?: entry.lesson.spec.icon,
                 exercise = exercise,
                 again = item.key in saved.state.missed,
+                revision = item.revision,
                 canExplain = HomeworkStack.explanation(entry.lesson.spec, item.section, item.index).isNotEmpty(),
                 canLater = saved.state.queue.size > 1,
             )
         } else null
-        return base.copy(loading = false, left = saved.state.queue.size, card = card, answered = saved.state.answered)
+        val counts = pool?.let { HomeworkStack.counts(saved.state, it.items) } ?: HomeworkStack.Counts(0, 0, 0)
+        return base.copy(loading = false, left = saved.state.queue.size, counts = counts, card = card, answered = saved.state.answered)
     }
 
     fun answer(correct: Boolean?, answer: ExerciseAnswer?) {
@@ -226,11 +268,15 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
         val wrong = correct != null && LessonRun.verdictWrong(correct, row.points, row.maxPoints)
         val again = item.key in saved.state.missed
         val (next, res) = HomeworkStackData.applyAnswer(saved, p.items, item, row, !wrong, java.time.Instant.ofEpochMilli(System.currentTimeMillis() - row.durationMs.coerceAtLeast(0)).toString())
-        val doneLesson = res.completed?.let { p.lessons[it] }
-        saved = if (doneLesson != null) HomeworkStackData.withoutLesson(next, doneLesson.id) else next
+        // The source this answer finished: a homework lesson, or a lesson's revision (green cards).
+        val doneSource = res.completed
+        val doneItem = doneSource?.let { src -> p.items.firstOrNull { it.sourceId == src } }
+        val doneLesson = doneItem?.let { p.lessons[it.lessonId] }
+        val doneRows = doneSource?.let { next.rows[it] }.orEmpty()
+        saved = if (doneLesson != null && doneSource != null) HomeworkStackData.withoutLesson(next, doneSource) else next
         exerciseStart = System.currentTimeMillis()
         val title = doneLesson?.let { it.lesson.title.ifBlank { it.lesson.spec.title } }
-        val offer = res.explain?.let { p.lessons[it] }
+        val revisionDone = doneItem?.revision == true
         _ui.update { u ->
             render(
                 u.copy(
@@ -238,33 +284,32 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
                     answeredHere = u.answeredHere + 1,
                     flash = when {
                         wrong -> "↻ ${HomeworkStack.backLine(res.backIn ?: 0, res.atEnd)}"
+                        title != null && revisionDone -> HomeworkStack.revisionDoneLine(title, HomeworkStack.lessonResult(doneRows, "").outcome)
                         title != null -> HomeworkStack.lessonDoneLine(title)
                         else -> null
                     },
                     flashDone = !wrong && title != null,
-                    offerLessonId = offer?.id ?: u.offerLessonId,
-                    offerTitle = offer?.let { it.lesson.title.ifBlank { it.lesson.spec.title } } ?: u.offerTitle,
                 ),
             )
         }
-        if (offer != null) app.analytics.track("homework_stack.explain", mapOf("trigger" to "offer", "action" to "shown"))
         if (doneLesson != null) app.haptics.celebrate()
         app.analytics.track(
             "homework_stack.answer",
-            mapOf("exercise_type" to item.type, "right" to !wrong, "again" to again, "left" to saved.state.queue.size, "lesson_done" to (doneLesson != null)),
+            mapOf("exercise_type" to item.type, "right" to !wrong, "again" to again, "revision" to item.revision, "left" to saved.state.queue.size, "lesson_done" to (doneLesson != null)),
         )
         viewModelScope.launch {
             writes.withLock {
-                if (doneLesson != null) {
-                    val rows = next.rows[doneLesson.id].orEmpty()
-                    val result = HomeworkStack.lessonResult(rows, next.started[doneLesson.id] ?: java.time.Instant.now().toString())
-                    val attempt = if (skipHandwriting) result.attempt.copy(exercises = result.attempt.exercises + Handwriting.skippedRows(doneLesson.lesson.spec, null)) else result.attempt
+                if (doneLesson != null && doneSource != null) {
+                    val result = HomeworkStack.lessonResult(doneRows, next.started[doneSource] ?: java.time.Instant.now().toString())
+                    // A revision's run asked only its revision's keys (web recordStackLessonDone).
+                    val keys = p.revisionKeys[doneSource]
+                    val attempt = if (skipHandwriting) result.attempt.copy(exercises = result.attempt.exercises + Handwriting.skippedRows(doneLesson.lesson.spec, keys)) else result.attempt
                     val ok = app.safely("homework stack complete") {
                         dev.jeromeswannack.chineselearning.lab.ui.today.TodayData(app)
-                            .completeLesson(doneLesson.id, LessonResult(result.correct, result.total, attempt, emptyList(), result.outcome, "full"), source = "homework_stack")
+                            .completeLesson(doneLesson.id, LessonResult(result.correct, result.total, attempt, emptyList(), result.outcome, if (revisionDone) "revision" else "full"), source = "homework_stack")
                     } != null
                     // Not recorded: its answers stay in the stack (the lesson is still there next time).
-                    if (!ok) saved = saved.copy(rows = saved.rows + (doneLesson.id to rows), started = saved.started + (doneLesson.id to (next.started[doneLesson.id] ?: "")))
+                    if (!ok) saved = saved.copy(rows = saved.rows + (doneSource to doneRows), started = saved.started + (doneSource to (next.started[doneSource] ?: "")))
                 }
                 runCatching { app.cache.put(HomeworkStackData.KEY, HomeworkStackData.KIND, saved) }
             }
@@ -280,28 +325,21 @@ class HomeworkStackViewModel(private val app: LabApp, private val from: String) 
         viewModelScope.launch { writes.withLock { runCatching { app.cache.put(HomeworkStackData.KEY, HomeworkStackData.KIND, saved) } } }
     }
 
-    /** The explanation of a lesson: the card on top's when it is from that lesson, else of its first card. */
-    fun openExplain(lessonId: String, trigger: String) {
+    /** 💡 Explain: the notes that explain the card on top (its own lesson's). */
+    fun explainCurrent() {
         val p = pool ?: return
-        val entry = p.lessons[lessonId] ?: return
-        val cur = currentItem()
-        val item = if (cur != null && cur.sourceId == lessonId) cur else p.items.firstOrNull { it.sourceId == lessonId }
-        val keys = item?.let { HomeworkStack.explanation(entry.lesson.spec, it.section, it.index) }.orEmpty()
+        val item = currentItem() ?: return
+        val entry = p.lessons[item.lessonId] ?: return
+        val keys = HomeworkStack.explanation(entry.lesson.spec, item.section, item.index)
         val notes = keys.mapNotNull { k ->
             val m = Regex("^s([0-9]+)e([0-9]+)$").find(k) ?: return@mapNotNull null
             entry.lesson.spec.sections.getOrNull(m.groupValues[1].toInt())?.exercises?.getOrNull(m.groupValues[2].toInt()) as? NoteExercise
         }
         if (notes.isEmpty()) return
-        _ui.update { it.copy(explain = StackExplainUi(entry.lesson.title.ifBlank { entry.lesson.spec.title }, notes), offerLessonId = null, offerTitle = null) }
-        app.analytics.track("homework_stack.explain", mapOf("trigger" to trigger, "action" to "opened"))
+        _ui.update { it.copy(explain = StackExplainUi(entry.lesson.title.ifBlank { entry.lesson.spec.title }, notes)) }
+        app.analytics.track("homework_stack.explain", mapOf("trigger" to "button", "action" to "opened"))
     }
 
-    fun explainCurrent() { _ui.value.card?.let { openExplain(it.lessonId, "button") } }
-    fun openOffer() { _ui.value.offerLessonId?.let { openExplain(it, "offer") } }
-    fun dismissOffer() {
-        _ui.update { it.copy(offerLessonId = null, offerTitle = null) }
-        app.analytics.track("homework_stack.explain", mapOf("trigger" to "offer", "action" to "dismissed"))
-    }
     fun closeExplain() { _ui.update { it.copy(explain = null) } }
 
     class Factory(private val app: LabApp, private val from: String) : ViewModelProvider.Factory {
@@ -319,15 +357,14 @@ fun NavGraphBuilder.homeworkStackGraph(nav: LabNav) {
         val from = if (backStack.arguments?.getString("from") == "homework") "homework" else "home"
         val vm: HomeworkStackViewModel = viewModel(factory = HomeworkStackViewModel.Factory(nav.app, from))
         val ui by vm.ui.collectAsStateWithLifecycle()
-        val env = rememberExerciseEnv(nav.app)
+        // The card plays a verdict's feel (StackCard): the exercises' own right / wrong feel steps aside.
+        val env = rememberExerciseEnv(nav.app, cardOwnsFeel = true)
         HomeworkStackScreen(
             ui, env,
             HomeworkStackActions(
                 onAnswer = vm::answer,
                 onLater = vm::later,
                 onExplain = vm::explainCurrent,
-                onOfferOpen = vm::openOffer,
-                onOfferDismiss = vm::dismissOffer,
                 onExplainClose = vm::closeExplain,
                 onClose = nav::back,
                 onByAssignment = { nav.back(); nav.open(Routes.homework()) },
@@ -337,7 +374,6 @@ fun NavGraphBuilder.homeworkStackGraph(nav: LabNav) {
 }
 
 private val Indigo = Color(0xFF4F46E5)
-private val Amber = Color(0xFFF59E0B)
 
 /** The stack: one exercise per card, a small counter, the explanation on demand. Stateless (screenshots render it). */
 @Composable
@@ -351,10 +387,28 @@ fun HomeworkStackScreen(ui: HomeworkStackUi, env: ExerciseEnv, actions: Homework
         Box(Modifier.fillMaxSize().background(Lab.colors.background).safeDrawingPadding().testTag(STACK_TAG)) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${HomeworkStack.ICON} ${HomeworkStack.TITLE}", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Lab.colors.ink,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp),
-                    )
+                    if (card != null) {
+                        // The counts, like the flashcards': blue new · red coming back · green revision.
+                        Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(HomeworkStack.ICON, fontSize = 17.sp)
+                            TriCountsBar(
+                                ui.counts.new, ui.counts.missed, ui.counts.revision,
+                                active = when {
+                                    card.again -> CountBucket.LEARNING
+                                    card.revision -> CountBucket.REVIEW
+                                    else -> CountBucket.NEW
+                                },
+                                label = HomeworkStack.countsLabel(ui.counts),
+                                modifier = Modifier.testTag(STACK_COUNTS_TAG),
+                                style = StudyTopBarFit.FULL.counts,
+                            )
+                        }
+                    } else {
+                        Text(
+                            "${HomeworkStack.ICON} ${HomeworkStack.TITLE}", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Lab.colors.ink,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp),
+                        )
+                    }
                     if (card != null) {
                         Text(
                             HomeworkStack.leftLabel(ui.left), color = Indigo, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -379,7 +433,6 @@ fun HomeworkStackScreen(ui: HomeworkStackUi, env: ExerciseEnv, actions: Homework
                             )
                         }
                         if (card != null && ui.flash != null) Flash(ui.flash, ui.flashDone)
-                        if (card != null && ui.offerTitle != null) Offer(ui.offerTitle, actions)
                         if (card != null) {
                             AnimatedContent(
                                 targetState = card.key to ui.answered,
@@ -415,49 +468,101 @@ private fun Flash(text: String, done: Boolean) {
     )
 }
 
-@Composable
-private fun Offer(title: String, actions: HomeworkStackActions) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Amber.copy(alpha = 0.1f)).border(1.dp, Amber.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-            .padding(14.dp).testTag(STACK_OFFER_TAG),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("💡 ${HomeworkStack.explainOffer(title)}", fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrimaryPill("Show explanation", Modifier.weight(1f).height(48.dp).testTag(STACK_OFFER_OPEN_TAG), onClick = actions.onOfferOpen)
-            SecondaryPill("Not now", Modifier.weight(1f).height(48.dp).testTag(STACK_OFFER_DISMISS_TAG), onClick = actions.onOfferDismiss)
-        }
-    }
-}
-
+/**
+ * One showing of the card on top (AnimatedContent gives every showing its own, so nothing carries over or queues up).
+ * The exercise inside tells it what it showed ([LocalCardVerdict]): the card turns round once — the study card's flip
+ * ([StudyCardFlip], a half turn that lands face on) — and wears the FIRST verdict: its colour + icon (✓ ≈ ✗), a small burst
+ * and the success feel when right, the nearly tick when close, a short shake + the miss feel when wrong (core
+ * HomeworkStack.cardMoment; web StackCardFrame). Nothing waits on it: Continue / Got it move on at once. Reduce motion
+ * (Remove animations): no turn, shake or burst — the colour, the icon and the feel stay.
+ */
 @Composable
 private fun StackCard(card: StackCardUi, env: ExerciseEnv, claudeTarget: ExerciseClaudeTarget?, claudeState: ExerciseClaudeState, actions: HomeworkStackActions) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.faint, RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp).testTag(STACK_CARD_TAG),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val reduce = rememberReduceMotion()
+    val playFeel = rememberStudyFeel()
+    val scope = rememberCoroutineScope()
+    var face by remember { mutableStateOf(HomeworkStack.CARD_FRONT) }
+    var burst by remember { mutableIntStateOf(0) }
+    val turn = remember { Animatable(0f) }
+    val shake = remember { ShakeState() }
+    val wash = remember { Animatable(0f) }
+    val report: (String) -> Unit = remember(reduce, playFeel, scope) {
+        { signal ->
+            val m = HomeworkStack.cardMoment(face, signal, reduce)
+            if (m.face != face) {
+                face = m.face
+                if (m.flip) scope.launch { turn.snapTo(0f); turn.animateTo(180f, StudyCardFlip) }
+                if (m.shake) scope.launch { shake.shake() }
+                if (m.confetti > 0) burst = m.confetti
+                if (m.face.verdict != null && !reduce) scope.launch { wash.snapTo(0f); wash.animateTo(1f, tween(200)); wash.animateTo(0f, tween(450)) }
+                playFeel(m.feel)
+            }
+        }
+    }
+    val verdict = face.verdict
+    val tone = verdict?.let { ResultColors.tone(it) }
+    Box(
+        Modifier.fillMaxWidth()
+            .offset { IntOffset(shake.offset.value.roundToInt(), 0) }
+            .graphicsLayer {
+                // 0 → 90: turning away; 90 → 180: coming back round, face on (never mirrored).
+                val r = turn.value
+                rotationY = if (r <= 90f) r else r - 180f
+                cameraDistance = 14f * density
+            },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${card.icon ?: "🎓"} ${card.lessonTitle}", color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag(STACK_SOURCE_TAG),
-            )
-            if (card.again) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Lab.colors.card)
+                .background(tone?.copy(alpha = 0.05f + 0.13f * wash.value) ?: Color.Transparent)
+                .border(if (tone != null) 1.5.dp else 1.dp, tone?.copy(alpha = 0.6f) ?: Lab.colors.faint, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp).testTag(STACK_CARD_TAG),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "🔁 Back again", color = Palette.Hard, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                    modifier = Modifier.clip(CircleShape).background(Palette.Hard.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag(STACK_AGAIN_TAG),
+                    "${card.icon ?: "🎓"} ${card.lessonTitle}", color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag(STACK_SOURCE_TAG),
                 )
+                if (card.again) {
+                    Text(
+                        "🔁 Back again", color = Palette.Hard, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                        modifier = Modifier.clip(CircleShape).background(Palette.Hard.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag(STACK_AGAIN_TAG),
+                    )
+                } else if (card.revision) {
+                    Text(
+                        HomeworkStack.REVISION_TAG, color = Palette.Review, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                        modifier = Modifier.clip(CircleShape).background(Palette.Review.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag(STACK_REVISION_TAG),
+                    )
+                }
+                if (verdict != null && tone != null) {
+                    // The verdict's icon (never colour alone).
+                    Text(
+                        ResultState.ICON[verdict] ?: "", color = ResultColors.ink(verdict), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.clip(CircleShape).background(tone.copy(alpha = 0.14f)).widthIn(min = 28.dp).padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag(STACK_VERDICT_TAG).semantics { contentDescription = "Verdict: $verdict" },
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalLessonFocus provides card.lessonTitle, LocalCardVerdict provides report) {
+                ExerciseClaudeHost(claudeTarget, claudeState) {
+                    ExerciseView(card.exercise, env, null) { c, a, _ ->
+                        playFeel(HomeworkStack.advanceFeel(face, c))
+                        actions.onAnswer(c, a)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (card.canExplain) Tool("💡 Explain", STACK_EXPLAIN_TAG, actions.onExplain)
+                Spacer(Modifier.weight(1f))
+                if (card.canLater) Tool("Later ›", STACK_LATER_TAG, actions.onLater)
             }
         }
-        CompositionLocalProvider(LocalLessonFocus provides card.lessonTitle) {
-            ExerciseClaudeHost(claudeTarget, claudeState) {
-                ExerciseView(card.exercise, env, null) { c, a, _ -> actions.onAnswer(c, a) }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (card.canExplain) Tool("💡 Explain", STACK_EXPLAIN_TAG, actions.onExplain)
-            Spacer(Modifier.weight(1f))
-            if (card.canLater) Tool("Later ›", STACK_LATER_TAG, actions.onLater)
+        // The small burst from the card (the lesson feedback's), over its upper part, never catching a tap.
+        if (burst > 0) {
+            ConfettiBurst(
+                key = "stack-burst", colors = Palette.Confetti, pieces = burst, durationMs = RightMoment.MS + 150,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(260.dp).testTag(STACK_BURST_TAG),
+            )
         }
     }
 }
@@ -548,10 +653,11 @@ const val STACK_LEFT_TAG = "hw-stack-left"
 const val STACK_CLOSE_TAG = "hw-stack-close"
 const val STACK_RESUMED_TAG = "hw-stack-resumed"
 const val STACK_FLASH_TAG = "hw-stack-flash"
-const val STACK_OFFER_TAG = "hw-stack-offer"
-const val STACK_OFFER_OPEN_TAG = "hw-stack-offer-open"
-const val STACK_OFFER_DISMISS_TAG = "hw-stack-offer-dismiss"
+const val STACK_COUNTS_TAG = "hw-stack-counts"
+const val STACK_REVISION_TAG = "hw-stack-revision"
 const val STACK_CARD_TAG = "hw-stack-card"
+const val STACK_VERDICT_TAG = "hw-stack-verdict"
+const val STACK_BURST_TAG = "hw-stack-burst"
 const val STACK_SOURCE_TAG = "hw-stack-source"
 const val STACK_AGAIN_TAG = "hw-stack-again"
 const val STACK_EXPLAIN_TAG = "hw-stack-explain"

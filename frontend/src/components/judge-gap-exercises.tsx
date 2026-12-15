@@ -68,7 +68,7 @@ function Footer({ results, checked, onCheck, onContinue }: {
   const all = results.every(r => r === true);
   return (
     <>
-      <ResultBanner ok={all}>{itemsScoreLine(results)}</ResultBanner>
+      <ResultBanner ok={all} partial={results.some(r => r === true)}>{itemsScoreLine(results)}</ResultBanner>
       <TakeLockActions>
         <button className="practice-btn primary" onClick={onContinue}>Continue</button>
       </TakeLockActions>

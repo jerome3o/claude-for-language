@@ -52,8 +52,9 @@ class JsonCache(
 
     suspend inline fun <reified T> get(key: String): T? = get(key, json.serializersModule.serializer<T>())
 
+    /** Encoded on [Dispatchers.Default]: callers are often a ViewModel on Main, and a multi-MB document took seconds there. */
     suspend fun <T> put(key: String, kind: String, value: T, serializer: KSerializer<T>) {
-        val text = json.encodeToString(serializer, value)
+        val text = withContext(Dispatchers.Default) { json.encodeToString(serializer, value) }
         writes.withLock { dao.putCache(listOf(row(key, kind, text, clock()))) }
     }
 
@@ -62,7 +63,7 @@ class JsonCache(
     /** Writes many documents of one [kind] in one transaction (e.g. every reader after a list sync). */
     suspend fun <T> putAll(kind: String, values: Map<String, T>, serializer: KSerializer<T>) {
         val now = clock()
-        val texts = values.mapValues { (_, v) -> json.encodeToString(serializer, v) }
+        val texts = withContext(Dispatchers.Default) { values.mapValues { (_, v) -> json.encodeToString(serializer, v) } }
         writes.withLock { dao.putCache(texts.map { (k, text) -> row(k, kind, text, now) }) }
     }
 

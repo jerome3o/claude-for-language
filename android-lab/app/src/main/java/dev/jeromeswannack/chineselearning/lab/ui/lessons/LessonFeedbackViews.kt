@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.core.HomeworkStack
 import dev.jeromeswannack.chineselearning.lab.core.LessonFeedback
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseLabels
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseSentenceRow
@@ -46,13 +48,32 @@ object LessonFeedbackTags {
 }
 
 /**
+ * The card a lesson exercise sits on, told what it showed (core HomeworkStack "The card turns round"; web
+ * components/lessons/CardVerdict.tsx; docs/HOMEWORK.md "Homework stack" → "The card turns round"). Only the 📚 homework
+ * stack provides one: there the CARD turns round when the exercise shows its answer side and wears the verdict (a small
+ * burst + the feel when right, a shake when wrong), so the exercise's pieces report to it instead of bursting / buzzing
+ * themselves. Everywhere else it is null and every piece behaves as before.
+ */
+val LocalCardVerdict = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** Tells the card [signal] (HomeworkStack.SHOWN / RIGHT / CLOSE / WRONG) when it appears or changes; nothing outside the stack. */
+@Composable
+fun CardVerdict(signal: String?) {
+    val sink = LocalCardVerdict.current ?: return
+    LaunchedEffect(signal, sink) { if (signal != null) sink(signal) }
+}
+
+/**
  * [content] with a moment's feel played once (per [key]) and its small burst over it. Wrap the verdict
- * itself (the banner, "You said", Claude's card) so the burst comes from there.
+ * itself (the banner, "You said", Claude's card) so the burst comes from there. On a card of the homework stack the
+ * card owns a verdict's burst and feel ([LocalCardVerdict]): the moment is told to the card instead.
  */
 @Composable
 fun FeelBox(moment: String?, env: ExerciseEnv, celebrated: Boolean = false, key: Any = Unit, content: @Composable () -> Unit) {
-    val f = moment?.let { LessonFeedback.feel(it, celebrated) }
+    val owned = if (LocalCardVerdict.current != null) moment?.let { HomeworkStack.signalOfMoment(it) } else null
+    val f = moment?.takeIf { owned == null }?.let { LessonFeedback.feel(it, celebrated) }
     LaunchedEffect(moment, key) { f?.feel?.let { env.feel(it) } }
+    if (owned != null) CardVerdict(owned)
     Box(Modifier.fillMaxWidth()) {
         content()
         if (f?.confetti == true) ConfettiBurst(key = "$moment:$key", colors = Palette.Confetti, modifier = Modifier.matchParentSize().testTag(LessonFeedbackTags.BURST))

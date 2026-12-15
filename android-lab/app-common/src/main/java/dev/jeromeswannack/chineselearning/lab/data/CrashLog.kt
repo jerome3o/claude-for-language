@@ -26,8 +26,11 @@ import java.io.StringWriter
  */
 object CrashLog {
     private const val TAG = "LabCrash"
-    private const val DIR = "crash"
-    private const val MAX_TRACE = 12_000
+    internal const val DIR = "crash"
+    internal const val MAX_TRACE = 12_000
+
+    /** Crash / freeze files kept at most (a crash loop keeps the first few, not just the last). */
+    internal const val MAX_FILES = 5
     private const val PREFS = "lab_crash"
     private const val EXIT_SEEN = "exit_seen_ms"
 
@@ -106,7 +109,7 @@ object CrashLog {
             append(trace.take(MAX_TRACE))
         }
         val files = dir.listFiles().orEmpty()
-        if (files.size >= 5) return text
+        if (files.size >= MAX_FILES) return text
         File(dir, "$prefix-${System.currentTimeMillis()}-${System.nanoTime()}.txt").writeText(text)
         return text
     }
@@ -142,24 +145,47 @@ object CrashLog {
         val am = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
         val seen = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(EXIT_SEEN, 0)
         return am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
-            .filter { it.timestamp > seen && worthReporting(it.reason, it.importance) }
-            .map { info ->
-                val trace = if (info.reason == ApplicationExitInfo.REASON_ANR || info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
-                    runCatching { info.traceInputStream?.use { s -> String(s.readNBytesCompat(MAX_TRACE)) } }.getOrNull()
-                } else null
-                buildJsonObject {
-                    put("id", "exit-${info.timestamp}-${info.pid}")
-                    put("source", "exit_info")
-                    put("at", Js_iso(info.timestamp))
-                    put("reason", reasonName(info.reason))
-                    put("description", info.description ?: "")
-                    put("importance", info.importance)
-                    put("pss_kb", info.pss)
-                    put("rss_kb", info.rss)
-                    put("process", info.processName ?: "")
-                    if (trace != null) put("trace", trace)
+            .filter { it.timestamp > seen }
+            .mapNotNull { info ->
+                // What the dying process last said about itself (FreezeWatchdog): its screen, and whether it was frozen.
+                val summary = runCatching { FreezeRules.decode(info.processStateSummary) }.getOrNull()
+                exitItem(
+                    reason = info.reason, importance = info.importance, timestamp = info.timestamp, pid = info.pid,
+                    description = info.description, pssKb = info.pss, rssKb = info.rss, process = info.processName, summary = summary,
+                ) {
+                    if (info.reason == ApplicationExitInfo.REASON_ANR || info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                        runCatching { info.traceInputStream?.use { s -> String(s.readNBytesCompat(MAX_TRACE)) } }.getOrNull()
+                    } else null
                 }
             }
+    }
+
+    /**
+     * One system exit record as a report item, or null when it isn't worth one. Crashes / ANRs / kills of an app in use
+     * ([worthReporting]) as before, with the screen that was showing; the person closing the app (swipe-away, Force stop)
+     * only when it was frozen or closed straight after leaving the screen ([FreezeRules.userCloseReason]) — reason
+     * `user_closed_frozen` / `user_closed`, a low-priority signal that is never counted as a crash.
+     */
+    fun exitItem(
+        reason: Int, importance: Int, timestamp: Long, pid: Int, description: String?, pssKb: Long, rssKb: Long,
+        process: String?, summary: FreezeRules.Summary?, trace: () -> String? = { null },
+    ): JsonObject? {
+        val closed = FreezeRules.userCloseReason(reason, description, timestamp, summary)
+        if (closed == null && !worthReporting(reason, importance)) return null
+        val t = if (closed == null) trace() else null
+        return buildJsonObject {
+            put("id", "exit-$timestamp-$pid")
+            put("source", "exit_info")
+            put("at", Js_iso(timestamp))
+            put("reason", closed ?: reasonName(reason))
+            put("description", if (closed != null && summary != null) FreezeRules.describeClose(description, timestamp, summary) else description ?: "")
+            summary?.route?.takeIf { it.isNotEmpty() }?.let { put("thread", "screen $it") }
+            put("importance", importance)
+            put("pss_kb", pssKb)
+            put("rss_kb", rssKb)
+            put("process", process ?: "")
+            if (t != null) put("trace", t)
+        }
     }
 
     /** Reasons that are always our bug: crash, native crash, ANR, start-up failure, the CPU / resource limit. */
@@ -201,6 +227,8 @@ object CrashLog {
         6 -> "anr"
         7 -> "initialization_failure"
         9 -> "excessive_resource_usage"
+        10 -> "user_requested"
+        11 -> "user_stopped"
         12 -> "dependency_died"
         13 -> "other"
         14 -> "freezer"
@@ -559,80 +587,22 @@ object CrashLog {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Freeze watchdog: an ANR has no exception, so the uncaught handler never sees it. A
-    // daemon thread posts a no-op to the main thread every FREEZE_MS; when it hasn't run by
-    // the next check the main thread is stuck, so its stack (and every other thread's) is
-    // written and POSTed from the watchdog thread, which isn't blocked.
+    // Freeze watchdog (FreezeWatchdog.kt, rules in FreezeRules.kt): an ANR has no exception, so the
+    // uncaught handler never sees it. A daemon thread pings the main thread and, while it is stuck,
+    // samples its stack and writes the freeze down with the screen that was showing.
     // ---------------------------------------------------------------------------------------
 
-    const val FREEZE_MS = 2_000L
+    fun startFreezeWatchdog(context: Context, appVersion: String) = FreezeWatchdog.start(context, appVersion)
 
-    /** Extra wait before a freeze is believed (a main thread catching up after a pause answers within it). */
-    const val FREEZE_GRACE_MS = 500L
+    /** The route on top changed (an analytics route pattern: `/study`, `/decks/:id` — ids only): freeze reports and exit records name it. */
+    fun screen(route: String) = FreezeWatchdog.screen(route)
 
-    /**
-     * True when the watchdog's own sleep of [FREEZE_MS] took much longer ([sleptMs], uptime): the process was
-     * paused, so the main thread missing the check says nothing. Dec 2026: a "freeze" whose trace showed the
-     * main thread idle in `nativePollOnce`, reported hours later — the app had been frozen in the background.
-     */
-    fun watchdogWasPaused(sleptMs: Long): Boolean = sleptMs > FREEZE_MS + 1_000L
-
-    @Volatile
-    private var watchdog: Thread? = null
-
-    fun startFreezeWatchdog(context: Context, appVersion: String) {
-        if (watchdog != null || Build.FINGERPRINT == "robolectric") return
-        val app = context.applicationContext ?: context
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        val t = Thread({
-            var reported = 0
-            while (true) {
-                val ran = java.util.concurrent.atomic.AtomicBoolean(false)
-                main.post { ran.set(true) }
-                val slept = android.os.SystemClock.uptimeMillis()
-                Thread.sleep(FREEZE_MS)
-                if (ran.get()) continue
-                // The whole process was paused (Android's cached-app freezer, the device asleep): this thread
-                // overslept too, and the main thread simply hasn't had its turn since it woke. Not a freeze.
-                if (watchdogWasPaused(android.os.SystemClock.uptimeMillis() - slept)) continue
-                // A moment's grace: a main thread just catching up after a pause is not stuck.
-                Thread.sleep(FREEZE_GRACE_MS)
-                if (ran.get()) continue
-                val started = System.currentTimeMillis() - FREEZE_MS - FREEZE_GRACE_MS
-                var written: String? = null
-                if (reported < 3) {
-                    reported++
-                    try {
-                        written = writeText(File(app.filesDir, DIR), "freeze", appVersion, "main (no response for ${FREEZE_MS / 1000}s+)", freezeDump())
-                        written?.let { writeLast(app, it) }
-                        uploadNow(app, appVersion)
-                    } catch (_: Throwable) {
-                    }
-                }
-                // One report per freeze: wait for the main thread to come back.
-                while (!ran.get()) Thread.sleep(250)
-                // It recovered: no "froze last time" screen for this one (it has been reported).
-                runCatching { File(app.filesDir, LAST_FILE).takeIf { written != null && it.exists() && it.readText() == written }?.delete() }
-                Log.w(TAG, "main thread was frozen for ${System.currentTimeMillis() - started} ms")
-            }
-        }, "lab-freeze-watchdog")
-        t.isDaemon = true
-        watchdog = t
-        t.start()
-    }
-
-    /** The main thread's stack first, then every other live thread's. */
-    fun freezeDump(): String = buildString {
-        val mainThread = android.os.Looper.getMainLooper().thread
-        append("FROZEN main thread (state ").append(mainThread.state).append("):\n")
-        mainThread.stackTrace.forEach { append("    at ").append(it).append('\n') }
-        append("\nOther threads:\n")
-        Thread.getAllStackTraces().entries.filter { it.key !== mainThread && it.value.isNotEmpty() }
-            .sortedBy { it.key.name }
-            .forEach { (th, st) ->
-                append('"').append(th.name).append("\" ").append(th.state).append('\n')
-                st.take(25).forEach { append("    at ").append(it).append('\n') }
-            }
+    /** A freeze the app recovered from: no "froze last time" screen for it (it has been reported). */
+    fun forgetLastIfAt(context: Context, startedAt: Long) {
+        runCatching {
+            val f = File(context.filesDir, LAST_FILE)
+            if (f.exists() && f.useLines { it.firstOrNull() } == startedAt.toString()) f.delete()
+        }
     }
 
     @Suppress("FunctionName")

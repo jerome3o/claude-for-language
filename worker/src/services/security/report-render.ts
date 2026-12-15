@@ -134,6 +134,7 @@ export const FLAG_WHERE: Record<string, { label: string; path?: string; url?: st
   known_traffic: { label: 'docs/ANALYTICS.md "Known traffic"', url: 'https://github.com/jerome3o/claude-for-language/blob/main/docs/ANALYTICS.md#security-log--weekly-report' },
   crashes: { label: 'crash reports', mcp: 'list_crash_reports' },
   system_kills: { label: 'crash reports', mcp: 'list_crash_reports' },
+  user_closes: { label: 'crash reports', mcp: 'list_crash_reports' },
   csp_one_browser: { label: 'CSP events', mcp: 'security_events { kind: "csp.violation" }' },
   job_failures: { label: 'recent errors', mcp: 'recent_errors' },
 };
@@ -231,8 +232,10 @@ export function detailSections(r: SecurityReport): DetailSection[] {
   const crashTotal = h.crashes.reduce((n, c) => n + c.count, 0);
   const killTotal = h.system_kills.reduce((n, k) => n + k.count, 0);
   const kills = killTotal ? ` · ${plural(killTotal, 'system kill')} (not crashes: ${h.system_kills.map((k) => `${k.reason} ${k.count}`).join(', ')})` : '';
-  health.push(crashTotal || h.errors_shown || killTotal
-    ? { label: 'Crashes & errors', value: `${crashTotal ? h.crashes.map((c) => `${c.client} ${c.count}`).join(' · ') : 'no crashes'} · ${plural(h.errors_shown, 'error')} shown to people${kills}` }
+  const closeTotal = (h.user_closes ?? []).reduce((n, k) => n + k.count, 0);
+  const closes = closeTotal ? ` · closed by the person ${closeTotal}× while frozen / right after leaving (not crashes: ${h.user_closes.map((k) => `${k.reason} ${k.count}`).join(', ')})` : '';
+  health.push(crashTotal || h.errors_shown || killTotal || closeTotal
+    ? { label: 'Crashes & errors', value: `${crashTotal ? h.crashes.map((c) => `${c.client} ${c.count}`).join(' · ') : 'no crashes'} · ${plural(h.errors_shown, 'error')} shown to people${kills}${closes}` }
     : { label: 'Crashes & errors', value: 'no crash reports, no errors shown', quiet: true });
   if (h.log_overflow.length) health.push({ label: 'Log over its cap', value: h.log_overflow.map((o) => `${o.kind} ${formatCount(o.count)}`).join(' · ') });
 
