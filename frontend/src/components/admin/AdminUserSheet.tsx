@@ -11,6 +11,7 @@ import {
 } from '../../api/admin';
 import { AuthedScreenshot } from '../AuthedScreenshot';
 import './AdminUserSheet.css';
+import { track } from '../../services/analytics';
 
 const LABELS: Record<string, string> = {
   decks: 'Decks',
@@ -92,6 +93,7 @@ export function AdminUserSheet({
     setRoleBusy(true);
     try {
       await setAdminUserRole(userId, role);
+      track('admin.user_role', { role });
       setData({ ...data, user: { ...data.user, role } });
       onRoleChanged(userId, role);
     } catch (e) {
@@ -104,7 +106,9 @@ export function AdminUserSheet({
   const openDelete = async () => {
     setDeleteError(null);
     try {
-      setPreview(await getDeletionPreview(userId));
+      const p = await getDeletionPreview(userId);
+      track('admin.user_delete', { step: p.blockers.length ? 'blocked' : 'preview' });
+      setPreview(p);
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : 'Failed to load the preview');
     }
@@ -119,6 +123,7 @@ export function AdminUserSheet({
     setDeleteError(null);
     try {
       await deleteAdminUser(userId, confirm.trim());
+      track('admin.user_delete', { step: 'deleted' });
       onDeleted(userId);
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : 'Delete failed');

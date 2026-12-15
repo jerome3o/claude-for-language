@@ -67,6 +67,9 @@ function normalise(c: TtsConfig) {
     upgrade_backup_clips: c.upgrade_backup_clips,
     upgrade_backup_window_days: c.upgrade_backup_window_days ?? null,
     voice_pool: (c.voice_pool ?? []).map((v) => ({ id: v.id, speed_factor: v.speed_factor })),
+    // Card speed (Dec 2026) was left out, so changing only it never enabled Save.
+    card_speed: c.card_speed ?? null,
+    accepted_card_speeds: c.accepted_card_speeds ?? [],
     providers: Object.fromEntries(
       TTS_PROVIDERS.map((id) => {
         const p = c.providers[id];

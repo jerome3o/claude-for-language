@@ -289,6 +289,23 @@ message in the relationship's conversation + an unread notification) and `opened
 first `GET /invites/:id/public`, i.e. the /join page loading — the tutor's list shows
 "Link opened · not signed in yet"). Migration 0065.
 
+### Admin in the Lab app (`android-lab/…/ui/admin/`)
+
+Everything on the web's `/admin` is native in the Lab app (Dec 2026), on the SAME endpoints: More → **Admin**
+(shown only when `/api/auth/me` says `is_admin`; the server still answers 403 to anyone else on every route) opens
+a hub — the totals, then sub-screens: **Access requests** (Approve / Dismiss with a confirmation; likely bots in a
+folded "🤖 Likely bots (N)"; the Spanish-app and "Typed e-mail · unverified" tags), **Feature requests** waiting for
+approval (Approve / Decline), **All users** (find by e-mail or name, the can-invite switch — admins fixed on —, Manage ·
+inspect → the account screen: role, device & sync, links, decks, reports, and Delete account → a pinned sheet with
+the server's preview and the typed-e-mail confirmation; admins can't be deleted, blockers stop it), **All invites**
+(status, maker, target; QR / copy / revoke), **Audio providers** (`/admin/audio`, docs/AUDIO.md), **Storage** (check,
+the dry run per prefix, then "Delete N unused files…" with a confirmation that repeats it) and **Sync & debug**
+(this phone's last 50 syncs — `Repository.runLog`, file `sync-runs.json` — and "Recompute all card states", a replay
+of every card from its events). Admin needs the network: offline every screen says so and changes nothing. The
+rules the screens share with the web (request split, approve message, typed-e-mail check, storage confirmation, invite
+status / target lines, sync summary) are `core/…/admin/AdminRules.kt` (`AdminRulesTest`); analytics `admin.*`.
+Web-only: "Clear Cache & Reload" (a browser's service worker; the Lab app updates by APK).
+
 ### Student onboarding & home (`worker/src/routes/onboarding.ts`)
 - `GET /api/me/onboarding` - What a new invitee's first-open screen needs: `invited`, `inviter`
   (name/picture), `inviter_role`, `relationship_id`, `welcome_message` + `welcome_conversation_id`,

@@ -272,6 +272,8 @@ Admin page (`/admin`, `pages/AdminPage.tsx`) → All Users → **Manage · inspe
 role switch (student / tutor), device & sync state, links, decks incl. deleted ones and shares, recent reports, and
 **Delete account** (preview of what goes / stays, typed-email confirmation). Every route is behind `adminMiddleware`;
 `:user` is an id or an email. The same actions are the admin-only MCP tools (below).
+The Lab app has the same screens natively (More → Admin → All users → Manage · inspect, `/admin/users/:id`;
+`android-lab/…/ui/admin/`, docs/AUTH.md "Admin in the Lab app") on these same endpoints.
 - `GET /api/admin/users/:user/inspect` - profile, counts, sync state (install kind, last opened, last review sync, sessions), relationships from the user's side (`my_role`), recent feature requests, and `decks` (as below)
 - `GET /api/admin/users/:user/decks` - live decks, `deleted_decks` (tombstones + a name hint from a surviving copy), `shares_sent` / `shares_received` with whether each side exists, `untombstoned_deleted_sources` (deleted before 0068)
 - `PUT /api/admin/users/:user/role` - `{ role: 'student' | 'tutor' }` (users.role)

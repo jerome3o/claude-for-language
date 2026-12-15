@@ -61,7 +61,9 @@ data class FeatureRequestCommentDto(val id: String, val author_name: String = ""
 @Serializable data class NewFeatureRequestBody(val content: String, val pageContext: String? = null)
 @Serializable data class IdDto(val id: String = "")
 
-suspend fun Api.featureRequests(): List<FeatureRequestDto> = get<FeatureRequestsDto>("/api/feature-requests").requests
+/** Mine, or — admins, [all] — everyone's (the server ignores `all` for anyone else). */
+suspend fun Api.featureRequests(all: Boolean = false): List<FeatureRequestDto> =
+    get<FeatureRequestsDto>("/api/feature-requests" + if (all) "?all=true" else "").requests
 suspend fun Api.featureRequest(id: String): FeatureRequestDetailDto = get("/api/feature-requests/${enc(id)}")
 suspend fun Api.commentOnFeatureRequest(id: String, content: String): IdDto = post("/api/feature-requests/${enc(id)}/comments", NewCommentBody(content))
 suspend fun Api.createFeatureRequest(content: String, pageContext: String?): IdDto = post("/api/feature-requests", NewFeatureRequestBody(content, pageContext))

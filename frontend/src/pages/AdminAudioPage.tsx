@@ -46,6 +46,7 @@ import {
 import { InlineNotice, type Notice } from '../components/chat/InlineNotice';
 import { moveProvider, orderRows, sameTtsConfig, setPoolSpeed, toggleProvider, togglePoolVoice } from '../utils/ttsOrder';
 import './AdminAudioPage.css';
+import { track } from '../services/analytics';
 
 const ROLE_LABELS: Record<TtsVoiceRole, string> = { default: 'Default', female: 'Female', male: 'Male' };
 /** The upgrade window's choices (days); a stored value outside the list is shown too. */
@@ -141,6 +142,7 @@ export function AdminAudioPage() {
     setNotice(null);
     try {
       applyView(await saveAudioSettings(draft));
+      track('admin.audio_settings', { action: 'save' });
       setNotice({ kind: 'success', text: 'Saved — the new settings apply to the next clip.' });
     } catch (err) {
       if (err instanceof AudioAdminError && err.problems.length) setServerProblems(err.problems);
@@ -156,6 +158,7 @@ export function AdminAudioPage() {
     setNotice(null);
     try {
       applyView(await resetAudioSettings());
+      track('admin.audio_settings', { action: 'reset' });
       setNotice({ kind: 'success', text: 'Back to the default settings.' });
     } catch (err) {
       setNotice({ kind: 'error', text: `Couldn't reset: ${errorText(err)}` });
@@ -381,6 +384,7 @@ function ProviderCard({
     setNotice(null);
     try {
       const s = await getAudioSample({ provider: id, voice: p.voices[role], role });
+      track('admin.audio_sample', { provider: id, kind: 'role' });
       const player = audioRef.current ?? (audioRef.current = createAudioPlayer());
       player.play(`data:${s.content_type};base64,${s.audio_base64}`, {
         label: 'admin_voice_sample',
@@ -604,6 +608,7 @@ function VoicePoolSection({
       setBusy(id);
       try {
         const s = await getPoolSample({ voice: id, speed_factor: factor });
+        track('admin.audio_sample', { provider: 'minimax', kind: 'pool' });
         url = `data:${s.content_type};base64,${s.audio_base64}`;
         cache.current.set(key, url);
       } catch (err) {
@@ -847,6 +852,7 @@ function BacklogCard() {
     setResult(null);
     try {
       const r = await retryFailedAudio();
+      track('admin.audio_backfill', { action: 'retry', count: r.reset });
       setResult(`${r.reset} failed clip${r.reset === 1 ? '' : 's'} due again now${r.account_probe_now ? ' · probing the accounts' : ''}${r.pump_started ? ' · backfill running' : ''}.`);
       void load();
     } catch (err) {
@@ -861,6 +867,7 @@ function BacklogCard() {
     setResult(null);
     try {
       const r = await runAudioBackfill(100);
+      track('admin.audio_backfill', { action: 'run', count: r.queued });
       setResult(`Queued ${r.queued} clip${r.queued === 1 ? '' : 's'}${r.pump_started ? ' · backfill running' : ''}.`);
       void load();
     } catch (err) {

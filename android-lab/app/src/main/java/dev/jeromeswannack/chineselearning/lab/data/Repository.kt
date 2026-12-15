@@ -44,10 +44,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** How long one step of a sync took, with what it moved ("24 decks · 3,000 notes"). */
+@kotlinx.serialization.Serializable
 data class SyncPhase(val name: String, val ms: Long, val detail: String = "")
 
-/** The last finished sync, for Lab settings (and debugging a slow one). */
-data class SyncRun(val full: Boolean, val atMs: Long, val totalMs: Long, val ok: Boolean, val phases: List<SyncPhase>)
+/** The last finished sync, for Lab settings (and debugging a slow one); the recent ones are kept in [Repository.runLog]. */
+@kotlinx.serialization.Serializable
+data class SyncRun(val full: Boolean, val atMs: Long, val totalMs: Long, val ok: Boolean, val phases: List<SyncPhase>, val error: String? = null)
 
 data class SyncStatus(
     val running: Boolean = false,
@@ -98,6 +100,9 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     private var audioJob: Job? = null
     private val audioAgain = AtomicBoolean(false)
     private val _status = MutableStateFlow(SyncStatus(lastSyncAt = prefs.lastSyncAt))
+
+    /** The recent syncs, newest first (Admin → Sync & debug; the web's /admin "Sync Debug"). */
+    val runLog = dev.jeromeswannack.chineselearning.lab.data.admin.SyncRunLog(File(context.filesDir, "sync-runs.json"))
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     /** Bumped whenever local data changed (sync or review), so screens reload. */
@@ -165,6 +170,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
             }
             prefs.lastSyncAt = System.currentTimeMillis()
             val run = SyncRun(full, prefs.lastSyncAt, clock.totalMs(), true, clock.phases.toList())
+            runLog.add(run)
             _status.update { it.copy(running = false, lastSyncAt = prefs.lastSyncAt, unsynced = dao.unsyncedCount(), phase = null, progress = null, lastRun = run) }
             _dataVersion.update { it + 1 }
             prefetchAudioInBackground()
@@ -172,7 +178,8 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
             // The interceptor has already put the app in the signed-out state (the banner); nothing local changes.
             _status.update { it.copy(running = false, signedOut = true, error = "Signed out — sign in again", phase = null, progress = null) }
         } catch (e: Exception) {
-            val run = SyncRun(full, System.currentTimeMillis(), clock.totalMs(), false, clock.phases.toList())
+            val run = SyncRun(full, System.currentTimeMillis(), clock.totalMs(), false, clock.phases.toList(), e.message ?: e.javaClass.simpleName)
+            runLog.add(run)
             _status.update {
                 it.copy(
                     running = false, error = e.message ?: e.javaClass.simpleName, phase = null, progress = null, lastRun = run,
@@ -480,7 +487,8 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
      * cards, one for their events, compute, and one transaction writing only the cards whose
      * state changed.
      */
-    private suspend fun recompute(dirty: Dirty, step: Clock.Step) {
+    /** Returns (cards replayed, cards whose stored state changed). */
+    private suspend fun recompute(dirty: Dirty, step: Clock.Step): Pair<Int, Int> {
         val ids = if (dirty.all) dao.cardIds() else synchronized(dirty.ids) { dirty.ids.toList() }
         var done = 0
         var written = 0
@@ -502,6 +510,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
             step.progress("%,d of %,d cards".format(done, ids.size))
         }
         step.detail = "%,d replayed · %,d changed".format(ids.size, written)
+        return ids.size to written
     }
 
     private suspend fun recomputeCard(cardId: String): CardEntity? {
@@ -513,6 +522,25 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     /** A card's reviews with its live forgets merged in — what its state is replayed from (Forgets.merge). */
     suspend fun replayEvents(cardId: String): List<ReviewEventInput> =
         Forgets.merge(dao.eventsForCard(cardId).map(::input), dao.liveForgetsForCards(listOf(cardId)).map(::forget))
+
+    /**
+     * Admin → Debug → "Recompute all card states" (the web's "Fix Card States", review-events.ts
+     * fixAllCardStates): replay EVERY card from its events (+ live forgets) and rewrite the rows whose
+     * cached state differs. Events are never touched — they are the truth; this only repairs the cache.
+     * Returns (cards replayed, cards changed).
+     */
+    suspend fun recomputeAllCardStates(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val step = Clock().Step("Card states")
+        val dirty = Dirty().apply { all = true }
+        val result = try {
+            recompute(dirty, step)
+        } finally {
+            // Its progress line shows in the sync status only while it runs.
+            _status.update { if (it.running) it else it.copy(phase = null, progress = null) }
+        }
+        _dataVersion.update { it + 1 }
+        result
+    }
 
     /** Replay these cards now (a forget / its undo on this phone, or a forget a sync brought). */
     suspend fun replayCards(cardIds: Collection<String>) = withContext(Dispatchers.IO) {
@@ -655,6 +683,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
             db.clearAllTables()
             prefs.clearAccount()
             platform.clearFiles()
+            runLog.clear()
         }
         session.clear()
         _status.value = SyncStatus(lastSyncAt = prefs.lastSyncAt, unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(0))
@@ -675,6 +704,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         stopAudioPrefetch()
         db.clearAllTables()
         prefs.clearEverything()
+        runLog.clear()
         audioDir.listFiles()?.forEach { it.delete() }
         platform.clearFiles()
         session.clear()
