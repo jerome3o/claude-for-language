@@ -16,7 +16,21 @@ import {
   stackLessonResult,
   stackOrder,
   stackSourceDone,
-  STACK_RETRY_GAP,
+  stackRetryGap,
+  stackCounts,
+  stackCountsLabel,
+  stackRevisionItems,
+  stackRevisionSource,
+  stackRevisionSourceId,
+  stackRevisionDoneLine,
+  stackRevisionsADay,
+  isStackRevisionsChoice,
+  stackRevisionsLabel,
+  spreadIn,
+  STACK_RETRY_MIN,
+  STACK_RETRY_MAX,
+  STACK_REVISIONS_DEFAULT,
+  type StackItem,
   type StackSource,
   type StackState,
 } from './stack';
@@ -64,7 +78,7 @@ describe('stackOrder', () => {
       'b#s0e1', 'c#s0e1', 'd#s0e0',
       'b#s0e2', 'd#s0e1',
     ]);
-    expect(order[0]).toMatchObject({ source_id: 'a', assignment_id: 'a-a', section: 0, index: 0, type: 'choice' });
+    expect(order[0]).toMatchObject({ source_id: 'a', lesson_id: 'a', assignment_id: 'a-a', section: 0, index: 0, type: 'choice', revision: false });
   });
 
   it('keeps each source in its own relative order and is deterministic', () => {
@@ -107,13 +121,16 @@ describe('answerStack', () => {
     expect(stackSourceDone(r.state, items, 'b')).toBe(false);
   });
 
-  it(`a miss comes back ${STACK_RETRY_GAP} cards later, or at the end`, () => {
-    const r = answerStack(start, items, 'a#s0e0', false);
-    expect(r.state.queue).toEqual(['b#s0e0', 'a#s0e1', 'b#s0e1', 'a#s0e0', 'a#s0e2', 'b#s0e2']);
-    expect(r.back_in).toBe(3);
+  it(`a miss comes back ${STACK_RETRY_MIN}–${STACK_RETRY_MAX} cards later, or at the end`, () => {
+    const big = stackOrder([src('a', 8), src('b', 8)]);
+    const s0 = reconcileStack(big, null);
+    const r = answerStack(s0, big, 'a#s0e0', false);
+    const gap = stackRetryGap('a#s0e0', 0);
+    expect(r.back_in).toBe(gap);
     expect(r.at_end).toBe(false);
+    expect(r.state.queue.indexOf('a#s0e0')).toBe(gap);
+    expect(r.state.queue.filter((k) => k !== 'a#s0e0')).toEqual(s0.queue.slice(1));
     expect(r.state.missed).toEqual(['a#s0e0']);
-    expect(r.state.queue.length).toBe(start.queue.length);
     // Near the end: at the end.
     let s: StackState = { ...start, queue: ['a#s0e2', 'b#s0e2'] };
     const r2 = answerStack(s, items, 'a#s0e2', false);
@@ -125,16 +142,16 @@ describe('answerStack', () => {
     expect(r3.back_in).toBe(0);
   });
 
-  it('offers the explanation once, on the second miss from a lesson', () => {
-    let r = answerStack(start, items, 'a#s0e0', false);
-    expect(r.explain).toBeNull();
-    r = answerStack(r.state, items, 'b#s0e0', false);
-    expect(r.explain).toBeNull();
-    r = answerStack(r.state, items, 'a#s0e1', false);
-    expect(r.explain).toBe('a');
-    r = answerStack(r.state, items, 'a#s0e0', false);
-    expect(r.explain).toBeNull();
-    expect(r.state.misses).toEqual({ a: 3, b: 1 });
+  it('the gap is 3–10, spread over the range, and the same for the same card + answer count', () => {
+    const seen = new Set<number>();
+    for (let n = 0; n < 400; n++) {
+      const g = stackRetryGap(`L${n % 7}#s0e${n % 5}`, n);
+      expect(g).toBeGreaterThanOrEqual(3);
+      expect(g).toBeLessThanOrEqual(10);
+      seen.add(g);
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(stackRetryGap('x#s0e1', 4)).toBe(stackRetryGap('x#s0e1', 4));
   });
 
   it('a missed card is done once answered right', () => {
@@ -162,12 +179,136 @@ describe('reconcileStack', () => {
     expect(r.queue).toEqual(['b#s0e1', 'b#s0e0', 'c#s0e0']);
     expect(r.done).toEqual([]);
     expect(r.missed).toEqual(['b#s0e0']);
-    expect(r.misses).toEqual({ b: 1 });
     expect(r.answered).toBe(2);
   });
   it('a fresh stack is the order itself', () => {
     const items = stackOrder([src('a', 2)]);
     expect(reconcileStack(items, NEW_STACK).queue).toEqual(['a#s0e0', 'a#s0e1']);
+  });
+  it('a stack saved before revisions (misses / offered, no rev_day) still loads', () => {
+    const items = stackOrder([src('a', 2)]);
+    const old = { queue: ['a#s0e1'], done: ['a#s0e0'], missed: ['a#s0e1'], misses: { a: 1 }, offered: ['a'], answered: 3 } as unknown as StackState;
+    expect(reconcileStack(items, old, { day: '2026-12-15' })).toEqual({ queue: ['a#s0e1'], done: ['a#s0e0'], missed: ['a#s0e1'], answered: 3, rev_day: '2026-12-15', rev_taken: 0 });
+  });
+});
+
+describe('revisions in the stack', () => {
+  const spec: Pick<CustomLessonSpec, 'sections'> = {
+    sections: [{ title: 'A', exercises: [note(), choice(), oral(), translate(), choice(), hand()] }],
+  };
+  const rev = (id: string, due: number, keys: string[]): StackSource =>
+    stackRevisionSource({ lesson_id: id, run_id: `run-${id}`, due_ms: due, keys }, spec);
+
+  it('a revision source: its revision keys minus hidden types, keyed by lesson + run', () => {
+    const s = rev('L1', Date.UTC(2026, 11, 1), ['s0e1', 's0e2', 's0e4']);
+    expect(s.id).toBe(stackRevisionSourceId('L1', 'run-L1'));
+    expect(s.id).toBe('L1@run-L1');
+    expect(s.lesson_id).toBe('L1');
+    expect(s.revision).toBe(true);
+    expect(s.created_at).toBe('2026-12-01T00:00:00.000Z');
+    expect(s.exercises.map((e) => `s${e.section}e${e.index}`)).toEqual(['s0e1', 's0e4']);
+    const sk = stackRevisionSource({ lesson_id: 'L', run_id: 'r', due_ms: 0, keys: ['s0e5', 's0e1'] }, spec, { skipHandwriting: true });
+    expect(sk.exercises.map((e) => e.index)).toEqual([1]);
+  });
+
+  it('intake order: most overdue lesson first, each in its own order', () => {
+    const items = stackRevisionItems([rev('B', 2000, ['s0e1', 's0e3']), rev('A', 1000, ['s0e3', 's0e4'])]);
+    expect(items.map((i) => i.key)).toEqual(['A@run-A#s0e3', 'A@run-A#s0e4', 'B@run-B#s0e1', 'B@run-B#s0e3']);
+    expect(items.every((i) => i.revision)).toBe(true);
+    expect(items[0]).toMatchObject({ source_id: 'A@run-A', lesson_id: 'A', assignment_id: null });
+  });
+
+  it('spreads new cards evenly through the queue', () => {
+    expect(spreadIn(['a', 'b', 'c', 'd', 'e', 'f'], ['X', 'Y'])).toEqual(['a', 'b', 'X', 'c', 'd', 'Y', 'e', 'f']);
+    expect(spreadIn([], ['X', 'Y'])).toEqual(['X', 'Y']);
+    expect(spreadIn(['a'], [])).toEqual(['a']);
+  });
+
+  const homework = stackOrder([src('h', 6)]);
+  const revs = stackRevisionItems([rev('A', 1000, ['s0e1', 's0e3', 's0e4']), rev('B', 2000, ['s0e1', 's0e3', 's0e4'])]);
+  const all: StackItem[] = [...homework, ...revs];
+
+  it('takes up to N a day, spread through the queue, and counts them green', () => {
+    const s = reconcileStack(all, null, { revisions: 2, day: '2026-12-15' });
+    expect(s.queue.filter((k) => k.includes('@'))).toEqual(['A@run-A#s0e1', 'A@run-A#s0e3']);
+    expect(s.queue.length).toBe(8);
+    expect(s.queue[0]).toBe('h#s0e0');
+    expect(s.rev_day).toBe('2026-12-15');
+    expect(s.rev_taken).toBe(2);
+    expect(stackCounts(s, all)).toEqual({ new: 6, missed: 0, revision: 2 });
+    // Opening again the same day takes no more.
+    expect(reconcileStack(all, s, { revisions: 2, day: '2026-12-15' })).toEqual(s);
+  });
+
+  it('the allowance is per study day, and never more than N waiting', () => {
+    let s = reconcileStack(all, null, { revisions: 2, day: '2026-12-15' });
+    // Answer one revision card right today: no more join today.
+    s = answerStack(s, all, 'A@run-A#s0e1', true).state;
+    s = reconcileStack(all, s, { revisions: 2, day: '2026-12-15' });
+    expect(s.queue.filter((k) => k.includes('@'))).toEqual(['A@run-A#s0e3']);
+    // Tomorrow: one is still waiting, so one more joins (2 waiting at most).
+    s = reconcileStack(all, s, { revisions: 2, day: '2026-12-16' });
+    expect(s.queue.filter((k) => k.includes('@')).sort()).toEqual(['A@run-A#s0e3', 'A@run-A#s0e4']);
+    expect(s.rev_taken).toBe(1);
+    // A bigger setting lets more in at once.
+    s = reconcileStack(all, s, { revisions: 5, day: '2026-12-16' });
+    expect(s.queue.filter((k) => k.includes('@')).length).toBe(5);
+  });
+
+  it('Off (0) leaves every revision card out', () => {
+    const on = reconcileStack(all, null, { revisions: 3, day: 'd' });
+    const off = reconcileStack(all, on, { revisions: 0, day: 'd' });
+    expect(off.queue).toEqual(homework.map((i) => i.key));
+    expect(stackCounts(off, all).revision).toBe(0);
+  });
+
+  it("a lesson's revision completes only when every card of it is right — joined over days", () => {
+    let s = reconcileStack(all, null, { revisions: 2, day: 'd1' });
+    s = answerStack(s, all, 'A@run-A#s0e1', true).state;
+    const r = answerStack(s, all, 'A@run-A#s0e3', true);
+    expect(r.completed).toBeNull();
+    s = reconcileStack(all, r.state, { revisions: 2, day: 'd2' });
+    expect(s.queue).toContain('A@run-A#s0e4');
+    const done = answerStack(s, all, 'A@run-A#s0e4', true);
+    expect(done.completed).toBe('A@run-A');
+  });
+
+  it('a revision recorded elsewhere drops out; its next revision is new cards', () => {
+    const s = reconcileStack(all, null, { revisions: 2, day: 'd1' });
+    const next = stackRevisionItems([stackRevisionSource({ lesson_id: 'A', run_id: 'run-2', due_ms: 5000, keys: ['s0e1'] }, spec)]);
+    const r = reconcileStack([...homework, ...next], s, { revisions: 2, day: 'd1' });
+    expect(r.queue.filter((k) => k.includes('@'))).toEqual([]);
+    expect(r.rev_taken).toBe(2);
+    const t = reconcileStack([...homework, ...next], r, { revisions: 2, day: 'd2' });
+    expect(t.queue.filter((k) => k.includes('@'))).toEqual(['A@run-2#s0e1']);
+  });
+
+  it('counts: a missed card is red whatever it is', () => {
+    let s = reconcileStack(all, null, { revisions: 2, day: 'd' });
+    s = answerStack(s, all, s.queue[0], false).state;
+    const rk = s.queue.find((k) => k.includes('@'))!;
+    s = { ...s, queue: [rk, ...s.queue.filter((k) => k !== rk)] };
+    s = answerStack(s, all, rk, false).state;
+    expect(stackCounts(s, all)).toEqual({ new: 5, missed: 2, revision: 1 });
+    expect(stackCountsLabel(stackCounts(s, all))).toBe('5 new, 2 coming back, 1 revision');
+  });
+
+  it('the setting', () => {
+    expect(stackRevisionsADay(null)).toBe(STACK_REVISIONS_DEFAULT);
+    expect(stackRevisionsADay(0)).toBe(0);
+    expect(stackRevisionsADay(12)).toBe(12);
+    expect(stackRevisionsADay(51)).toBe(5);
+    expect(stackRevisionsADay(2.5)).toBe(5);
+    expect(isStackRevisionsChoice(50)).toBe(true);
+    expect(isStackRevisionsChoice(-1)).toBe(false);
+    expect(isStackRevisionsChoice('5')).toBe(false);
+    expect(stackRevisionsLabel(0)).toBe('Off');
+    expect(stackRevisionsLabel(5)).toBe('5 a day');
+  });
+
+  it('the done line', () => {
+    expect(stackRevisionDoneLine('了', { keys: ['s0e1'], missed: [] })).toBe('✓ “了” revised · All right first time — done for good');
+    expect(stackRevisionDoneLine('了', { keys: ['s0e1', 's0e2'], missed: ['s0e2'] })).toBe('✓ “了” revised · Back in a week · 1 to get right');
   });
 });
 
@@ -177,7 +318,6 @@ describe('laterStack', () => {
     const s = reconcileStack(items, null);
     const l = laterStack(s, 'a#s0e0');
     expect(l.queue).toEqual(['a#s0e1', 'a#s0e2', 'a#s0e0']);
-    expect(l.misses).toEqual({});
     expect(l.answered).toBe(0);
     expect(laterStack({ ...s, queue: ['a#s0e0'] }, 'a#s0e0').queue).toEqual(['a#s0e0']);
     expect(laterStack(s, 'nope')).toBe(s);

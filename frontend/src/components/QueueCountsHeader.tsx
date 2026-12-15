@@ -56,3 +56,34 @@ export function QueueCountsHeader({ counts, activeQueue, activeIsSecondary }: { 
     </button>
   );
 }
+
+/**
+ * The same counts, three of them and not a button — blue new · red coming back · green review / revision — for screens
+ * that read like the study session without its queues (the 📚 Homework stack: new, missed, revision cards;
+ * shared/homework/stack.ts `stackCounts`). `active` underlines the bucket of the card on screen.
+ */
+export function TriCounts({
+  fresh,
+  again,
+  review,
+  active,
+  label,
+  testId,
+}: {
+  fresh: number;
+  again: number;
+  review: number;
+  active?: 'new' | 'again' | 'review' | null;
+  label: string;
+  testId?: string;
+}) {
+  return (
+    <div className="queue-counts" role="img" aria-label={label} data-testid={testId}>
+      <span className={`count-new ${active === 'new' ? 'count-active' : ''}`} data-testid={testId ? `${testId}-new` : undefined}>{fresh}</span>
+      <span className="count-separator">+</span>
+      <span className={`count-learning ${active === 'again' ? 'count-active' : ''}`} data-testid={testId ? `${testId}-again` : undefined}>{again}</span>
+      <span className="count-separator">+</span>
+      <span className={`count-review ${active === 'review' ? 'count-active' : ''}`} data-testid={testId ? `${testId}-review` : undefined}>{review}</span>
+    </div>
+  );
+}

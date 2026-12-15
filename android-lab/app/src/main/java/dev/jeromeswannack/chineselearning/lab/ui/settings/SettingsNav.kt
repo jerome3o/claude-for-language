@@ -61,6 +61,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.CardControlsSettingsCard(app) { nav.open(it) }
                     // "Revision a day" (core RevisionPool, about 20 minutes by default).
                     RevisionBoxSettingsCard(app)
+                    // "Revisions in the homework stack a day" (core HomeworkStack, 5 by default).
+                    StackRevisionsSettingsCard(app)
                     // "Skip handwriting exercises" (core Handwriting).
                     dev.jeromeswannack.chineselearning.lab.ui.lessons.SkipHandwritingSettingsCard(app)
                     // "🎧 Real voices (experimental)" (docs/REAL_VOICES.md).

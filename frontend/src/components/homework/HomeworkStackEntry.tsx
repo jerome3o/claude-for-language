@@ -8,13 +8,15 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { HOMEWORK_STACK_ICON, HOMEWORK_STACK_ROUTE, stackEntryLabel } from '@shared/homework/stack';
 import { useSkipHandwriting } from '../settings/SkipHandwritingSetting';
+import { useStackRevisions } from '../settings/StackRevisionsSetting';
 import { stackCount } from '../../services/homeworkStack';
 import '../../pages/HomeworkStackPage.css';
 
 /** Exercises in the stack now (undefined while IndexedDB answers). */
 export function useHomeworkStackCount(): number | undefined {
   const skipHandwriting = useSkipHandwriting();
-  return useLiveQuery(() => stackCount(skipHandwriting).catch(() => 0), [skipHandwriting]);
+  const revisions = useStackRevisions();
+  return useLiveQuery(() => stackCount(skipHandwriting, revisions).catch(() => 0), [skipHandwriting, revisions]);
 }
 
 export function HomeworkStackEntry({ from, byAssignment = false }: { from: 'home' | 'homework'; byAssignment?: boolean }) {

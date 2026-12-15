@@ -367,10 +367,19 @@ class HomeHomeworkSource(private val app: LabApp) {
             lessonRows = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars).filter(HomeHomework::isLessonRow),
             runBars = runBars,
             stackCount = runCatching {
+                val clock = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
+                val perDay = app.prefs.stackRevisionsADay
+                // The revisions due (Today's revision's pool) for the stack's green cards; none when they are Off.
+                val revisions = if (perDay <= 0) null else runCatching {
+                    dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData.load(
+                        input.lessons, coveredLessons(todo), inProgress[dev.jeromeswannack.chineselearning.lab.core.RevisionPool.RUN_ID],
+                        clock.dayStart(), cutoff, clock.todayKey(), app.prefs.skipHandwriting,
+                    )
+                }.getOrNull()
                 val stackPool = dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.pool(
-                    assignments, events, input.lessons, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey(), app.prefs.skipHandwriting,
+                    assignments, events, input.lessons, clock.todayKey(), app.prefs.skipHandwriting, revisions,
                 )
-                dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.count(stackPool, input.stack)
+                dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.count(stackPool, input.stack, perDay, clock.todayKey())
             }.getOrDefault(0),
         )
     }

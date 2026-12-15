@@ -1244,6 +1244,14 @@ came out clean — so the rows only grew. Now they are **one row a day of about 
   lesson's revision on Home, as before.
 - **Doing one on purpose**: each lesson's revision is still on the Mini Lessons page (▶ Revision) and in /homework's
   "Mini lessons" section (a row per revision, unchanged).
+- **Also in the 📚 Homework stack, as green cards** (Dec 2026; docs/HOMEWORK.md "Homework stack" → "Revisions folded in"):
+  up to "Revisions in the homework stack a day" (default 5, 0 = Off; `users.stack_revisions_a_day`) exercises of these
+  same revisions due join the stack each study day, most overdue first — the pool here (`loadPoolState` / Lab
+  `RevisionPoolData.load`, which now also keeps each revision's run id and due time) minus the lessons of a pool run in
+  progress. A lesson's revision done in the stack is recorded when every card of it there is right, as one run of the
+  lesson (outcome = missed first time) through the same completion path — so it is "run today" here (done in today's
+  box, never pulled in again) and its next revision is scheduled as usual. Recorded here first, it is no longer due, so
+  its cards leave the stack: each revision is counted once, wherever it is finished.
 - Offline-first: the pool, the box and the run come from the device; nothing is fetched during the run.
 - Analytics `revision_pool.start { lessons, questions, box_min, round, resumed }`,
   `revision_pool.finish { lessons, questions, right_first_time, minutes, round }`, `settings.revision_box { minutes }`.

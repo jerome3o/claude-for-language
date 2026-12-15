@@ -410,17 +410,55 @@ assignments**: nothing migrated, nothing deleted, the old list one tap away.
 - **The order** (`stackOrder`, shared/homework/stack.ts): lessons oldest / most overdue first (due date, none last; then
   sent; then id); the oldest **3** are interleaved one exercise at a time, each keeping its own order (a lesson still
   builds up); when one runs out the next oldest joins. Deterministic.
-- **Missed cards come back** (`answerStack`): a wrong answer goes back **3 cards later** ("↻ Back in 3 cards"), at the end
-  when fewer remain; it shows "🔁 Back again"; it is done once answered right. **Later ›** (`laterStack`) puts a card he
-  can't do now at the bottom — no miss, nothing recorded (the way out on a train without a mic).
-- **Explanations on demand**: the **2nd miss from one lesson** in the stack offers its explanation once ("Two misses from
-  “…” — want its explanation?" · Show explanation · Not now); **💡 Explain** on every card opens it any time. The notes shown
+- **Missed cards come back** (`answerStack`): a wrong answer goes back **3–10 cards later** — Jerome (Dec 2026): "not … 3
+  cards … some random number between 3 and 10" — ("↻ Back in 7 cards"), at the end when fewer remain; it shows "🔁 Back
+  again"; it is done once answered right. The gap (`stackRetryGap`) is random to him but deterministic: `3 + FNV-1a(<card
+  key>|<answers so far>) mod 8`, so both apps (parity-tested) and a resumed stack agree. **Later ›** (`laterStack`) puts a
+  card he can't do now at the bottom — no miss, nothing recorded (the way out on a train without a mic).
+- **Counts at the top, like the flashcards** (`stackCounts`): **blue** = new (not answered yet), **red** = missed and coming
+  back, **green** = revision cards (below) — the study screen's own numbers and colours (web `TriCounts` in
+  `components/QueueCountsHeader.tsx`, Lab `TriCountsBar` in `ui/study/QueueCountsBar.kt`), the card on screen's bucket
+  underlined. A missed card is red whatever it is.
+- **Revisions folded in — green cards** (Dec 2026; Jerome: "maybe we could have those as green cards … some customizable
+  amount of revisions that you can get each day … start with 5"). Up to **"Revisions in the homework stack a day"**
+  (Settings → Study; 3 / **5** / 10 / 20 / Off, any 0–50 stored; `users.stack_revisions_a_day`, migration 0195, NULL = 5;
+  `PUT /api/profile/stack-revisions`; on `/api/auth/me` + `/api/sync/changes`; cached on the device — web
+  `services/stackRevisions.ts`, Lab `Prefs.stackRevisionsADay` + `data/homework/StackRevisions.kt`) exercises of the mini
+  lesson **revisions due** join the stack each **study day** (`shared/study/studyDay.ts`, 4 am rollover):
+  - *Which*: Today's revision's pool (docs/STUDY_SESSION.md "Today's revision" — `loadPoolState` / Lab
+    `RevisionPoolData.load`: revision due, not locked, no open assignment of its own), due now and not run today, minus
+    the lessons of a Today's-revision run in progress (that run records them). Each is a source (`stackRevisionSource`)
+    whose cards are its revision's keys (`revisionKeys`: the ones missed last time + a few got right) minus
+    talk-for-a-minute / skipped handwriting, keyed `<lesson id>@<last run id>#s<section>e<index>` — a later revision of the
+    same lesson is new cards.
+  - *Intake* (`reconcileStack(items, saved, { revisions, day })`): most overdue lesson first, each lesson's cards in its own
+    order (`stackRevisionItems`); at most N join a study day (`rev_day` / `rev_taken` in the saved state) and never more
+    than N wait in the queue at once, so the green number never passes the setting; new ones are spread evenly through
+    the queue (`spreadIn`), not piled at the end. Off (0) = no revision cards (those waiting drop out).
+  - **The recording rule**: a lesson's revision is recorded once **every card of its revision in the stack** is answered
+    right — joined over one day or several — as ONE run of that lesson through the ordinary completion (the same as a
+    homework lesson finished in the stack, `stackLessonResult`: score from first answers, outcome = missed **first time**;
+    web `completeCustomLesson`, Lab `TodayData.completeLesson`, `source: homework_stack`). So the next revision is
+    scheduled exactly as after a revision run in the lesson player (all right first time → done for good; else back in a
+    week with the misses) and the tutor sees the run. "✓ “…” revised · Back in a week · 1 to get right"
+    (`stackRevisionDoneLine`). Never half a run: answers short of the whole revision only wait, saved.
+  - **Never counted twice**: whichever records the lesson first wins, and the other drops it — a revision finished in the
+    stack is "run today", so Today's revision counts it done in its box; one recorded elsewhere (Today's revision, the Mini
+    Lessons page) is no longer due, so its cards leave the stack on the next open (their saved answers are discarded; a
+    revision of the same lesson a week later is new cards). A Today's-revision run in progress holds its lessons: they are
+    not offered in the stack while it is saved.
+- **Explanations on demand**: **💡 Explain** on every card opens the lesson's explanation any time. The notes shown
   (`stackExplanation`): those before the exercise in its section, else the nearest earlier section's, else all of the
-  lesson's. 💬 Ask Claude works on the card's own lesson exercise.
+  lesson's. 💬 Ask Claude works on the card's own lesson exercise. (Until Dec 2026 the 2nd miss from one lesson also
+  OFFERED its explanation in a banner; Jerome: "I'm seeing the little banner saying read the explanation so many times …
+  since there's the explain thing at the bottom … let's just never show that banner" — removed, with its per-lesson miss
+  counts.)
 - **Saved after every answer, resumes where it was**: web IndexedDB `homeworkStack` (Dexie v40), Lab JsonCache
-  `homework/stack` — the stack's state (queue, done, missed, misses per lesson, offered) and each lesson's answers (attempt
-  rows, a miss come back numbered `retry: n`). On open it is reconciled with the live pool (`reconcileStack`): cards keep
-  their place, lessons finished elsewhere drop out, new ones join at the end. "Picking up where you left off · N left".
+  `homework/stack` — the stack's state (queue, done, missed, answers given, the day's revision intake `rev_day` /
+  `rev_taken`) and each source's answers (attempt rows, a miss come back numbered `retry: n`). On open it is reconciled
+  with the live pool (`reconcileStack`): cards keep their place, lessons finished elsewhere drop out, new homework joins at
+  the end, today's revision cards join as above. A stack saved before Dec 2026 (with `misses` / `offered`) loads — the old
+  fields are ignored. "Picking up where you left off · N left".
 - **It still counts as homework**: when every card of a lesson is right, its answers become ONE run of that lesson
   (`stackLessonResult`: score from first answers, time, outcome = missed first time) recorded through the ordinary
   completion — web `completeCustomLesson`, Lab `TodayData.completeLesson` (`source: homework_stack`) — so the completion
@@ -435,8 +473,9 @@ assignments**: nothing migrated, nothing deleted, the old list one tap away.
   (`android-lab/parity/fixtures/homework-stack.ts` → `HomeworkStackParityTest`). Screens: web `pages/HomeworkStackPage.tsx`,
   Lab `ui/homework/HomeworkStackScreen.kt` (`HomeworkStackScreenshots`, `HomeworkStackDataTest`). E2E
   `homework-stack.spec.ts`.
-- Analytics: `homework_stack.open { exercises, lessons, resumed, from }`, `homework_stack.answer { exercise_type, right,
-  again, left, lesson_done }`, `homework_stack.explain { trigger: offer | button, action: shown | opened | dismissed }`.
+- Analytics: `homework_stack.open { exercises, lessons, revisions, resumed, from }`, `homework_stack.answer { exercise_type,
+  right, again, revision, left, lesson_done }`, `homework_stack.explain { trigger: button, action: opened }` (the `offer`
+  trigger ended with the banner), `settings.stack_revisions { per_day }`.
 
 ## 4. Tutor flow (student page)
 

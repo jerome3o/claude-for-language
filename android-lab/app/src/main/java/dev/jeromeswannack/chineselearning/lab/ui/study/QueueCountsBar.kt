@@ -68,6 +68,25 @@ fun QueueCountsBar(counts: QueueCounts, active: CountBucket?, modifier: Modifier
     }
 }
 
+/**
+ * The same numbers, three of them and not a button — blue new · red coming back · green review / revision — for screens
+ * that read like the session without its queues (the 📚 Homework stack: core HomeworkStack.counts; web `TriCounts`).
+ * [active] = the bucket of the card on screen (NEW, LEARNING or REVIEW). [label] is read aloud.
+ */
+@Composable
+fun TriCountsBar(new: Int, again: Int, review: Int, active: CountBucket?, label: String, modifier: Modifier = Modifier, style: CountsStyle = StudyTopBarFit.FULL.counts) {
+    Row(
+        modifier.semantics { contentDescription = label }.padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CountNumber(new, Palette.New, active, CountBucket.NEW, style)
+        Plus(style)
+        CountNumber(again, Palette.Learning, active, CountBucket.LEARNING, style)
+        Plus(style)
+        CountNumber(review, Palette.Review, active, CountBucket.REVIEW, style)
+    }
+}
+
 @Composable
 private fun Plus(style: CountsStyle) =
     Text("+", color = Lab.colors.muted.copy(alpha = 0.6f), fontSize = style.plusSp.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = style.plusPadDp.dp))
