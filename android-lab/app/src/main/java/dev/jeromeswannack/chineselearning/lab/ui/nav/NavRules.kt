@@ -53,7 +53,7 @@ object NavRules {
     // ---------------- tabs ----------------
 
     // "/today" = the Lab-only "today split" screens (today's lessons / reader; no web route).
-    val STUDY = TabSpec(TabId.STUDY, "Study", "/", listOf("/", "/study", "/today"))
+    val STUDY = TabSpec(TabId.STUDY, "Study", "/", listOf("/", "/study", "/today", "/find"))
     /** The Chats inbox (every conversation, Signal style) — took the Decks tab's place. */
     val CHATS = TabSpec(TabId.CHATS, "Chats", "/chats", listOf("/chats"))
     /** Tutor accounts only (Minghui asked for Decks one tap away); everyone else finds Decks first in More. */

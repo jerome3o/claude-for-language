@@ -11,7 +11,7 @@
  *   creates it through the existing path; "✓ Making your reader… Open ›" (kept for this tab session,
  *   so coming back shows it).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ADD_AUDIO_FORMATS,
@@ -30,6 +30,7 @@ import {
   type AddAudioFormat,
   type AddContentKind,
   type OcrLine,
+  wholePhraseCard,
 } from '@shared/add/add';
 import { itemForText } from '@shared/explorer/stack';
 import type { ReaderWord } from '@shared/reader/words';
@@ -48,6 +49,9 @@ import { createPictureHunt } from '../api/pictureHunts';
 import { startClaudeThread } from '../services/claudeThreads';
 import { useAskLanguage } from '../services/askClaudeLanguage';
 import { db } from '../db/database';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { findExistingNotes } from '../services/studyBumps';
+import { Toast, useToast } from '../components/Toast';
 import { track, trackError } from '../services/analytics';
 import type { DifficultyLevel } from '../types';
 import './AddPage.css';
@@ -134,6 +138,74 @@ function WordLine({ text, primary, onLookUp, testId }: { text: string; primary: 
         </button>
       </div>
     </div>
+  );
+}
+
+// ---------------- the whole phrase as ONE card ----------------
+
+// Only when he taps his card (keeps the editor and its sync code out of the tab's first load).
+const CardActionsSheet = lazy(() => import('../components/cards/CardActionsSheet').then((m) => ({ default: m.CardActionsSheet })));
+
+/**
+ * A typed phrase the segmenter cuts (走一步看一步 → 走 · 一步 · 看 · 一步): ONE row above its chips
+ * (shared/add/add.ts wholePhraseCard). He already has a card spelled exactly so → "📚 You already
+ * have this card" → its actions sheet (⚡ Study it today · ✏️ Edit · 🔍 Explore); else "… as one card"
+ * → the explorer's Word view of the whole phrase, whose "+ Add as card" adds it (the normal add path).
+ */
+function WholePhraseRow({ phrase, onLookUp }: { phrase: string; onLookUp: (word: string) => void }) {
+  const have = useLiveQuery(() => findExistingNotes(phrase), [phrase]);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  const [toast, showToast] = useToast();
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (have === undefined || shown.current === phrase) return;
+    shown.current = phrase;
+    track('add.whole_phrase', { have: have.length > 0, tapped: false });
+  }, [have, phrase]);
+  if (have === undefined) return null;
+  const first = have[0];
+  return (
+    <>
+      {first ? (
+        <button
+          type="button"
+          className="add-phrase add-phrase--have"
+          onClick={() => {
+            track('add.whole_phrase', { have: true, tapped: true });
+            setActionsFor(first.note.id);
+          }}
+          data-testid="add-phrase-have"
+        >
+          <span className="add-phrase-label">📚 You already have this card{have.length > 1 ? ` (${have.length})` : ''}</span>
+          <span className="add-phrase-hanzi" lang="zh">{first.note.hanzi}</span>
+          <span className="add-phrase-meta">
+            {first.note.pinyin}
+            {first.note.english ? ` — ${first.note.english}` : ''}
+          </span>
+          <span className="add-phrase-sub">in {first.deckName} · ⚡ Study it today, edit or look it up ›</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="add-phrase"
+          onClick={() => {
+            track('add.whole_phrase', { have: false, tapped: true });
+            onLookUp(phrase);
+          }}
+          data-testid="add-phrase-whole"
+        >
+          <span className="add-phrase-label">＋ Add it as one card</span>
+          <span className="add-phrase-hanzi" lang="zh">{phrase}</span>
+          <span className="add-phrase-sub">See the whole phrase, then + Add as card · or tap a word below ›</span>
+        </button>
+      )}
+      {actionsFor && (
+        <Suspense fallback={null}>
+          <CardActionsSheet noteId={actionsFor} where="add" onClose={() => setActionsFor(null)} onMessage={showToast} />
+        </Suspense>
+      )}
+      <Toast message={toast} />
+    </>
   );
 }
 
@@ -647,6 +719,7 @@ export function AddPage() {
           )}
           {lookupBusy && <p className="add-muted" role="status">Finding the Chinese…</p>}
           {lookupError && <p className="add-error" role="alert">{lookupError}</p>}
+          {typedLine && wholePhraseCard(typedLine) && <WholePhraseRow phrase={wholePhraseCard(typedLine)!} onLookUp={(w) => lookUp(w)} />}
           {typedLine && <WordLine text={typedLine} primary onLookUp={(w, hint) => lookUp(w, hint, typedLine)} testId="add-typed-line" />}
           {candidates && <Candidates words={candidates} onLookUp={(c) => lookUp(c.hanzi, { pinyin: c.pinyin, gloss: c.english })} />}
           {realQuery && method && method !== 'photo' && <RealVoicesSection key={realQuery} query={realQuery} where="add" showEmpty />}

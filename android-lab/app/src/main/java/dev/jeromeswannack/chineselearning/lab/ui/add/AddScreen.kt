@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,6 +81,10 @@ class AddActions(
     val onSheetLevel: (String) -> Unit = {},
     val onCreate: (DictatedAnswer) -> Unit = {},
     val onCloseSheet: () -> Unit = {},
+    /** "📚 You already have this card" tapped: its card actions sheet (note id). */
+    val onPhraseHave: (String) -> Unit = {},
+    /** "＋ Add it as one card" tapped: the explorer's Word view of the whole phrase. */
+    val onPhraseWhole: (String) -> Unit = {},
     /** 🎧 Real voices for the Chinese typed / said (null = not shown: previews). */
     val realVoices: (@Composable (String) -> Unit)? = null,
 )
@@ -98,6 +103,8 @@ object AddTags {
     const val SPAN_OPEN = "add-span-open"
     const val WORD_BOX = "add-word-box"
     const val CANDIDATE = "add-candidate"
+    const val PHRASE_HAVE = "add-phrase-have"
+    const val PHRASE_WHOLE = "add-phrase-whole"
     const val RESULT = "add-result"
     const val RESULT_OPEN = "add-result-open"
     fun tile(kind: String) = "add-tile-$kind"
@@ -162,9 +169,44 @@ private fun WordCard(ui: AddUi, actions: AddActions, voicePreview: VoiceDictatio
         if (method != null && method != AddMethod.PHOTO) key(ui.boxKey) { WordBox(method, actions, voicePreview, ui.lookupBusy, listenNow = ui.listenBox == ui.boxKey) }
         if (ui.lookupBusy) Muted("Finding the Chinese…")
         ui.lookupError?.let { ErrorText(it) }
+        ui.phrase?.takeIf { !it.checking }?.let { PhraseRow(it, actions) }
         ui.typedLine?.let { line -> WordLine(line, primary = true, onLookUp = { w, p, g -> actions.onLookUp(w, p, g, line) }) }
         ui.candidates?.let { Candidates(it, actions) }
         if (ui.method != null && ui.method != AddMethod.PHOTO) ui.realQuery?.let { q -> key(q) { actions.realVoices?.invoke(q) } }
+    }
+}
+
+/**
+ * The typed phrase as ONE card, above its word chips (web AddPage `WholePhraseRow`): his card spelled exactly so →
+ * "📚 You already have this card" (→ its actions sheet); else "＋ Add it as one card" (→ the explorer's Word view of
+ * the whole phrase, whose + Add as card adds it through the normal path).
+ */
+@Composable
+internal fun PhraseRow(p: PhraseUi, actions: AddActions) {
+    val have = p.have
+    val shape = RoundedCornerShape(14.dp)
+    val green = androidx.compose.ui.graphics.Color(0xFF16A34A)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (have != null) green.copy(alpha = 0.08f) else Lab.colors.card)
+            .border(1.5.dp, if (have != null) green else Lab.colors.accentOutline, shape)
+            .bouncyClickable(pressedScale = 0.98f) { if (have != null) actions.onPhraseHave(have.noteId) else actions.onPhraseWhole(p.hanzi) }
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(if (have != null) AddTags.PHRASE_HAVE else AddTags.PHRASE_WHOLE),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (have != null) {
+            Text("📚 You already have this card" + if (have.count > 1) " (${have.count})" else "", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (Lab.colors.card.luminance() < 0.4f) androidx.compose.ui.graphics.Color(0xFF86EFAC) else androidx.compose.ui.graphics.Color(0xFF15803D))
+            Text(have.hanzi, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
+            Text(listOf(have.pinyin, have.english).filter { it.isNotBlank() }.joinToString(" — "), fontSize = 15.sp, color = Lab.colors.ink)
+            Text("in ${have.deckName} · ⚡ Study it today, edit or look it up ›", fontSize = 13.sp, color = Lab.colors.muted)
+        } else {
+            Text("＋ Add it as one card", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent)
+            Text(p.hanzi, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
+            Text("See the whole phrase, then + Add as card · or tap a word below ›", fontSize = 13.sp, color = Lab.colors.muted)
+        }
     }
 }
 

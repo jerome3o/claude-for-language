@@ -475,3 +475,42 @@ a.home-bumped-link {
   color: inherit;
   text-decoration: underline;
 }
+
+/* 🔍 Find a card: looks like a search field, opens /find (the field at the top, results under it). */
+.home-find-card {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 52px;
+  margin: 0.25rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-light);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-find-card:active {
+  background: var(--color-bg-secondary, #f3f4f6);
+}
+
+.home-find-card-icon {
+  font-size: 1.125rem;
+}
+
+.home-find-card-text {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.home-find-card-hint {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -23,6 +23,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
  */
 fun NavGraphBuilder.decksGraph(nav: LabNav) {
     composable(Routes.route(Routes.DECKS)) { DecksRoute(nav) }
+    composable(Routes.route(Routes.FIND)) { FindCardRoute(nav) }
     composable(Routes.route("/decks/{id}")) { entry -> DeckRoute(nav, entry.arguments?.getString("id").orEmpty()) }
     composable(Routes.route("/generate")) { GenerateRoute(nav) }
     composable(Routes.route("/decks/{id}/try")) { entry -> DeckTryRoute(nav, entry.arguments?.getString("id").orEmpty()) }
@@ -85,11 +86,34 @@ private fun PasteRoute(env: DecksEnv, deckId: String, onClose: () -> Unit) {
     )
 }
 
+/** `/find` — Find a card (Home's 🔍): the search, then a card's actions sheet. */
+@Composable
+private fun FindCardRoute(nav: LabNav) {
+    val env = remember { DecksEnv.from(nav.app) }
+    val vm: FindCardViewModel = viewModel(factory = FindCardViewModel.Factory(env))
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val cardActions = dev.jeromeswannack.chineselearning.lab.ui.cards.rememberCardActions("home", onEdit = vm.editor::openEdit, onMessage = vm::say)
+    FindCardScreen(
+        ui,
+        FindCardActions(
+            onBack = nav::back,
+            onQuery = vm::setQuery,
+            onCardActions = { id -> cardActions?.open(id) ?: vm.editor.openEdit(id) },
+            onEdit = vm.editor::openEdit,
+            onOpenDeck = { nav.open(Routes.deck(it)) },
+            onDismissNotice = vm::dismissNotice,
+        ),
+    )
+    cardActions?.Host()
+    NoteEditorSheets(vm.editor, nav)
+}
+
 @Composable
 private fun DecksRoute(nav: LabNav) {
     val env = remember { DecksEnv.from(nav.app) }
     val vm: DecksViewModel = viewModel(factory = DecksViewModel.Factory(env, null))
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val cardActions = dev.jeromeswannack.chineselearning.lab.ui.cards.rememberCardActions("decks", onEdit = vm.editor::openEdit, onMessage = vm::say)
     var newDeck by remember { mutableStateOf(false) }
     var newDeckError by remember { mutableStateOf<String?>(null) }
     val folderUi = vm.folders?.ui?.collectAsStateWithLifecycle()?.value
@@ -109,6 +133,7 @@ private fun DecksRoute(nav: LabNav) {
             onStarter = { vm.addStarterDeck { id -> nav.open(Routes.deck(id)) } },
             onSettings = { nav.open(Routes.SETTINGS) },
             onEditNote = vm.editor::openEdit,
+            onCardActions = { id -> cardActions?.open(id) ?: vm.editor.openEdit(id) },
             onDismissNotice = vm::dismissNotice,
             onLift = env.fx.lift,
             onSlot = env.fx.tick,
@@ -127,6 +152,7 @@ private fun DecksRoute(nav: LabNav) {
             onDismiss = { newDeck = false },
         )
     }
+    cardActions?.Host()
     NoteEditorSheets(vm.editor, nav)
 }
 

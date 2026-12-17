@@ -80,11 +80,23 @@ data class ContentSheetUi(
     val error: String? = null,
 )
 
+/** A card he already has with exactly the typed phrase's hanzi ("📚 You already have this card"). */
+data class PhraseHave(val noteId: String, val hanzi: String, val pinyin: String, val english: String, val deckName: String, val count: Int)
+
+/**
+ * The typed phrase as ONE card (core AddTab.wholePhrase — 走一步看一步, which the segmenter cuts into 走 · 一步 · 看 ·
+ * 一步): [checking] while the phone's cards are read, then [have] (his card → its actions sheet) or null ("Add it as
+ * one card" → the explorer's Word view of the whole phrase, whose + Add as card adds it).
+ */
+data class PhraseUi(val hanzi: String, val checking: Boolean = true, val have: PhraseHave? = null)
+
 data class AddUi(
     val method: String? = null,
     val photo: PhotoUi? = null,
     /** A typed / spoken Chinese line longer than a word: its words to pick from. */
     val typedLine: String? = null,
+    /** The typed line as ONE card, above its words (null = not a phrase: a sentence, mixed text). */
+    val phrase: PhraseUi? = null,
     /** 🎧 Real voices: the Chinese typed / said, looked up in his real audio under the box (docs/REAL_VOICES.md). */
     val realQuery: String? = null,
     val candidates: List<ChineseCandidateDto>? = null,
@@ -134,14 +146,14 @@ class AddViewModel(
     fun pickMethod(method: String) = _ui.update {
         val box = it.boxKey + 1
         val listen = if (method == AddMethod.SAY_ZH || method == AddMethod.SAY_EN) box else null
-        it.copy(method = method, photo = null, typedLine = null, realQuery = null, candidates = null, lookupError = null, boxKey = box, listenBox = listen)
+        it.copy(method = method, photo = null, typedLine = null, phrase = null, realQuery = null, candidates = null, lookupError = null, boxKey = box, listenBox = listen)
     }
 
     /** The word box started listening for the tap that opened it: never again by itself. */
     fun listened() = _ui.update { it.copy(listenBox = null) }
 
     fun photo(context: Context, uri: Uri) {
-        _ui.update { it.copy(method = AddMethod.PHOTO, photo = PhotoUi(), typedLine = null, candidates = null, lookupError = null, listenBox = null) }
+        _ui.update { it.copy(method = AddMethod.PHOTO, photo = PhotoUi(), typedLine = null, phrase = null, candidates = null, lookupError = null, listenBox = null) }
         app.analytics.track("add.word_input", mapOf("method" to AddMethod.PHOTO, "kind" to AddTab.CHINESE))
         viewModelScope.launch {
             val bitmap = withContext(Dispatchers.Default) { runCatching { PhotoPrep.decodeForOcr(context, uri) }.getOrNull() }
@@ -205,10 +217,15 @@ class AddViewModel(
         val kind = AddTab.classify(t)
         if (kind == AddTab.EMPTY) return
         app.analytics.track("add.word_input", mapOf("method" to (_ui.value.method ?: AddMethod.TYPE), "kind" to kind))
-        _ui.update { it.copy(candidates = null, typedLine = null, realQuery = null, lookupError = null) }
+        _ui.update { it.copy(candidates = null, typedLine = null, phrase = null, realQuery = null, lookupError = null) }
         if (kind == AddTab.CHINESE) {
             _ui.update { it.copy(realQuery = t) }
-            if (AddTab.hanCount(t) <= 4) open(t) else _ui.update { it.copy(typedLine = t) }
+            if (AddTab.hanCount(t) <= 4) open(t)
+            else {
+                val phrase = AddTab.wholePhrase(t)
+                _ui.update { it.copy(typedLine = t, phrase = phrase?.let { p -> PhraseUi(p) }) }
+                if (phrase != null) viewModelScope.launch { checkPhrase(phrase) }
+            }
             return
         }
         if (!app.online.value) {
@@ -226,6 +243,27 @@ class AddViewModel(
                 _ui.update { it.copy(lookupBusy = false, lookupError = errorText(e, "No answer right now — try again.")) }
             }
         }
+    }
+
+    /** Does he already have a card spelled exactly [phrase]? (Offline: the phone's notes.) */
+    private suspend fun checkPhrase(phrase: String) {
+        val have = app.safely("add phrase") {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val key = dev.jeromeswannack.chineselearning.lab.core.WordListParser.normalizeHanzi(phrase)
+                val dao = app.repo.dao
+                val decks = dao.decks().associate { it.id to it.name }
+                val notes = dao.allNotes().filter { it.deckId in decks && dev.jeromeswannack.chineselearning.lab.core.WordListParser.normalizeHanzi(it.hanzi) == key }
+                notes.firstOrNull()?.let { n -> PhraseHave(n.id, n.hanzi, n.pinyin, n.english, decks[n.deckId].orEmpty(), notes.size) }
+            }
+        }
+        _ui.update { if (it.phrase?.hanzi == phrase) it.copy(phrase = it.phrase.copy(checking = false, have = have)) else it }
+        app.analytics.track("add.whole_phrase", mapOf("have" to (have != null), "tapped" to false))
+    }
+
+    /** The phrase row was tapped (analytics). */
+    fun phraseTapped() {
+        val p = _ui.value.phrase ?: return
+        app.analytics.track("add.whole_phrase", mapOf("have" to (p.have != null), "tapped" to true))
     }
 
     // ---------------- content ----------------

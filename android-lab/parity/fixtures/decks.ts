@@ -8,7 +8,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { moveInOrder, moveToIndex, indexUnderPointer, QUEUE_MOVES, type RectLike } from '../../../shared/decks/queue';
-import { noteMatches, stripTones } from '../../../shared/decks/search';
+import { noteMatchRank, noteMatches, searchNotes, stripTones } from '../../../shared/decks/search';
 import { pickDeckSettings } from '../../../shared/decks/defaults';
 import { cardTextProblems } from '../../../shared/cards/standard';
 
@@ -76,18 +76,23 @@ const notes = [
   { hanzi: 'ÉCOLE', pinyin: 'xuéxiào', english: 'School (Café)', sentence_clue: '' },
   { hanzi: '一会儿', pinyin: 'yíhuìr', english: 'a moment' },
   { hanzi: '差不多', pinyin: 'chàbuduō', english: 'almost; about the same' },
+  { hanzi: '往后走', pinyin: 'wǎng hòu zǒu', english: 'to walk backwards', sentence_clue: '请往后走一步。' },
+  { hanzi: '走一步看一步', pinyin: 'zǒu yí bù kàn yí bù', english: 'to take it one step at a time', sentence_clue: null },
+  { hanzi: '走', pinyin: 'zǒu', english: 'to walk; to go (on foot)' },
+  { hanzi: '一步一步', pinyin: "yí bù yí bù", english: 'step by step' },
 ];
 const rawQueries = [
   '', 'y', 'yin', 'yinhang', 'yínháng', 'YIN', 'bank', 'BANK', '银', '银行', '行',
   'lv', 'lü', 'lu', 'lüse', 'lǜ', 'nu', 'nü', "nu'er", 'ni hao', 'nǐ hǎo', 'hello', '/', '取钱', 'green',
   'china', '中', 'love', 'cafe', 'café', 'école', 'ecole', 'school', 'moment', 'yihuir', 'chabuduo', 'about', ';',
   ' ', '  ni ', 'ǎ', 'x', 'zz', 'Ü',
+  '走一步', '走', '走一步看一步', 'zouyibu', 'zou yi bu', 'zǒuyíbù', 'yi bu', 'go', 'to go', 'on foot', 'walk', 'step', "'", '-', '·', 'nuer', 'ZOU',
 ];
 const search: unknown[] = [];
 for (const raw of rawQueries) {
   const q = raw.trim().toLowerCase();
   const qs = stripTones(q);
-  search.push({ raw, q, stripped: qs, matches: notes.map((n) => noteMatches(n, q, qs)) });
+  search.push({ raw, q, stripped: qs, matches: notes.map((n) => noteMatches(n, q, qs)), ranks: notes.map((n) => noteMatchRank(n, q, qs)), order: searchNotes(notes, raw).results.map((n) => notes.indexOf(n)), total: searchNotes(notes, raw, 3).total });
 }
 const strip = ['Nǐ Hǎo', 'LǙSÈ', 'nǚ', 'ÀÉÎÕÜ', 'ǖǘǚǜ', '汉字', 'Straße', 'İstanbul', 'ﬁ', 'é'].map((s) => ({ s, out: stripTones(s) }));
 

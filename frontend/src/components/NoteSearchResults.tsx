@@ -5,10 +5,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { deleteNote, searchNotesOnServer } from '../api/client';
 import CardEditModal from './CardEditModal';
 import { CardWithNote } from '../types';
+import { CardActionsSheet, type CardActionsWhere } from './cards/CardActionsSheet';
+import { cardWithNote } from './cards/cardWithNote';
+import { Toast, useToast } from './Toast';
+import { useBumps } from '../services/studyBumps';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { syncService } from '../services/sync';
 import { useNetwork } from '../contexts/NetworkContext';
-import { noteMatches, stripTones } from '../services/noteSearch';
+import { searchNotes } from '../services/noteSearch';
 import { track } from '../services/analytics';
 
 /** Render at most this many matches (a one-character query can match thousands). */
@@ -30,12 +34,17 @@ function getMasteryPercent(cards: LocalCard[]): number {
 
 /**
  * Search across every note on the device (hanzi, pinyin with or without
- * tones, English, card sentence) with recent ratings per card type, mastery,
- * edit and delete. Lives at the top of the Decks tab; formerly the Search page.
- * Fully local — reads IndexedDB.
+ * tones or spaces, English, card sentence), best match first (shared/decks/search.ts
+ * searchNotes), with recent ratings per card type, mastery, edit and delete. On the
+ * Decks tab and "Find a card" (/find, from Home). Fully local — reads IndexedDB.
+ * Tapping a row opens the card's actions sheet (⚡ Study it today — which card(s) —,
+ * ✏️ Edit, 🔍 Explore, ↑ Up next); the row's ✏️ still edits straight away.
  */
-export function NoteSearchResults({ query }: { query: string }) {
+export function NoteSearchResults({ query, where = 'decks' }: { query: string; where?: Extract<CardActionsWhere, 'home' | 'decks'> }) {
   const [editCard, setEditCard] = useState<CardWithNote | null>(null);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  const [toast, showToast] = useToast();
+  const bumps = useBumps();
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -51,13 +60,12 @@ export function NoteSearchResults({ query }: { query: string }) {
   }, [decks]);
 
   const q = query.trim().toLowerCase();
-  const qStripped = stripTones(q);
 
   const { results, totalMatches } = useMemo(() => {
     if (!q || !allNotes) return { results: [] as LocalNote[], totalMatches: 0 };
-    const matches = allNotes.filter(note => noteMatches(note, q, qStripped));
-    return { results: matches.slice(0, MAX_RESULTS), totalMatches: matches.length };
-  }, [q, qStripped, allNotes]);
+    const found = searchNotes(allNotes, q, MAX_RESULTS);
+    return { results: found.results, totalMatches: found.total };
+  }, [q, allNotes]);
 
   // Cards and recent ratings only for the notes on screen — never the whole
   // review history (tens of thousands of events on a long-running account).
@@ -119,38 +127,10 @@ export function NoteSearchResults({ query }: { query: string }) {
     return () => clearTimeout(t);
   }, [q, localDone, totalMatches, serverQuery.isFetching, serverQuery.data, serverHits.length]);
 
-  const handleNoteClick = useCallback((note: LocalNote) => {
-    const cards = cardsByNoteId.get(note.id) || [];
-    const card = cards[0];
+  const handleEdit = useCallback((note: LocalNote) => {
+    const card = (cardsByNoteId.get(note.id) || [])[0];
     if (!card) return;
-
-    const cardWithNote: CardWithNote = {
-      ...card,
-      note: {
-        id: note.id,
-        deck_id: note.deck_id,
-        hanzi: note.hanzi,
-        pinyin: note.pinyin,
-        english: note.english,
-        audio_url: note.audio_url,
-        audio_provider: note.audio_provider,
-        fun_facts: note.fun_facts,
-        context: note.context,
-        sentence_clue: note.sentence_clue || null,
-        sentence_clue_pinyin: note.sentence_clue_pinyin || null,
-        sentence_clue_translation: note.sentence_clue_translation || null,
-        sentence_clue_audio_url: note.sentence_clue_audio_url || null,
-        multiple_choice_options: note.multiple_choice_options || null,
-        pinyin_only: note.pinyin_only || 0,
-        alternatives: note.alternatives || null,
-        image_key: (note as { image_key?: string | null }).image_key ?? null,
-        image_source: (note as { image_source?: 'generated' | 'upload' | null }).image_source ?? null,
-        image_status: (note as { image_status?: 'pending' | 'failed' | null }).image_status ?? null,
-        created_at: note.created_at,
-        updated_at: note.updated_at,
-      },
-    };
-    setEditCard(cardWithNote);
+    setEditCard(cardWithNote(card, note));
   }, [cardsByNoteId]);
 
   const handleDelete = useCallback(async (noteId: string, e: React.MouseEvent) => {
@@ -254,10 +234,14 @@ export function NoteSearchResults({ query }: { query: string }) {
             <div
               key={note.id}
               className="search-result-item"
-              onClick={() => handleNoteClick(note)}
+              onClick={() => setActionsFor(note.id)}
+              data-testid="search-result"
             >
               <div className="search-result-info">
-                <span className="search-result-hanzi">{note.hanzi}</span>
+                <span className="search-result-hanzi">
+                  {note.hanzi}
+                  {bumps.has(note.id) && <span className="search-result-today" title="In today’s study">⚡ Today</span>}
+                </span>
                 <span className="search-result-pinyin">{note.pinyin}</span>
                 <span className="search-result-english">{note.english}</span>
                 {note.sentence_clue && (
@@ -310,8 +294,9 @@ export function NoteSearchResults({ query }: { query: string }) {
                   title="Edit card"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleNoteClick(note);
+                    handleEdit(note);
                   }}
+                  data-testid="search-result-edit"
                 >
                   &#9998;
                 </button>
@@ -327,6 +312,11 @@ export function NoteSearchResults({ query }: { query: string }) {
           );
         })}
       </div>
+
+      {actionsFor && (
+        <CardActionsSheet noteId={actionsFor} where={where} onClose={() => setActionsFor(null)} onMessage={showToast} />
+      )}
+      <Toast message={toast} />
 
       {editCard && (
         <CardEditModal

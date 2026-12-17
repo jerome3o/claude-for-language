@@ -98,7 +98,11 @@ export function useBumpHold(onHold: (via: BumpPickerVia) => void, enabled = true
   };
 }
 
-/** The picker sheet. Loads from the device (offline), saves through services/studyBumps applyBumpPicker. */
+/**
+ * The picker sheet. Loads from the device (offline), saves through services/studyBumps applyBumpPicker.
+ * `header` / `extra` turn it into a card's actions sheet (components/cards/CardActionsSheet.tsx): the
+ * card on top, the same card-type rows, then more actions (✏️ Edit, 🔍 Explore, ↑ Up next) above the buttons.
+ */
 export function BumpPicker(props: {
   noteIds: string[];
   source: BumpSource;
@@ -107,8 +111,13 @@ export function BumpPicker(props: {
   justCreated?: boolean;
   onClose: () => void;
   onSaved?: (message: string, outcome: BumpOutcome) => void;
+  /** Replaces the "Study 银行 today" title (the rows get a small "Study it today" label instead). */
+  header?: React.ReactNode;
+  /** More actions under the rows, above Cancel / Study today. */
+  extra?: React.ReactNode;
+  testId?: string;
 }) {
-  const { noteIds, source, via, hanziById, justCreated, onClose, onSaved } = props;
+  const { noteIds, source, via, hanziById, justCreated, onClose, onSaved, header, extra } = props;
   const [state, setState] = useState<BumpPickerState | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -171,11 +180,14 @@ export function BumpPicker(props: {
   const sheet = (
     <div className="bump-picker-layer" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       <div className="bump-picker-backdrop" onClick={busy ? undefined : onClose} role="presentation" />
-      <div className="bump-picker" role="dialog" aria-modal="true" aria-label={heading} data-testid="bump-picker">
+      <div className={`bump-picker${header ? ' bump-picker--actions' : ''}`} role="dialog" aria-modal="true" aria-label={heading} data-testid={props.testId ?? 'bump-picker'}>
         <div className="bump-picker-grip" aria-hidden="true" />
-        <div className="bump-picker-head">
+        {header}
+        <div className={`bump-picker-head${header ? ' bump-picker-head--label' : ''}`}>
           <div className="bump-picker-title">
-            {state?.hanzi ? (
+            {header ? (
+              '⚡ Study it today'
+            ) : state?.hanzi ? (
               <>
                 Study <span lang="zh">{state.hanzi}</span> today
               </>
@@ -213,6 +225,7 @@ export function BumpPicker(props: {
           })}
         </div>
         {error && <div className="bump-picker-error" role="alert">{error}</div>}
+        {extra}
         <div className="bump-picker-actions sheet-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
             Cancel

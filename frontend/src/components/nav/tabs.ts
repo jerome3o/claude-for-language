@@ -10,7 +10,7 @@ export interface TabSpec {
   match: string[];
 }
 
-const STUDY: TabSpec = { id: 'study', label: 'Study', to: '/', match: ['/', '/study'] };
+const STUDY: TabSpec = { id: 'study', label: 'Study', to: '/', match: ['/', '/study', '/find'] };
 const CHATS: TabSpec = { id: 'chats', label: 'Chats', to: '/chats', match: ['/chats'] };
 /** Tutor accounts only (Minghui asked for Decks one tap away); everyone else finds Decks first in More. */
 const DECKS: TabSpec = { id: 'decks', label: 'Decks', to: '/decks', match: ['/decks', '/generate', '/search'] };

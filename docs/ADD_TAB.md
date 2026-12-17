@@ -78,6 +78,26 @@ The voice-first box (web `useVoiceDictation` + `VoiceTextInputView`, Lab `rememb
   common first (`{ hanzi, pinyin, english, note? }`; a small structured call, thinking off; 一 / 不 tone changes
   applied; slashes / brackets refused). A row opens the explorer. Cost guard `ai` (`/api/ai/*`). E2E stand-in.
 
+## The whole phrase as ONE card (Dec 2026)
+
+Jerome: "I went to the add page and typed 走一步看一步, and it split it into words and wouldn't let me add that as a card
+itself or look at the card itself."
+
+A typed / spoken line longer than a word still becomes word chips, but when it is ONE phrase — a chengyu, a saying, a
+set phrase: only Han characters (a closing 。！？… is dropped), 2 to 12 of them (`wholePhraseCard` in
+`shared/add/add.ts`, Lab `AddTab.wholePhrase`, parity-tested) — ONE row sits above the chips:
+
+- **📚 You already have this card** — a note of his spelled exactly so (punctuation / spaces ignored, every deck:
+  `findExistingNotes`, Lab the phone's notes by `WordListParser.normalizeHanzi`): hanzi, pinyin — English, "in <deck>";
+  a tap → the **card actions sheet** (docs/STUDY_SESSION.md "Find a card": ⚡ Study it today — which card —, ✏️ Edit,
+  🔍 Explore, ↑ Up next).
+- else **＋ Add it as one card** — a tap opens the explorer's Word view of the whole phrase (the explorer takes any
+  multi-character text), whose **+ Add as card** adds it through the normal path (the source deck "From the explorer",
+  the content service, the card standard — pinyin with the 一 / 不 tone changes, the gloss path for a missing meaning).
+
+The chips stay below for a single word of it. Web `WholePhraseRow` in `pages/AddPage.tsx`; Lab `AddViewModel.phrase`
+(`PhraseUi`), `AddScreen` `PhraseRow`, `AddNav`. Analytics `add.whole_phrase { have, tapped }`.
+
 ## Ask for new content
 
 Each tile opens ONE voice-first box ("What should the story be about?", 2+ characters) with minimal options, and
@@ -99,5 +119,5 @@ creates the thing through the path that already makes it, in his own account:
 ## Analytics
 
 `add.open`, `add.word_input { method: photo | type | say_zh | say_en, kind: chinese | other }`,
-`add.word_added { via: card | bump }` (the explorer opened from the tab), `add.content_request { kind, format?, ok,
+`add.word_added { via: card | bump }` (the explorer opened from the tab), `add.whole_phrase { have, tapped }`, `add.content_request { kind, format?, ok,
 spoken }`, `ocr.words { found_count, via: server | device, ms, ok }`. `claude.tab_open` → `replacedBy: 'add.open'`.
