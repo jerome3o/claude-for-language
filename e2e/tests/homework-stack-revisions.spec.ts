@@ -121,6 +121,21 @@ test('homework stack: revisions join as green cards (a daily cap), counts at the
   await expect(page.getByTestId('stack-revisions-3')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(async () => (await api<{ stack_revisions_a_day: number }>(request, '/api/auth/me', { token: user.token })).stack_revisions_a_day, { timeout: 15_000 }).toBe(3);
 
+  // The stack is built from the device when it opens: wait for the sync to have brought the homework row and the
+  // three lessons down (opening it before that showed "Stack cleared" — flaky on CI).
+  await expect.poll(() => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((res, rej) => { const r = indexedDB.open('ChineseLearningDB'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const count = (store: string) => new Promise<number>((res) => {
+      if (!db.objectStoreNames.contains(store)) return res(0);
+      const r = db.transaction(store).objectStore(store).count();
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(0);
+    });
+    const n = [await count('homeworkAssignments'), await count('customLessons')];
+    db.close();
+    return n;
+  }), { timeout: 30_000 }).toEqual([1, 3]);
+
   // The stack: 3 homework + 3 of the revisions' cards (把's revision first: its miss + the one got right; then 越).
   await page.goto('/homework-stack?from=home');
   await expect(page.getByTestId('hw-stack-left')).toHaveText('6 exercises left', { timeout: 30_000 });
