@@ -99,6 +99,10 @@ object CoachQuickTags {
     const val RETRY = "coach-quick-retry"
     const val FINISH = "coach-quick-finish"
     const val NEXT = "coach-quick-next"
+    const val NEW = "coach-quick-new"
+    const val INTRO = "coach-quick-intro"
+    const val SENTENCE = "coach-quick-sentence"
+    const val EARLIER = "coach-quick-earlier"
     const val EXPLAIN = "coach-quick-explain"
     const val FURTHER = "coach-quick-further"
     const val ANSWER = "coach-quick-answer"
@@ -220,22 +224,49 @@ class CoachQuickActions(
     val onExplain: () -> Unit = {},
     val onGoFurther: () -> Unit = {},
     val onNext: () -> Unit = {},
+    val onNewSentence: () -> Unit = {},
 )
 
-class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
+class CoachQuickViewModel(private val app: LabApp, private val clock: () -> Long = System::currentTimeMillis) : ViewModel() {
     private val json = Json { ignoreUnknownKeys = true }
     private val _ui = MutableStateFlow(load())
     val ui: StateFlow<CoachQuickUi> = _ui
 
+    /**
+     * The stored chain + meaning — or, when the chain is stale (over an hour since the last try, `CoachQuick.stale`), a
+     * fresh page (both cleared; `coach.quick_fresh { reason: stale_open }`).
+     */
     private fun load(): CoachQuickUi {
         val chain = app.prefs.coachQuickChain?.let { runCatching { json.decodeFromString(CoachQuick.Chain.serializer(), it) }.getOrNull() } ?: CoachQuick.Chain()
+        if (CoachQuick.stale(chain, clock())) {
+            app.analytics.track("coach.quick_fresh", mapOf("reason" to "stale_open", "attempts" to chain.attempts.size, "hints" to chain.hints.size))
+            app.prefs.coachQuickChain = json.encodeToString(CoachQuick.Chain.serializer(), CoachQuick.touch(CoachQuick.Chain(), clock()))
+            app.prefs.coachQuickMeaning = ""
+            return CoachQuickUi()
+        }
         val meaning = app.prefs.coachQuickMeaning
         return CoachQuickUi(chain = chain, meaning = meaning, meaningOpen = meaning.isNotBlank(), composing = chain.attempts.isEmpty() || CoachQuick.finished(chain))
     }
 
     private fun setChain(chain: CoachQuick.Chain) {
-        _ui.update { it.copy(chain = chain) }
-        app.prefs.coachQuickChain = json.encodeToString(CoachQuick.Chain.serializer(), chain)
+        val stamped = CoachQuick.touch(chain, clock())
+        _ui.update { it.copy(chain = stamped) }
+        app.prefs.coachQuickChain = json.encodeToString(CoachQuick.Chain.serializer(), stamped)
+    }
+
+    /**
+     * A fresh page: the tries, hints, answer and help go at once — and the English meaning unless it came with the new
+     * sentence ([keepMeaning]: the one in the box when he checks). Reported only when there were tries to wipe.
+     */
+    private fun wipe(reason: String, keepMeaning: Boolean = false) {
+        val old = _ui.value.chain
+        if (old.attempts.isNotEmpty()) app.analytics.track("coach.quick_fresh", mapOf("reason" to reason, "attempts" to old.attempts.size, "hints" to old.hints.size))
+        setChain(CoachQuick.Chain())
+        _ui.update {
+            it.copy(composing = true, explainOpen = false, helpState = null, help = null, helpError = null, error = null)
+                .let { u -> if (keepMeaning) u else u.copy(meaning = "", meaningOpen = false) }
+        }
+        if (!keepMeaning) app.prefs.coachQuickMeaning = ""
     }
 
     fun draft(v: String) = _ui.update { it.copy(draft = v) }
@@ -258,12 +289,15 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
         viewModelScope.launch { fetchHelp() }
     }
 
-    fun check(text: String, spoken: Boolean) {
+    /** One attempt. [handedIn] = a sentence from outside (the Chats box): always a fresh page, without the old meaning. */
+    fun check(text: String, spoken: Boolean, handedIn: Boolean = false) {
         val u = _ui.value
-        val meaning = u.meaning.trim()
-        val req = CoachQuick.request(text, spoken, meaning) ?: return
         if (u.reading) return
-        val attemptNo = (if (CoachQuick.finished(u.chain)) 0 else u.chain.attempts.size) + 1
+        val fresh = CoachQuick.freshReason(u.chain, text.trim(), handedIn, clock())
+        val meaning = if (fresh == "handed_in") "" else u.meaning.trim()
+        val req = CoachQuick.request(text, spoken, meaning) ?: return
+        if (fresh != null) wipe(fresh, keepMeaning = fresh != "handed_in")
+        val attemptNo = _ui.value.chain.attempts.size + 1
         if (!app.online.value) {
             _ui.update { it.copy(draft = req.answer, error = "offline") }
             app.analytics.track("coach.quick_attempt", mapOf("attempt" to attemptNo, "result" to "offline", "meaning" to meaning.isNotEmpty(), "spoken" to spoken))
@@ -348,8 +382,14 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
     fun tryAgain() = _ui.update { it.copy(composing = true, draft = "", explainOpen = false, error = null) }
 
     fun next() {
-        setChain(CoachQuick.Chain())
-        _ui.update { it.copy(composing = true, draft = "", explainOpen = false, helpState = null, help = null) }
+        wipe("next")
+        _ui.update { it.copy(draft = "") }
+    }
+
+    /** "New sentence": wipe the page by hand at any time. */
+    fun newSentence() {
+        wipe("manual")
+        _ui.update { it.copy(draft = "") }
     }
 
     fun mode(m: String) {
@@ -387,7 +427,7 @@ fun NavGraphBuilder.coachQuickGraph(nav: LabNav) {
         LaunchedEffect(entry) {
             if (!text.isNullOrBlank()) {
                 entry.arguments?.remove("text")
-                vm.check(text, spoken)
+                vm.check(text, spoken, handedIn = true)
             }
         }
         CoachQuickScreen(
@@ -404,6 +444,7 @@ fun NavGraphBuilder.coachQuickGraph(nav: LabNav) {
                 onExplain = vm::explain,
                 onGoFurther = { vm.goFurther()?.let(nav::open) },
                 onNext = vm::next,
+                onNewSentence = vm::newSentence,
             ),
         )
     }
@@ -432,12 +473,12 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (chain.attempts.isEmpty() && !ui.reading) item("intro") {
-                Text("Write or say a sentence — you get a quick read in a blink. Hints only when you ask.", color = Lab.colors.muted, fontSize = 15.sp)
+                Text("Write or say a sentence — you get a quick read in a blink. Hints only when you ask.", color = Lab.colors.muted, fontSize = 15.sp, modifier = Modifier.testTag(CoachQuickTags.INTRO))
             }
             val earlier = chain.attempts.dropLast(1)
             earlier.forEachIndexed { i, a ->
                 item("try-$i") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.testTag(CoachQuickTags.EARLIER), verticalAlignment = Alignment.CenterVertically) {
                         Text("TRY ${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Lab.colors.muted)
                         Spacer(Modifier.width(8.dp))
                         Text(a.text, fontSize = 15.sp, color = Lab.colors.muted, textDecoration = TextDecoration.LineThrough)
@@ -451,7 +492,7 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
                         .border(1.5.dp, ResultColors.tone(toneState), RoundedCornerShape(14.dp)).padding(16.dp).testTag(CoachQuickTags.RESULT),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(current.text, fontSize = 22.sp, color = Lab.colors.ink)
+                    Text(current.text, fontSize = 22.sp, color = Lab.colors.ink, modifier = Modifier.testTag(CoachQuickTags.SENTENCE))
                     if (finished) {
                         Text("🎉 " + CoachQuick.finishLabel(chain.attempts.size), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ResultColors.ink(ResultState.RIGHT), modifier = Modifier.testTag(CoachQuickTags.FINISH))
                         // The English of what he said — only on ✓ Natural, never on a not-quite attempt.
@@ -510,6 +551,7 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
                         if (!finished) LinkText(CoachQuick.EXPLAIN_LABEL, actions.onExplain)
                         LinkText(CoachQuick.GO_FURTHER_LABEL + " ›", actions.onGoFurther, Modifier.testTag(CoachQuickTags.FURTHER))
+                        if (!(finished && !ui.composing)) LinkText(CoachQuick.NEW_SENTENCE_LABEL, actions.onNewSentence, Modifier.testTag(CoachQuickTags.NEW))
                     }
                 }
             }

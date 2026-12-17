@@ -202,4 +202,35 @@ class CoachQuickParityTest {
             }
         }
     }
+
+    @Test
+    fun aNewSentenceANewPage() {
+        val f = fixture()
+        assertEquals(f["staleMs"]!!.jsonPrimitive.long, CoachQuick.STALE_MS)
+        assertEquals(f["sameMin"]!!.jsonPrimitive.double, CoachQuick.SAME_SENTENCE_MIN)
+        assertEquals(f["newSentence"]!!.str, CoachQuick.NEW_SENTENCE_LABEL)
+        for (x in f["overlaps"]!!.jsonArray) {
+            val o = x.jsonObject
+            assertEquals(o["out"]!!.jsonPrimitive.double, CoachQuick.sentenceOverlap(o["a"]!!.str!!, o["b"]!!.str!!), o.toString())
+        }
+        val now = f["freshNow"]!!.jsonPrimitive.long
+        val clean = InstantFeedback.route(InstantFeedback.Signals("yes", 0.95, 4, 4, "none", 0.05))
+        val off = InstantFeedback.route(InstantFeedback.Signals("yes", 0.95, 4, 2, "none", 0.85))
+        for (x in f["fresh"]!!.jsonArray) {
+            val o = x.jsonObject
+            val texts = o["texts"]!!.jsonArray.map { it.str!! }
+            val last = if (o["last"]!!.str == "clean") clean else off
+            var chain = CoachQuick.Chain()
+            texts.forEachIndexed { i, t -> chain = CoachQuick.addAttempt(chain, CoachQuick.Attempt(t, if (i == texts.size - 1) last else off)) }
+            val at = o["at"]!!
+            if (at !is JsonNull) chain = CoachQuick.touch(chain, at.jsonPrimitive.long)
+            assertEquals(o["stale"]!!.jsonPrimitive.boolean, CoachQuick.stale(chain, now), o.toString())
+            for (y in o["out"]!!.jsonArray) {
+                val p = y.jsonObject
+                val text = p["text"]!!.str!!
+                assertEquals(p["box"]!!.str, CoachQuick.freshReason(chain, text, now = now), "$o $text")
+                assertEquals(p["handedIn"]!!.str, CoachQuick.freshReason(chain, text, handedIn = true, now = now), "$o $text")
+            }
+        }
+    }
 }

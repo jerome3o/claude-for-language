@@ -1077,16 +1077,36 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
 - **✓ Natural ends the chain**: "🎉 ✓ Natural — on try 3", **Next sentence** · **Explain anyway**. **Go further ›** =
   the full Coach (`/coach?text=&action=check` → a Claude thread) on the attempt.
 - **The chain lives on the device** (local only — simpler than a coach conversation, and a Quick check is practice):
-  web localStorage `coach-quick-chain-v1`, Lab `Prefs.coachQuickChain`; it is not in the Coach list.
+  web localStorage `coach-quick-chain-v1`, Lab `Prefs.coachQuickChain`; it is not in the Coach list. Every save stamps
+  its last activity (`at`, `quickTouch`).
+- **A new sentence gets a new page** (Jerome, Dec 2026: "it keeps the old hints and the old guesses from a previous
+  time … it should give me a new page if it's a new sentence"). ONE rule, `quickFreshReason(chain, text, { handedIn,
+  now })` in `shared/coach/quick.ts` (Lab `CoachQuick.freshReason`, parity-tested), decides whether a sentence starts a
+  fresh chain:
+  - handed in from outside (the Chats box's ⚡ Quick check, `?text=`) → always (`handed_in`);
+  - typed / said in the screen's own box: after ✓ Natural (`finished`); on a chain with no activity for over an hour
+    or no stamp (`quickStale`, `QUICK_STALE_MS`; `stale`); or when it is clearly a different sentence from the LAST try
+    (`different`): `quickSentenceOverlap` — the Dice coefficient over the two sentences' characters as multisets,
+    punctuation ignored — under `QUICK_SAME_SENTENCE_MIN` 0.4 (genuine edits score ≥ 0.5: 你好 → 您好 0.5, a word added
+    or reordered ~0.8+; unrelated sentences sharing only 我 / 了 ≈ 0.33). Otherwise another try of the same sentence.
+  A fresh chain wipes the old tries, hints, answer and help AT ONCE (before the read comes back), and the stored English
+  meaning — except a box sentence keeps the meaning in the box (it came with it); a handed-in sentence brings none.
+  **Opening the screen on a stale chain** shows a fresh page (chain + meaning cleared). **New sentence** (a quiet link
+  beside Explain · Go further, `QUICK_NEW_SENTENCE_LABEL`; while the Next sentence button is not shown) wipes the page by
+  hand at any time; Next sentence also clears the meaning. `coach.quick_fresh { reason: handed_in | finished | stale |
+  different | stale_open | manual | next, attempts, hints }` when a page that held tries is wiped.
 - **Offline**: "Quick check needs a connection — your sentence is kept." (the box keeps his text); hints offline →
   "Hints need a connection."
 - Analytics (ids / enums / counts only): `coach.quick_attempt { attempt, result: read | offline | failed, route, passed,
   tone, issues, hints, meaning, spoken, cached, ms }`, `coach.quick_help { kind: hint | answer | explain |
   explain_anyway, level, attempt, result, cached }`, `coach.quick_finish { attempts, hints, answer_shown }`,
-  `coach.quick_go_further { attempt, passed }`, server `server.coach_quick_help { cached, ok, pills, ms }`.
+  `coach.quick_go_further { attempt, passed }`, `coach.quick_fresh { reason, attempts, hints }`, server
+  `server.coach_quick_help { cached, ok, pills, ms }`.
 - Web `pages/CoachQuickPage.tsx`, `components/coach/CoachQuickToggle.tsx`, `coach-quick.css`; Lab
   `ui/coach/CoachQuickScreen.kt` (`CoachQuickViewModel`, `coachQuickGraph`), `data/api/CoachQuickApi.kt`, the toggle
-  (`CoachQuickToggle`) in `ui/chats/ChatsComposer.kt`. E2E `e2e/tests/coach-instant-read.spec.ts`; screenshots `docs/pr-screenshots/coach-instant-read/`.
+  (`CoachQuickToggle`) in `ui/chats/ChatsComposer.kt`. E2E `e2e/tests/coach-instant-read.spec.ts` (incl. "a new sentence
+  gets a new page"); Lab `CoachQuickNewSentenceTest` (+ Roborazzi `coach-quick-new-01…04`); screenshots
+  `docs/pr-screenshots/coach-instant-read/`, `docs/pr-screenshots/quick-check-new-sentence/`.
 
 ## Ask Claude chat (the Coach's "💬 Ask Claude", migration 0143_coach_ask.sql)
 

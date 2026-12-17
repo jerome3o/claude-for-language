@@ -266,3 +266,90 @@ test('⚡ Quick check: the hint says what he actually wrote; ✓ Natural shows h
   await expect(page.getByTestId('coach-quick-translation')).toHaveText('“I ate first.”', { timeout: 10_000 });
   await shoot(page, 'web-03-quick-first-try-translation');
 });
+
+/**
+ * A new sentence, a new page (Jerome, Dec 2026: "it keeps the old hints and the old guesses from a previous time … it
+ * should give me a new page if it's a new sentence"; `quickFreshReason` in shared/coach/quick.ts): a sentence handed in
+ * from the Chats box (`?text=`) wipes the old tries, hints and English meaning; an edit typed in the box continues the
+ * chain, a clearly different sentence starts fresh; "New sentence" wipes it by hand; a chain left over an hour opens on
+ * a fresh page.
+ */
+test('⚡ Quick check: a new sentence gets a new page', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const user = await seedUser(request, 'fresh');
+  const page = await openAs(browser, user, '/coach/quick');
+  await expect(page.getByTestId('coach-quick-intro')).toBeVisible({ timeout: 15_000 });
+
+  // An earlier sentence with a hint and an English meaning.
+  await page.getByTestId('coach-quick-meaning-open').click();
+  await page.getByTestId('coach-quick-meaning').fill("I've been watching a lot of YouTube videos lately");
+  await quickType(page, '我最近看到了很多YouTube视频');
+  await expect(page.getByTestId('coach-quick-main-pill')).toContainText('Not quite yet', { timeout: 10_000 });
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible();
+  await expect(page.getByTestId('coach-quick-new')).toHaveText('New sentence');
+  if (process.env.SHOOT) {
+    // Before: what the old app made of the Chats box's next sentence — added to this chain as "try 2", the old hint
+    // and meaning kept (the stored state it left, rendered by today's screen).
+    const before = await page.evaluate(() => {
+      const c = JSON.parse(localStorage.getItem('coach-quick-chain-v1') ?? '{}');
+      c.attempts.push({ ...c.attempts[0], text: '我吃了饭先' });
+      return JSON.stringify(c);
+    });
+    const now = await page.evaluate(() => localStorage.getItem('coach-quick-chain-v1'));
+    await page.evaluate((v) => localStorage.setItem('coach-quick-chain-v1', v), before);
+    await page.reload();
+    await expect(page.getByTestId('coach-quick-earlier')).toBeVisible({ timeout: 15_000 });
+    await shoot(page, 'web-01-before-old-hints-kept');
+    await page.evaluate((v) => localStorage.setItem('coach-quick-chain-v1', v!), now);
+    await page.reload();
+    await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible({ timeout: 15_000 });
+  }
+
+  // The Chats box hands in a different sentence: a fresh page — no old try, hint or meaning.
+  await page.goto(`/coach/quick?text=${encodeURIComponent('我吃了饭先')}&session_token=${user.token}`);
+  await expect(page.getByTestId('coach-quick-sentence')).toHaveText('我吃了饭先', { timeout: 15_000 });
+  await expect(page.getByTestId('coach-quick-main-pill')).toContainText('Not quite yet');
+  await expect(page.getByTestId('coach-quick-hint-1')).toHaveCount(0);
+  await expect(page.getByTestId('coach-quick-earlier')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('coach-quick-meaning-v1'))).toBeNull();
+  await shoot(page, 'web-02-after-handed-in-fresh-page');
+
+  // An edit of it in the box continues the chain (try 2, the hint kept).
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-1')).toContainText('Look at where 先 is.');
+  await page.getByTestId('coach-quick-retry').click();
+  await quickType(page, '我吃饭了先');
+  await expect(page.getByTestId('coach-quick-sentence')).toHaveText('我吃饭了先', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-earlier')).toContainText('我吃了饭先');
+  await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible();
+  await shoot(page, 'web-03-edit-continues-new-sentence-link');
+
+  // A clearly different sentence in the box: fresh.
+  await page.getByTestId('coach-quick-retry').click();
+  await quickType(page, '我最近看到了很多YouTube视频');
+  await expect(page.getByTestId('coach-quick-sentence')).toHaveText('我最近看到了很多YouTube视频', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-earlier')).toHaveCount(0);
+  await expect(page.getByTestId('coach-quick-hint-1')).toHaveCount(0);
+
+  // New sentence: wiped by hand.
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible();
+  await page.getByTestId('coach-quick-new').click();
+  await expect(page.getByTestId('coach-quick-intro')).toBeVisible();
+  await expect(page.getByTestId('coach-quick-result')).toHaveCount(0);
+  await expect(page.getByTestId('coach-quick-voice-text').or(page.getByTestId('coach-quick-voice-type')).first()).toBeVisible();
+  await shoot(page, 'web-04-new-sentence-wiped');
+
+  // A chain left over an hour opens on a fresh page.
+  await quickType(page, '我吃了饭先');
+  await expect(page.getByTestId('coach-quick-main-pill')).toContainText('Not quite yet', { timeout: 10_000 });
+  await page.evaluate(() => {
+    const c = JSON.parse(localStorage.getItem('coach-quick-chain-v1') ?? '{}');
+    c.at = Date.now() - 2 * 60 * 60 * 1000;
+    localStorage.setItem('coach-quick-chain-v1', JSON.stringify(c));
+  });
+  await page.reload();
+  await expect(page.getByTestId('coach-quick-intro')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('coach-quick-result')).toHaveCount(0);
+});

@@ -3,11 +3,12 @@
  * shared/coach/quick.ts):
  * - the Coach's mode (Full | ⚡ Quick), remembered per device (localStorage);
  * - the current Quick check chain, kept on this device so leaving and coming back finds it (never synced: a Quick
- *   check is practice — nothing is stored on the server but the cached reads / help);
+ *   check is practice — nothing is stored on the server but the cached reads / help) — unless it is stale
+ *   (`quickStale`: over an hour since the last try), when the screen opens on a fresh page (`openQuickChain`);
  * - ✏️ Check's instant read fired the moment he taps (in parallel with starting Claude's check);
  * - `POST /api/coach/quick-help` (💡 hints, Explain, the answer), once per (attempt, pills) a session.
  */
-import { coachInstantRequest, emptyQuickChain, parseCoachMode, parseQuickChain, type CoachMode, type QuickChain, type QuickHelp } from '@shared/coach/quick';
+import { coachInstantRequest, emptyQuickChain, parseCoachMode, parseQuickChain, quickStale, quickTouch, type CoachMode, type QuickChain, type QuickHelp } from '@shared/coach/quick';
 import { parseInstantResult } from '@shared/instant-feedback';
 import { API_BASE, getAuthHeaders } from '../api/client';
 import { getInstantFeedback } from '../api/instantFeedback';
@@ -47,6 +48,19 @@ export function saveQuickChain(chain: QuickChain): void {
   } catch {
     // Not kept: fine.
   }
+}
+
+/**
+ * What the Quick check screen opens on: the stored chain + meaning, or — when the chain is stale — a fresh page (both
+ * cleared on the device; `wiped` = what was cleared, for `coach.quick_fresh { reason: 'stale_open' }`).
+ */
+export function openQuickChain(now = Date.now()): { chain: QuickChain; meaning: string; wiped: { attempts: number; hints: number } | null } {
+  const chain = loadQuickChain();
+  if (!quickStale(chain, now)) return { chain, meaning: loadQuickMeaning(), wiped: null };
+  const fresh = quickTouch(emptyQuickChain(), now);
+  saveQuickChain(fresh);
+  saveQuickMeaning('');
+  return { chain: fresh, meaning: '', wiped: { attempts: chain.attempts.length, hints: chain.hints.length } };
 }
 
 export function loadQuickMeaning(): string {
