@@ -5,6 +5,7 @@ import {
   coachCheckingLine, coachInstantRequest, emptyQuickChain, parseCoachMode, parseQuickChain, quickAddAttempt, quickAddHint,
   quickFinishLabel, quickFinished, quickHelpLabel, quickIssuePills, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
   quickLiteralLine, quickLiteralReading, quickTranslationLine, type QuickHelp,
+  quickFreshReason, quickSentenceOverlap, quickStale, quickTouch, QUICK_SAME_SENTENCE_MIN, QUICK_STALE_MS, type QuickChain,
 } from './quick';
 
 const CLEAN: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.95, understandable: 4, natural: 4, errors: 'none', p_better: 0.05 };
@@ -161,5 +162,84 @@ describe('what he said, in English', () => {
     const back = parseQuickChain(JSON.parse(JSON.stringify(c)), () => unnatural);
     expect(back.hints).toEqual(c.hints);
     expect(parseQuickChain({ attempts: [], hints: [{ level: 1, text: 'h', attempt: 1, literal: { reading: '', why: 'x' } }] }, () => null).hints[0].literal).toBeUndefined();
+  });
+});
+
+describe('a new sentence, a new page', () => {
+  const NOW = 1_800_000_000_000;
+  const OLD = '我很期待要中国的爱好';
+  const chainOf = (texts: string[], last = unnatural, at: number | null = NOW - 60_000): QuickChain => {
+    let c = emptyQuickChain();
+    texts.forEach((t, i) => { c = quickAddAttempt(c, { text: t, result: i === texts.length - 1 ? last : unnatural, issues: null }); });
+    c = quickAddHint(c, 1, 'Where … 期待 + 要', null);
+    return at === null ? c : quickTouch(c, at);
+  };
+
+  it('overlap: the Dice coefficient over characters, punctuation and case ignored', () => {
+    expect(quickSentenceOverlap('我去银行', '我去银行。')).toBe(1);
+    expect(quickSentenceOverlap('', '')).toBe(1);
+    expect(quickSentenceOverlap('你好', '')).toBe(0);
+    expect(quickSentenceOverlap('看YouTube', '看youtube！')).toBe(1);
+    expect(quickSentenceOverlap('你好', '您好')).toBe(0.5);
+    // Multisets: 谢谢 shares one 谢 with 多谢.
+    expect(quickSentenceOverlap('谢谢', '多谢')).toBe(0.5);
+    expect(quickSentenceOverlap(OLD, '住在新西兰怎么感受？')).toBe(0);
+  });
+
+  it('genuine edits of the last try continue the chain', () => {
+    const edits: [string, string][] = [
+      [OLD, '我很期待学中国的爱好'], // a word swapped
+      [OLD, '我很期待有一个中国的爱好'], // words added
+      ['我吃了饭先', '我先吃了饭'], // reordered
+      ['我在家里看书', '我再家里看书'], // a character slip
+      ['你好', '您好'], // a 2-character phrase, one swapped
+      ['住在新西兰怎么感受？', '住在新西兰感觉怎么样？'],
+      ['我昨天去了商店', '我昨天去商店买东西了'],
+      ['我最近看到了很多YouTube视频', '我最近看了很多YouTube视频'],
+    ];
+    for (const [a, b] of edits) {
+      expect(quickSentenceOverlap(a, b), `${a} → ${b}`).toBeGreaterThanOrEqual(QUICK_SAME_SENTENCE_MIN);
+      expect(quickFreshReason(chainOf([a]), b, { now: NOW }), `${a} → ${b}`).toBeNull();
+    }
+  });
+
+  it('a clearly different sentence in the box starts fresh', () => {
+    const different: [string, string][] = [
+      [OLD, '住在新西兰怎么感受？'], // Jerome's screenshot
+      ['我昨天去了商店', '我想吃饭了'], // only 我 + 了 in common
+      ['今天天气很好', '这本书多少钱'],
+      ['你好', '谢谢'],
+    ];
+    for (const [a, b] of different) {
+      expect(quickSentenceOverlap(a, b), `${a} → ${b}`).toBeLessThan(QUICK_SAME_SENTENCE_MIN);
+      expect(quickFreshReason(chainOf([a]), b, { now: NOW }), `${a} → ${b}`).toBe('different');
+    }
+    // Compared with the LAST try only.
+    expect(quickFreshReason(chainOf(['今天天气很好', '这本书多少钱']), '这本书多少钱呢', { now: NOW })).toBeNull();
+  });
+
+  it('handed in from outside → always fresh; nothing on the page → no reason for the box', () => {
+    expect(quickFreshReason(chainOf([OLD]), '我很期待学中国的爱好', { handedIn: true, now: NOW })).toBe('handed_in');
+    expect(quickFreshReason(emptyQuickChain(), '住在新西兰', { handedIn: true, now: NOW })).toBe('handed_in');
+    expect(quickFreshReason(emptyQuickChain(), '住在新西兰', { now: NOW })).toBeNull();
+  });
+
+  it('after ✓ Natural any sentence is a new one', () => {
+    expect(quickFreshReason(chainOf([OLD, '我很期待学中国的爱好'], clean), '我很期待学中国的爱好', { now: NOW })).toBe('finished');
+  });
+
+  it('stale: over an hour since the last activity, or no stamp (an older chain)', () => {
+    expect(quickStale(emptyQuickChain(), NOW)).toBe(false);
+    expect(quickStale(chainOf([OLD], unnatural, NOW - QUICK_STALE_MS), NOW)).toBe(false);
+    expect(quickStale(chainOf([OLD], unnatural, NOW - QUICK_STALE_MS - 1), NOW)).toBe(true);
+    expect(quickStale(chainOf([OLD], unnatural, null), NOW)).toBe(true);
+    // An edit of the last try on a stale chain is still a fresh page.
+    expect(quickFreshReason(chainOf([OLD], unnatural, NOW - 2 * QUICK_STALE_MS), '我很期待学中国的爱好', { now: NOW })).toBe('stale');
+  });
+
+  it('the stamp survives storage', () => {
+    const c = quickTouch(chainOf([OLD]), NOW);
+    expect(parseQuickChain(JSON.parse(JSON.stringify(c)), (r) => r as never).at).toBe(NOW);
+    expect(parseQuickChain({ attempts: [{ text: OLD, result: null }], at: 'x' }, () => null).at).toBeUndefined();
   });
 });

@@ -20,6 +20,7 @@ import {
   QUICK_NEXT_SENTENCE_LABEL, QUICK_OFFLINE, QUICK_PLACEHOLDER, QUICK_TRY_AGAIN_LABEL, QUICK_NATURAL, QUICK_NOT_YET,
   QUICK_LITERAL_LEAD, QUICK_LITERAL_SKIP_PILLS, quickLiteralLine, quickLiteralReading, quickTranslationLine,
   type QuickChain, type QuickHelp, type QuickLiteral,
+  quickFreshReason, quickSentenceOverlap, quickStale, quickTouch, QUICK_NEW_SENTENCE_LABEL, QUICK_SAME_SENTENCE_MIN, QUICK_STALE_MS,
 } from '../../../shared/coach/quick';
 
 const OUT = process.argv[2];
@@ -141,7 +142,42 @@ const english = HELPS.map((over) => {
   };
 });
 
+// A new sentence, a new page: the overlap over sentence pairs, then the fresh reason over chains × sentences × options.
+const PAIRS: [string, string][] = [
+  ['我去银行', '我去银行。'], ['', ''], ['你好', ''], ['看YouTube', '看youtube！'], ['你好', '您好'], ['谢谢', '多谢'],
+  ['我很期待要中国的爱好', '住在新西兰怎么感受？'], ['我很期待要中国的爱好', '我很期待学中国的爱好'], ['我吃了饭先', '我先吃了饭'],
+  ['我在家里看书', '我再家里看书'], ['我昨天去了商店', '我想吃饭了'], ['今天天气很好', '这本书多少钱'], ['住在新西兰怎么感受？', '住在新西兰感觉怎么样？'],
+  ['我最近看到了很多YouTube视频', '我最近看了很多YouTube视频'], ['😀我们', '我们😀'], ['一二三 123', '一 二 三'],
+];
+const overlaps = PAIRS.map(([a, b]) => ({ a, b, out: quickSentenceOverlap(a, b) }));
+const NOW = 1_800_000_000_000;
+const FRESH_CHAINS: { texts: string[]; last: 'clean' | 'off'; at: number | null }[] = [
+  { texts: [], last: 'off', at: null },
+  { texts: ['我很期待要中国的爱好'], last: 'off', at: NOW - 60_000 },
+  { texts: ['我很期待要中国的爱好'], last: 'off', at: NOW - QUICK_STALE_MS },
+  { texts: ['我很期待要中国的爱好'], last: 'off', at: NOW - QUICK_STALE_MS - 1 },
+  { texts: ['我很期待要中国的爱好'], last: 'off', at: null },
+  { texts: ['我很期待要中国的爱好', '我很期待学中国的爱好'], last: 'clean', at: NOW - 60_000 },
+  { texts: ['今天天气很好', '这本书多少钱'], last: 'off', at: NOW - 60_000 },
+];
+const FRESH_TEXTS = ['我很期待学中国的爱好', '住在新西兰怎么感受？', '这本书多少钱呢', '我想吃饭了'];
+const fresh = FRESH_CHAINS.map((fc) => {
+  let chain: QuickChain = emptyQuickChain();
+  fc.texts.forEach((t, i) => { chain = quickAddAttempt(chain, { text: t, result: i === fc.texts.length - 1 ? READS[fc.last] : OFF, issues: null }); });
+  if (fc.at !== null) chain = quickTouch(chain, fc.at);
+  return {
+    ...fc,
+    stale: quickStale(chain, NOW),
+    out: FRESH_TEXTS.map((text) => ({
+      text,
+      box: quickFreshReason(chain, text, { now: NOW }),
+      handedIn: quickFreshReason(chain, text, { handedIn: true, now: NOW }),
+    })),
+  };
+});
+
 writeFileSync(join(OUT, 'coach-quick.json'), JSON.stringify({
+  overlaps, fresh, freshNow: NOW, staleMs: QUICK_STALE_MS, sameMin: QUICK_SAME_SENTENCE_MIN, newSentence: QUICK_NEW_SENTENCE_LABEL,
   reads, fired, parsed, requests, scenarios, english, literalLead: QUICK_LITERAL_LEAD, literalSkip: QUICK_LITERAL_SKIP_PILLS,
   translationNull: quickTranslationLine(null),
   finish: [0, 1, 2, 3, 10].map((n) => ({ n, label: quickFinishLabel(n) })),

@@ -14,12 +14,17 @@
  * the meaning, the first 💡 hint of that attempt carries "What you wrote reads as: ‘…’" + one line why
  * (`quickLiteralReading`). Never the target sentence's English on a not-quite attempt.
  *
+ * A new sentence, a new page (Dec 2026, `quickFreshReason`): a sentence handed in from the Chats box, one after
+ * ✓ Natural, one on a chain left over an hour, or one clearly different from the last try starts a fresh chain — the old
+ * tries, hints and English meaning go at once (a box sentence keeps the meaning in the box: it came with it). Opening on
+ * a stale chain shows a fresh page; "New sentence" wipes it by hand. `coach.quick_fresh { reason, attempts, hints }`.
+ *
  * Offline: "Quick check needs a connection" and his text stays in the box. The chain is kept on this device.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  coachInstantRequest, emptyQuickChain, quickAddAttempt, quickAddHint, quickFinished, quickFinishLabel, quickHelpLabel,
+  coachInstantRequest, emptyQuickChain, quickAddAttempt, quickFreshReason, quickTouch, QUICK_NEW_SENTENCE_LABEL, type QuickFreshEvent, quickAddHint, quickFinished, quickFinishLabel, quickHelpLabel,
   quickHintText, quickIssuePills, quickLiteralLine, quickLiteralReading, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
   quickTranslationLine,
   COACH_QUICK_TITLE, QUICK_EXPLAIN_ANYWAY_LABEL, QUICK_EXPLAIN_LABEL, QUICK_FAILED, QUICK_GO_FURTHER_LABEL,
@@ -30,7 +35,7 @@ import {
 import { getInstantFeedback } from '../api/instantFeedback';
 import { VoiceTextInput, type DictatedAnswer } from '../components/voice/VoiceTextInput';
 import { CoachQuickToggle } from '../components/coach/CoachQuickToggle';
-import { getQuickHelp, loadQuickChain, loadQuickMeaning, QuickHelpUnavailable, saveQuickChain, saveQuickMeaning, setCoachMode } from '../services/coachQuick';
+import { getQuickHelp, openQuickChain, QuickHelpUnavailable, saveQuickChain, saveQuickMeaning, setCoachMode } from '../services/coachQuick';
 import { useNetwork } from '../contexts/NetworkContext';
 import { track } from '../services/analytics';
 import '../components/coach/coach-quick.css';
@@ -42,10 +47,12 @@ export function CoachQuickPage() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const { isOnline } = useNetwork();
-  const [chain, setChainState] = useState<QuickChain>(() => loadQuickChain());
+  // A stale chain (over an hour since the last try) opens on a fresh page.
+  const [opened] = useState(() => openQuickChain());
+  const [chain, setChainState] = useState<QuickChain>(opened.chain);
   const [draft, setDraft] = useState('');
-  const [meaning, setMeaningState] = useState(() => loadQuickMeaning());
-  const [meaningOpen, setMeaningOpen] = useState(() => !!loadQuickMeaning());
+  const [meaning, setMeaningState] = useState(opened.meaning);
+  const [meaningOpen, setMeaningOpen] = useState(!!opened.meaning);
   const [composing, setComposing] = useState(() => chain.attempts.length === 0 || quickFinished(chain));
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<'offline' | 'failed' | null>(null);
@@ -55,8 +62,9 @@ export function CoachQuickPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const setChain = (next: QuickChain) => {
-    setChainState(next);
-    saveQuickChain(next);
+    const stamped = quickTouch(next, Date.now());
+    setChainState(stamped);
+    saveQuickChain(stamped);
   };
   const setMeaning = (v: string) => {
     setMeaningState(v);
@@ -90,15 +98,44 @@ export function CoachQuickPage() {
     );
   };
 
-  const check = async (text: string, spoken: boolean) => {
+  useEffect(() => {
+    if (opened.wiped && opened.wiped.attempts > 0) track('coach.quick_fresh', { reason: 'stale_open', ...opened.wiped });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /**
+   * A fresh page: the tries, hints, answer and help go at once — and the English meaning, unless it came with the new
+   * sentence (`keepMeaning`: the one in the box when he checks). Reported only when there were tries to wipe.
+   */
+  const wipe = (reason: QuickFreshEvent, opts: { keepMeaning?: boolean } = {}) => {
+    if (chain.attempts.length > 0) track('coach.quick_fresh', { reason, attempts: chain.attempts.length, hints: chain.hints.length });
+    setChain(emptyQuickChain());
+    setHelps({});
+    setExplainOpen(false);
+    setHelpError(null);
+    setError(null);
+    setComposing(true);
+    if (!opts.keepMeaning) {
+      setMeaning('');
+      setMeaningOpen(false);
+    }
+  };
+
+  /** One attempt. `handedIn` = a sentence from outside (the Chats box): always a fresh page, without the old meaning. */
+  const check = async (text: string, spoken: boolean, handedIn = false) => {
     const t = text.trim();
-    const req = coachInstantRequest(t, { spoken, meaning: meaningText });
-    if (!req || reading) return;
-    const attemptNo = (finished ? 0 : chain.attempts.length) + 1;
+    if (reading) return;
+    const fresh = quickFreshReason(chain, t, { handedIn, now: Date.now() });
+    const usedMeaning = fresh === 'handed_in' ? '' : meaningText;
+    const req = coachInstantRequest(t, { spoken, meaning: usedMeaning });
+    if (!req) return;
+    const base = fresh ? emptyQuickChain() : chain;
+    if (fresh) wipe(fresh, { keepMeaning: fresh !== 'handed_in' });
+    const attemptNo = base.attempts.length + 1;
     if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       setDraft(t);
       setError('offline');
-      track('coach.quick_attempt', { attempt: attemptNo, result: 'offline', meaning: !!meaningText, spoken });
+      track('coach.quick_attempt', { attempt: attemptNo, result: 'offline', meaning: !!usedMeaning, spoken });
       return;
     }
     setReading(true);
@@ -111,24 +148,24 @@ export function CoachQuickPage() {
       setDraft(t);
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       setError(offline ? 'offline' : 'failed');
-      track('coach.quick_attempt', { attempt: attemptNo, result: offline ? 'offline' : 'failed', meaning: !!meaningText, spoken });
+      track('coach.quick_attempt', { attempt: attemptNo, result: offline ? 'offline' : 'failed', meaning: !!usedMeaning, spoken });
       return;
     }
-    const next = quickAddAttempt(chain, { text: t, result: res.result, issues: res.issues ?? null });
+    const next = quickAddAttempt(base, { text: t, result: res.result, issues: res.issues ?? null });
     setChain(next);
     setDraft('');
     setComposing(false);
     setExplainOpen(false);
     const passed = quickPassed(res.result);
-    const shown = quickIssuePills(res.result, res.issues, !!meaningText);
+    const shown = quickIssuePills(res.result, res.issues, !!usedMeaning);
     track('coach.quick_attempt', {
       attempt: next.attempts.length, result: 'read', route: res.result.route, passed, tone: quickMainPill(res.result)?.tone ?? 'amber',
-      issues: shown.length, hints: next.hints.length, meaning: !!meaningText, spoken, cached: res.cached, ms: Date.now() - began,
+      issues: shown.length, hints: next.hints.length, meaning: !!usedMeaning, spoken, cached: res.cached, ms: Date.now() - began,
     });
     if (passed) track('coach.quick_finish', { attempts: next.attempts.length, hints: next.hints.length, answer_shown: !!next.answer });
   };
 
-  // ?text= from the Chats box's ⚡ Quick check: read it at once (then drop it from the address).
+  // ?text= from the Chats box's ⚡ Quick check: a fresh page, read at once (then drop it from the address).
   const handed = useRef(false);
   useEffect(() => {
     const text = params.get('text');
@@ -136,7 +173,7 @@ export function CoachQuickPage() {
     handed.current = true;
     const spoken = params.get('spoken') === '1';
     setParams({}, { replace: true, state: location.state });
-    void check(text, spoken);
+    void check(text, spoken, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -192,10 +229,13 @@ export function CoachQuickPage() {
   };
 
   const nextSentence = () => {
-    setChain(emptyQuickChain());
-    setHelps({});
-    setExplainOpen(false);
-    setComposing(true);
+    wipe('next');
+    setDraft('');
+  };
+
+  /** "New sentence": wipe the page by hand at any time. */
+  const newSentence = () => {
+    wipe('manual');
     setDraft('');
   };
 
@@ -337,6 +377,9 @@ export function CoachQuickPage() {
                 <button type="button" className="coach-quick-link" onClick={() => void onExplain()} data-testid="coach-quick-explain-btn">{QUICK_EXPLAIN_LABEL}</button>
               )}
               <button type="button" className="coach-quick-link" onClick={goFurther} data-testid="coach-quick-further">{QUICK_GO_FURTHER_LABEL} ›</button>
+              {!(finished && !composing) && (
+                <button type="button" className="coach-quick-link" onClick={newSentence} data-testid="coach-quick-new">{QUICK_NEW_SENTENCE_LABEL}</button>
+              )}
             </div>
           </section>
         )}

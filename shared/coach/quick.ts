@@ -13,6 +13,13 @@
  *    "Show the answer"; hints already shown stay when he tries again. A clean read ends the chain: "✓ Natural — on
  *    try 3", then Next sentence / Explain anyway. The chain lives on the device (not a coach conversation).
  *
+ * 3. **A new sentence gets a new page** (Jerome, Dec 2026: "it keeps the old hints and the old guesses from a previous
+ *    time … it should give me a new page if it's a new sentence"): `quickFreshReason` decides whether a sentence starts
+ *    a fresh chain — one handed in from outside (the Chats box), one after ✓ Natural, one on a chain left over an hour
+ *    (`quickStale`), or one that is clearly a different sentence from the last try (`quickSentenceOverlap` under
+ *    `QUICK_SAME_SENTENCE_MIN`). Opening the screen on a stale chain shows a fresh page too, and "New sentence" wipes it
+ *    by hand. A fresh page also clears the stored English meaning.
+ *
  * Pure; Lab port core `CoachQuick.kt`, parity-tested (android-lab/parity/fixtures/coach-quick.ts).
  */
 import type { InstantResult, InstantChip } from '../instant-feedback/instant';
@@ -165,6 +172,8 @@ export interface QuickChain {
   hints: QuickHint[];
   /** "Show the answer" was used: what it showed. */
   answer: QuickAnswer | null;
+  /** Last activity on the chain (epoch ms; stamped by the device on every save — `quickTouch`). None = an old chain. */
+  at?: number;
 }
 
 export const QUICK_HINT_LEVELS = 3;
@@ -248,6 +257,74 @@ export function quickShowAnswer(chain: QuickChain, text: string, pinyin = ''): Q
   return { ...chain, answer: { text: t, pinyin: pinyin.trim(), attempt: chain.attempts.length } };
 }
 
+// ============ A new sentence, a new page (Dec 2026) ============
+
+/** A chain left this long (no attempt / hint) is stale: opening the screen, or a new sentence, starts a fresh page. */
+export const QUICK_STALE_MS = 60 * 60 * 1000;
+/**
+ * A sentence typed in the screen's own box continues the chain when it shares at least this much with the last try
+ * (`quickSentenceOverlap`): genuine edits score 0.5 and up (one character swapped in a 2-character phrase is 0.5, a
+ * word added or dropped ~0.8), unrelated sentences that only share 我 / 了 / 的 score well under it.
+ */
+export const QUICK_SAME_SENTENCE_MIN = 0.4;
+export const QUICK_NEW_SENTENCE_LABEL = 'New sentence';
+
+/**
+ * Why a sentence starts a fresh chain: handed in from outside (the Chats box, `?text=`), the chain had finished
+ * (✓ Natural), it was stale (`quickStale`), or the sentence is clearly different from the last try.
+ */
+export type QuickFreshReason = 'handed_in' | 'finished' | 'stale' | 'different';
+/** What `coach.quick_fresh` reports: a fresh reason, or the page wiped otherwise (opened stale, New / Next sentence). */
+export type QuickFreshEvent = QuickFreshReason | 'stale_open' | 'manual' | 'next';
+
+/** The chain with its last activity stamped (every save). */
+export function quickTouch(chain: QuickChain, now: number): QuickChain {
+  return { ...chain, at: now };
+}
+
+/** The chain has tries and nothing happened on it for over `QUICK_STALE_MS` (a chain without a stamp is stale). */
+export function quickStale(chain: QuickChain, now: number): boolean {
+  if (chain.attempts.length === 0) return false;
+  return typeof chain.at !== 'number' || !Number.isFinite(chain.at) || now - chain.at > QUICK_STALE_MS;
+}
+
+/** A sentence's letters and digits (any script, lower-cased), one per code point: what the overlap compares. */
+function sentenceChars(s: string): string[] {
+  return Array.from(s.toLowerCase()).filter((c) => /^[\p{L}\p{N}]$/u.test(c));
+}
+
+/**
+ * How much two sentences share, 0–1: the Dice coefficient over their characters as multisets (2 × shared / total;
+ * punctuation and spaces ignored). Two empty sentences are the same (1).
+ */
+export function quickSentenceOverlap(a: string, b: string): number {
+  const ca = sentenceChars(a);
+  const cb = sentenceChars(b);
+  if (ca.length + cb.length === 0) return 1;
+  const counts = new Map<string, number>();
+  for (const c of ca) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let shared = 0;
+  for (const c of cb) {
+    const n = counts.get(c) ?? 0;
+    if (n > 0) { shared++; counts.set(c, n - 1); }
+  }
+  return (2 * shared) / (ca.length + cb.length);
+}
+
+/**
+ * Whether [text] starts a fresh chain, and why (null = it is another try of the current sentence). Handed in from
+ * outside → always fresh. Typed / said in the screen's own box: nothing on the page → null; after ✓ Natural →
+ * 'finished'; a stale chain → 'stale'; little in common with the last try → 'different'.
+ */
+export function quickFreshReason(chain: QuickChain, text: string, opts: { handedIn?: boolean; now: number }): QuickFreshReason | null {
+  if (opts.handedIn) return 'handed_in';
+  const last = chain.attempts[chain.attempts.length - 1];
+  if (!last) return null;
+  if (quickPassed(last.result)) return 'finished';
+  if (quickStale(chain, opts.now)) return 'stale';
+  return quickSentenceOverlap(last.text, text) < QUICK_SAME_SENTENCE_MIN ? 'different' : null;
+}
+
 /** A stored chain read back field by field (results re-derived by the caller's parser; bad attempts dropped). */
 export function parseQuickChain(raw: unknown, parseResult: (r: unknown) => InstantResult | null): QuickChain {
   if (!raw || typeof raw !== 'object') return emptyQuickChain();
@@ -272,7 +349,8 @@ export function parseQuickChain(raw: unknown, parseResult: (r: unknown) => Insta
   const answer = a && typeof a === 'object' && typeof a.text === 'string' && a.text.trim()
     ? { text: a.text, pinyin: typeof a.pinyin === 'string' ? a.pinyin : '', attempt: typeof a.attempt === 'number' ? a.attempt : 1 }
     : null;
-  return { attempts: attempts.slice(-20), hints, answer };
+  const at = typeof r.at === 'number' && Number.isFinite(r.at) ? { at: r.at } : {};
+  return { attempts: attempts.slice(-20), hints, answer, ...at };
 }
 
 // ============ The help Claude writes (💡 hints, Explain, the answer) ============

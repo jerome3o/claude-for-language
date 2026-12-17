@@ -126,7 +126,13 @@ object CoachQuick {
     data class Answer(val text: String, val pinyin: String, val attempt: Int)
 
     @Serializable
-    data class Chain(val attempts: List<Attempt> = emptyList(), val hints: List<Hint> = emptyList(), val answer: Answer? = null)
+    data class Chain(
+        val attempts: List<Attempt> = emptyList(),
+        val hints: List<Hint> = emptyList(),
+        val answer: Answer? = null,
+        /** Last activity (epoch ms; stamped on every save — [touch]). null = an older chain. */
+        val at: Long? = null,
+    )
 
     /** quickNextHelp(): kind hint (level) | answer, or null. */
     data class NextHelp(val kind: String, val level: Int? = null)
@@ -170,6 +176,50 @@ object CoachQuick {
         val t = JsJson.trim(text)
         if (nextHelp(chain)?.kind != "answer" || t.isEmpty()) return chain
         return chain.copy(answer = Answer(t, JsJson.trim(pinyin), chain.attempts.size))
+    }
+
+    // ---------------- A new sentence, a new page (Dec 2026) ----------------
+
+    /** Port of QUICK_STALE_MS: a chain left this long is stale. */
+    const val STALE_MS = 60L * 60 * 1000
+    /** Port of QUICK_SAME_SENTENCE_MIN: a box sentence continues the chain at this overlap with the last try or more. */
+    const val SAME_SENTENCE_MIN = 0.4
+    const val NEW_SENTENCE_LABEL = "New sentence"
+
+    /** Port of quickTouch(). */
+    fun touch(chain: Chain, now: Long): Chain = chain.copy(at = now)
+
+    /** Port of quickStale(): tries and nothing for over [STALE_MS] (no stamp = stale). */
+    fun stale(chain: Chain, now: Long): Boolean {
+        if (chain.attempts.isEmpty()) return false
+        val at = chain.at ?: return true
+        return now - at > STALE_MS
+    }
+
+    private fun sentenceChars(s: String): List<String> = codePoints(s.lowercase()).filter { LETTER.matches(it) }
+
+    /** Port of quickSentenceOverlap(): the Dice coefficient over the two sentences' characters (multisets). */
+    fun sentenceOverlap(a: String, b: String): Double {
+        val ca = sentenceChars(a)
+        val cb = sentenceChars(b)
+        if (ca.size + cb.size == 0) return 1.0
+        val counts = HashMap<String, Int>()
+        for (c in ca) counts[c] = (counts[c] ?: 0) + 1
+        var shared = 0
+        for (c in cb) {
+            val n = counts[c] ?: 0
+            if (n > 0) { shared++; counts[c] = n - 1 }
+        }
+        return (2.0 * shared) / (ca.size + cb.size)
+    }
+
+    /** Port of quickFreshReason(): handed_in | finished | stale | different, or null (another try of the sentence). */
+    fun freshReason(chain: Chain, text: String, handedIn: Boolean = false, now: Long): String? {
+        if (handedIn) return "handed_in"
+        val last = chain.attempts.lastOrNull() ?: return null
+        if (passed(last.result)) return "finished"
+        if (stale(chain, now)) return "stale"
+        return if (sentenceOverlap(last.text, text) < SAME_SENTENCE_MIN) "different" else null
     }
 
     /** Port of QuickHelp (`POST /api/coach/quick-help`). */

@@ -486,6 +486,7 @@ object AnalyticsEvents {
         ev("coach.quick_attempt", "coach", listOf("attempt", "result", "route", "passed", "tone", "issues", "hints", "meaning", "spoken", "cached", "ms")),
         ev("coach.quick_help", "coach", listOf("kind", "level", "attempt", "result", "cached")),
         ev("coach.quick_finish", "coach", listOf("attempts", "hints", "answer_shown")),
+        ev("coach.quick_fresh", "coach", listOf("reason", "attempts", "hints")),
         ev("coach.quick_go_further", "coach", listOf("attempt", "passed")),
         ev("coach.mistake_lesson_written", "coach", listOf("exercises", "types", "rounds"), server = true),
         ev("claude.thread_open", "chat", listOf("context_kind", "source", "resumed")),
