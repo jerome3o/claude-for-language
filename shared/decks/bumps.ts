@@ -57,6 +57,7 @@ export const BUMP_SOURCES = [
   'deck',
   'up_next',
   'study_card',
+  'card_search',
   'mcp',
   'tutor',
   'other',

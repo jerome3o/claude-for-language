@@ -78,6 +78,25 @@ object AddTab {
 
     fun hanCount(text: String): Int = text.codePoints().filter { Known.isHan(it) }.count().toInt()
 
+    /** Port of WHOLE_PHRASE_MAX: a typed line up to this many characters can be added as ONE card. */
+    const val WHOLE_PHRASE_MAX = 12
+    private val PHRASE_END = setOf('。', '！', '？', '!', '?', '.', '…', '~', '～')
+
+    /**
+     * Port of wholePhraseCard(): a typed / spoken line that is one phrase (only Han characters, a closing
+     * 。！？… dropped, 2..WHOLE_PHRASE_MAX of them) → that hanzi, to look up / add as ONE card; else null.
+     */
+    fun wholePhrase(text: String): String? {
+        val trimmed = NoteSearch.jsTrim(text)
+        var end = trimmed.length
+        while (end > 0 && (trimmed[end - 1] in PHRASE_END || NoteSearch.isJsWhitespace(trimmed[end - 1]))) end--
+        val t = trimmed.substring(0, end)
+        val n = t.codePointCount(0, t.length)
+        if (n < 2 || n > WHOLE_PHRASE_MAX) return null
+        if (!t.codePoints().allMatch { Known.isHan(it) }) return null
+        return t
+    }
+
     // ---------------- photo → OCR ----------------
 
     const val OCR_MAX_EDGE = 1280

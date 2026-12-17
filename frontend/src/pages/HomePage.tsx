@@ -272,6 +272,21 @@ function StudyHome() {
           </button>
         </section>
 
+        {/* 🔍 Find a card — at the bottom of the scroll, where the thumb is (docs/STUDY_SESSION.md "Find a card"). */}
+        <button
+          type="button"
+          className="home-find-card"
+          onClick={() => {
+            track('card_search.open', { from: 'home_bar' });
+            navigate('/find');
+          }}
+          data-testid="home-find-card"
+        >
+          <span className="home-find-card-icon" aria-hidden="true">🔍</span>
+          <span className="home-find-card-text">Find a card</span>
+          <span className="home-find-card-hint">汉字 · pinyin · English</span>
+        </button>
+
         {showModal && <AddDeckModal onClose={() => setShowModal(false)} />}
       </div>
     </div>

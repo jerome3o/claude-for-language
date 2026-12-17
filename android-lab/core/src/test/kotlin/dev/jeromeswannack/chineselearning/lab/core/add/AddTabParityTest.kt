@@ -79,6 +79,11 @@ class AddTabParityTest {
             val o = r.jsonObject
             assertEquals(o["kind"]!!.str, AddTab.classify(o["text"]!!.str), o["text"]!!.str)
         }
+        for (r in arr("wholePhrase")) {
+            val o = r.jsonObject
+            val want = o["out"]!!.let { if (it is kotlinx.serialization.json.JsonNull) null else it.jsonPrimitive.content }
+            assertEquals(want, AddTab.wholePhrase(o["text"]!!.str), "wholePhrase '${o["text"]!!.str}'")
+        }
     }
 
     @Test

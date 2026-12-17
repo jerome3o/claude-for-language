@@ -77,6 +77,17 @@ class DecksParityTest {
                 fun f(k: String) = n[k]?.str
                 assertEquals(m.jsonPrimitive.boolean, NoteSearch.matches(f("hanzi"), f("pinyin"), f("english"), f("sentence_clue"), q, stripped), "'$raw' vs note $i ${f("hanzi")}")
             }
+            c["ranks"]!!.jsonArray.forEachIndexed { i, r ->
+                val n = notes[i]
+                fun f(k: String) = n[k]?.str
+                assertEquals(r.jsonPrimitive.content.toInt(), NoteSearch.rank(f("hanzi"), f("pinyin"), f("english"), f("sentence_clue"), q, stripped), "rank '$raw' vs note $i ${f("hanzi")}")
+            }
+            val indexed = notes.indices.toList()
+            val fields: (Int) -> List<String?> = { i -> listOf("hanzi", "pinyin", "english", "sentence_clue").map { notes[i][it]?.str } }
+            assertEquals(c["order"]!!.jsonArray.map { it.jsonPrimitive.content.toInt() }, NoteSearch.search(indexed, raw, fields = fields).first, "order '$raw'")
+            val (top, total) = NoteSearch.search(indexed, raw, 3, fields)
+            assertEquals(c["total"]!!.jsonPrimitive.content.toInt(), total, "total '$raw'")
+            assertEquals(c["order"]!!.jsonArray.take(3).map { it.jsonPrimitive.content.toInt() }, top, "top 3 '$raw'")
         }
         for (c in search["strip"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(c["out"]!!.str, NoteSearch.stripTones(c["s"]!!.str!!), "stripTones ${c["s"]}")

@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerStack
@@ -49,6 +50,9 @@ fun NavGraphBuilder.addGraph(nav: LabNav) {
         // The app declares CAMERA (video calls), so the capture intent needs it granted first.
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) launchCamera() }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.photo(context, uri) }
+        // "📚 You already have this card": the card's actions sheet (⚡ Study it today · ✏️ Edit · 🔍 Explore).
+        val editor = androidx.compose.runtime.remember(vm) { dev.jeromeswannack.chineselearning.lab.ui.cards.NoteEditor(dev.jeromeswannack.chineselearning.lab.ui.decks.DecksEnv.from(nav.app), vm.viewModelScope) }
+        val cardActions = dev.jeromeswannack.chineselearning.lab.ui.cards.rememberCardActions("add", onEdit = editor::openEdit)
         val lookUp: (String, String?, String?, String?) -> Unit = { word, pinyin, gloss, sentence ->
             ExplorerStack.itemForText(word, pinyin, gloss, sentence?.takeIf { it != word })?.let { explorer?.open(it, "add") }
         }
@@ -73,9 +77,13 @@ fun NavGraphBuilder.addGraph(nav: LabNav) {
                 onSheetLevel = vm::sheetLevel,
                 onCreate = { a -> vm.create(a.text, a.source == "spoken") { path -> nav.open(path) } },
                 onCloseSheet = vm::closeSheet,
+                onPhraseHave = { id -> vm.phraseTapped(); cardActions?.open(id) },
+                onPhraseWhole = { phrase -> vm.phraseTapped(); lookUp(phrase, null, null, null) },
                 realVoices = { q -> dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(nav.app, q, "add", onOpen = { path -> nav.open(path) }, showEmpty = true) },
             ),
         )
+        cardActions?.Host()
+        dev.jeromeswannack.chineselearning.lab.ui.decks.NoteEditorSheets(editor, nav)
     }
 }
 

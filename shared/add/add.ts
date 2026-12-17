@@ -99,6 +99,24 @@ export function hanCount(text: string): number {
   return n;
 }
 
+/** A typed line up to this many characters can be added as ONE card (a chengyu, a saying, a set phrase). */
+export const WHOLE_PHRASE_MAX = 12;
+
+/**
+ * Jerome typed 走一步看一步 ("take it one step at a time") and the tab cut it into 走 · 一步 · 看 · 一步 —
+ * no way to add the saying itself or to see the card he already had. A typed / spoken line that is
+ * one phrase — only Han characters (a closing 。！？… is dropped), 2 to WHOLE_PHRASE_MAX of them — can
+ * be looked up and added as ONE card; returns that hanzi, else null (a sentence with commas, mixed
+ * English, a single character).
+ */
+export function wholePhraseCard(text: string): string | null {
+  const t = text.trim().replace(/[。！？!?.…~～\s]+$/u, '');
+  const chars = [...t];
+  if (chars.length < 2 || chars.length > WHOLE_PHRASE_MAX) return null;
+  for (const ch of chars) if (!isHanCodePoint(ch.codePointAt(0)!)) return null;
+  return t;
+}
+
 // ---------------- photo → OCR ----------------
 
 /** The client resizes a photo so its longer edge is at most this (a fast upload, enough for subtitles). */

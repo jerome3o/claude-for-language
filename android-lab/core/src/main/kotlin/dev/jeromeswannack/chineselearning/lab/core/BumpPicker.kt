@@ -149,7 +149,7 @@ object BumpPicker {
     fun showHoldHint(sessionsShown: Int, opened: Boolean): Boolean = !opened && sessionsShown < HOLD_HINT_SESSIONS
 
     /** Port of BUMP_PICKER_VIAS (the analytics `via`). */
-    val VIAS = listOf("long_press", "right_click", "keyboard")
+    val VIAS = listOf("long_press", "right_click", "keyboard", "sheet")
 
     /** Port of bumpTypesProp(). */
     fun typesProp(cardTypes: List<String>?): String = Bumps.normalizeBumpCardTypes(cardTypes)?.joinToString("/") ?: "whole"

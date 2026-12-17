@@ -94,6 +94,7 @@ const SentenceCoveragePage = lazy(() => import('./pages/SentenceCoveragePage').t
 const ConversationVoicesPage = lazy(() => import('./pages/ConversationVoicesPage').then(m => ({ default: m.ConversationVoicesPage })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(m => ({ default: m.SearchPage })));
 const DecksPage = lazy(() => import('./pages/DecksPage').then(m => ({ default: m.DecksPage })));
+const FindCardPage = lazy(() => import('./pages/FindCardPage').then(m => ({ default: m.FindCardPage })));
 const ChatsPage = lazy(() => import('./pages/ChatsPage').then(m => ({ default: m.ChatsPage })));
 const MorePage = lazy(() => import('./pages/MorePage').then(m => ({ default: m.MorePage })));
 const DuplicateFinderPage = lazy(() => import('./pages/DuplicateFinderPage').then(m => ({ default: m.DuplicateFinderPage })));
@@ -281,6 +282,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      {/* "Find a card" — the 🔍 bar at the bottom of Home (docs/STUDY_SESSION.md "Find a card"). */}
+      <Route path="/find" element={<ProtectedRoute><Header /><FindCardPage /></ProtectedRoute>} />
       <Route
         path="/more"
         element={

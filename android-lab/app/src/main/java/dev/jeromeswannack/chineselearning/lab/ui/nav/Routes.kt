@@ -40,6 +40,8 @@ object Routes {
 
     // ---- decks (package C) ----
     fun decks(q: String? = null) = DECKS + query("q" to q)
+    /** "Find a card" — Home's 🔍 (docs/STUDY_SESSION.md "Find a card"). */
+    const val FIND = "/find"
     fun deck(id: String) = "/decks/${seg(id)}"
     fun deckTry(id: String) = "/decks/${seg(id)}/try"
     fun generate() = "/generate"

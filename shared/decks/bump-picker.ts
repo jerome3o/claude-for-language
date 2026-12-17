@@ -183,8 +183,8 @@ export function showBumpHoldHint(sessionsShown: number, opened: boolean): boolea
   return !opened && sessionsShown < BUMP_HOLD_HINT_SESSIONS;
 }
 
-/** How the picker was opened (analytics `via`). */
-export const BUMP_PICKER_VIAS = ['long_press', 'right_click', 'keyboard'] as const;
+/** How the picker was opened (analytics `via`; sheet = inside a card's actions sheet — Find a card, the Decks search, the Add tab). */
+export const BUMP_PICKER_VIAS = ['long_press', 'right_click', 'keyboard', 'sheet'] as const;
 export type BumpPickerVia = (typeof BUMP_PICKER_VIAS)[number];
 
 /** The analytics `types` token: the card types in card-type order joined with '/' (the whole note → 'whole'). */

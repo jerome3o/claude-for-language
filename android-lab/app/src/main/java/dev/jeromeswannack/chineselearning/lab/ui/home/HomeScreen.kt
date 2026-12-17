@@ -4,6 +4,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -36,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -73,6 +76,8 @@ class HomeActions(
     val onUpNext: () -> Unit = {},
     /** Lab "today split": today's mini lessons (`/today/lessons`) and today's story (`/today/reader`). */
     val onTodayReader: () -> Unit = {},
+    /** 🔍 Find a card (`/find`): from = home_icon (the header) | home_bar (the bar at the bottom). */
+    val onFindCard: (from: String) -> Unit = {},
 )
 
 /** The Study tab's home (`/`). Lab settings live in the More tab. */
@@ -100,6 +105,9 @@ fun HomeScreen(
                     Column(Modifier.weight(1f)) {
                         Text(greeting() + (ui.userName?.substringBefore(' ')?.let { ", $it" } ?: ""), style = MaterialTheme.typography.headlineMedium, color = Lab.colors.ink)
                         SyncLine(sync, online, nowMs)
+                    }
+                    IconButton(onClick = { actions.onFindCard("home_icon") }, modifier = Modifier.testTag(HOME_FIND_ICON_TAG)) {
+                        Icon(Icons.Filled.Search, "Find a card", tint = Lab.colors.muted)
                     }
                     IconButton(onClick = actions.onSync, enabled = online && !sync.running) {
                         if (sync.running) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Lab.colors.accent)
@@ -146,7 +154,36 @@ fun HomeScreen(
                     }
                 }
             }
+            // 🔍 Find a card — at the bottom of the scroll, where the thumb is (docs/STUDY_SESSION.md "Find a card").
+            item(key = "find-card") { FindCardBar { actions.onFindCard("home_bar") } }
         }
+    }
+}
+
+const val HOME_FIND_ICON_TAG = "home-find-icon"
+const val HOME_FIND_BAR_TAG = "home-find-bar"
+
+/** Looks like a search field; opens Find a card (the field at the top of its own screen, results under it). */
+@Composable
+internal fun FindCardBar(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 8.dp)
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(Lab.colors.card)
+            .border(1.dp, Lab.colors.cardBorder, shape)
+            .bouncyClickable(pressedScale = 0.98f, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .testTag(HOME_FIND_BAR_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, tint = Lab.colors.muted, modifier = Modifier.size(22.dp))
+        Text("Find a card", style = MaterialTheme.typography.bodyLarge, color = Lab.colors.ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 10.dp))
+        Spacer(Modifier.weight(1f))
+        Text("汉字 · pinyin · English", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1)
     }
 }
 

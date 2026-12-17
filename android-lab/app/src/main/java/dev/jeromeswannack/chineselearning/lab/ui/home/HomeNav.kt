@@ -69,6 +69,10 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                     onSignIn = nav.onSignIn,
                     onAllDecks = { nav.open(Routes.DECKS) },
                     onUpNext = { nav.open(Routes.UP_NEXT) },
+                    onFindCard = { from ->
+                        app.analytics.track("card_search.open", mapOf("from" to from))
+                        nav.open(Routes.FIND)
+                    },
                     onTodayReader = {
                         // Today's story to read → read it; otherwise the readers list.
                         if (ui.today?.readerLeft == true) nav.open(Routes.todayReader()) else nav.open(Routes.readers())

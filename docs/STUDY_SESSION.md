@@ -680,6 +680,48 @@ learning card due now ("Card Selection Priority" above). One rule, `shared/decks
   every word of a sentence; the MCP server has `bump_cards`, `list_bumped_cards`,
   `clear_bumped_card` and the tutor's `bump_student_cards`.
 
+### 🔍 Find a card — search, then ⚡ Study it today (Dec 2026)
+
+Jerome: "I remembered that I have this card, 走一步看一步, and I search for it. I have to click on Decks … and then I
+get the card, but it immediately asks me to edit it. I kind of want a search bar somewhere on the front page, maybe at
+the bottom … it shows you the list of cards that you've got, and instead of the edit card ability you've got something
+like the pop-up menu in the card view where you can say I want this bumped up, study it today, and which version of the
+card."
+
+- **Where**: a **🔍 Find a card** bar at the bottom of Home's scroll (where the thumb is, out of the way of the Study
+  button; the Lab app also has a 🔍 in Home's header) → **`/find`**: the field at the TOP of its own screen, focused, the
+  results under it. (A field at the bottom of Home would have the keyboard cover its own results; a screen of its own
+  keeps the bar where he asked for it and the results reachable one-handed.) URL-backed `?q=`; lights the Study tab.
+  Web `pages/FindCardPage.tsx`, Lab `ui/decks/FindCard.kt`.
+- **The search** is the Decks one — every card on the device, offline (hanzi, pinyin with or without tones **and
+  spaces** — "zouyibu" finds zǒu yí bù —, English, the card sentence) — now **best match first** (`noteMatchRank` /
+  `searchNotes` in `shared/decks/search.ts`, Lab `NoteSearch.rank` / `search`, parity-tested): 0 the hanzi is the query
+  · 1 it starts with it · 2 the pinyin (bare) or an English sense is it · 3 the hanzi contains it · 4 pinyin / English
+  start with it · 5 anything else (inside the pinyin / English / the sentence). 走一步 lists 走一步看一步 before 往后走
+  (whose sentence has 走一步). Web `components/NoteSearchResults.tsx`, Lab `ui/decks/CardSearch.kt` (shared by the Decks
+  tab and Find a card). A bumped word's row says **⚡ Today**.
+- **A result → the card actions sheet**, never the editor (web `components/cards/CardActionsSheet.tsx` — the ⚡ picker
+  `BumpPicker` with a `header` and `extra` actions; Lab `ui/cards/CardActionsSheet.kt` — `BumpPickerBody` /
+  `BumpPickerFooter` + a header + actions, `rememberCardActions`):
+  - the card: hanzi, pinyin, English, "in <deck>";
+  - **⚡ Study it today** — the "Hold ⚡ to choose the card" rows above: English → 中文 / Audio → 中文 / 汉字 → meaning,
+    each with its state on the device ("Not started", "Due today", "Known · next in 3mo", "⚡ in today"), multi-select,
+    ticked like a tap would bump (or what is in today already); **⚡ Study English → 中文 today** saves a card-level bump
+    of exactly the ticked types (`applyBumpPicker` / `BumpStore.applyPicker`, source **`card_search`**, via **`sheet`**)
+    — the ⚡ pocket on the device, uploaded later, never a review event; unticking everything = Take it out of today;
+  - **✏️ Edit card** (the card editor; closing it comes back to the sheet), **🔍 Explore** (the explorer's Word view,
+    source `card_search`), **↑ Up next** / "↑ #3" (source `search`; only while the word has a NEW card);
+  - the confirmation is the bump's own line ("⚡ English → 中文 of 走一步看一步 added to today") as a toast (Lab: the
+    screen's notice / a toast), and the row shows ⚡ Today.
+- **The Decks search** opens the same sheet on a tap; its row's **✏️** still edits straight away. **＋ Add**'s "You
+  already have this card" (docs/ADD_TAB.md) opens it too.
+- Analytics: `card_search.open { from: home_bar | home_icon }`, `card_search.result_action { action: open | bump | edit
+  | explore | up_next, where: home | decks | add }`; the picker's own `study.bump_picker_open { via: sheet }` and
+  `study.bump_added { source: card_search }`.
+- Tests: `shared/decks/search.test.ts`, parity `parity/fixtures/decks.ts` (ranks, order); e2e
+  `find-card-bump.spec.ts` (Home → Find a card → 走一步 → the sheet → English → 中文 → the session's first card; the
+  Decks search; ＋ Add); Lab `FindCardTest` + Roborazzi `find-card-*`.
+
 ### The word's other cards in ⋯ (status + a card-level bump)
 
 Jerome (Nov 2026): "On the answer side of cards, maybe in the dot menu, I'd like to quickly see the status of

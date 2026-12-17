@@ -244,3 +244,17 @@
 .bump-btn-wrap .bump-hold-hint {
   text-align: center;
 }
+
+/* As a card's actions sheet (components/cards/CardActionsSheet.tsx): the rows sit under a small label. */
+.bump-picker-head--label {
+  margin-top: 0.75rem;
+}
+
+.bump-picker-head--label .bump-picker-title {
+  font-size: 0.9375rem;
+  color: #92400e;
+}
+
+:root[data-theme='dark'] .bump-picker-head--label .bump-picker-title {
+  color: #fcd34d;
+}

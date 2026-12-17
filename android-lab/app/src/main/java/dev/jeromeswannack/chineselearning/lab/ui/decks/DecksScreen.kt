@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -97,6 +98,8 @@ data class DecksActions(
     val onStarter: () -> Unit = {},
     val onSettings: () -> Unit = {},
     val onEditNote: (String) -> Unit = {},
+    /** A search row tapped: its card actions sheet (⚡ Study it today · ✏️ Edit · 🔍 Explore · ↑ Up next). */
+    val onCardActions: (String) -> Unit = {},
     val onDismissNotice: () -> Unit = {},
     val onLift: () -> Unit = {},
     val onSlot: () -> Unit = {},
@@ -177,7 +180,7 @@ fun DecksTabScreen(
                         }
                     }
                     when {
-                        searching -> searchResults(ui, actions)
+                        searching -> ui.search?.let { s -> cardSearchResults(s, ui.online, onRow = actions.onCardActions, onEdit = actions.onEditNote, onOpenDeck = actions.onOpenDeck) }
                         !ui.loaded -> item(key = "loading") { LoadingState() }
                         ui.decks.isEmpty() -> item(key = "empty") {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -288,11 +291,12 @@ private fun commitGrouped(
 }
 
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
+internal fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth(), placeholder: String = "Search hanzi, pinyin, English…") {
     OutlinedTextField(
         value = query,
         onValueChange = onQuery,
-        placeholder = { Text("Search hanzi, pinyin, English…", color = Lab.colors.muted) },
+        modifier = modifier,
+        placeholder = { Text(placeholder, color = Lab.colors.muted) },
         leadingIcon = { Text("🔍", fontSize = 16.sp) },
         trailingIcon = if (query.isNotEmpty()) {
             { Text("✕", color = Lab.colors.muted, modifier = Modifier.clip(CircleShape).clickable { onQuery("") }.padding(12.dp)) }
@@ -309,7 +313,6 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             focusedTextColor = Lab.colors.ink,
             unfocusedTextColor = Lab.colors.ink,
         ),
-        modifier = Modifier.fillMaxWidth(),
     )
 }
 
@@ -466,11 +469,20 @@ fun QueueBadge(position: Int, total: Int, label: String = "the queue", extra: Li
 
 // ---------------- search results ----------------
 
-private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(ui: DecksUi, actions: DecksActions) {
-    val s = ui.search ?: return
+/**
+ * The card search's results (the Decks tab and Find a card): a tap opens the card's actions sheet ([onRow]), the row's
+ * ✏️ edits straight away ([onEdit]), the deck chip opens the deck. Server hits (nothing on the phone) open their deck.
+ */
+internal fun androidx.compose.foundation.lazy.LazyListScope.cardSearchResults(
+    s: SearchUi,
+    online: Boolean,
+    onRow: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onOpenDeck: (String) -> Unit,
+) {
     item(key = "search-count") {
         Text(
-            if (s.total > DecksViewModel.MAX_RESULTS) "First ${DecksViewModel.MAX_RESULTS} of ${s.total} results" else "${s.total} result${if (s.total != 1) "s" else ""}",
+            if (s.total > CardSearch.MAX_RESULTS) "First ${CardSearch.MAX_RESULTS} of ${s.total} results" else "${s.total} result${if (s.total != 1) "s" else ""}",
             style = MaterialTheme.typography.labelLarge,
             color = Lab.colors.muted,
         )
@@ -482,24 +494,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(ui: Dec
                 server?.loading == true -> "Nothing on this device — checking the server…"
                 server != null && server.hits.isNotEmpty() -> buildString {
                     val n = server.hits.size
-                    append("Not on this device yet, but the server has $n${if (n == DecksViewModel.SERVER_LIMIT) "+" else ""} match${if (n == 1) "" else "es"} for \"${s.query.trim()}\"")
+                    append("Not on this device yet, but the server has $n${if (n == CardSearch.SERVER_LIMIT) "+" else ""} match${if (n == 1) "" else "es"} for \"${s.query.trim()}\"")
                     if (s.localNotes < server.totalNotes) append(" (this device has ${s.localNotes} of your ${server.totalNotes} cards — More → Full resync brings the rest down)")
                     append(":")
                 }
-                else -> "No cards found matching \"${s.query.trim()}\"" + if (server?.failed == true) " (the server could not be reached)" else if (!ui.online) " on this phone (you're offline)" else ""
+                else -> "No cards found matching \"${s.query.trim()}\"" + if (server?.failed == true) " (the server could not be reached)" else if (!online) " on this phone (you're offline)" else ""
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
         }
         server?.hits?.let { hits ->
             items(hits, key = { "server-${it.id}" }) { h ->
-                SearchRow(h.hanzi, h.pinyin, h.english, h.sentence_clue, h.deck_name ?: "Deck", null, null, onClick = { actions.onOpenDeck(h.deck_id) }, onDeck = { actions.onOpenDeck(h.deck_id) })
+                SearchRow(h.hanzi, h.pinyin, h.english, h.sentence_clue, h.deck_name ?: "Deck", null, null, onClick = { onOpenDeck(h.deck_id) }, onDeck = { onOpenDeck(h.deck_id) })
             }
         }
         return
     }
     item(key = "legend") { RatingLegend() }
     items(s.results, key = { "hit-${it.noteId}" }) { r ->
-        SearchRow(r.hanzi, r.pinyin, r.english, r.sentenceClue, r.deckName, r.ratings, r.mastery, onClick = { actions.onEditNote(r.noteId) }, onDeck = { actions.onOpenDeck(r.deckId) })
+        SearchRow(
+            r.hanzi, r.pinyin, r.english, r.sentenceClue, r.deckName, r.ratings, r.mastery,
+            onClick = { onRow(r.noteId) }, onDeck = { onOpenDeck(r.deckId) }, onEdit = { onEdit(r.noteId) }, bumped = r.bumped,
+        )
     }
 }
 
@@ -554,13 +569,26 @@ private fun SearchRow(
     mastery: Int?,
     onClick: () -> Unit,
     onDeck: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    bumped: Boolean = false,
 ) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Lab.colors.card).bouncyClickable(pressedScale = 0.985f, onClick = onClick).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Lab.colors.card).bouncyClickable(pressedScale = 0.985f, onClick = onClick).padding(14.dp).testTag(SEARCH_ROW_TAG),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text(hanzi, fontSize = 22.sp, color = Lab.colors.ink, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(hanzi, fontSize = 22.sp, color = Lab.colors.ink, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
+                    if (bumped) {
+                        Text(
+                            "⚡ Today",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpAmberInk,
+                            modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpAmber.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp).testTag(SEARCH_ROW_TODAY_TAG),
+                        )
+                    }
+                }
                 Text(pinyin, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.accent)
                 Text(english, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!clue.isNullOrEmpty()) Text(clue, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -574,16 +602,32 @@ private fun SearchRow(
                 Text("$mastery%", style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
             }
         }
-        Text(
-            deckName,
-            style = MaterialTheme.typography.labelMedium,
-            color = Lab.colors.accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(Lab.colors.accentSoft).clickable(onClick = onDeck).padding(horizontal = 10.dp, vertical = 5.dp),
-        )
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                deckName,
+                style = MaterialTheme.typography.labelMedium,
+                color = Lab.colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).background(Lab.colors.accentSoft).clickable(onClick = onDeck).padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+            if (onEdit != null) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "✏️ Edit",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Lab.colors.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onEdit).padding(horizontal = 12.dp, vertical = 8.dp).testTag(SEARCH_ROW_EDIT_TAG),
+                )
+            }
+        }
     }
 }
+
+/** Test tags of a search row. */
+const val SEARCH_ROW_TAG = "search-row"
+const val SEARCH_ROW_EDIT_TAG = "search-row-edit"
+const val SEARCH_ROW_TODAY_TAG = "search-row-today"
 
 // ---------------- new deck ----------------
 

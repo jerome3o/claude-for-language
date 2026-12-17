@@ -12,6 +12,7 @@ import {
   ocrResizeDims,
   ocrSpan,
   orderOcrLines,
+  wholePhraseCard,
 } from './add';
 
 describe('content tiles', () => {
@@ -104,5 +105,21 @@ describe('OCR', () => {
     expect(ocrFoundLine(0)).toMatch(/No Chinese/);
     expect(ocrFoundLine(1)).toBe('Tap a word to look it up');
     expect(ocrFoundLine(3)).toMatch(/^3 lines/);
+  });
+});
+
+describe('wholePhraseCard — a typed phrase as ONE card', () => {
+  it('offers a chengyu / saying the segmenter would cut', () => {
+    expect(wholePhraseCard('走一步看一步')).toBe('走一步看一步');
+    expect(wholePhraseCard(' 走一步看一步。 ')).toBe('走一步看一步');
+    expect(wholePhraseCard('一石二鸟！')).toBe('一石二鸟');
+  });
+  it('not for a sentence with commas, mixed text, one character or a long line', () => {
+    expect(wholePhraseCard('走一步，看一步')).toBeNull();
+    expect(wholePhraseCard('Hi 你好')).toBeNull();
+    expect(wholePhraseCard('好。')).toBeNull();
+    expect(wholePhraseCard('')).toBeNull();
+    expect(wholePhraseCard('我今天去了公园散步然后回家')).toBeNull();
+    expect(wholePhraseCard('我今天去了公园散步然后回')).toBe('我今天去了公园散步然后回');
   });
 });
