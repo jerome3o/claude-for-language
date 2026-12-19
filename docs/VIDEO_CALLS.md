@@ -1484,6 +1484,51 @@ can type a guess; stars by questions used." Kind `twenty`, ids `twenty-animals-t
   guess, the right one, a spoken one, the result). Lab: `core/…/calls/Twenty.kt` (parity-tested through the catalogue
   runs + `twenty_secret`), `ui/calls/TwentyTile.kt`, Roborazzi `lab-act-101…103`.
 
+### 🗺️ China map (中国地图) — Dec 2026
+
+Jerome: "can we make a version of this that can be done inside a lesson with my tutor?" … "for the hint, in multiplayer
+mode, we don't necessarily need to show a character" … "give the tutor the ability to select which information to show
+for a clue." Kind `geography`, one spec `china-map` (练习 / drills). Rules in `shared/call-activities/geography.ts`, on the
+solo game's own logic (`shared/geography/`, docs/GEOGRAPHY.md). Not offered in person (one shared phone can't keep the
+guide's clues off the namer's screen — `inPersonGames()` leaves it out).
+
+- **Roles** — the **namer** (`a`, the student) and the **guide** (`b`, the tutor). No swap (`mayAct`): the tutor stays
+  the guide.
+- **Each round starts with a pick** (`ready`; `geo_pick`, either player): 🗺️ Round 1 the provinces, 🏙️ Round 2 one
+  province's cities (`geoCallCityScopes`), 💡 Round 3 one place's basics (`geoCallFactScopes`). 12 rounds a session.
+- **Map rounds** — one map for both; either types or says names (`geo_answer` → `answerGeoRound`; the feedback line shows
+  who said what). The guide's **💡 Highlight a place** (`geo_hint`: the best-known unnamed place, ↻ another, 〰️ shake it
+  again, or the one she taps on the map — `id`) highlights and shakes it on both screens, **never showing a character**
+  (`hintGeoRound(…, { revealChar: false })`). For the highlighted place only she sees its name, pinyin and English and a
+  **clue picker** (`geoClueOptions`): a character (one more each time, never the whole name), the pinyin's first letter,
+  the whole pinyin, the 简称, the capital (省会 / 首府), up to 4 facts from Round 3 with the name blanked (＿＿), its
+  neighbours outlined (`neighbours` in the map data, computed from shared borders by `build-china-map.ts`), the English
+  name; for a city: a character, the pinyin, what kind of place it is and where (四川的省会 / 海南的一个地级市), a fact of its
+  province that mentions it, the English name. A clue she picks (`geo_clue`) shows on both screens as a chip until the
+  place is named (or she moves on). Named after a highlight = "after a hint". **I give up** (`geo_end`, either) shows the
+  missed places on both maps and as a list; tap one to open the explorer.
+- **The secret stays with the guide** — the room holds the whole session but every socket gets `geoCallViewFor(session,
+  userId)` (`CallRoom.send` → `activityFor`): anyone but the guide gets, while a map round is played, no hinted id (the
+  place's outline / point as `spot` instead), only named places in `hinted`, the neighbours clue's unnamed places as
+  outlines, and only the clues already shown (the options are never in the session — the guide's device works them out).
+  Clue keys carry no place (`fact:food2`). Tested: `shared/call-activities/geography.test.ts`, the worker's
+  `call-room-activities.test.ts` (every string the student's socket receives), the E2E (the student page's WebSocket
+  frames).
+- **The basics in a call** — he says what he knows; his device checks it (POST /api/geography/fact-check, as on the solo
+  screen; E2E stand-in) and sends `geo_check { text, claims }` (cleaned by `cleanGeoFactCheck`; a listed fact counts once
+  per round); both see the claims ✓ / ✗ + correction / ?; the guide sees the place's whole fact list and can mark a claim
+  right / wrong by hand (`geo_mark`, which wins over the check; again to take it back). ✓ Done ends it.
+- **Scores** — a map round is `items_right` = places named of the needed ones (the generic ★); the basics = accurate
+  claims (at most 3) of 3. **His progress**: when a round reaches its reveal the room writes it to the namer's own
+  `geography_results` (`via: 'call'`, `client: 'server'`, id `call-<session>-<round>`, his study day) — so mastery,
+  unlocks and Round 3's good days count lesson rounds too (`recordCallGeoRound`, worker `services/geography.ts`).
+- **Analytics**: `call.geography_end` (`mode`, `right`, `total`, `hints`, `gave_up`, `role`), `call.geography_clue`
+  (`kind`, `mode`).
+- **Tests**: shared `geography.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-geography.spec.ts`
+  (two people in a call). Lab: `core/…/calls/GeographyCall.kt` (parity-tested through the catalogue runs + clue options /
+  hinted place / tally / the namer's view per step + a `geography` section), `ui/calls/GeographyTile.kt`,
+  `GeographyCallTest`, Roborazzi `lab-act-120…124`.
+
 ### 🛒 Shopkeeper (卖东西) — Dec 2026
 
 Jerome: "one is the seller and prices real objects around them, typing names (hanzi) and prices on a shared price board;

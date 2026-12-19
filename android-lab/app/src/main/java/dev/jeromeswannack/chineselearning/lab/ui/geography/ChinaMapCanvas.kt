@@ -58,6 +58,7 @@ import dev.jeromeswannack.chineselearning.lab.core.geography.ChinaMapData
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import dev.jeromeswannack.chineselearning.lab.core.calls.GeoSpot
 import kotlin.math.hypot
 
 /**
@@ -106,6 +107,14 @@ fun ChinaMapCanvas(
     testTag: String = "geo-map",
     /** Places can be tapped (the end screens: → the explorer); [geoPlaceAt] finds which. */
     onPlaceTap: ((String) -> Unit)? = null,
+    /**
+     * 🗺️ In a call, the namer's hint: where the hinted place is, without its id (an outline or a point — the room never
+     * sends him its name), highlighted and shaken like [hintId].
+     */
+    spot: GeoSpot? = null,
+    /** In a call, the "neighbours" clue: places outlined (named ones by id; [nearSpots] the others, as outlines). */
+    near: List<String> = emptyList(),
+    nearSpots: List<GeoSpot> = emptyList(),
 ) {
     val map = ChinaMapData.map
     val base = remember(focus) { geoFocusView(map, focus) }
@@ -113,8 +122,8 @@ fun ChinaMapCanvas(
     val zoomed = view.width < base.width * 0.999f
 
     val shake = remember { Animatable(0f) }
-    LaunchedEffect(shakeKey, hintId) {
-        if (hintId == null || shakeKey == 0) return@LaunchedEffect
+    LaunchedEffect(shakeKey, hintId, spot) {
+        if ((hintId == null && spot == null) || shakeKey == 0) return@LaunchedEffect
         shake.snapTo(0f)
         shake.animateTo(0f, keyframes {
             durationMillis = 900
@@ -159,6 +168,8 @@ fun ChinaMapCanvas(
         map.regions.sortedBy { if (it.id == hintId) 2 else if (it.id == focus) 1 else 0 }
     }
     val cities = remember(focus) { focus?.let { f -> map.regions.firstOrNull { it.id == f }?.cities }.orEmpty() }
+    val spotPath = remember(spot?.path) { spot?.path?.let { p -> runCatching { PathParser().parsePathString(p).toPath() }.getOrNull() } }
+    val nearPaths = remember(nearSpots) { nearSpots.mapNotNull { n -> n.path?.let { p -> runCatching { PathParser().parsePathString(p).toPath() }.getOrNull() } } }
 
     // The canvas's width in pixels (the pan converts pixels to map units with it); not state — read only in gestures.
     val canvasPx = remember { FloatArray(1) { 1000f } }
@@ -230,6 +241,29 @@ fun ChinaMapCanvas(
                         drawPath(path, fill, style = Fill)
                         drawPath(path, stroke, style = Stroke(width = (if (isHint) 2f else 0.8f) * density * unit, join = StrokeJoin.Round))
                     }
+                }
+                // 🗺️ In a call: the neighbours clue (dashed), then the namer's hinted place from its outline alone.
+                val dash = PathEffect.dashPathEffect(floatArrayOf(4f * density * unit, 3f * density * unit))
+                for (id in near) GeoPaths.byId[id]?.let { drawPath(it, blue, style = Stroke(width = 1.6f * density * unit, pathEffect = dash)) }
+                for (p in nearPaths) {
+                    drawPath(p, blue.copy(alpha = 0.12f), style = Fill)
+                    drawPath(p, blue, style = Stroke(width = 1.6f * density * unit, pathEffect = dash))
+                }
+                if (spotPath != null && spot?.dot != true) {
+                    val b = spotPath.getBounds()
+                    translate(shake.value * b.width * 0.04f, 0f) {
+                        drawPath(spotPath, lerp(card, blue, 0.4f), style = Fill)
+                        drawPath(spotPath, blue.copy(alpha = pulse), style = Stroke(width = 2f * density * unit, join = StrokeJoin.Round))
+                    }
+                    if (focus == null && hypot(b.width, b.height) * s < 48f * density) {
+                        val radius = 18f * density * unit
+                        drawCircle(blue.copy(alpha = pulse), radius, b.center + Offset(shake.value * radius * 0.3f, 0f), style = Stroke(width = 2f * density * unit))
+                    }
+                } else if (spot != null) {
+                    val radius = (if (spot.dot == true) 18f else 7f) * density * unit
+                    val c = Offset(spot.x.toFloat() + shake.value * radius * 0.5f, spot.y.toFloat())
+                    if (spot.dot != true) drawCircle(blue, radius, c)
+                    drawCircle(blue.copy(alpha = pulse), radius, c, style = Stroke(width = 2f * density * unit))
                 }
                 if (focus == null) {
                     // Tiny places get a ring; a small hinted place a pulsing one, so the highlight can be seen.

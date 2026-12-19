@@ -527,6 +527,36 @@ class CallActivityScreenshots : LabScreenshotTest() {
         LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialQuery = "见面") {} } }
     }
 
+    // ---- 🗺️ China map (中国地图): the student names (A), the tutor guides (B). The student's shots use the room's
+    // filtered view (GeographyCall.viewFor) — what his socket gets: the outline, never the name.
+    private val geoPlaying: ActivitySession by lazy {
+        start("china-map").byRole("a", ActivityAction.GeoPick("provinces", "china"))
+            .byRole("a", ActivityAction.GeoAnswer("北京 上海 四川 浙江 江苏 重庆 新疆 西藏 山东"))
+            .byRole("b", ActivityAction.GeoHintAct(id = "fujian"))
+            .byRole("b", ActivityAction.GeoClueAct("char"))
+            .byRole("b", ActivityAction.GeoClueAct("capital"))
+            .byRole("b", ActivityAction.GeoClueAct("neighbours"))
+    }
+    private val geoFacts: ActivitySession by lazy {
+        val claims = kotlinx.serialization.json.Json.parseToJsonElement(
+            """[{"claim":"Its capital is Chengdu","quote":"省会是成都","verdict":"accurate","correction":null,"fact_id":"sichuan.capital"},
+               {"claim":"Sichuan food is very spicy","quote":"川菜很辣","verdict":"accurate","correction":null,"fact_id":"sichuan.food"},
+               {"claim":"It is in the northeast","quote":"在东北","verdict":"inaccurate","correction":"Sichuan is in the southwest.","fact_id":null}]""",
+        )
+        start("china-map").byRole("b", ActivityAction.GeoPick("facts", "sichuan"))
+            .byRole("a", ActivityAction.GeoCheck("四川的省会是成都。川菜很辣。四川在东北。", claims))
+    }
+
+    @Test fun geoPick() = shot("lab-act-120-geo-pick-student", S, start("china-map"))
+    @Config(qualifiers = TALL)
+    @Test fun geoGuide() = shot("lab-act-121-geo-guide-tutor", T, geoPlaying)
+    @Config(qualifiers = TALL)
+    @Test fun geoNamer() = shot("lab-act-122-geo-namer-student", S, dev.jeromeswannack.chineselearning.lab.core.calls.GeographyCall.viewFor(geoPlaying, S))
+    @Config(qualifiers = TALL)
+    @Test fun geoFactsGuide() = shot("lab-act-123-geo-facts-tutor", T, geoFacts)
+    @Config(qualifiers = TALL)
+    @Test fun geoEnd() = shot("lab-act-124-geo-end-student", S, geoPlaying.byRole("a", ActivityAction.GeoEnd))
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

@@ -206,11 +206,12 @@ function MapRound({ session: s, can, geo, guide, send, act }: RoundProps) {
       )}
       {!guide && !reveal && geo.spot && geo.clues.length === 0 && <p className="gc-note" data-testid="geo-call-look">💡 Look at the highlighted place — what is it?</p>}
       {geo.last && !reveal && (
-        <ul className="gc-last" data-testid="geo-call-last" aria-live="polite">
+        <p className="gc-last" data-testid="geo-call-last" aria-live="polite">
+          <span className="gc-last-by">{lastBy}:</span>{' '}
           {geo.last.matches.map((m, i) => (
-            <li key={i} className={`gc-match is-${m.kind}`}>{i === 0 && lastBy ? `${lastBy}: ` : ''}{geoMatchLine(round, m)}</li>
+            <span key={i} className={`gc-match is-${m.kind}`}>{i > 0 ? ' · ' : ''}{geoMatchLine(round, m)}</span>
           ))}
-        </ul>
+        </p>
       )}
 
       {guide && !reveal && (

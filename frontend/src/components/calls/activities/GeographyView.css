@@ -23,7 +23,8 @@ button.gc-pick-card:disabled { cursor: default; opacity: 0.6; }
   padding: 0.3rem 0.65rem; border-radius: 999px; background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; font-size: 1rem;
 }
 
-.gc-last { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.95rem; }
+.gc-last { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #374151; }
+.gc-last-by { font-weight: 600; }
 .gc-match.is-new { color: #15803d; font-weight: 600; }
 .gc-match.is-repeat { color: #6b7280; }
 .gc-match.is-elsewhere, .gc-match.is-unknown { color: #b45309; }

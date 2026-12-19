@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -146,6 +147,16 @@ class CallActivitiesParityTest {
         v["showme_left"]?.takeIf { it !is JsonNull }?.let {
             assertEquals(it.jsonPrimitive.int, ShowMe.secondsLeft(s, s.updatedAt + 30_000), "$label showMeSecondsLeft")
         }
+        if (s.spec.kind == ActivityKinds.GEOGRAPHY) {
+            assertEquals(geoOptions(v["geo_options"]), GeographyCall.clueOptions(s.data.geo), "$label geoClueOptions")
+            assertEquals(geoHinted(v["geo_hinted"]), GeographyCall.hintedPlace(s.data.geo), "$label geoHintedPlace")
+            v["geo_tally"]?.takeIf { it !is JsonNull }?.jsonObject?.let { t ->
+                val want = GeographyCall.Tally(t["claims"]!!.jsonPrimitive.int, t["accurate"]!!.jsonPrimitive.int, t["inaccurate"]!!.jsonPrimitive.int, strs(t["facts"]))
+                assertEquals(want, GeographyCall.factsTally(s.data.geo!!), "$label geoCallFactsTally")
+            }
+            val view = v["geo_namer_view"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(GeoCallData.serializer(), it) }
+            assertEquals(view, GeographyCall.viewFor(s, "stranger-1").data.geo, "$label geoCallViewFor")
+        }
         if (s.spec.kind == ActivityKinds.TWENTY && s.phase != ActivityPhases.DONE) {
             assertEquals(s(v["twenty_secret"]), Twenty.secretOf(s)?.id, "$label twentySecretOf")
         }
@@ -184,6 +195,59 @@ class CallActivitiesParityTest {
             if (got != null) cur = got
         }
         return applied
+    }
+
+    private fun geoOptions(e: JsonElement?): List<GeoClueOption> = e!!.jsonArray.map {
+        val o = it.jsonObject
+        GeoClueOption(s(o["key"])!!, s(o["kind"])!!, s(o["label"])!!, s(o["text"])!!, o["shown"]!!.jsonPrimitive.content == "true")
+    }
+
+    private fun geoHinted(e: JsonElement?): GeographyCall.Hinted? = e?.takeIf { it !is JsonNull }?.jsonObject?.let {
+        GeographyCall.Hinted(s(it["id"])!!, s(it["hanzi"])!!, s(it["pinyin"])!!, s(it["english"])!!)
+    }
+
+    @Test fun geographyMatches() {
+        val g = root["geography"]!!.jsonObject
+        // The spec is the TS one and in the catalogue.
+        assertEquals(norm(g["spec"]!!), norm(j.encodeToJsonElement(ActivitySpec.serializer(), GeographyCall.SPEC)))
+        assertTrue(GeographyCall.SPEC in ActivityCatalogue.ALL)
+        assertEquals(strs(g["city_scopes"]), GeographyCall.cityScopes().map { it.id })
+        assertEquals(strs(g["fact_scopes"]), GeographyCall.factScopes().map { it.id })
+        for (p in g["picks"]!!.jsonArray) {
+            val o = p.jsonObject
+            val scope = (o["scope"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            assertEquals(o["ok"]!!.jsonPrimitive.content == "true", GeographyCall.isPick(s(o["mode"]), scope), "pick $o")
+        }
+        for (t in g["titles"]!!.jsonArray) {
+            val o = t.jsonObject
+            assertEquals(s(o["title"]), GeographyCall.title(s(o["mode"])!!, s(o["scope"])!!), "title $o")
+        }
+        for (b in g["blanks"]!!.jsonArray) {
+            val o = b.jsonObject
+            assertEquals(s(o["out"]), GeographyCall.blankName(s(o["text"])!!, strs(o["answers"])), "blank $o")
+        }
+        var n = 0
+        for (c in g["clues"]!!.jsonArray) {
+            val o = c.jsonObject
+            val id = s(o["id"])!!
+            val city = id.contains('.')
+            val scope = if (city) id.substringBefore('.') else "china"
+            val base = dev.jeromeswannack.chineselearning.lab.core.geography.Geography.start(if (city) "cities" else "provinces", scope, 1)
+            val shown = o["shown"]!!.jsonArray.map { e -> j.decodeFromJsonElement(GeoClue.serializer(), e) }
+            val geo = GeoCallData(
+                mode = if (city) "cities" else "provinces", scope = scope,
+                round = base.copy(hint = dev.jeromeswannack.chineselearning.lab.core.geography.GeoHint(id, 0), hinted = listOf(id)), clues = shown, startedAt = 1,
+            )
+            assertEquals(geoOptions(o["options"]), GeographyCall.clueOptions(geo), "clues $id ${shown.map { it.key }}")
+            o["hinted"]?.let { assertEquals(geoHinted(it), GeographyCall.hintedPlace(geo), "hinted $id") }
+            n++
+        }
+        assertTrue(n > 100)
+        for (l in g["lines"]!!.jsonArray) {
+            val o = l.jsonObject
+            val r = j.decodeFromJsonElement(ActivityRoundResult.serializer(), o["r"]!!)
+            assertEquals(s(o["line"]), GeographyCall.roundLine(r), "line $o")
+        }
     }
 
     @Test fun everyCatalogueRunMatches() {
