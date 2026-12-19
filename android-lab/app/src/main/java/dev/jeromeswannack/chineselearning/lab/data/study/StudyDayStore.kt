@@ -146,6 +146,21 @@ class StudyDayStore private constructor(context: Context, private val zone: Zone
         return true
     }
 
+    @Serializable private data class MiniGoalMarkDto(val day: String, val reached: Int)
+
+    /**
+     * 🎯 A rating took today's count from [before] to [after]: the milestone it reached (marked, so it is never
+     * celebrated again this study day — Undo + the same rating), or null (core MiniGoal.reached).
+     */
+    @Synchronized
+    fun claimMiniGoal(before: Int, after: Int, chunk: Int, now: Long = System.currentTimeMillis()): Int? {
+        val day = today(now)
+        val mark = read<MiniGoalMarkDto>(MINI_GOAL)?.let { dev.jeromeswannack.chineselearning.lab.core.MiniGoal.Mark(it.day, it.reached) }
+        val reached = dev.jeromeswannack.chineselearning.lab.core.MiniGoal.reached(before, after, chunk, mark, day) ?: return null
+        write(MINI_GOAL, MiniGoalMarkDto(day, reached))
+        return reached
+    }
+
     /**
      * Lab "today split": the second, smaller celebration — flashcards, today's mini lessons
      * and today's story all done. Once per local day; true (and marked) the first time.
@@ -172,6 +187,7 @@ class StudyDayStore private constructor(context: Context, private val zone: Zone
         private const val POINT = "resume_point"
         private const val MARK = "celebrated"
         private const val ALL_CLEAR = "all_clear"
+        private const val MINI_GOAL = "mini_goal_mark"
         private const val SAVE_EVERY_MS = 5_000L
         private const val REPORT_EVERY_MS = 10 * 60_000L
 

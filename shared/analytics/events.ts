@@ -27,6 +27,7 @@ export type AnalyticsArea =
   | 'picture_hunt'
   | 'dates'
   | 'tone_ear'
+  | 'geography'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -129,6 +130,7 @@ export const ANALYTICS_EVENTS = {
   'study.study_more': e('study', 'Pressed Study More (bonus new cards).', ['count']),
   'study.new_cards_paused': e('study', 'Home said "New cards paused" — today\'s review load is over the account\'s "Pause new cards on heavy days" limit (once a local day; load = reviews due today, limit = the setting).', ['load', 'limit']),
   'study.celebration': e('study', "Emptied today's queue (the once-a-day celebration).", ['reviews', 'active_ms']),
+  'study.mini_goal': e('study', '🎯 A mini goal reached in the study session (docs/STUDY_SESSION.md "Mini goals"; shared/study/miniGoal.ts): chunk = 10 | 20 | 30 (the setting), n_today = today\'s review count at the milestone, action = keep_going | break (Take a break, or left Study while it was up).', ['chunk', 'n_today', 'action']),
   'study.long_term_toggle': e('study', '"Add to my long-term review" switched for a word.', ['value']),
   'study.sentence_reveal': e('study', 'Tapped an example sentence row open.', ['step']),
   'study.sentence_explain': e('study', '"What\'s going on here?" on an example sentence.', []),
@@ -174,6 +176,7 @@ export const ANALYTICS_EVENTS = {
   'card.leech_open': e('study', 'Opened the "⚠ Missed N×" leech sheet on a card (lapses = how many times missed).', ['lapses', 'card_type']),
   'settings.bury_siblings': e('settings', 'Turned "Don\'t show a word\'s other card types on the same day" on or off.', ['on']),
   'settings.stack_revisions': e('settings', 'Settings → Study → "Revisions in the homework stack a day" (docs/HOMEWORK.md "Homework stack"): per_day = 0 (Off) … 50 revision exercises joining the 📚 Homework stack a study day.', ['per_day']),
+  'settings.mini_goal': e('settings', 'Settings → Study → "🎯 Mini goal" (docs/STUDY_SESSION.md "Mini goals"): chunk = 10 | 20 | 30 cards, 0 = Off.', ['chunk']),
   'settings.revision_box': e('settings', 'Settings → Study → "Revision a day" (docs/STUDY_SESSION.md "Today\'s revision"): minutes = 10 | 20 | 30, 0 = Off (a row per lesson\'s revision).', ['minutes']),
   'settings.skip_handwriting': e('settings', 'Turned "Skip handwriting exercises" on or off (Settings → Study, or a lesson row\'s menu: source = settings | row_menu | undo): write_handwriting left out of mini lessons, handwritten dictation typed.', ['on', 'source']),
 
@@ -355,6 +358,10 @@ export const ANALYTICS_EVENTS = {
   'tone_ear.finish': e('tone_ear', 'Finished a 🎧 Tone ear round (right / total = answers incl. the misses asked again; streak = longest run right; best = a new best for this mode on this device; ended_early = ✕ before the last question).', ['mode', 'right', 'total', 'streak', 'best', 'ended_early']),
   'tone_ear.sentences_queued': e('tone_ear', 'Opening 🎧 Tone ear queued In a sentence frames for his tone-mate groups (count = groups queued, capped per day).', ['count'], { server: true }),
   'tone_ear.answers_uploaded': e('tone_ear', 'A device uploaded 🎧 Tone ear answers (POST /api/me/tone-ear/answers; count = answers newly stored, rejected = refused as malformed).', ['count', 'rejected'], { server: true }),
+  'geography.round_start': e('geography', 'Started a 🗺️ China map round (docs/GEOGRAPHY.md; round = provinces | cities; offline = no connection).', ['round', 'offline']),
+  'geography.round_end': e('geography', 'Finished a 🗺️ China map round (named / total = needed places named; hinted = named after a hint; hints = Hint presses; gave_up = I give up; perfect = all unaided; mastered = this made the scope mastered).', ['round', 'named', 'total', 'hinted', 'hints', 'gave_up', 'perfect', 'mastered']),
+  'geography.hint': e('geography', 'Pressed Hint in a 🗺️ China map round (round = provinces | cities; level = characters shown; another = moved to another place).', ['round', 'level', 'another']),
+  'geography.results_uploaded': e('geography', 'A device uploaded 🗺️ China map round results (POST /api/me/geography/results; count = newly stored, rejected = refused as malformed).', ['count', 'rejected'], { server: true }),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),

@@ -24,6 +24,8 @@
    counter gives way instead on a narrow phone. */
 .study-fullscreen .study-topbar {
   gap: 0.5rem;
+  /* 🎯 The mini goal's bar sits on its bottom edge (components/study/MiniGoal.css). */
+  position: relative;
 }
 
 .study-fullscreen .study-topbar-controls {

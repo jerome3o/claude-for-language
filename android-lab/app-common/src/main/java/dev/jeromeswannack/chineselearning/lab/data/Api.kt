@@ -60,6 +60,8 @@ data class MeDto(
     val revision_box_minutes: Int? = null,
     /** "Revisions in the homework stack a day" (0 = Off; core HomeworkStack). */
     val stack_revisions_a_day: Int? = null,
+    /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (core MiniGoal; NULL = 20). */
+    val mini_goal: Int? = null,
     /** "🎧 Real voices (experimental)": what applies (docs/REAL_VOICES.md); null from an older server. */
     val real_voices: Boolean? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
@@ -171,6 +173,8 @@ data class ChangesDto(
     val revision_box_minutes: Int? = null,
     /** "Revisions in the homework stack a day" (0 = Off; core HomeworkStack). */
     val stack_revisions_a_day: Int? = null,
+    /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (core MiniGoal; NULL = 20). */
+    val mini_goal: Int? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
     val day_rollover_hour: Int? = null,
     /** "Example sentence style" (standard | everyday | casual; core SentenceStyle); null from an older server. */

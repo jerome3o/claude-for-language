@@ -3,6 +3,7 @@ import { CardControlsSettings } from '../components/cardControls/CardControlsSet
 import { SkipHandwritingSetting } from '../components/settings/SkipHandwritingSetting';
 import { RevisionBoxSetting } from '../components/settings/RevisionBoxSetting';
 import { StackRevisionsSetting } from '../components/settings/StackRevisionsSetting';
+import { MiniGoalSetting } from '../components/settings/MiniGoalSetting';
 import { RealVoicesSetting } from '../components/settings/RealVoicesSetting';
 import { setCardPicturesEnabled, useCardPicturesEnabled } from '../services/noteImages';
 import { NotificationsSection } from '../components/NotificationsSection';
@@ -861,6 +862,7 @@ function SpokenAnswerSection() {
       <CardPicturesSetting />
       <NewCharShimmerSetting />
       <CardControlsSettings />
+      <MiniGoalSetting />
       <RevisionBoxSetting />
       <StackRevisionsSetting />
       <SkipHandwritingSetting />

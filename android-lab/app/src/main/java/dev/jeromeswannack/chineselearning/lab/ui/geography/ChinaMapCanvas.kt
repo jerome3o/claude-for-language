@@ -1,0 +1,307 @@
+package dev.jeromeswannack.chineselearning.lab.ui.geography
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.geography.ChinaMap
+import dev.jeromeswannack.chineselearning.lab.core.geography.ChinaMapData
+import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
+import dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors
+import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import kotlin.math.hypot
+
+/**
+ * 🗺️ The China map (docs/GEOGRAPHY.md) — the web's components/geography/ChinaMapView.tsx on a Canvas: the SAME
+ * outlines (shared/data/geography/china-map.json, parsed as SVG path data), all of China or one province zoomed in
+ * (its neighbours faded) with its cities as dots. Pinch to zoom, drag to pan once zoomed, double-tap (or ⤢) to reset.
+ * marks: id → unaided | hinted | missed. The hinted place is blue, pulsing, and shakes whenever [shakeKey] changes.
+ */
+
+/** A label on the map: the name and, on the end screen, its pinyin. */
+data class GeoMapLabel(val text: String, val sub: String? = null)
+
+/** Port of focusView() in ChinaMapView.tsx: the province's box padded and widened to the map's shape. */
+fun geoFocusView(map: ChinaMap, focus: String?): Rect {
+    val region = focus?.let { f -> map.regions.firstOrNull { it.id == f } } ?: return Rect(0f, 0f, map.width.toFloat(), map.height.toFloat())
+    val (x0, y0, x1, y1) = region.bbox.map { it.toFloat() }
+    val w = x1 - x0
+    val h = y1 - y0
+    val pad = maxOf(w, h) * 0.12f + 2f
+    val aspect = (map.height / map.width).toFloat()
+    var vw = w + 2 * pad
+    var vh = h + 2 * pad
+    if (vh / vw > aspect) vw = vh / aspect else vh = vw * aspect
+    val cx = (x0 + x1) / 2
+    val cy = (y0 + y1) / 2
+    return Rect(cx - vw / 2, cy - vh / 2, cx + vw / 2, cy + vh / 2)
+}
+
+private object GeoPaths {
+    /** Parsed once per process (34 paths). */
+    val byId: Map<String, Path> by lazy {
+        ChinaMapData.map.regions.associate { r -> r.id to runCatching { PathParser().parsePathString(r.path).toPath() }.getOrElse { Path() } }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun ChinaMapCanvas(
+    focus: String?,
+    marks: Map<String, String>,
+    labels: Map<String, GeoMapLabel>,
+    modifier: Modifier = Modifier,
+    hintId: String? = null,
+    shakeKey: Int = 0,
+    zoomable: Boolean = true,
+    testTag: String = "geo-map",
+) {
+    val map = ChinaMapData.map
+    val base = remember(focus) { geoFocusView(map, focus) }
+    var view by remember(focus) { mutableStateOf(base) }
+    val zoomed = view.width < base.width * 0.999f
+
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(shakeKey, hintId) {
+        if (hintId == null || shakeKey == 0) return@LaunchedEffect
+        shake.snapTo(0f)
+        shake.animateTo(0f, keyframes {
+            durationMillis = 900
+            -1f at 90
+            1f at 180
+            -0.8f at 270
+            0.6f at 360
+            -1f at 540
+            1f at 630
+            -0.5f at 720
+        })
+    }
+    val pulse by rememberInfiniteTransition(label = "geo-pulse").animateFloat(
+        initialValue = 1f, targetValue = 0.35f, animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "geo-pulse",
+    )
+
+    val dark = Lab.colors.card.let { (it.red + it.green + it.blue) / 3f < 0.5f }
+    val card = Lab.colors.card
+    val ink = Lab.colors.ink
+    val land = lerp(card, ink, 0.07f)
+    val line = lerp(card, ink, 0.38f)
+    val faded = lerp(card, ink, 0.04f)
+    val fadedLine = lerp(card, ink, 0.18f)
+    val focusFill = lerp(card, ink, 0.09f)
+    val focusLine = lerp(card, ink, 0.6f)
+    val sea = lerp(card, ResultColors.tone(ResultState.PENDING), if (dark) 0.08f else 0.06f)
+    val right = ResultColors.tone(ResultState.RIGHT)
+    val close = ResultColors.tone(ResultState.CLOSE)
+    val wrong = ResultColors.tone(ResultState.WRONG)
+    val blue = ResultColors.tone(ResultState.PENDING)
+    val wrongInk = ResultColors.ink(ResultState.WRONG)
+    val fillFor = { mark: String? ->
+        when (mark) {
+            "unaided" -> lerp(card, right, 0.45f)
+            "hinted" -> lerp(card, close, 0.55f)
+            "missed" -> lerp(card, wrong, 0.38f)
+            else -> null
+        }
+    }
+    val measurer = rememberTextMeasurer()
+    val regions = remember(hintId, focus) {
+        map.regions.sortedBy { if (it.id == hintId) 2 else if (it.id == focus) 1 else 0 }
+    }
+    val cities = remember(focus) { focus?.let { f -> map.regions.firstOrNull { it.id == f }?.cities }.orEmpty() }
+
+    // The canvas's width in pixels (the pan converts pixels to map units with it); not state — read only in gestures.
+    val canvasPx = remember { FloatArray(1) { 1000f } }
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        val w = (view.width / zoom).coerceIn(base.width / 8f, base.width)
+        val h = w * base.height / base.width
+        val scale = w / view.width
+        val cx = view.center.x
+        val cy = view.center.y
+        // Zoom about the centre; pan in map units (pan is in pixels, so divide by the current scale).
+        val px = pan.x * view.width / maxOf(1f, canvasPx[0])
+        val py = pan.y * view.width / maxOf(1f, canvasPx[0])
+        var x = cx - w / 2 - px * scale
+        var y = cy - h / 2 - py * scale
+        x = x.coerceIn(minOf(base.left, 0f) - w * 0.1f, maxOf(base.right, map.width.toFloat()) - w * 0.9f)
+        y = y.coerceIn(minOf(base.top, 0f) - h * 0.1f, maxOf(base.bottom, map.height.toFloat()) - h * 0.9f)
+        view = Rect(x, y, x + w, y + h)
+    }
+
+    Box(modifier.fillMaxWidth().aspectRatio((map.width / map.height).toFloat())) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio((map.width / map.height).toFloat())
+                .clip(RoundedCornerShape(12.dp))
+                .background(sea)
+                .testTag(testTag)
+                .semantics { contentDescription = if (focus == null) "Map of China" else "Map of ${map.regions.firstOrNull { it.id == focus }?.hanzi}" }
+                .then(
+                    if (zoomable) {
+                        Modifier
+                            .transformable(transform, canPan = { zoomed })
+                            .pointerInput(base) { detectTapGestures(onDoubleTap = { view = base }) }
+                    } else Modifier,
+                ),
+        ) {
+            canvasPx[0] = size.width
+            val s = size.width / view.width
+            val unit = 1f / s // map units per pixel
+            withTransform({
+                translate(-view.left * s, -view.top * s)
+                scale(s, s, pivot = Offset.Zero)
+            }) {
+                for (r in regions) {
+                    val path = GeoPaths.byId[r.id] ?: continue
+                    val isHint = r.id == hintId
+                    val isFaded = focus != null && r.id != focus
+                    val fill = when {
+                        isHint -> lerp(card, blue, 0.4f)
+                        else -> fillFor(marks[r.id]) ?: if (isFaded) faded else if (focus == r.id) focusFill else land
+                    }
+                    val stroke = when {
+                        isHint -> blue.copy(alpha = pulse)
+                        isFaded -> fadedLine
+                        focus == r.id -> focusLine
+                        else -> line
+                    }
+                    val dx = if (isHint) shake.value * (r.bbox[2] - r.bbox[0]).toFloat() * 0.04f else 0f
+                    translate(dx, 0f) {
+                        drawPath(path, fill, style = Fill)
+                        drawPath(path, stroke, style = Stroke(width = (if (isHint) 2f else 0.8f) * density * unit, join = StrokeJoin.Round))
+                    }
+                }
+                if (focus == null) {
+                    // Tiny places get a ring; a small hinted place a pulsing one, so the highlight can be seen.
+                    for (r in map.regions) {
+                        val isHint = r.id == hintId
+                        val bw = (r.bbox[2] - r.bbox[0]).toFloat()
+                        val bh = (r.bbox[3] - r.bbox[1]).toFloat()
+                        val small = hypot(bw, bh) * s < 48f * density
+                        if (!(r.dot || (isHint && small))) continue
+                        val c = if (r.dot) Offset(r.label[0].toFloat(), r.label[1].toFloat()) else Offset((r.bbox[0] + r.bbox[2]).toFloat() / 2, (r.bbox[1] + r.bbox[3]).toFloat() / 2)
+                        val color = when {
+                            isHint -> blue.copy(alpha = pulse)
+                            marks[r.id] == "unaided" -> right
+                            marks[r.id] == "hinted" -> close
+                            marks[r.id] == "missed" -> wrong
+                            else -> line
+                        }
+                        val radius = (if (r.dot && !isHint) 7f else 18f) * density * unit
+                        drawCircle(color, radius, c + Offset(if (isHint) shake.value * radius * 0.3f else 0f, 0f), style = Stroke(width = (if (isHint) 2f else 1.4f) * density * unit))
+                    }
+                }
+                for (c in cities) {
+                    val m = marks[c.id]
+                    val isHint = c.id == hintId
+                    val r = (if (isHint) 7f else if (m != null) 5.5f else 4.5f) * density * unit
+                    val center = Offset(c.x.toFloat() + if (isHint) shake.value * r * 0.8f else 0f, c.y.toFloat())
+                    val (fill, stroke) = when {
+                        isHint -> blue to blue.copy(alpha = pulse)
+                        m == "unaided" -> right to right
+                        m == "hinted" -> close to close
+                        m == "missed" -> wrong to wrong
+                        else -> card to line
+                    }
+                    drawCircle(fill, r, center)
+                    drawCircle(
+                        stroke, r, center,
+                        style = Stroke(width = 1.4f * density * unit, pathEffect = if (c.bonus && m == null) PathEffect.dashPathEffect(floatArrayOf(2f * density * unit, 2f * density * unit)) else null),
+                    )
+                }
+            }
+            // Labels in screen pixels (a readable size at any zoom).
+            val style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            fun label(text: GeoMapLabel, x: Float, y: Float, centred: Boolean, missed: Boolean) {
+                val px = (x - view.left) * s
+                val py = (y - view.top) * s
+                val color = if (missed) wrongInk else ink
+                val main = measurer.measure(text.text, style.copy(color = color))
+                val sub = text.sub?.let { measurer.measure(it, style.copy(color = color, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)) }
+                val total = main.size.height + (sub?.size?.height ?: 0)
+                var top = py - total / 2f
+                for (layout in listOfNotNull(main, sub)) {
+                    val left = if (centred) px - layout.size.width / 2f else px
+                    haloText(layout, Offset(left, top), card)
+                    drawText(layout, topLeft = Offset(left, top))
+                    top += layout.size.height
+                }
+            }
+            if (focus == null) {
+                for (r in map.regions) {
+                    val l = labels[r.id] ?: continue
+                    if (r.dot) label(l, r.label[0].toFloat() + 9f * density / s, r.label[1].toFloat(), false, marks[r.id] == "missed")
+                    else label(l, r.label[0].toFloat(), r.label[1].toFloat(), true, marks[r.id] == "missed")
+                }
+            }
+            for (c in cities) {
+                val l = labels[c.id] ?: continue
+                label(l, c.x.toFloat() + 8f * density / s, c.y.toFloat(), false, marks[c.id] == "missed")
+            }
+        }
+        if (zoomed) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(44.dp).clip(CircleShape).background(Lab.colors.card)
+                    .bouncyClickable { view = base }.testTag("$testTag-reset"),
+                contentAlignment = Alignment.Center,
+            ) { Text("⤢", color = Lab.colors.ink, fontSize = 20.sp) }
+        }
+    }
+}
+
+/** A soft halo behind a label (the web's paint-order stroke), so names read over any fill. */
+private fun DrawScope.haloText(layout: androidx.compose.ui.text.TextLayoutResult, topLeft: Offset, halo: Color) {
+    val d = 1.2f * density
+    for ((ox, oy) in listOf(-d to 0f, d to 0f, 0f to -d, 0f to d, -d to -d, d to d, -d to d, d to -d)) {
+        drawText(layout, color = halo, topLeft = topLeft + Offset(ox, oy))
+    }
+}

@@ -143,6 +143,9 @@ object Routes {
     /** 🎧 Tone ear (docs/TONES.md): quick-fire tone listening from his own words. */
     fun toneEar() = "/practice/tones"
 
+    /** 🗺️ China map (docs/GEOGRAPHY.md): name the provinces, then each province's cities. */
+    fun geography() = "/practice/geography"
+
     // ---- calls (package J) ----
     fun calls() = "/calls"
     fun call(id: String) = "/calls/${seg(id)}"
