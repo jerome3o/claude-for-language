@@ -1121,3 +1121,6 @@ export interface ConversationAudioState {
 
 /** 🎧 Tone ear answers as uploaded to POST /api/me/tone-ear/answers (shared/tones/answers.ts; migration 0191). */
 export type { ToneEarAnswer, ToneAnswerChoice } from '@shared/tones/answers';
+
+/** 🗺️ China map round results as uploaded to POST /api/me/geography/results (shared/geography/progress.ts; migration 0197). */
+export type { GeoRoundResult } from '@shared/geography/progress';

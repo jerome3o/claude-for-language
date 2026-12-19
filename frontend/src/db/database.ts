@@ -820,6 +820,9 @@ export class ChineseLearningDB extends Dexie {
   lessonRuns!: Table<import('../services/lessonRuns').SavedLessonRun, string>;
   /** 📚 The homework stack on this device: where it stands and its answers (services/homeworkStack.ts). */
   homeworkStack!: Table<import('../services/homeworkStack').SavedHomeworkStack, string>;
+  /** 🗺️ China map (docs/GEOGRAPHY.md): finished rounds (his progress, merged with the server's) and those waiting to upload. */
+  geographyResults!: Table<import('@shared/geography').GeoRoundResult, string>;
+  geographyOutbox!: Table<import('@shared/geography').GeoRoundResult, string>;
   // The character dictionary (services/charDict.ts): records + "More about 字" per character
   charDict!: Table<LocalCharDictEntry, string>;
   charExplanations!: Table<LocalCharExplanation, string>;
@@ -1355,6 +1358,12 @@ export class ChineseLearningDB extends Dexie {
     // what was answered right / missed, and each lesson's answers until that lesson is finished (services/homeworkStack.ts).
     this.version(40).stores({
       homeworkStack: 'id',
+    });
+    // v41: 🗺️ China map (docs/GEOGRAPHY.md "Progress") — his finished rounds on this device (the server's merged in when
+    // online) and the ones waiting to upload (`flushGeographyOutbox`, in every sync and after a round).
+    this.version(41).stores({
+      geographyResults: 'id, finished_at',
+      geographyOutbox: 'id, finished_at',
     });
   }
 }

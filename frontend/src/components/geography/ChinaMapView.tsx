@@ -1,0 +1,279 @@
+/**
+ * 🗺️ The China map (docs/GEOGRAPHY.md): the 34 outlines from shared/data/geography/china-map.json drawn as SVG, the
+ * same paths the Lab app draws on its Canvas. Round 1 shows all of China; Round 2 zooms to one province (its
+ * neighbours faded) with its cities as dots. Pinch / wheel to zoom, drag to pan once zoomed, double-tap to reset.
+ *
+ * Stateless about the game: the caller says what each place looks like (`marks`), which place a hint is on (it is
+ * highlighted and shaken whenever `shakeKey` changes) and what to label.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CHINA_MAP, type GeoRegion } from '@shared/geography';
+import './ChinaMapView.css';
+
+export type GeoMark = 'unaided' | 'hinted' | 'missed';
+
+export interface GeoLabel {
+  text: string;
+  /** A second, smaller line (pinyin on the end screen). */
+  sub?: string;
+}
+
+export interface ChinaMapViewProps {
+  /** null = all of China; a province id = zoomed to it with its cities. */
+  focus: string | null;
+  marks: Record<string, GeoMark>;
+  labels: Record<string, GeoLabel>;
+  /** The place a hint is on. */
+  hintId?: string | null;
+  /** Changes on every hint press: the hinted place shakes again. */
+  shakeKey?: number;
+  /** Fade everything but these (hub: the open city rounds). */
+  className?: string;
+  ariaLabel?: string;
+  testId?: string;
+}
+
+type View = { x: number; y: number; w: number; h: number };
+
+const FULL: View = { x: 0, y: 0, w: CHINA_MAP.width, h: CHINA_MAP.height };
+
+function focusView(region: GeoRegion | null): View {
+  if (!region) return FULL;
+  const [x0, y0, x1, y1] = region.bbox;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const pad = Math.max(w, h) * 0.12 + 2;
+  // Widen the box to the map's own shape, so the drawing always fills the same frame (no letterboxing).
+  const aspect = CHINA_MAP.height / CHINA_MAP.width;
+  let vw = w + 2 * pad;
+  let vh = h + 2 * pad;
+  if (vh / vw > aspect) vw = vh / aspect;
+  else vh = vw * aspect;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  return { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh };
+}
+
+/** Keeps the view inside the frame and between the start view and 8× zoom. */
+function clampView(v: View, base: View): View {
+  const aspect = base.h / base.w;
+  const w = Math.min(base.w * 1.0, Math.max(base.w / 8, v.w));
+  const h = w * aspect;
+  const minX = Math.min(base.x, 0) - w * 0.1;
+  const minY = Math.min(base.y, 0) - h * 0.1;
+  const maxX = Math.max(base.x + base.w, CHINA_MAP.width) - w * 0.9;
+  const maxY = Math.max(base.y + base.h, CHINA_MAP.height) - h * 0.9;
+  return { x: Math.min(maxX, Math.max(minX, v.x)), y: Math.min(maxY, Math.max(minY, v.y)), w, h };
+}
+
+export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map' }: ChinaMapViewProps) {
+  const region = focus ? CHINA_MAP.regions.find((r) => r.id === focus) ?? null : null;
+  const base = useMemo(() => focusView(region), [region]);
+  const [view, setView] = useState<View>(base);
+  useEffect(() => setView(base), [base]);
+
+  // The SVG's on-screen width, so labels and dots keep a readable pixel size at any zoom.
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [pxWidth, setPxWidth] = useState(400);
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const measure = () => setPxWidth(el.getBoundingClientRect().width || 400);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const unit = view.w / Math.max(1, pxWidth); // map units per screen pixel
+
+  // ---------------------------------------------------------------- pinch / pan / wheel
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ view: View; dist: number; cx: number; cy: number } | null>(null);
+  const lastTap = useRef(0);
+
+  const toMap = useCallback((clientX: number, clientY: number, v: View) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return { x: v.x + v.w / 2, y: v.y + v.h / 2 };
+    return { x: v.x + ((clientX - rect.left) / rect.width) * v.w, y: v.y + ((clientY - rect.top) / rect.height) * v.h };
+  }, []);
+
+  const startGesture = () => {
+    const pts = [...pointers.current.values()];
+    if (pts.length === 0) {
+      gesture.current = null;
+      return;
+    }
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const dist = pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    gesture.current = { view, dist, cx, cy };
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    startGesture();
+    if (pointers.current.size === 1) {
+      const now = Date.now();
+      if (now - lastTap.current < 300) setView(base);
+      lastTap.current = now;
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId) || !gesture.current) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    const pts = [...pointers.current.values()];
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    let w = g.view.w;
+    if (pts.length > 1 && g.dist > 0) {
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      w = g.view.w * (g.dist / Math.max(1, dist));
+    } else if (g.view.w >= base.w * 0.999) {
+      return; // not zoomed: a one-finger drag scrolls the page
+    }
+    const h = w * (base.h / base.w);
+    // The map point under the gesture's start centre stays under the fingers' centre.
+    const ax = g.view.x + ((g.cx - rect.left) / rect.width) * g.view.w;
+    const ay = g.view.y + ((g.cy - rect.top) / rect.height) * g.view.h;
+    const x = ax - ((cx - rect.left) / rect.width) * w;
+    const y = ay - ((cy - rect.top) / rect.height) * h;
+    setView(clampView({ x, y, w, h }, base));
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    startGesture();
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 1) return;
+    const f = Math.exp(e.deltaY * 0.002);
+    const p = toMap(e.clientX, e.clientY, view);
+    const w = view.w * f;
+    const h = w * (base.h / base.w);
+    setView(clampView({ x: p.x - ((p.x - view.x) * w) / view.w, y: p.y - ((p.y - view.y) * h) / view.h, w, h }, base));
+  };
+
+  const zoomed = view.w < base.w * 0.999;
+
+  // ---------------------------------------------------------------- drawing
+  const fontPx = 12;
+  const font = fontPx * unit;
+  const regionClass = (r: GeoRegion) => {
+    const m = marks[r.id];
+    const cls = ['geo-region'];
+    if (focus && r.id !== focus) cls.push('is-faded');
+    if (focus && r.id === focus) cls.push('is-focus');
+    if (m) cls.push(`is-${m}`);
+    if (hintId === r.id) cls.push('is-hint');
+    return cls.join(' ');
+  };
+
+  // Drawn last = on top: the focused province, then the hinted place (its blue outline over the neighbours').
+  const regions = [...CHINA_MAP.regions].sort((a, b) => (a.id === hintId ? 2 : a.id === focus ? 1 : 0) - (b.id === hintId ? 2 : b.id === focus ? 1 : 0));
+  const cities = region ? region.cities : [];
+  const hintRegion = hintId ? CHINA_MAP.regions.find((r) => r.id === hintId) ?? null : null;
+
+  return (
+    <div className={`geo-map ${zoomed ? 'is-zoomed' : ''} ${className}`} data-testid={testId}>
+      <svg
+        ref={svgRef}
+        className="geo-map-svg"
+        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        role="img"
+        aria-label={ariaLabel ?? (region ? `Map of ${region.hanzi}` : 'Map of China')}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onWheel={onWheel}
+        style={{ touchAction: zoomed ? 'none' : 'pan-y' }}
+      >
+        <g strokeWidth={0.8 * unit}>
+          {regions.map((r) => (
+            <path
+              key={hintId === r.id ? `${r.id}-${shakeKey}` : r.id}
+              d={r.path}
+              className={regionClass(r)}
+              data-region={r.id}
+              data-mark={marks[r.id] ?? 'none'}
+              data-hint={hintId === r.id ? 'true' : undefined}
+            />
+          ))}
+        </g>
+        {/* Tiny places (香港, 澳门) get a ring so they can be seen and highlighted. */}
+        {!focus && regions.filter((r) => r.dot).map((r) => (
+          <circle
+            key={`dot-${r.id}-${hintId === r.id ? shakeKey : 0}`}
+            cx={r.label[0]}
+            cy={r.label[1]}
+            r={7 * unit}
+            className={`geo-dot ${marks[r.id] ? `is-${marks[r.id]}` : ''} ${hintId === r.id ? 'is-hint' : ''}`}
+            strokeWidth={1.4 * unit}
+          />
+        ))}
+        {/* A small place being hinted at (上海, 天津…) also gets a pulsing ring, so the highlight can be seen. */}
+        {!focus && hintRegion && !hintRegion.dot && Math.hypot(hintRegion.bbox[2] - hintRegion.bbox[0], hintRegion.bbox[3] - hintRegion.bbox[1]) / unit < 48 && (
+          <circle
+            key={`ring-${hintRegion.id}-${shakeKey}`}
+            cx={(hintRegion.bbox[0] + hintRegion.bbox[2]) / 2}
+            cy={(hintRegion.bbox[1] + hintRegion.bbox[3]) / 2}
+            r={18 * unit}
+            className="geo-dot geo-hint-ring is-hint"
+            strokeWidth={2 * unit}
+            data-testid={`${testId}-hint-ring`}
+          />
+        )}
+        {cities.map((c) => {
+          const m = marks[c.id];
+          const hint = hintId === c.id;
+          return (
+            <circle
+              key={hint ? `${c.id}-${shakeKey}` : c.id}
+              cx={c.x}
+              cy={c.y}
+              r={(hint ? 7 : m ? 5.5 : 4.5) * unit}
+              strokeWidth={1.4 * unit}
+              className={`geo-city ${m ? `is-${m}` : ''} ${hint ? 'is-hint' : ''} ${c.bonus ? 'is-bonus' : ''}`}
+              data-city={c.id}
+              data-mark={m ?? 'none'}
+            />
+          );
+        })}
+        <g className="geo-labels" fontSize={font}>
+          {!focus && regions.filter((r) => labels[r.id]).map((r) => {
+            const l = labels[r.id];
+            const [x, y] = r.dot ? [r.label[0] + 9 * unit, r.label[1]] : r.label;
+            return (
+              <text key={`l-${r.id}`} x={x} y={y} textAnchor={r.dot ? 'start' : 'middle'} className={`geo-label ${marks[r.id] ? `is-${marks[r.id]}` : ''}`}>
+                <tspan x={x} dy={l.sub ? -0.15 * font : 0.35 * font}>{l.text}</tspan>
+                {l.sub && <tspan x={x} dy={1.05 * font} className="geo-label-sub" fontSize={font * 0.78}>{l.sub}</tspan>}
+              </text>
+            );
+          })}
+          {cities.filter((c) => labels[c.id]).map((c) => {
+            const l = labels[c.id];
+            const x = c.x + 8 * unit;
+            return (
+              <text key={`l-${c.id}`} x={x} y={c.y} className={`geo-label ${marks[c.id] ? `is-${marks[c.id]}` : ''}`}>
+                <tspan x={x} dy={l.sub ? -0.1 * font : 0.35 * font}>{l.text}</tspan>
+                {l.sub && <tspan x={x} dy={1.05 * font} className="geo-label-sub" fontSize={font * 0.78}>{l.sub}</tspan>}
+              </text>
+            );
+          })}
+        </g>
+      </svg>
+      {zoomed && (
+        <button type="button" className="geo-map-reset" onClick={() => setView(base)} data-testid={`${testId}-reset`} aria-label="Show the whole map">
+          ⤢
+        </button>
+      )}
+    </div>
+  );
+}

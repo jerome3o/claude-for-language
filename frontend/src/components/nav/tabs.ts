@@ -112,6 +112,8 @@ const IMMERSIVE = [
   /^\/in-person\/[^/]+\/?$/,
   // 🎧 Tone ear (docs/TONES.md): quick-fire listening — its own chrome.
   /^\/practice\/tones\/?$/,
+  // 🗺️ China map (docs/GEOGRAPHY.md): the map + input — its own chrome.
+  /^\/practice\/geography\/?$/,
   // 💬 Conversation helper: the live screen (dark, phone on the table).
   /^\/conversation\/?$/,
   // 📺 Watch (docs/WATCH.md): the player.
