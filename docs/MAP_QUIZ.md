@@ -24,7 +24,7 @@ answers in English (and pinyin / 汉字 for China), five countries, and a shared
   `/maps/<country>` from `maps/<country>.html`. Those copies are written after the build by `mapQuizPagesPlugin`
   (`vite.config.ts`), each with its own `<title>`, description, canonical / `og:url`, Open Graph and Twitter tags and
   `og:image` (`frontend/public/map-quiz/og-<country>.png`, 1200 × 630; `og-maps.png` for the picker). The text comes
-  from `shared/map-quiz/countries.ts`; the plugin fails the build if `maps.html` drifts from it. The dev server
+  from `shared/map-quiz/countries.json` (via `countries.ts`); the plugin fails the build if `maps.html` drifts from it. The dev server
   rewrites `/maps*` to `maps.html`.
 - **Service worker**: the page registers none (a friend opening a link never installs the whole app). For the app's own
   users, the app's worker precaches `maps.html` + `maps/*.html` (so they open offline), keeps each country's map file
@@ -158,7 +158,7 @@ quiz (public) opens it in the browser.
 
 | | |
 |---|---|
-| Types, answers, Daily, share, country text | `shared/map-quiz/` (`types.ts`, `match.ts`, `daily.ts`, `share.ts`, `countries.ts`) |
+| Types, answers, Daily, share, country text | `shared/map-quiz/` (`types.ts`, `match.ts`, `daily.ts`, `share.ts`, `countries.ts` + `countries.json`) |
 | Lists (build input) | `shared/map-quiz/lists.ts` |
 | Build | `scripts/build-map-quiz.ts` → `shared/data/map-quiz/*.json` |
 | Page | `frontend/maps.html`, `frontend/src/maps/` (`MapQuizApp`, `AllGame`, `DailyGame`, `MapView`, `parts`, `storage`, `share`, `data`) |

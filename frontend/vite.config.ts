@@ -4,7 +4,6 @@ import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
 import fs from 'fs'
 import { createRequire } from 'module'
-import { MAP_QUIZ_COUNTRIES, MAP_QUIZ_HOME, MAP_QUIZ_ORIGIN } from '../shared/map-quiz/countries'
 
 /**
  * Stroke-order data for handwriting practice (docs/STROKE_ORDER.md).
@@ -132,6 +131,10 @@ function mapQuizPagesPlugin(): Plugin {
     writeBundle() {
       const file = path.join(outDir, 'maps.html')
       if (!fs.existsSync(file)) return
+      // Read as data: the config can't import TypeScript from outside frontend/ (tsc -b, tsconfig.node.json).
+      const { origin: MAP_QUIZ_ORIGIN, home: MAP_QUIZ_HOME, countries: MAP_QUIZ_COUNTRIES } = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, '../shared/map-quiz/countries.json'), 'utf8'),
+      ) as { origin: string; home: { title: string; description: string }; countries: Array<{ id: string; title: string; description: string }> }
       const html = fs.readFileSync(file, 'utf8')
       fs.mkdirSync(path.join(outDir, 'maps'), { recursive: true })
       for (const c of MAP_QUIZ_COUNTRIES) {
@@ -144,7 +147,7 @@ function mapQuizPagesPlugin(): Plugin {
         ]
         let out = html
         for (const [from, to] of swaps) {
-          if (!out.includes(from)) throw new Error(`map-quiz-pages: maps.html has no ${from} (keep it in step with shared/map-quiz/countries.ts)`)
+          if (!out.includes(from)) throw new Error(`map-quiz-pages: maps.html has no ${from} (keep it in step with shared/map-quiz/countries.json)`)
           out = out.split(from).join(to)
         }
         fs.writeFileSync(path.join(outDir, 'maps', `${c.id}.html`), out)
