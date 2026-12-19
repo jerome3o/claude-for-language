@@ -370,13 +370,27 @@
   gap: 0.3rem 0.8rem;
 }
 
+.geo-tap-note {
+  margin: -0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+}
+
 .geo-missed-item {
+  width: 100%;
+  min-height: 44px;
+  background: none;
+  border: none;
+  border-bottom: 1px dashed var(--color-border);
+  color: var(--color-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.15rem 0.4rem;
   padding: 0.25rem 0;
-  border-bottom: 1px dashed var(--color-border);
 }
 
 .geo-missed-hanzi {
