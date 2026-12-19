@@ -46,6 +46,8 @@ data class ClaimWindow(
     val options: List<ClaimOption?> = emptyList(),
     var responses: List<ClaimResponse?> = emptyList(),
     val deadline: Long = 0,
+    /** The window never closes before this (a call's pause after every discard; 0 = none). */
+    val until: Long = 0,
 )
 
 @Serializable
@@ -86,6 +88,10 @@ data class HandResult(
 data class MahjongGame(
     val id: String,
     val seed: String,
+    /** Walls from a CSPRNG, not the seed (games between people; solo / parity: false). */
+    @SerialName("secure_wall") val secureWall: Boolean = false,
+    /** > 0: every discard opens a claim window at least this long, claimable or not (calls). 0: solo. */
+    @SerialName("pause_ms") val pauseMs: Long = 0,
     var v: Int = 0,
     val rules: MahjongRules,
     val seats: Int,

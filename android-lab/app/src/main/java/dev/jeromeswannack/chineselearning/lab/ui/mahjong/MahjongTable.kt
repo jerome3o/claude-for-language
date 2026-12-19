@@ -262,14 +262,16 @@ fun MahjongTable(
     }
     LaunchedEffect(switched) { if (switched != null) { delay(2500); switched = null } }
     LaunchedEffect(nameNote) { if (nameNote != null) { delay(2600); nameNote = null } }
+    // The countdown, and a nudge when the pause or the time is up (the room's own clock decides; solo: the device's).
     val deadline = v.claim?.deadline ?: 0L
-    LaunchedEffect(deadline) {
-        if (deadline <= 0) return@LaunchedEffect
-        var fired = false
+    val until = v.claim?.until ?: 0L
+    LaunchedEffect(deadline, until, v.v) {
+        if (deadline <= 0 && until <= 0) return@LaunchedEffect
+        val fired = mutableSetOf<Long>()
         while (true) {
             delay(250)
             tick = now()
-            if (!fired && now() >= deadline) { fired = true; onDeadline?.invoke() }
+            for (at in listOf(until, deadline)) if (at > 0 && at !in fired && now() >= at) { fired.add(at); onDeadline?.invoke() }
         }
     }
     val hold: (String) -> Unit = { t ->
@@ -298,7 +300,7 @@ fun MahjongTable(
     val claimSeats = v.claim?.mine?.map { it.seat } ?: emptyList()
     val voidSeats = if (v.phase == "void") v.toAct.filter { it in me } else emptyList()
     val waiting = when {
-        v.phase == "claim" && v.claim?.waitingOthers == true && v.claim!!.mine.all { it.response != null } -> "Waiting for the others to claim…"
+        // Never a word about whether anyone else could claim a discard (in a call every discard pauses the same).
         v.phase == "play" && v.turn !in me -> "${names.getOrElse(v.turn) { "" }}’s turn…"
         v.phase == "void" && voidSeats.isEmpty() -> "Waiting for everyone to drop a suit…"
         else -> null

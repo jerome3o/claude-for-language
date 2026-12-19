@@ -50,15 +50,21 @@ object MahjongEngine {
 
     private fun activeSeats(g: MahjongGame): List<Int> = g.seat.indices.filter { !g.seat[it].won }
 
-    fun newGame(id: String, seed: String, rules: MahjongRules, seats: Int, @Suppress("UNUSED_PARAMETER") now: Long = 0): MahjongGame? {
+    fun newGame(
+        id: String, seed: String, rules: MahjongRules, seats: Int, @Suppress("UNUSED_PARAMETER") now: Long = 0,
+        secureWall: Boolean = false, pauseMs: Long = 0,
+    ): MahjongGame? {
         if (MahjongRulesKit.rulesProblem(rules, seats) != null) return null
-        val g = MahjongGame(id = id, seed = seed, rules = rules, seats = seats, seat = List(seats) { SeatState() }, handDeltas = List(seats) { 0 })
+        val g = MahjongGame(
+            id = id, seed = seed, secureWall = secureWall, pauseMs = pauseMs.coerceIn(0, 10000),
+            rules = rules, seats = seats, seat = List(seats) { SeatState() }, handDeltas = List(seats) { 0 },
+        )
         deal(g)
         return g
     }
 
     private fun deal(g: MahjongGame) {
-        val wall = MahjongTiles.shuffle(buildTiles(g.rules), "${g.seed}:${g.handNo}").toMutableList()
+        val wall = (if (g.secureWall) secureShuffle(buildTiles(g.rules)) else MahjongTiles.shuffle(buildTiles(g.rules), "${g.seed}:${g.handNo}")).toMutableList()
         val hands = List(g.seats) { mutableListOf<String>() }
         val flowers = List(g.seats) { mutableListOf<String>() }
         g.bao = null
@@ -198,10 +204,24 @@ object MahjongEngine {
         return ClaimOption(win, pung, kong, chows)
     }
 
+    /** The seeded shuffle is 32-bit (brute-forceable): a game between people deals from SecureRandom. */
+    private fun <T> secureShuffle(items: List<T>): List<T> {
+        val out = items.toMutableList()
+        val rnd = java.security.SecureRandom()
+        for (i in out.size - 1 downTo 1) {
+            val j = rnd.nextInt(i + 1)
+            val t = out[i]; out[i] = out[j]; out[j] = t
+        }
+        return out
+    }
+
     private fun openClaims(g: MahjongGame, from: Int, tile: String, rob: Boolean, now: Long): Boolean {
         val options = g.seat.indices.map { claimOptions(g, it, tile, from, rob) }
-        if (options.all { it == null }) return false
-        g.claim = ClaimWindow(tile, from, rob, options, options.map { null }, if (g.rules.claimMs > 0) now + g.rules.claimMs else 0)
+        val pause = g.pauseMs > 0
+        if (!pause && options.all { it == null }) return false
+        val until = if (pause) now + g.pauseMs else 0L
+        val deadline = if (g.rules.claimMs > 0) maxOf(now + g.rules.claimMs, until) else 0L
+        g.claim = ClaimWindow(tile, from, rob, options, options.map { null }, deadline, until)
         g.phase = "claim"
         return true
     }
@@ -224,8 +244,9 @@ object MahjongEngine {
 
     private fun pendingClaimSeats(c: ClaimWindow): List<Int> = c.options.indices.filter { c.options[it] != null && c.responses[it] == null }
 
-    private fun claimSettled(g: MahjongGame): Boolean {
+    private fun claimSettled(g: MahjongGame, now: Long): Boolean {
         val c = g.claim!!
+        if (c.until > 0 && now < c.until) return false
         val pending = pendingClaimSeats(c)
         if (pending.isEmpty()) return true
         var bestRank = 0
@@ -438,10 +459,11 @@ object MahjongEngine {
         if (r.type == "kong") draw(g, taker, true)
     }
 
-    private fun respond(g: MahjongGame, seat: Int, rIn: ClaimResponse): Boolean {
+    private fun respond(g: MahjongGame, seat: Int, rIn: ClaimResponse, now: Long): Boolean {
         var r = rIn
         val c = g.claim ?: return false
         if (g.phase != "claim") return false
+        if (c.deadline > 0 && now >= c.deadline) return false
         val o = c.options.getOrNull(seat) ?: return false
         if (c.responses[seat] != null) return false
         when (r.type) {
@@ -459,7 +481,7 @@ object MahjongEngine {
             else -> return false
         }
         c.responses = c.responses.toMutableList().also { it[seat] = r }
-        if (claimSettled(g)) resolveClaims(g)
+        if (claimSettled(g, now)) resolveClaims(g)
         return true
     }
 
@@ -509,7 +531,7 @@ object MahjongEngine {
             }
             "kong" -> {
                 if (g.phase == "claim") {
-                    ok = respond(g, seat, ClaimResponse("kong"))
+                    ok = respond(g, seat, ClaimResponse("kong"), now)
                 } else {
                     val opts = turnOptions(g, seat) ?: return null
                     val t = action.tile
@@ -534,7 +556,7 @@ object MahjongEngine {
             }
             "win" -> {
                 if (g.phase == "claim") {
-                    ok = respond(g, seat, ClaimResponse("win"))
+                    ok = respond(g, seat, ClaimResponse("win"), now)
                 } else {
                     val w = selfDrawScore(g, seat) ?: return null
                     val tile = s.drawn!!
@@ -546,9 +568,9 @@ object MahjongEngine {
                     ok = true
                 }
             }
-            "pung" -> ok = respond(g, seat, ClaimResponse("pung"))
-            "chow" -> ok = action.tiles != null && respond(g, seat, ClaimResponse("chow", action.tiles.take(2)))
-            "pass" -> ok = respond(g, seat, ClaimResponse("pass"))
+            "pung" -> ok = respond(g, seat, ClaimResponse("pung"), now)
+            "chow" -> ok = action.tiles != null && respond(g, seat, ClaimResponse("chow", action.tiles.take(2)), now)
+            "pass" -> ok = respond(g, seat, ClaimResponse("pass"), now)
             "next_hand" -> {
                 if (g.phase != "over") return null
                 nextHand(g)
@@ -580,11 +602,20 @@ object MahjongEngine {
 
     fun tick(game: MahjongGame, now: Long): MahjongGame? {
         val c = game.claim
-        if (game.phase != "claim" || c == null || c.deadline <= 0 || now < c.deadline) return null
-        val g = game.deepCopy()
-        passAll(g)
-        g.v = game.v + 1
-        return g
+        if (game.phase != "claim" || c == null) return null
+        if (c.deadline > 0 && now >= c.deadline) {
+            val g = game.deepCopy()
+            passAll(g)
+            g.v = game.v + 1
+            return g
+        }
+        if (c.until > 0 && now >= c.until && claimSettled(game, now)) {
+            val g = game.deepCopy()
+            resolveClaims(g)
+            g.v = game.v + 1
+            return g
+        }
+        return null
     }
 
     fun seatsToAct(g: MahjongGame): List<Int> = when (g.phase) {

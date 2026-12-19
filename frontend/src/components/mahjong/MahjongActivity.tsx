@@ -70,8 +70,8 @@ export function MahjongActivity({ session, me, view, send, now }: MahjongActivit
       names={names}
       inCall
       now={now}
-      act={(seat, action) => send({ op: 'act', seat, action })}
-      nextHand={() => send({ op: 'next_hand' })}
+      act={(seat, action) => send({ op: 'act', seat, action, game_id: view.id, hand: view.hand_no, v: view.v })}
+      nextHand={() => send({ op: 'next_hand', game_id: view.id, hand: view.hand_no })}
       toLobby={() => send({ op: 'lobby' })}
       onDeadline={() => send({ op: 'tick' })}
     />

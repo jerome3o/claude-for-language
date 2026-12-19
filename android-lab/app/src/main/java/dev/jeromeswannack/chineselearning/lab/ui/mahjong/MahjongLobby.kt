@@ -97,12 +97,12 @@ fun MahjongLobby(
             log.takeLast(6).forEach { Text("· $it", color = muted, fontSize = 12.sp) }
         }
     }
-    if (sheet) RulesSheet(seats, rules, onChange = { onChange(seats, it) }, onClose = { sheet = false })
+    if (sheet) RulesSheet(seats, rules, onChange = { onChange(seats, it) }, onClose = { sheet = false }, inCall = inCall)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RulesSheet(seats: Int, rules: MahjongRules, onChange: (MahjongRules) -> Unit, onClose: () -> Unit) {
+fun RulesSheet(seats: Int, rules: MahjongRules, onChange: (MahjongRules) -> Unit, onClose: () -> Unit, inCall: Boolean = false) {
     val changed = MahjongRulesKit.changedFromPreset(rules).toSet()
     LabFormSheet(
         onDismiss = onClose,
@@ -124,7 +124,8 @@ fun RulesSheet(seats: Int, rules: MahjongRules, onChange: (MahjongRules) -> Unit
                         }
                         if (f.choices == null) Switch(checked = v == true, onCheckedChange = { onChange(MahjongRulesKit.fix(rules.with(f.key, it), seats)) })
                     }
-                    f.choices?.let { cs ->
+                    // In a call "wait for an answer" is not offered: how long a wait lasted would give a hand away.
+                    (if (inCall && f.key == "claim_ms") f.choices?.filter { it.value != 0 } else f.choices)?.let { cs ->
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (c in cs) {
                                 val on = c.value == v

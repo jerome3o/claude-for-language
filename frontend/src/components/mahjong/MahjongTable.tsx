@@ -253,20 +253,24 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
     setReady(false);
   }, [v.v]);
 
-  // The claim countdown (and "time's up" for the room / the solo host).
+  // The claim countdown, and a nudge when the pause or the time is up (the room's own clock decides; solo: this device's).
   const deadline = v.claim?.deadline ?? 0;
-  const fired = useRef<number>(0);
+  const until = v.claim?.until ?? 0;
+  const fired = useRef<string>('');
   useEffect(() => {
-    if (!deadline) return;
+    if (!deadline && !until) return;
     const t = window.setInterval(() => {
       force((x) => x + 1);
-      if (now() >= deadline && fired.current !== deadline) {
-        fired.current = deadline;
-        onDeadline?.();
+      for (const at of [until, deadline]) {
+        const key = `${v.id}:${v.v}:${at}`;
+        if (at > 0 && now() >= at && !fired.current.split('|').includes(key)) {
+          fired.current = `${fired.current}|${key}`.slice(-400);
+          onDeadline?.();
+        }
       }
     }, 250);
     return () => window.clearInterval(t);
-  }, [deadline]);
+  }, [deadline, until, v.v]);
 
   const hold = (t: Tile) => {
     const n = tileName(t);
@@ -303,10 +307,9 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   const claimSeats = v.claim ? v.claim.mine.map((m) => m.seat) : [];
   const voidSeats = v.phase === 'void' ? v.to_act.filter((s) => me.includes(s)) : [];
   const turnName = names[v.turn] ?? '';
+  // Never a word about whether anyone else could claim a discard (in a call every discard pauses the same).
   const waiting =
-    v.phase === 'claim' && v.claim && v.claim.waiting_others && !claimSeats.some((s) => !v.claim!.mine.find((m) => m.seat === s)?.response)
-      ? 'Waiting for the others to claim…'
-      : v.phase === 'play' && !me.includes(v.turn)
+    v.phase === 'play' && !me.includes(v.turn)
         ? `${turnName}’s turn…`
         : v.phase === 'void' && voidSeats.length === 0
           ? 'Waiting for everyone to drop a suit…'

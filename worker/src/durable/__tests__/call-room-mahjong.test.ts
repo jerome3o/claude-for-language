@@ -3,7 +3,7 @@ import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
 import type { ActivitySession } from '@shared/call-activities';
-import { botAction, seatsToAct, type MahjongAction, type MahjongGame, type MahjongView } from '@shared/mahjong';
+import { botAction, buildTiles, seatsToAct, shuffle, sortTiles, type MahjongAction, type MahjongGame, type MahjongView, type Tile } from '@shared/mahjong';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -58,8 +58,16 @@ function fakeCtx() {
         else for (const [kk, vv] of Object.entries(k)) store.set(kk, clone(vv));
       },
       delete: async (k: string) => store.delete(k),
-      setAlarm: async () => {},
-      deleteAlarm: async () => {},
+      alarm: null as number | null,
+      async setAlarm(at: number) {
+        this.alarm = at;
+      },
+      async getAlarm() {
+        return this.alarm;
+      },
+      async deleteAlarm() {
+        this.alarm = null;
+      },
     },
   };
 }
@@ -73,7 +81,12 @@ interface Room {
   loadPages(): Promise<void>;
   webSocketMessage(ws: unknown, raw: string): Promise<void>;
   sendMahjongViews(session: ActivitySession, only?: unknown): Promise<void>;
+  alarm(): Promise<void>;
 }
+
+/** A move made on the game as it is now (the view the client holds). */
+const actOp = (g: MahjongGame, seat: number, action: MahjongAction) => ({ op: 'act', seat, action, game_id: g.id, hand: g.hand_no, v: g.v });
+const T = (x: string): Tile[] => x.split(/\s+/).filter(Boolean);
 
 async function openRoom(callId: string) {
   const ctx = fakeCtx();
@@ -110,6 +123,10 @@ function expectNoLeak(ws: FakeWs, game: MahjongGame | null, mine: number[]) {
     }
     expect(raw).not.toContain('"wall"');
     expect(raw).not.toContain('"seed"');
+    // Whether anyone else can claim a discard (or has answered) is never sent.
+    expect(raw).not.toContain('waiting_others');
+    expect(raw).not.toContain('"options"');
+    expect(raw).not.toContain('"responses"');
   }
   for (const m of ws.of('mahjong')) {
     const v = m.view;
@@ -191,19 +208,37 @@ describe('CallRoom: 🀄 mahjong', () => {
   it('plays whole hands through the room — legal moves only, never leaking, the lesson gets a line per hand', async () => {
     for (const seats of [2, 4] as const) {
       for (const preset of ['northeast', 'harbin', 'sichuan']) {
+        // "Wait for an answer" (0) is not a call's rule: the room gives every claim a time limit.
         const { t, s, say, session, game, socketFor } = await started(seats, { preset, claim_ms: 0 });
+        expect(game().rules.claim_ms).toBe(15000);
+        expect(game()).toMatchObject({ secure_wall: true, pause_ms: 1500 });
         let steps = 0;
+        let pauses = 0;
         // People tap a few times a second; the room's flood limit (10 a second) must never bite a real game.
         vi.useFakeTimers();
         let clock = Date.now();
-        while (game().phase !== 'over' && steps++ < 800) {
+        while (game().phase !== 'over' && steps++ < 1200) {
           vi.setSystemTime((clock += 150));
           const g = game();
           const seat = seatsToAct(g)[0];
+          if (seat === undefined) {
+            // Every discard pauses (claimable or not): the room's clock closes it at the pause's end.
+            expect(g.phase).toBe('claim');
+            if (pauses++ % 8 === 0 && clock < g.claim!.until) {
+              // A tick before the pause's end is only a nudge: nothing changes.
+              await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'tick' } });
+              expect(game()).toEqual(g);
+            }
+            vi.setSystemTime((clock = Math.max(clock + 150, g.claim!.until)));
+            await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'tick' } });
+            expect(game().v).toBe(g.v + 1);
+            continue;
+          }
           const action = botAction(g, seat) as MahjongAction;
-          await say(socketFor(seat), { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat, action } });
+          await say(socketFor(seat), { type: 'mahjong', session_id: session.session_id, op: actOp(g, seat, action) });
           expect(game().v).toBe(g.v + 1);
         }
+        expect(pauses).toBeGreaterThan(0);
         expect(game().phase).toBe('over');
         const pub = t.of('activity').at(-1)!.session!.data.mahjong!;
         expect(pub.hands).toBe(1);
@@ -218,7 +253,7 @@ describe('CallRoom: 🀄 mahjong', () => {
         expectNoLeak(t, game(), mineT);
         // Next hand: either person deals it; the views go back to hidden.
         vi.setSystemTime((clock += 1000));
-        await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'next_hand' } });
+        await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'next_hand', game_id: game().id, hand: 1 } });
         vi.useRealTimers();
         expect(game().hand_no).toBe(2);
         expect(s.view()!.seat.filter((x) => !mineS.includes(x.seat)).every((x) => x.hand === null)).toBe(true);
@@ -233,20 +268,27 @@ describe('CallRoom: 🀄 mahjong', () => {
     expect(g0.turn).toBe(0); // the student's seat deals
     const tViews = t.of('mahjong').length;
     // The tutor tries to discard for the student's seat.
-    await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 0, action: { type: 'discard', tile: g0.seat[0].hand[0] } } });
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(g0, 0, { type: 'discard', tile: g0.seat[0].hand[0] }) });
     expect(game()).toEqual(g0);
     expect(t.of('mahjong').length).toBe(tViews + 1); // she just gets her own view back
     expect(t.view()!.me).toEqual([1]);
     // Out of turn, from her own seat.
-    await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 1, action: { type: 'discard', tile: g0.seat[1].hand[0] } } });
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(g0, 1, { type: 'discard', tile: g0.seat[1].hand[0] }) });
     expect(game()).toEqual(g0);
     // A tile he doesn't hold / malformed ops / an old session / a tick before any deadline.
     const notHeld = ['m1', 'm2', 'm3', 'z5', 'z7'].find((x) => !g0.seat[0].hand.includes(x))!;
-    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 0, action: { type: 'discard', tile: notHeld } } });
-    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 0, action: { type: 'discard', tile: 'x9' } } });
-    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: '0', action: { type: 'discard', tile: g0.seat[0].hand[0] } } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(g0, 0, { type: 'discard', tile: notHeld }) });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(g0, 0, { type: 'discard', tile: 'x9' as Tile }) });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { ...actOp(g0, 0, { type: 'discard', tile: g0.seat[0].hand[0] }), seat: '0' } });
     await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'peek' } });
-    await say(s, { type: 'mahjong', session_id: 'old', op: { op: 'act', seat: 0, action: { type: 'discard', tile: g0.seat[0].hand[0] } } });
+    await say(s, { type: 'mahjong', session_id: 'old', op: actOp(g0, 0, { type: 'discard', tile: g0.seat[0].hand[0] }) });
+    // A move made on another game / hand / a view from the future, or with no view at all.
+    const discard = { type: 'discard', tile: g0.seat[0].hand[0] } as const;
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { ...actOp(g0, 0, discard), game_id: 'other' } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { ...actOp(g0, 0, discard), hand: 2 } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { ...actOp(g0, 0, discard), v: g0.v + 1 } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 0, action: discard } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'next_hand', game_id: g0.id, hand: 1 } });
     await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'tick' } });
     // Changing the rules mid-game is refused.
     await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'config', seats: 4 } });
@@ -256,24 +298,143 @@ describe('CallRoom: 🀄 mahjong', () => {
     expectNoLeak(t, g0, [1]);
   });
 
-  it('a claim window closes only on the ROOM’s clock (a client’s tick is just a nudge)', async () => {
-    const { s, say, session, game, ctx } = await started(2, { preset: 'northeast', claim_ms: 15000 });
-    // Make a window: put the tile the tutor can pung in the student's hand, then discard it.
-    const g = game();
-    const tile = g.seat[1].hand.find((x, i, a) => a.indexOf(x) !== i) ?? g.seat[1].hand[0];
-    g.seat[0].hand = [...g.seat[0].hand.slice(1), tile].sort();
-    if (g.seat[1].hand.filter((x) => x === tile).length < 2) g.seat[1].hand = [...g.seat[1].hand.slice(1), tile].sort();
-    ctx.store.set('mahjong', g);
-    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'act', seat: 0, action: { type: 'discard', tile } } });
+  /**
+   * A 2-seat game the student (seat 0) is about to discard `z5` in. `claimable`: the tutor holds z5 z5 (碰);
+   * otherwise nothing of hers can take it. Everything the student can see is the same either way.
+   */
+  async function aboutToDiscard(claimable: boolean) {
+    const r = await started(2, { preset: 'northeast', claim_ms: 15000 });
+    const g = r.game();
+    g.seat[0].hand = sortTiles(T('z5 m1 m2 m3 p1 p2 p3 s1 s2 s3 s7 s8 s9 z7'));
+    g.seat[0].drawn = 'z7';
+    g.seat[0].melds = [];
+    g.seat[1].hand = sortTiles(T(claimable ? 'z5 z5 m4 m7 p2 p5 p8 s3 s6 z1 z2 z3 z4' : 'm1 m4 m7 p2 p5 p8 s3 s6 s9 z1 z2 z3 z4'));
+    g.seat[1].melds = [];
+    g.wall = T('m5 m6 m7 m8 m9 p4 p5 p6 p7 p8 p9 s4 s5 s6 s1 s2 s3 z6 z6 z6');
+    g.turn = 0;
+    g.phase = 'play';
+    g.claim = null;
+    r.ctx.store.set('mahjong', g);
+    r.ctx.store.set('mahjongMark', { id: g.id, v: g.v, situation: 'set by the test' });
+    return r;
+  }
+
+  it('every discard pauses the same, claimable or not: the discarder gets the very same messages', async () => {
+    const seen: unknown[][] = [];
+    for (const claimable of [true, false]) {
+      vi.useFakeTimers();
+      vi.setSystemTime(1_000_000);
+      const { s, t, say, session, game, room } = await aboutToDiscard(claimable);
+      const before = s.of('mahjong').length;
+      await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(game(), 0, { type: 'discard', tile: 'z5' }) });
+      expect(game().phase).toBe('claim');
+      expect(game().claim!.until).toBe(1_001_500);
+      if (claimable) {
+        // She answers at once (碰 or 过 alike): nothing reaches him, and the window still runs to the pause's end.
+        expect(t.view()!.claim!.mine[0].option.pung).toBe(true);
+        vi.setSystemTime(1_000_200);
+        await say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(game(), 1, { type: 'pass' }) });
+        expect(game().phase).toBe('claim');
+      } else {
+        expect(t.view()!.claim!.mine).toEqual([]);
+      }
+      // No client ticks: the ROOM's alarm closes the window at the pause's end.
+      vi.setSystemTime(1_001_500);
+      await room.alarm();
+      expect(game().phase).toBe('play');
+      expect(game().turn).toBe(1);
+      // What he got from the discard on, minus the game's id and version: identical in both rooms.
+      seen.push(s.of('mahjong').slice(before).map((m) => ({ ...m, session_id: '-', view: m.view && { ...m.view, id: '-', v: 0 } })));
+      vi.useRealTimers();
+    }
+    expect(seen[0].length).toBe(2); // the window opening, the next turn
+    expect(seen[0]).toEqual(seen[1]);
+  });
+
+  it('a claim window closes only on the ROOM’s clock; a late or stale answer is refused', async () => {
+    const { s, t, say, session, game, ctx } = await aboutToDiscard(true);
+    const before = game();
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(before, 0, { type: 'discard', tile: 'z5' }) });
     const open = game();
     expect(open.phase).toBe('claim');
+    // A double tap (the same move on the view before) changes nothing.
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(before, 0, { type: 'discard', tile: 'z7' }) });
+    expect(game()).toEqual(open);
+    // A client's tick is only a nudge: the pause is 1.5 s away on the room's clock.
     await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'tick' } });
-    expect(game()).toEqual(open); // its deadline is 15 s away on the room's clock
+    expect(game()).toEqual(open);
+    // An answer made on the view from before this discard is stale.
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(before, 1, { type: 'pung' }) });
+    expect(game()).toEqual(open);
+    // Time's up on the room's clock: her 碰 arrives too late — the room closes the window first.
+    open.claim!.until = Date.now() - 2;
     open.claim!.deadline = Date.now() - 1;
     ctx.store.set('mahjong', open);
-    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'tick' } });
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(open, 1, { type: 'pung' }) });
     expect(game().phase).toBe('play');
     expect(game().turn).toBe(1);
+    expect(game().seat[1].melds).toEqual([]);
+  });
+
+  it('the wall comes from the CSPRNG: two rooms with the same seed deal different walls', async () => {
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000000');
+    try {
+      const a = await started(4);
+      const b = await started(4);
+      const ga = a.game();
+      const gb = b.game();
+      expect(ga.seed).toBe(gb.seed);
+      expect(ga.secure_wall).toBe(true);
+      expect(ga.wall.join('')).not.toBe(gb.wall.join(''));
+      expect(ga.seat[0].hand).not.toEqual(gb.seat[0].hand);
+      // …and not the seeded shuffle of that seed.
+      const seeded = shuffle(buildTiles(ga.rules), `${ga.seed}:1`);
+      expect(ga.wall.join('')).not.toBe(seeded.slice(-ga.wall.length).join(''));
+    } finally {
+      uuid.mockRestore();
+    }
+  });
+
+  it('a game one person dealt alone is dealt again when the other joins (they had seen every hand)', async () => {
+    const r = await openRoom('c1');
+    const s = r.join(STUDENT, 'cs');
+    await r.say(s, { type: 'activity_start', activity_id: 'mahjong' });
+    let session = s.of('activity').at(-1)!.session!;
+    expect(session.roles).toEqual({ a: STUDENT, b: STUDENT });
+    await r.say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'start' } });
+    expect(s.view()!.me).toEqual([0, 1]); // alone: both seats, every hand
+    const solo = r.ctx.store.get('mahjong') as MahjongGame;
+    // The tutor comes in and taps: the roles split, the game he saw whole is dropped — back to the lobby.
+    const t = r.join(TUTOR, 'ct');
+    await r.say(t, { type: 'mahjong', session_id: session.session_id, op: actOp(solo, 1, { type: 'pass' }) });
+    session = t.of('activity').at(-1)!.session!;
+    expect(session.roles).toEqual({ a: STUDENT, b: TUTOR });
+    expect(session.data.mahjong!.status).toBe('lobby');
+    expect(session.data.mahjong!.log.at(-1)).toMatch(/joined — deal again/);
+    expect(r.ctx.store.get('mahjong')).toBeUndefined();
+    expect(s.view()).toBeNull();
+    // Dealt again: each sees only their own.
+    await r.say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'start' } });
+    const g = r.ctx.store.get('mahjong') as MahjongGame;
+    expect(g.id).not.toBe(solo.id);
+    expect(s.view()!.me).toEqual([0]);
+    expect(t.view()!.me).toEqual([1]);
+    expectNoLeak(t, g, [1]);
+  });
+
+  it('dealing with the other person in the call but still without a role splits the roles first', async () => {
+    const r = await openRoom('c1');
+    const s = r.join(STUDENT, 'cs');
+    await r.say(s, { type: 'activity_start', activity_id: 'mahjong' });
+    const session = s.of('activity').at(-1)!.session!;
+    expect(session.roles).toEqual({ a: STUDENT, b: STUDENT });
+    const t = r.join(TUTOR, 'ct'); // here, but has not tapped anything yet
+    await r.say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'start' } });
+    expect(s.of('activity').at(-1)!.session!.roles).toEqual({ a: STUDENT, b: TUTOR });
+    const g = r.ctx.store.get('mahjong') as MahjongGame;
+    expect(s.view()!.me).toEqual([0]);
+    expect(t.view()!.me).toEqual([1]);
+    expectNoLeak(s, g, [0]);
   });
 
   it('a rejoin gets its own view again; leaving ends the game gracefully; closing drops the hidden state', async () => {

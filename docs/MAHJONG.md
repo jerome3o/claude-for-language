@@ -163,7 +163,7 @@ of help) in five groups.
 | How a hand goes | `after_win` | `end`, or `bloody` (血战到底) |
 | | `multi_win` | 一炮多响; otherwise the nearest winner takes it (截胡) |
 | | `dealer` | `keeps` (连庄 on a win or draw) · `rotate` · `winner` (the first winner deals) |
-| | `claim_ms` | how long the others have to claim a discard (0 = wait) |
+| | `claim_ms` | how long the others have to claim a discard (0 = wait for an answer — solo only; a call turns 0 into 15 s) |
 
 Seats (2 or 4) are separate from the rules. **The client's settings are never trusted**: `normalizeRules(input,
 seats)` rebuilds them from the preset plus each known key of the right type (numbers clamped), then makes them
@@ -221,7 +221,7 @@ during / at the end of a hand (`hand_deltas`); every seat keeps a running `score
 | File | What |
 |---|---|
 | `tiles.ts` | codes `m1`–`m9` 万, `p1`–`p9` 筒, `s1`–`s9` 条, `z1`–`z7` 东南西北中发白, `f1`–`f8` flowers; kind index 0–33; names (一万 yí wàn — 一's tone change as the card standard writes it; 一筒 alt 一饼, 一条 alt 幺鸡) |
-| `rng.ts` | FNV-1a → xorshift32 → Fisher–Yates; the wall of hand *n* = `shuffle(tiles, "<seed>:<n>")` |
+| `rng.ts` | seeded: FNV-1a → xorshift32 → Fisher–Yates, the wall of hand *n* = `shuffle(tiles, "<seed>:<n>")` (solo + parity only — a 32-bit state can be brute-forced from one hand); `secureShuffle` = Fisher–Yates from `crypto.getRandomValues` (every game between people) |
 | `rules.ts` | the variant model, presets, `normalizeRules`, `RULE_FIELDS` |
 | `hand.ts` | decompositions, waits, shanten |
 | `scoring.ts` | requirements, the four tables, `legalWaits`, `settleWin` |
@@ -244,15 +244,19 @@ refused** — wrong seat, wrong phase, a tile not in hand, an option not offered
   drawn tile (after a 吃 / 碰 there is no drawn tile, so no self-draw — you would have won on the discard).
 - **Claims**: after a discard every other seat that could do something gets `options` (`win`, `pung`, `kong`, the
   possible `chows`) — the window's `deadline` is `now + claim_ms` (**timeouts are data**; `tickMahjong(game, now)`
-  closes an expired window: unanswered = pass). The window settles as soon as no seat still to answer could beat what
+  closes an expired window: unanswered = pass; an answer at or after the deadline is refused). With `pause_ms > 0`
+  (a call) **every** discard — and every added kong when `rob_kong` is on — opens a window, claimable or not, that
+  never closes before `until = now + pause_ms` (the deadline is never before it); `tickMahjong` closes it at `until`
+  once everything is said, and `mahjongWakeAt(game, now)` says when the room's clock must look next. The window settles as soon as no seat still to answer could beat what
   has been said: **胡 > 碰 / 杠 > 吃**; between winners the nearest in turn order (截胡) unless `multi_win`. A seat that
   declared 听 may only win. An added kong opens a **rob** window (win only) when `rob_kong` is on.
 - **The end of a hand**: a win (or, 血战到底, the last but one) or an empty wall (a draw; Sichuan 查叫). `next_hand`
   (anyone) deals the next with the dealer rule; the round wind turns every `seats` passes of the deal. Seat winds:
   the dealer is 东; with two seats the other is 西 (opposite).
 
-**Deterministic**: no clock or randomness inside — the seed and `now` come in. The same seed and the same actions
-give the same game on the server, on the web and in the Lab app.
+**Deterministic** (solo, parity): no clock or randomness inside — the seed and `now` come in. The same seed and the
+same actions give the same game on the server, on the web and in the Lab app. A game with `secure_wall` (every game
+in a call) deals each hand from the CSPRNG instead; everything after the deal is still deterministic.
 
 ## Hidden information
 
@@ -261,8 +265,26 @@ the drawn tile, my claim options and my turn options; for everyone else only wha
 they hold, their melds (a **hidden kong's tiles stay hidden**), river, flowers, 听, won, score — plus the wall's
 **count**. Never the wall, the seed, another hand, another seat's claim options or answers, a dropped suit before
 everyone has chosen, or the **宝** unless one of my seats has declared 听 (`bao_set` only says one exists). A claim
-window says only `waiting_others: true` while someone else is still to answer. At the end of a hand every hand is
-revealed. Tests: `game.test.ts` "hidden information" (every preset, a game played through, four ways of holding
+window shows the tile, who threw it, `deadline`, `until` and **my** seats' options / answers — never whether anyone else
+can claim or has answered. At the end of a hand every hand is revealed.
+
+**In a call** three more things keep a hand from being worked out (an independent security review found each):
+
+- **The wall is unguessable.** The seeded shuffle has 2³² states: one player's 13 tiles single out the seed in minutes
+  of brute force, and with it the whole wall and the other hand. So a call's game has `secure_wall`: every hand is dealt
+  by `secureShuffle` (`crypto.getRandomValues`, rejection-sampled — no modulo bias). The seeded shuffle is for solo
+  practice and the parity tests only.
+- **A pause never tells.** If a window opened only when someone could claim, the discarder would learn that the other
+  holds a pair, a chow pair or a winning wait. So in a call (`pause_ms` = `MAHJONG_CALL_PAUSE_MS`, 1.5 s) every discard
+  pauses the same for everyone, claimable or not; only seats with an option see buttons; the window closes at the later
+  of the pause's end and everyone with an option answering. The room sends a socket a view only when what it can see
+  changed (not when only the version moved — another seat answering), so the discarder gets the very same messages
+  either way. **What is left**: a window that stays open past the pause means someone is thinking about a claim —
+  as at a real table, where a hesitation also shows. "Wait for an answer" (`claim_ms` 0) is therefore not offered in
+  a call — an unbounded wait would say the same thing for longer; the room turns 0 into 15 s.
+- **One person never plays on with hands they saw.** A game dealt by one person alone (holding both roles, seeing every
+  hand) is dropped when the other joins ("Jerome joined — deal again", back to the lobby); and `start` first gives a role
+  to everyone in the call who has none, so with two people present no one deals while holding both. Tests: `game.test.ts` "hidden information" (every preset, a game played through, four ways of holding
 seats).
 
 ## The bot
@@ -312,10 +334,16 @@ bot seats until a human must act. It is "reasonable", not strong.
   (test) call holds both roles → every seat.
 - **Client → room** `{ type: 'mahjong', session_id, op }` (`parseMahjongOp`; anything malformed is dropped):
   `config { seats?, rules? }` (lobby only, either person; the rules go through `normalizeRules` — never trusted),
-  `start` (deals from a fresh secret seed), `act { seat, action }` (the seat must be one of the sender's; `applyMahjong`
-  must accept it), `tick` (the client's claim countdown ran out — the room's **own clock** decides), `next_hand`, `lobby`
-  (the game ends; its lines stay). A refused op changes nothing and sends the sender their current view. Ops share the
-  activity flood limit (10 a second).
+  `start` (deals from the CSPRNG, `secure_wall`, with the call's pause; gives a role to anyone in the call without one
+  first), `act { seat, action, game_id, hand, v }` (the seat must be one of the sender's; the move must be made on the
+  current view — same game and hand, `v` not older than the moment the current **situation** began
+  (`mahjongSituation`: phase, turn, the discard being claimed, the wall's count; kept as `mahjongMark`) — so a double
+  tap or a 过 meant for the last discard is refused; then `applyMahjong` must accept it), `tick` (a nudge: the client's
+  countdown or pause ran out), `next_hand { game_id, hand }`, `lobby` (the game ends; its lines stay). A refused op
+  changes nothing and sends the sender their current view. Ops share the activity flood limit (10 a second).
+- **The room's clock** closes claim windows: before every op (so a late answer finds the window closed) and on the
+  room's **alarm**, which wakes for a window's `until` / `deadline` (`mahjongWakeAt`, merged into the presence plan's
+  alarm) — a window never waits for a client's tick.
 - **The end**: a hand that ends updates the public side (scores, a log line) for both. **Leave** ends a game gracefully
   (back to the lobby, "Jerome left — the game ended" in the log, the record kept); a dropped socket just resumes on rejoin;
   closing / replacing the activity or a guest coming in drops the hidden state.
@@ -323,7 +351,10 @@ bot seats until a human must act. It is "reasonable", not strong.
   (raw JSON) never contains the seed, a run of the wall, the `wall` / `seed` keys; in every view the other seats' hands and
   drawn tiles are null, hidden kongs empty, claim / turn options only for their own seats, no 宝 before their 听 — through
   whole hands of 东北 / 哈尔滨 / 四川 with 2 and 4 seats; plus refusals (the other person's seat, out of turn, malformed,
-  an old session, an early tick, changing rules mid-game), the room's clock closing a window, rejoin / leave / close.
+  an old session, an early tick, changing rules mid-game, another game / hand / a future or missing version), the
+  claim-window parity (the discarder gets the same messages whether or not the other could claim, closed by the
+  alarm with no client tick), a late and a stale answer refused, two rooms with the same seed dealing different walls,
+  a solo-dealt game dropped when the other joins, `start` splitting roles first, rejoin / leave / close.
 
 ## Solo practice
 

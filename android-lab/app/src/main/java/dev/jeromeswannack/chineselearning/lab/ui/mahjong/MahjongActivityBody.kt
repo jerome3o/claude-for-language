@@ -68,8 +68,8 @@ fun MahjongActivityBody(
     }
     MahjongTable(
         view, names,
-        act = { seat, action -> send(MahjongCall.actOp(seat, action)) },
-        nextHand = { send(MahjongCall.nextHandOp()) },
+        act = { seat, action -> send(MahjongCall.actOp(seat, action, view.id, view.handNo, view.v)) },
+        nextHand = { send(MahjongCall.nextHandOp(view.id, view.handNo)) },
         toLobby = { send(MahjongCall.lobbyOp()) },
         inCall = true, now = now,
         onDeadline = { send(MahjongCall.tickOp()) },

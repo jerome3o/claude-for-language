@@ -34,7 +34,12 @@ function fieldValue(r: MahjongRules, f: RuleField): unknown {
   return (r as unknown as Record<string, unknown>)[f.key];
 }
 
-export function RulesSheet({ seats, rules, onChange, onClose }: { seats: 2 | 4; rules: MahjongRules; onChange: (r: MahjongRules) => void; onClose: () => void }) {
+/** In a call "wait for an answer" is not offered: how long a wait lasted would tell the discarder someone could claim. */
+function choicesFor(f: RuleField, inCall: boolean) {
+  return inCall && f.key === 'claim_ms' ? f.choices?.filter((c) => c.value !== 0) : f.choices;
+}
+
+export function RulesSheet({ seats, rules, onChange, onClose, inCall = false }: { seats: 2 | 4; rules: MahjongRules; onChange: (r: MahjongRules) => void; onClose: () => void; inCall?: boolean }) {
   const changed = new Set(changedFromPreset(rules));
   const set = (f: RuleField, value: unknown) => onChange(normalizeRules({ ...rules, [f.key]: value }, seats));
   return (
@@ -49,16 +54,17 @@ export function RulesSheet({ seats, rules, onChange, onClose }: { seats: 2 | 4; 
             <h3>{g.zh} <small>{g.en}</small></h3>
             {RULE_FIELDS.filter((f) => f.group === g.id).map((f) => {
               const v = fieldValue(rules, f);
+              const choices = choicesFor(f, inCall);
               return (
                 <div key={f.key} className={`mj-rule${changed.has(f.key) ? ' changed' : ''}`} data-testid={`mj-rule-${f.key}`}>
                   <div className="mj-rule-text">
                     <div className="mj-rule-name"><span className="zh">{f.zh}</span> <span className="py">{f.pinyin}</span> · {f.en}</div>
                     <div className="mj-rule-help">{f.help}</div>
                   </div>
-                  {f.choices ? (
-                    <select value={String(v)} onChange={(e) => set(f, f.choices!.find((c) => String(c.value) === e.target.value)?.value)} aria-label={f.en}>
-                      {f.choices.map((c) => <option key={String(c.value)} value={String(c.value)}>{c.label}</option>)}
-                      {!f.choices.some((c) => c.value === v) && <option value={String(v)}>{String(v)}</option>}
+                  {choices ? (
+                    <select value={String(v)} onChange={(e) => set(f, choices.find((c) => String(c.value) === e.target.value)?.value)} aria-label={f.en}>
+                      {choices.map((c) => <option key={String(c.value)} value={String(c.value)}>{c.label}</option>)}
+                      {!choices.some((c) => c.value === v) && <option value={String(v)}>{String(v)}</option>}
                     </select>
                   ) : (
                     <label className="mj-switch">
@@ -121,7 +127,7 @@ export function MahjongLobby({ seats, rules, onChange, onStart, inCall, log = []
           <ul>{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
         </details>
       )}
-      {sheet && <RulesSheet seats={seats} rules={rules} onChange={(r) => onChange(seats, r)} onClose={() => setSheet(false)} />}
+      {sheet && <RulesSheet seats={seats} rules={rules} inCall={inCall} onChange={(r) => onChange(seats, r)} onClose={() => setSheet(false)} />}
     </div>
   );
 }

@@ -131,8 +131,8 @@ import { recordGameBest } from '../services/calls/game-bests';
 import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
 import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import { buildDirectionsSpec } from '@shared/directions/spec';
-import { applyMahjong, newGame as newMahjongGame, rulesProblem as mahjongRulesProblem, tickMahjong, viewFor as mahjongViewFor, type MahjongGame } from '@shared/mahjong';
-import { backToLobby, buildMahjongSpec, configureLobby, handLine, mahjongLobby, parseMahjongOp, seatRoles, seatsForRoles, type MahjongPublic } from '@shared/mahjong/call';
+import { applyMahjong, mahjongWakeAt, newGame as newMahjongGame, rulesProblem as mahjongRulesProblem, tickMahjong, viewFor as mahjongViewFor, type MahjongGame } from '@shared/mahjong';
+import { backToLobby, buildMahjongSpec, configureLobby, handLine, mahjongLobby, mahjongMoveCurrent, mahjongSituation, parseMahjongOp, seatRoles, seatsForRoles, MAHJONG_CALL_DEFAULT_CLAIM_MS, MAHJONG_CALL_PAUSE_MS, type MahjongPublic } from '@shared/mahjong/call';
 import { takePreparedForCall } from '../services/prepared-activities/store';
 import { applyReviewMark, buildReviewSpec } from '../services/calls/review-activity';
 import { alertCallMissed } from '../services/calls/alerts';
@@ -806,7 +806,10 @@ export class CallRoom extends DurableObject<Env> {
     // 🔗 A guest link's end: its guests are closed at it (the alarm wakes for it if nothing sooner does).
     const guestEnds = this.allSockets().filter(({ a }) => a.guest && !a.left).map(({ a }) => a.guest!.exp);
     // …and every GUEST_RECHECK_MS while guests are here (their seat and link are re-read from D1).
-    const wakeAt = guestEnds.length ? Math.min(plan.wakeAt ?? Infinity, now + GUEST_RECHECK_MS, Math.max(now + 1000, Math.min(...guestEnds))) : plan.wakeAt;
+    const planned = guestEnds.length ? Math.min(plan.wakeAt ?? Infinity, now + GUEST_RECHECK_MS, Math.max(now + 1000, Math.min(...guestEnds))) : plan.wakeAt;
+    // 🀄 …and for a mahjong claim window's pause / deadline (the room's clock closes it, not a client).
+    const mahjongAt = await this.mahjongWake().catch(() => null);
+    const wakeAt = mahjongAt !== null ? Math.min(planned ?? Infinity, Math.max(now + 10, mahjongAt)) : planned;
     if (wakeAt !== null && Number.isFinite(wakeAt)) await this.ctx.storage.setAlarm(wakeAt);
     return { present: plan.present, ended: false };
   }
@@ -912,6 +915,8 @@ export class CallRoom extends DurableObject<Env> {
         activity = joined;
         await this.ctx.storage.put('activity', joined);
         this.broadcast({ type: 'activity', session: joined }, server);
+        // 🀄 A mahjong game the other person was playing alone (seeing every hand) is dealt again.
+        activity = await this.mahjongRolesSplit(joined, attachment.name);
       }
     }
 
@@ -957,17 +962,23 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   /**
-   * Each person's own view (or only `only`'s): their seats come from their roles in the session (solo: every seat).
-   * Guests get nothing (games never run with a guest anyway).
+   * Each person's own view (or only `only`'s): their seats come from their roles in the session. Guests get nothing.
+   * With `prev` (the state before this change), a person whose view did not change gets NOTHING — so another seat
+   * answering a claim window (which moves the game's version and nothing they can see) never reaches them.
    */
-  private async sendMahjongViews(session: ActivitySession, only?: WebSocket): Promise<void> {
+  private async sendMahjongViews(session: ActivitySession, only?: WebSocket, prev?: MahjongGame | null): Promise<void> {
     const pub = session.data.mahjong;
     const game = await this.mahjongGame();
     const live = game && pub?.status === 'playing' && pub.game_id === game.id ? game : null;
     const targets = only ? [{ ws: only, a: only.deserializeAttachment() as Attachment | null }] : this.allSockets();
+    const sameView = (seats: number[]) => {
+      if (!live || !prev || prev.id !== live.id) return false;
+      return JSON.stringify({ ...mahjongViewFor(prev, seats), v: 0 }) === JSON.stringify({ ...mahjongViewFor(live, seats), v: 0 });
+    };
     for (const { ws, a } of targets) {
       if (!a || a.guest) continue;
       const seats = live ? seatsForRoles(rolesOf(session, a.userId), live.seats) : [];
+      if (sameView(seats)) continue;
       this.send(ws, { type: 'mahjong', session_id: session.session_id, view: live ? mahjongViewFor(live, seats) : null });
     }
   }
@@ -986,10 +997,82 @@ export class CallRoom extends DurableObject<Env> {
     return (user && session.names[user]) || (role === 'a' ? 'Player A' : 'Player B');
   }
 
+  /** The version at which the game's current situation began (`mahjongSituation`): moves made on older views are stale. */
+  private async mahjongSince(game: MahjongGame): Promise<number> {
+    const mark = await this.ctx.storage.get<{ id: string; v: number; situation: string } | null>('mahjongMark');
+    return mark && mark.id === game.id && mark.situation === mahjongSituation(game) ? mark.v : game.v;
+  }
+
+  /**
+   * Store a new state of the game and tell everyone: the situation mark, a finished hand's public line, each
+   * person's view, the room's alarm for the claim window's pause / deadline.
+   */
+  private async commitMahjong(session: ActivitySession, prev: MahjongGame | null, next: MahjongGame): Promise<ActivitySession> {
+    await this.ctx.storage.put('mahjong', next);
+    const situation = mahjongSituation(next);
+    if (!prev || prev.id !== next.id || mahjongSituation(prev) !== situation) {
+      await this.ctx.storage.put('mahjongMark', { id: next.id, v: next.v, situation });
+    }
+    const pub = session.data.mahjong ?? mahjongLobby();
+    if (prev && next.phase === 'over' && prev.phase !== 'over') {
+      // A hand just ended: the public side (scores, a line for the lesson) moves on for both.
+      const line = handLine(next, (seat) => this.mahjongSeatName(session, next.seats, seat));
+      session = await this.putMahjongPublic(session, { ...pub, hands: pub.hands + 1, scores: next.seat.map((x) => x.score), log: [...pub.log, line].slice(-60) });
+    }
+    await this.sendMahjongViews(session, undefined, prev);
+    await this.armMahjongAlarm(next);
+    return session;
+  }
+
+  /** The room's alarm also wakes for a claim window (the presence plan's alarm is kept when it is sooner). */
+  private async armMahjongAlarm(game: MahjongGame | null): Promise<void> {
+    const now = Date.now();
+    const wake = game ? mahjongWakeAt(game, now) : null;
+    if (wake === null) return;
+    const at = Math.max(wake, now + 10);
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur === null || cur > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  /** When the room must next look at a mahjong claim window (for `reconcile`'s alarm plan). */
+  private async mahjongWake(): Promise<number | null> {
+    const [game, session] = await Promise.all([this.mahjongGame(), this.activity()]);
+    const pub = session?.spec.kind === 'mahjong' ? session.data.mahjong : null;
+    return game && pub?.status === 'playing' && pub.game_id === game.id ? mahjongWakeAt(game, Date.now()) : null;
+  }
+
+  /**
+   * The room's clock: close a claim window whose pause or time is up — on the alarm and before every op, so a
+   * window never waits for a client's `tick`, and a late answer finds it closed. Returns the (new) game.
+   */
+  private async mahjongClock(session?: ActivitySession | null): Promise<MahjongGame | null> {
+    session = session ?? (await this.activity());
+    const pub = session?.data.mahjong;
+    const game = await this.mahjongGame();
+    if (!session || session.spec.kind !== 'mahjong' || !game || pub?.status !== 'playing' || pub.game_id !== game.id) return game;
+    const next = tickMahjong(game, Date.now());
+    if (!next) return game;
+    await this.commitMahjong(session, game, next);
+    return next;
+  }
+
+  /**
+   * Roles just split (someone joined an activity one person started alone): that person has seen every hand, so a
+   * game on is dropped — back to the lobby, to be dealt again with each person seeing only their own.
+   */
+  private async mahjongRolesSplit(session: ActivitySession, joinerName: string): Promise<ActivitySession> {
+    const pub = session.data.mahjong;
+    if (session.spec.kind !== 'mahjong' || !pub || pub.status !== 'playing') return session;
+    await this.ctx.storage.delete('mahjong');
+    const next = await this.putMahjongPublic(session, { ...backToLobby(pub), log: [...pub.log, `${joinerName} joined — deal again`].slice(-60) });
+    await this.sendMahjongViews(next);
+    return next;
+  }
+
   /**
    * One mahjong message. The server is authoritative: the op's shape is checked, the seat must be one of the
-   * sender's, the move must be legal now (applyMahjong); anything else changes nothing and the sender gets their
-   * current view back. Never throws into the call.
+   * sender's, the move must be made on the current view and legal now (applyMahjong); anything else changes
+   * nothing and the sender gets their current view back. Never throws into the call.
    */
   private async mahjongMessage(ws: WebSocket, a: Attachment, msg: { session_id?: unknown; op?: unknown }): Promise<void> {
     if (a.guest) return;
@@ -1008,12 +1091,12 @@ export class CallRoom extends DurableObject<Env> {
         session = joined;
         await this.ctx.storage.put('activity', joined);
         this.broadcast({ type: 'activity', session: joined });
+        session = await this.mahjongRolesSplit(session, a.name);
       }
     }
     const roles = rolesOf(session, a.userId);
     if (roles.length === 0) return;
     const pub = session.data.mahjong ?? mahjongLobby();
-    const now = Date.now();
     switch (op.op) {
       case 'config': {
         const next = configureLobby(pub, op.seats, op.rules);
@@ -1029,12 +1112,30 @@ export class CallRoom extends DurableObject<Env> {
           this.send(ws, { type: 'activity', session });
           return;
         }
-        // The seed is secret (two random UUIDs): it decides the wall and never leaves the room.
-        const game = newMahjongGame({ id: crypto.randomUUID(), seed: `${crypto.randomUUID()}${crypto.randomUUID()}`, rules: pub.rules, seats: pub.seats, now });
+        // Everyone in the call plays: a member still without a role takes one now, so no one deals a game while
+        // holding both roles (seeing every hand) with the other person right there.
+        const tutor = await this.tutor();
+        const members = this.allSockets().filter(({ ws: w, a: x }) => !x.guest && !x.left && w.readyState === WebSocket.OPEN);
+        for (const { a: m } of members) {
+          if (rolesOf(session, m.userId).length > 0) continue;
+          const joined = joinActivity(session, m.userId, m.name, tutor, Date.now());
+          if (joined) {
+            session = joined;
+            await this.ctx.storage.put('activity', joined);
+            this.broadcast({ type: 'activity', session: joined });
+          }
+        }
+        if (new Set(members.map(({ a: m }) => m.userId)).size > 1 && session.roles.a === session.roles.b) {
+          this.send(ws, { type: 'activity', session });
+          return;
+        }
+        // In a call the wall comes from the CSPRNG (never the seeded shuffle), every discard pauses the same,
+        // and a claim always has a time limit.
+        const rules = { ...pub.rules, claim_ms: pub.rules.claim_ms > 0 ? pub.rules.claim_ms : MAHJONG_CALL_DEFAULT_CLAIM_MS };
+        const game = newMahjongGame({ id: crypto.randomUUID(), seed: crypto.randomUUID(), rules, seats: pub.seats, now: Date.now(), secure_wall: true, pause_ms: MAHJONG_CALL_PAUSE_MS });
         if (!game) return;
-        await this.ctx.storage.put('mahjong', game);
-        const next = await this.putMahjongPublic(session, { ...pub, status: 'playing', game_id: game.id, hands: 0, scores: game.seat.map(() => 0) }, a);
-        await this.sendMahjongViews(next);
+        const next = await this.putMahjongPublic(session, { ...pub, rules, status: 'playing', game_id: game.id, hands: 0, scores: game.seat.map(() => 0) }, a);
+        await this.commitMahjong(next, null, game);
         await this.logRoom(`${a.name} dealt a game of mahjong (${pub.seats} seats, ${pub.rules.preset})`, a);
         return;
       }
@@ -1048,27 +1149,28 @@ export class CallRoom extends DurableObject<Env> {
       case 'act':
       case 'tick':
       case 'next_hand': {
-        const game = await this.mahjongGame();
-        if (!game || pub.status !== 'playing' || pub.game_id !== game.id) {
+        // The room's own clock first: a window whose time is up closes before anything else is looked at.
+        const game = await this.mahjongClock(session);
+        session = (await this.activity()) ?? session;
+        if (!game || session.data.mahjong?.status !== 'playing' || session.data.mahjong.game_id !== game.id) {
           await this.sendMahjongViews(session, ws);
           return;
         }
-        const mine = seatsForRoles(roles, game.seats);
+        if (op.op === 'tick') return; // a nudge: the clock above did whatever was due
+        const mine = seatsForRoles(rolesOf(session, a.userId), game.seats);
+        const now = Date.now();
         let next: MahjongGame | null = null;
-        if (op.op === 'act') next = mine.includes(op.seat) ? applyMahjong(game, op.seat, op.action, now) : null;
-        else if (op.op === 'next_hand') next = mine.length > 0 ? applyMahjong(game, mine[0], { type: 'next_hand' }, now) : null;
-        else next = tickMahjong(game, now); // the room's own clock decides, never the sender's
+        if (op.op === 'act') {
+          const current = mahjongMoveCurrent(game, op, await this.mahjongSince(game));
+          next = current && mine.includes(op.seat) ? applyMahjong(game, op.seat, op.action, now) : null;
+        } else if (op.game_id === game.id && op.hand === game.hand_no && mine.length > 0) {
+          next = applyMahjong(game, mine[0], { type: 'next_hand' }, now);
+        }
         if (!next) {
           await this.sendMahjongViews(session, ws); // refused: the sender catches up, nothing changes
           return;
         }
-        await this.ctx.storage.put('mahjong', next);
-        if (next.phase === 'over' && game.phase !== 'over') {
-          // A hand just ended: the public side (scores, a line for the lesson) moves on for both.
-          const line = handLine(next, (seat) => this.mahjongSeatName(session!, next!.seats, seat));
-          session = await this.putMahjongPublic(session, { ...pub, hands: pub.hands + 1, scores: next.seat.map((x) => x.score), log: [...pub.log, line].slice(-60) });
-        }
-        await this.sendMahjongViews(session);
+        await this.commitMahjong(session, game, next);
         return;
       }
     }
@@ -1817,6 +1919,8 @@ export class CallRoom extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     try {
+      // 🀄 A claim window whose pause / time is up closes now (before the plan sets the next alarm).
+      await this.mahjongClock().catch((err) => console.error('[call-room] mahjong clock failed:', err));
       const { ended } = await this.reconcile();
       if (!ended) await this.syncGuests().catch((err) => console.error('[call-room] guest sync failed:', err));
     } catch (err) {

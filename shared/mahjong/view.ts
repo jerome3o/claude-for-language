@@ -1,6 +1,7 @@
 /**
  * 🀄 What one person may see (docs/MAHJONG.md "Hidden information"). `viewFor(game, mySeats)` is the ONLY
- * thing a client ever receives: its own concealed tiles, the drawn tile and its own claim options; for
+ * thing a client ever receives: its own concealed tiles, the drawn tile and its own claim options (never whether
+ * anyone else has one); for
  * everyone else only public things — how many tiles they hold, melds (a hidden kong's tiles stay hidden),
  * discards, flowers, 听, the wall's COUNT. Never the wall, the seed, another hand, another seat's options,
  * or the 宝 (unless one of my seats has declared 听). At the end of a hand every hand is revealed.
@@ -38,10 +39,13 @@ export interface MahjongClaimView {
   from: number;
   rob: boolean;
   deadline: number;
-  /** My seats with a choice to make (or made). */
+  /** The window stays open at least until then (a call's pause after every discard; 0 = none). */
+  until: number;
+  /**
+   * My seats with a choice to make (or made). Nothing at all about anyone else's: whether another seat can claim,
+   * or has answered, is never in a view (in a call the window looks the same either way).
+   */
   mine: { seat: number; option: ClaimOption; response: ClaimResponse | null }[];
-  /** Someone else still to answer (no names, no options). */
-  waiting_others: boolean;
 }
 
 export interface MahjongView {
@@ -108,8 +112,8 @@ export function viewFor(g: MahjongGame, mySeats: readonly number[]): MahjongView
       from: c.from,
       rob: c.rob,
       deadline: c.deadline,
+      until: c.until,
       mine: me.filter((s) => c.options[s]).map((s) => ({ seat: s, option: c.options[s] as ClaimOption, response: c.responses[s] })),
-      waiting_others: c.options.some((o, i) => o !== null && !mine(i) && !c.responses[i]),
     };
   }
   const to = turnOptions(g, g.turn);
@@ -166,14 +170,14 @@ function winText(w: WinRecord): string {
 /** Every field of the state as one line per part; equal digests = equal games. */
 export function digestMahjong(g: MahjongGame): string {
   const lines: string[] = [];
-  lines.push(`v=${g.v} hand=${g.hand_no} dealer=${g.dealer} rot=${g.rotations} streak=${g.streak} phase=${g.phase} turn=${g.turn} ak=${g.after_kong} kd=${g.kong_discard} bao=${g.bao ?? '-'}`);
+  lines.push(`v=${g.v} sec=${g.secure_wall} pause=${g.pause_ms} hand=${g.hand_no} dealer=${g.dealer} rot=${g.rotations} streak=${g.streak} phase=${g.phase} turn=${g.turn} ak=${g.after_kong} kd=${g.kong_discard} bao=${g.bao ?? '-'}`);
   lines.push(`wall=${g.wall.join('')}`);
   g.seat.forEach((s, i) => {
     lines.push(`s${i} hand=${s.hand.join('')} drawn=${s.drawn ?? '-'} melds=${s.melds.map(meldText).join(';')} disc=${s.discards.join('')} taken=${s.taken.join(',')} fl=${s.flowers.join('')} ready=${s.ready} void=${s.void_suit ?? '-'} won=${s.won} score=${s.score}`);
   });
   if (g.claim) {
     const c = g.claim;
-    lines.push(`claim ${c.tile}<${c.from} rob=${c.rob} dl=${c.deadline} opts=${c.options.map(optText).join('|')} resp=${c.responses.map(respText).join('|')}`);
+    lines.push(`claim ${c.tile}<${c.from} rob=${c.rob} dl=${c.deadline} un=${c.until} opts=${c.options.map(optText).join('|')} resp=${c.responses.map(respText).join('|')}`);
   }
   lines.push(`last=${g.last ? `${g.last.seat}:${g.last.type}:${g.last.tile ?? '-'}` : '-'}`);
   lines.push(`wins=${g.wins.map(winText).join(' ; ')}`);

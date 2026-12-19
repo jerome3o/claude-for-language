@@ -45,11 +45,20 @@ object MahjongCall {
     fun startOp(): JsonObject = buildJsonObject { put("op", "start") }
     fun tickOp(): JsonObject = buildJsonObject { put("op", "tick") }
     fun lobbyOp(): JsonObject = buildJsonObject { put("op", "lobby") }
-    fun nextHandOp(): JsonObject = buildJsonObject { put("op", "next_hand") }
+    /** Deal the next hand after hand `hand` of game `gameId` ended. */
+    fun nextHandOp(gameId: String, hand: Int): JsonObject = buildJsonObject {
+        put("op", "next_hand")
+        put("game_id", gameId)
+        put("hand", hand)
+    }
 
-    fun actOp(seat: Int, action: MahjongAction): JsonObject = buildJsonObject {
+    /** A move made on view `gameId` / `hand` / `v` (the room refuses it once the game has moved past that view). */
+    fun actOp(seat: Int, action: MahjongAction, gameId: String, hand: Int, v: Int): JsonObject = buildJsonObject {
         put("op", "act")
         put("seat", seat)
         put("action", json.encodeToJsonElement(MahjongAction.serializer(), action))
+        put("game_id", gameId)
+        put("hand", hand)
+        put("v", v)
     }
 }

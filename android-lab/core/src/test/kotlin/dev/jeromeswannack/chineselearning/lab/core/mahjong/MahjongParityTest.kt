@@ -108,13 +108,15 @@ class MahjongParityTest {
 
     @Test fun gamesReplay() {
         val games = root["games"]!!.jsonArray
-        assertTrue(games.size >= 36)
+        assertTrue(games.size >= 48)
+        assertTrue(games.count { (it.jsonObject["pause_ms"]?.jsonPrimitive?.long ?: 0L) > 0 } >= 12, "paused (call) games")
         var botMoves = 0
         for (ge in games) {
             val o = ge.jsonObject
             val rules = strict.decodeFromJsonElement(MahjongRules.serializer(), o["rules"]!!)
             val seats = o["seats"]!!.jsonPrimitive.int
-            var g = MahjongEngine.newGame(o["id"]!!.jsonPrimitive.content, o["seed"]!!.jsonPrimitive.content, rules, seats)!!
+            val pauseMs = o["pause_ms"]?.jsonPrimitive?.long ?: 0L
+            var g = MahjongEngine.newGame(o["id"]!!.jsonPrimitive.content, o["seed"]!!.jsonPrimitive.content, rules, seats, pauseMs = pauseMs)!!
             assertEquals(o["start"]!!.jsonPrimitive.content, MahjongViews.digest(g), "start ${o["id"]}")
             val steps = o["steps"]!!.jsonArray
             val views = o["views"]!!.jsonArray.map { it.jsonObject }

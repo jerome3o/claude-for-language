@@ -46,13 +46,20 @@ class MahjongCallTest {
         assertEquals(listOf(0, 2), MahjongCall.seatsForRoles(listOf("a"), 4))
         assertEquals(listOf(1), MahjongCall.seatsForRoles(listOf("b"), 2))
         assertEquals(listOf(0, 1, 2, 3), MahjongCall.seatsForRoles(listOf("a", "b"), 4))
-        val out = CallProtocol.mahjong("s1", MahjongCall.actOp(2, MahjongAction("discard", tile = "m3")))
+        val out = CallProtocol.mahjong("s1", MahjongCall.actOp(2, MahjongAction("discard", tile = "m3"), "g1", 2, 17))
         val o = Json.parseToJsonElement(out).jsonObject
         assertEquals("mahjong", o["type"]!!.jsonPrimitive.content)
         val op = o["op"]!!.jsonObject
         assertEquals("act", op["op"]!!.jsonPrimitive.content)
         assertEquals(2, op["seat"]!!.jsonPrimitive.int)
         assertEquals(MahjongAction("discard", tile = "m3"), MahjongEngine.parseAction(op["action"]))
+        // The view the move was made on: the room refuses it once the game has moved past it.
+        assertEquals("g1", op["game_id"]!!.jsonPrimitive.content)
+        assertEquals(2, op["hand"]!!.jsonPrimitive.int)
+        assertEquals(17, op["v"]!!.jsonPrimitive.int)
+        val nh = MahjongCall.nextHandOp("g1", 2)
+        assertEquals("next_hand", nh["op"]!!.jsonPrimitive.content)
+        assertEquals("g1", nh["game_id"]!!.jsonPrimitive.content)
         val cfg = MahjongCall.configOp(4, MahjongRulesKit.preset("sichuan"))
         assertEquals(MahjongRulesKit.preset("sichuan"), MahjongRulesKit.normalize(cfg["rules"], 4))
     }
