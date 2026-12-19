@@ -1,0 +1,143 @@
+# 🗺️ China map (中国地图)
+
+A solo mini-game for learning the geography of China a little each day. Jerome, Dec 2026: "listing out the provinces
+of China … you have a map of China and you have to type in the names of the places one by one until you can't think of
+any more … once you can do that reliably … zoom in on a province, and then you have a bunch of cities that you need to
+name." He wanted it to ground his Chinese in the geography and cultural contours of the country.
+
+Web `/practice/geography` (More → Practice → 🗺️ China map) and the Lab app (the same path, native; More → Practice).
+Immersive: the game has its own chrome; the web's floating feedback button is hidden there (`hidesFeedbackFab`).
+
+- **Round 1 · Provinces** — name the 34 provincial-level divisions in 汉字.
+- **Round 2 · Cities** — one province at a time, zoomed in: its prefecture-level cities (a municipality: its districts).
+- Round 3 (the basics about each place, a fact check) lands in a later PR.
+
+## The data — `shared/data/geography/china-map.json`
+
+ONE generated file both apps draw (web through `shared/geography/data.ts`, imported into the lazy page chunk so it is
+precached and works offline; Lab as a core classpath resource `/geography/china-map.json`, `core/…/geography/
+Geography.kt` `ChinaMapData`). ~170 KB: 34 outlines as SVG path data in a projected frame (1000 × 844), a label point,
+a box and a `dot` flag (香港, 澳门: too small to see, drawn with a ring), fame order, accepted answers, and every place's
+point and rank.
+
+**Built by** `npm run build:china-map` (`scripts/build-china-map.ts`) from:
+
+- `shared/geography/places.ts` — the hand-curated list (names, full names, pinyin, English, kinds, seats). **Change a
+  name here and rebuild**; `geography.test.ts` fails while the JSON is behind.
+- **Outlines: [Natural Earth](https://www.naturalearthdata.com/) 1:10m admin-1 states & provinces — public domain.**
+  Its default (de facto) boundaries. Taiwan's counties and Hong Kong's districts are dissolved into one outline each; the
+  separate Paracel Islands unit and far-offshore specks are left out for legibility. Projected with an Albers
+  equal-area conic (standard parallels 25° N / 47° N, central meridian 105° E — the usual projection for a map of
+  China), simplified with [mapshaper](https://github.com/mbloch/mapshaper) (run through `npx`, not a dependency) keeping
+  shared borders shared.
+- **Points: [GeoNames](https://www.geonames.org/) cities1000 — CC BY 4.0** (attribution: GeoNames, geonames.org). Each
+  place's seat found by its Chinese name within its province (an autonomous prefecture / league / prefecture by its
+  seat: 延边 → 延吉, 阿坝 → 马尔康 …). Where GeoNames has no row under the Chinese name (some districts of 重庆 / 天津,
+  崇明, 都江堰, 峨眉山, 瑞丽), the seat's coordinates are entered by hand in `places.ts` (`AT`); 大兴安岭 is given a
+  point inside 黑龙江 (its seat 加格达奇 lies over the border in 内蒙古).
+- Hints prefer the well known: regions by `fame` (the list's order), cities by `rank` (the capital first, then the seat's
+  population; a municipality's districts keep the list's order; extras last).
+
+### Data choices
+
+- **The 34** as Chinese textbooks list them — 23 provinces, 5 autonomous regions, 4 municipalities, 2 SARs — the list a
+  learner of Chinese meets. The UI stays neutral: names and outlines only, no political labels; Taiwan has no capital in
+  the data and no city round.
+- **City rounds for the 31 on the mainland.** 香港, 澳门 and 台湾 have no city round (different administrative systems).
+- **Cities = prefecture-level divisions**: prefecture-level cities, autonomous prefectures (延边, 凉山, 西双版纳 …),
+  leagues (兴安, 锡林郭勒, 阿拉善) and prefectures (阿里, 喀什 …). A municipality's round is its districts (北京's 16,
+  上海's 16, 天津's 16, 重庆's 26 districts — its counties are left out). 三沙 is left out (no land on the map).
+  Province-administered county-level cities (济源, 仙桃 …) are left out.
+- **Extras**: a few very famous county-level cities (义乌, 昆山, 都江堰, 峨眉山, 曲阜, 敦煌, 延吉, 格尔木, 满洲里, 武夷山,
+  井冈山, 香格里拉, 石河子, 瑞丽) fill in when named (dashed dots), never needed and never hinted.
+
+## A round — `shared/geography/round.ts`
+
+Pure and serialisable (`GeoRound`); the Lab port `Geography.kt` is parity-tested.
+
+- **Answers** (`answerGeoRound`): hanzi only. Each place has its accepted forms in `answers` (`shared/geography/
+  names.ts`): the short or the full name — 广东 / 广东省, 内蒙古 / 内蒙古自治区 / 内蒙, 北京 / 北京市, 香港 /
+  香港特别行政区; cities 苏州 / 苏州市, 延边 / 延边州 / 延边朝鲜族自治州, 朝阳 / 朝阳区, 浦东 / 浦东新区, 兴安 / 兴安盟,
+  阿里 / 阿里地区, 博州 / 巴州 / 克州. The text is NFKC-normalised and cut into runs of characters (anything else —
+  spaces, 、，。, letters — separates); each run is read greedily, the longest accepted name at each point, so "广东广西湖南"
+  (how speech comes out) works as well as "广东、广西 湖南".
+- **Feedback** (`geoMatchLine`, the same words in both apps): ✓ new (the new ones in one chip); "四川 — already named";
+  a city in the provinces round "成都 is a city in 四川 — name the provinces"; in a city round another province's city
+  "苏州 is in 江苏, not 四川" and a province "广东 is a province — name the places in 四川"; anything else "X — not a
+  province". The same name means this round's place first (海南 in 青海's round is the prefecture, 吉林 in 吉林's round
+  the city, 河北 in 天津's round the district).
+- **Hints** (`hintGeoRound`): the best-known unnamed place (a place hinted before and still unnamed comes back first) is
+  highlighted — blue, pulsing, shaken (a small one also gets a ring) — and its first character shown (广＿). Another
+  press shows one more character; the whole name comes with its pinyin; then Hint is off and **↻ Another place** moves to
+  the next one. `revealChar: false` (for a call, where the tutor prompts him herself) only highlights. A place named after
+  a hint counts **with a hint**, never unaided. Extras are never hinted.
+- **The end**: all needed places named (the last one fills in, then the end after 0.9 s) or **I give up** (✕ with
+  something named does the same; with nothing named it just goes back). The end screen: the missed in red on the map
+  with their names + pinyin, unaided / with a hint / missed counts, the perfect days, the list to learn (hanzi, pinyin,
+  English), ↻ Again (or **Next: 上海 →** when this round opened the next city round), confetti + fanfare when perfect.
+
+## Progress — `shared/geography/progress.ts`
+
+- A finished round becomes a `GeoRoundResult` (`geoRoundResult`): client id, kind, scope ('china' or the province id),
+  **the study day** it was played on (`shared/study/studyDay.ts` — the account's rollover hour; web `studyToday()`, Lab
+  `StudyDayClock.todayKey()`), times, total, unaided / hinted / missed / extras (ids), hints, gave up, via (solo / call),
+  client.
+- **Mastery** (`isGeoScopeMastered`): every needed place named **without a hint on 3 different study days**
+  (`GEO_MASTERY_DAYS`) — several perfect rounds on one day count once.
+- **Unlocks** (`geoCityRounds`): every city round is locked until the provinces are mastered; then the first in fame order
+  opens (北京, 上海, 广东, 四川, 浙江, 江苏, 重庆, 陕西, 云南, 西藏, 新疆, 福建, 湖北, 山东, 天津, 湖南, 海南, 河南, 广西,
+  黑龙江, 辽宁, 内蒙古, 安徽, 江西, 河北, 山西, 贵州, 吉林, 甘肃, 青海, 宁夏); mastering a province's cities opens the
+  next. A province already played (e.g. picked by the tutor in a lesson) stays open.
+- The hub shows Round 1's perfect-day pips and today's best (`geoScopeProgress`: most unaided, then most named, then
+  fewest hints), and Round 2's list with 🔒 / ▶ (pips) / ✓.
+
+### Storage and sync (both apps share it)
+
+Per account, offline-first, the 🎧 Tone ear pattern:
+
+| | Web | Lab |
+|---|---|---|
+| Rounds kept (mastery / unlocks offline) | Dexie `geographyResults` (v41) | JsonCache `geography/results` |
+| Rounds to upload | Dexie `geographyOutbox` (v41), `flushGeographyOutbox` in every sync + after a round | the outbox (kind `geography-result`), drained after the round or by the sync |
+| The account's rounds pulled | `pullGeoResults` on opening the game (online) | `GeographyAppHost.pullResults` on opening + `GeographyStore.Sync` (hourly) |
+
+**The server** (`worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 `geography_results`):
+`POST /api/me/geography/results { results }` validates each with `cleanGeoResult` (`shared/geography/results.ts`: a
+known kind, scope and places of that scope, sane times, the total recomputed; a malformed one is `rejected` so the
+device drops it; a finish more than a day in the future is refused), stores idempotently by (user, id), at most 200 a
+request; `GET /api/me/geography/results` → `{ results (newest first, ≤ 5000), day_rollover_hour }`. Only the user's own
+rows. Not a costly path (no cost-guard group). Deleted with the account. Counted as unsent work before signing out.
+
+## Screens
+
+- **Web** `pages/GeographyPage.tsx` (+ `.css`), the map `components/geography/ChinaMapView.tsx` (SVG; pinch / ctrl-wheel
+  to zoom, drag to pan once zoomed, double-tap or ⤢ to reset; labels and dots keep a pixel size at any zoom). The input is
+  the app's voice-first box `VoiceTextInput` (compact, starting in typing mode, `autoSubmit`: a spoken take is checked as
+  soon as it is transcribed — the SAME live Soniox / upload transcription as "Say the answer"; offline it falls back to
+  typing with the reason). `?play=provinces | <province id>` starts a round at once.
+- **Lab** `ui/geography/GeographyScreens.kt` (stateless `GeographyScreen` + `GeographyGame`), `GeographyState.kt` (the
+  page's logic, a `GeographyHost` for the device), `ChinaMapCanvas.kt` (the same paths parsed with `PathParser` on a
+  Canvas; pinch to zoom, pan once zoomed, double-tap / ⤢ to reset; labels with a halo; the hint's shake and pulse),
+  `GeographyNav.kt`, `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt`. The input is `VoiceTextField`
+  (compact, typing first, auto-submit). `LabScreenFrame` pads for the keyboard, so the box stays above it.
+- Dark mode: web tokens (`data-theme="dark"`), Lab `LabTheme(dark)`.
+
+## Analytics
+
+`geography.round_start` (`round` = provinces | cities, `offline`), `geography.round_end` (`round`, `named`, `total`,
+`hinted`, `hints`, `gave_up`, `perfect`, `mastered`), `geography.hint` (`round`, `level`, `another`), server
+`geography.results_uploaded` (`count`, `rejected`). Counts and enums only — never names. The input box records
+`voice_input.used` with `surface` = `geography`.
+
+## Code map
+
+| | Web / worker | Lab |
+|---|---|---|
+| Places (input of the build) | `shared/geography/places.ts`, `names.ts`; `scripts/build-china-map.ts` | — |
+| The map data | `shared/data/geography/china-map.json`, `shared/geography/data.ts` | core resource; `Geography.kt` `ChinaMapData` |
+| Rounds, hints, copy | `shared/geography/round.ts` | `core/…/geography/Geography.kt` (`GeographyParityTest`, `parity/fixtures/geography.ts`) |
+| Results, mastery, unlocks | `shared/geography/progress.ts`, `results.ts` | `Geography.kt` (parity-tested) |
+| Device | `frontend/src/services/geography.ts` | `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt` |
+| Server | `worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 | — |
+| Screens | `pages/GeographyPage.tsx`, `components/geography/ChinaMapView.tsx` | `ui/geography/` |
+| Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, mastery, unlocks, validation), `worker/src/routes/__tests__/geography-results.test.ts`, e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest`, Roborazzi `GeographyScreenshots` (`geography-01…08`) |

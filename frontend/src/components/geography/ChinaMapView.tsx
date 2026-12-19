@@ -70,7 +70,9 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
   const region = focus ? CHINA_MAP.regions.find((r) => r.id === focus) ?? null : null;
   const base = useMemo(() => focusView(region), [region]);
   const [view, setView] = useState<View>(base);
-  useEffect(() => setView(base), [base]);
+  useEffect(() => {
+    setView(base);
+  }, [base]);
 
   // The SVG's on-screen width, so labels and dots keep a readable pixel size at any zoom.
   const svgRef = useRef<SVGSVGElement>(null);
