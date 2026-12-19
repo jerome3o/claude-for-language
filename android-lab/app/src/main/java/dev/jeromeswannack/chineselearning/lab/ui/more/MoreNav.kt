@@ -17,6 +17,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.pendingFeatureRequestCoun
 fun NavGraphBuilder.moreGraph(nav: LabNav) {
     composable(Routes.route(Routes.MORE)) {
         val app = nav.app
+        val context = androidx.compose.ui.platform.LocalContext.current
         val shell by nav.shell.collectAsStateWithLifecycle()
         val sync by app.repo.status.collectAsStateWithLifecycle()
         val pending by app.outbox.observe().collectAsStateWithLifecycle(emptyList())
@@ -45,7 +46,14 @@ fun NavGraphBuilder.moreGraph(nav: LabNav) {
                 native = native,
             ),
             actions = MoreActions(
-                open = nav::open,
+                // A web address (the public 🌍 Map quiz) opens in the browser; a path opens in the app.
+                open = { path ->
+                    if (path.startsWith("https://")) {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(path)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    } else {
+                        nav.open(path)
+                    }
+                },
                 onToggleSound = { sound = it; app.prefs.soundOn = it },
                 onToggleHaptics = { haptics = it; app.prefs.hapticsOn = it; if (it) app.haptics.tick() },
                 onFullSync = { app.scope.launch { app.repo.sync(forceFull = true) } },

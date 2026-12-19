@@ -167,6 +167,8 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         add(row("🔎", "Picture hunt", "看图找词 · Name what you see in a picture", Routes.pictureHunts()))
                         add(row("🎧", "Tone ear (听声调)", "Hear a word, tap which one — your words that differ by tone", Routes.toneEar()))
                         add(row("🗺️", "China map (中国地图)", "Name the provinces, then their cities — a little each day", Routes.geography()))
+                        // 🌍 The public Map quiz (docs/MAP_QUIZ.md): a web page by design — opens in the browser.
+                        add(row("🌍", "Map quiz (public)", "China, India, USA, Brazil, Russia — a daily 10 to share with friends", MAP_QUIZ_URL))
                         add(row("📅", "Dates by ear (听日期)", "Hear a date, tap it in — how many in a minute?", Routes.datesGame()))
                         add(row("💬", "Conversation helper (beta)", "Talking with someone? New words pop up as they say them", Routes.conversation()))
                         add(row("🤝", "Games in person", "Play a game for two on both your phones — they scan a QR code", "/in-person"))
@@ -329,3 +331,6 @@ private fun LabSection(ui: MoreUi, actions: MoreActions, extraRows: List<@Compos
         }
     }
 }
+
+/** 🌍 The public Map quiz — web-only by design (android-lab/PARITY.md): More opens it in the browser. */
+const val MAP_QUIZ_URL = "${dev.jeromeswannack.chineselearning.lab.Config.WEB_URL}/maps"
