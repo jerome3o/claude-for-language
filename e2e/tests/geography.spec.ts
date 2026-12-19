@@ -7,7 +7,7 @@ import { join } from 'node:path';
  *   1. Round 1 typed: several names at once fill their regions; a repeat says "already named", a city says where it
  *      is; 💡 Hint highlights the best-known unnamed place with its first character, a second press shows it all with
  *      pinyin; naming it counts "with a hint"; I give up shows the missed on the map + the list; the result reaches
- *      the server (the outbox) and counts on the hub.
+ *      the server (the outbox) and counts on the hub; a missed name / a place on the summary map opens the explorer.
  *   2. Voice: 🎤 → the take is transcribed (mocked: the upload path, Chrome's fake microphone) and checked at once.
  *   3. Round 2: three perfect provinces days (from the server — as if played on the Lab app) open 北京's districts;
  *      the round zooms to 北京 and its districts fill in.
@@ -84,6 +84,17 @@ test('Round 1: type names, hints, give up — missed on the map, the result on t
   await expect(page.locator('[data-testid="geography-end-map"] path[data-region="xianggang"]')).toHaveAttribute('data-mark', 'missed');
   await expect(page.getByTestId('geography-missed')).toContainText('香港');
   await expect(page.getByTestId('geography-missed')).toContainText('Xiānggǎng');
+
+  // A "To learn" name and any place on the summary map open the explorer on the short name (福建, not 福建省).
+  await page.getByTestId('geography-missed-fujian').click();
+  const explorer = page.getByTestId('explorer');
+  await expect(explorer).toBeVisible();
+  await expect(explorer).toContainText('福建');
+  await page.getByTestId('explorer-close').click();
+  await expect(explorer).toHaveCount(0);
+  await page.locator('[data-testid="geography-end-map"] path[data-region="sichuan"]').dispatchEvent('click');
+  await expect(explorer).toContainText('四川');
+  await page.getByTestId('explorer-close').click();
 
   // Uploaded by the outbox (after the round, online).
   await expect.poll(async () => (await serverResults(request, token)).length, { timeout: 15000 }).toBe(1);

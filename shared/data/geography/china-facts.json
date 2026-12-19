@@ -1,0 +1,2143 @@
+{
+ "version": 1,
+ "facts": {
+  "beijing": [
+   {
+    "id": "beijing.capital",
+    "topic": "capital",
+    "zh": "北京是中国的首都。",
+    "pinyin": "Běijīng shì Zhōngguó de shǒudū.",
+    "en": "Beijing is the capital of China."
+   },
+   {
+    "id": "beijing.abbr",
+    "topic": "abbr",
+    "zh": "北京的简称是京。",
+    "pinyin": "Běijīng de jiǎnchēng shì jīng.",
+    "en": "Beijing's abbreviation is 京."
+   },
+   {
+    "id": "beijing.language",
+    "topic": "language",
+    "zh": "普通话的发音以北京话为标准。",
+    "pinyin": "Pǔtōnghuà de fāyīn yǐ Běijīng huà wèi biāozhǔn.",
+    "en": "Standard Mandarin's pronunciation is based on the Beijing dialect."
+   },
+   {
+    "id": "beijing.history",
+    "topic": "history",
+    "zh": "北京是明朝和清朝的首都。",
+    "pinyin": "Běijīng shì míngcháo hé qīngcháo de shǒudū.",
+    "en": "Beijing was the capital of the Ming and Qing dynasties."
+   },
+   {
+    "id": "beijing.culture",
+    "topic": "culture",
+    "zh": "故宫在北京的中心。",
+    "pinyin": "Gùgōng zài Běijīng de zhōngxīn.",
+    "en": "The Forbidden City is in the centre of Beijing."
+   },
+   {
+    "id": "beijing.culture2",
+    "topic": "culture",
+    "zh": "长城的八达岭在北京。",
+    "pinyin": "Chángchéng de Bādálǐng zài Běijīng.",
+    "en": "The Badaling section of the Great Wall is in Beijing."
+   },
+   {
+    "id": "beijing.food",
+    "topic": "food",
+    "zh": "北京烤鸭非常有名。",
+    "pinyin": "Běijīngkǎoyā fēicháng yǒumíng.",
+    "en": "Peking roast duck is very famous."
+   },
+   {
+    "id": "beijing.economy",
+    "topic": "economy",
+    "zh": "很多公司的总部在北京。",
+    "pinyin": "Hěnduō gōngsī de zǒngbù zài Běijīng.",
+    "en": "Many companies have their headquarters in Beijing."
+   },
+   {
+    "id": "beijing.economy2",
+    "topic": "economy",
+    "zh": "北京的中关村是科技中心。",
+    "pinyin": "Běijīng de Zhōngguāncūn shì kējì zhōngxīn.",
+    "en": "Beijing's Zhongguancun is a technology hub."
+   },
+   {
+    "id": "beijing.history2",
+    "topic": "history",
+    "zh": "二零零八年北京举办了奥运会。",
+    "pinyin": "Èrlínglíngbā nián Běijīng jǔbàn le àoyùnhuì.",
+    "en": "Beijing hosted the Olympic Games in 2008."
+   }
+  ],
+  "shanghai": [
+   {
+    "id": "shanghai.capital",
+    "topic": "capital",
+    "zh": "上海是中国的直辖市。",
+    "pinyin": "Shànghǎi shì Zhōngguó de zhíxiáshì.",
+    "en": "Shanghai is a municipality directly under the central government."
+   },
+   {
+    "id": "shanghai.abbr",
+    "topic": "abbr",
+    "zh": "上海的简称是沪。",
+    "pinyin": "Shànghǎi de jiǎnchēng shì hù.",
+    "en": "Shanghai's abbreviation is 沪."
+   },
+   {
+    "id": "shanghai.language",
+    "topic": "language",
+    "zh": "上海人说上海话，属于吴语。",
+    "pinyin": "Shànghǎi rén shuō Shànghǎi huà, shǔyú wúyǔ.",
+    "en": "People in Shanghai speak Shanghainese, a Wu dialect."
+   },
+   {
+    "id": "shanghai.economy",
+    "topic": "economy",
+    "zh": "上海是中国的金融中心。",
+    "pinyin": "Shànghǎi shì Zhōngguó de jīnróngzhōngxīn.",
+    "en": "Shanghai is the financial centre of China."
+   },
+   {
+    "id": "shanghai.economy2",
+    "topic": "economy",
+    "zh": "上海港是世界上最大的港口之一。",
+    "pinyin": "Shànghǎi Gǎng shì shìjiè shàng zuìdà de gǎngkǒu zhīyī.",
+    "en": "The Port of Shanghai is one of the largest ports in the world."
+   },
+   {
+    "id": "shanghai.geography",
+    "topic": "geography",
+    "zh": "上海在长江的入海口。",
+    "pinyin": "Shànghǎi zài Chángjiāng de rùhǎikǒu.",
+    "en": "Shanghai is at the mouth of the Yangtze River."
+   },
+   {
+    "id": "shanghai.culture",
+    "topic": "culture",
+    "zh": "外滩在黄浦江边上。",
+    "pinyin": "Wàitān zài Huángpǔjiāng biānshàng.",
+    "en": "The Bund is on the bank of the Huangpu River."
+   },
+   {
+    "id": "shanghai.culture2",
+    "topic": "culture",
+    "zh": "东方明珠塔在浦东。",
+    "pinyin": "Dōngfāng Míngzhū Tǎ zài Pǔdōng.",
+    "en": "The Oriental Pearl Tower is in Pudong."
+   },
+   {
+    "id": "shanghai.food",
+    "topic": "food",
+    "zh": "小笼包是上海有名的小吃。",
+    "pinyin": "Xiǎolóngbāo shì Shànghǎi yǒumíng de xiǎochī.",
+    "en": "Xiaolongbao are a famous Shanghai snack."
+   },
+   {
+    "id": "shanghai.history",
+    "topic": "history",
+    "zh": "上海一八四三年开埠。",
+    "pinyin": "Shànghǎi yībāsìsān nián kāibù.",
+    "en": "Shanghai was opened as a treaty port in 1843."
+   }
+  ],
+  "guangdong": [
+   {
+    "id": "guangdong.capital",
+    "topic": "capital",
+    "zh": "广东的省会是广州。",
+    "pinyin": "Guǎngdōng de shěnghuì shì Guǎngzhōu.",
+    "en": "The capital of Guangdong is Guangzhou."
+   },
+   {
+    "id": "guangdong.abbr",
+    "topic": "abbr",
+    "zh": "广东的简称是粤。",
+    "pinyin": "Guǎngdōng de jiǎnchēng shì yuè.",
+    "en": "Guangdong's abbreviation is 粤."
+   },
+   {
+    "id": "guangdong.language",
+    "topic": "language",
+    "zh": "很多广东人说粤语。",
+    "pinyin": "Hěnduō Guǎngdōng rén shuō yuèyǔ.",
+    "en": "Many people in Guangdong speak Cantonese."
+   },
+   {
+    "id": "guangdong.language2",
+    "topic": "language",
+    "zh": "广东也有人说客家话和潮汕话。",
+    "pinyin": "Guǎngdōng yě yǒurén shuō kèjiāhuà hé cháoshàn huà.",
+    "en": "Some people in Guangdong also speak Hakka and Teochew."
+   },
+   {
+    "id": "guangdong.economy",
+    "topic": "economy",
+    "zh": "广东的经济总量全国第一。",
+    "pinyin": "Guǎngdōng de jīngjì zǒngliàng quánguó dì yī.",
+    "en": "Guangdong has the largest economy of China's provinces."
+   },
+   {
+    "id": "guangdong.economy2",
+    "topic": "economy",
+    "zh": "深圳是中国第一个经济特区。",
+    "pinyin": "Shēnzhèn shì Zhōngguó dì yī gè jīngjì tèqū.",
+    "en": "Shenzhen was China's first special economic zone."
+   },
+   {
+    "id": "guangdong.economy3",
+    "topic": "economy",
+    "zh": "华为和腾讯的总部在深圳。",
+    "pinyin": "Huáwèi hé téngxùn de zǒngbù zài Shēnzhèn.",
+    "en": "Huawei and Tencent have their headquarters in Shenzhen."
+   },
+   {
+    "id": "guangdong.geography",
+    "topic": "geography",
+    "zh": "广东有珠江三角洲。",
+    "pinyin": "Guǎngdōng yǒu zhūjiāngsānjiǎozhōu.",
+    "en": "Guangdong has the Pearl River Delta."
+   },
+   {
+    "id": "guangdong.food",
+    "topic": "food",
+    "zh": "粤菜是中国八大菜系之一。",
+    "pinyin": "Yuècài shì Zhōngguó bādà càixì zhīyī.",
+    "en": "Cantonese cuisine is one of China's eight great cuisines."
+   },
+   {
+    "id": "guangdong.food2",
+    "topic": "food",
+    "zh": "广东人喜欢喝早茶，吃点心。",
+    "pinyin": "Guǎngdōng rén xǐhuan hē zǎochá, chī diǎnxīn.",
+    "en": "People in Guangdong like morning tea with dim sum."
+   }
+  ],
+  "xianggang": [
+   {
+    "id": "xianggang.capital",
+    "topic": "capital",
+    "zh": "香港是中国的特别行政区。",
+    "pinyin": "Xiānggǎng shì Zhōngguó de tèbié xíngzhèngqū.",
+    "en": "Hong Kong is a special administrative region of China."
+   },
+   {
+    "id": "xianggang.abbr",
+    "topic": "abbr",
+    "zh": "香港的简称是港。",
+    "pinyin": "Xiānggǎng de jiǎnchēng shì gǎng.",
+    "en": "Hong Kong's abbreviation is 港."
+   },
+   {
+    "id": "xianggang.language",
+    "topic": "language",
+    "zh": "香港人主要说粤语。",
+    "pinyin": "Xiānggǎng rén zhǔyào shuō yuèyǔ.",
+    "en": "People in Hong Kong mainly speak Cantonese."
+   },
+   {
+    "id": "xianggang.language2",
+    "topic": "language",
+    "zh": "香港的官方语言是中文和英文。",
+    "pinyin": "Xiānggǎng de guānfāngyǔyán shì zhōngwén hé yīngwén.",
+    "en": "Hong Kong's official languages are Chinese and English."
+   },
+   {
+    "id": "xianggang.history",
+    "topic": "history",
+    "zh": "香港一九九七年回归中国。",
+    "pinyin": "Xiānggǎng yījiǔjiǔqī nián huíguī Zhōngguó.",
+    "en": "Hong Kong returned to China in 1997."
+   },
+   {
+    "id": "xianggang.economy",
+    "topic": "economy",
+    "zh": "香港是国际金融中心。",
+    "pinyin": "Xiānggǎng shì guójì jīnróngzhōngxīn.",
+    "en": "Hong Kong is an international financial centre."
+   },
+   {
+    "id": "xianggang.geography",
+    "topic": "geography",
+    "zh": "香港有维多利亚港。",
+    "pinyin": "Xiānggǎng yǒu Wéiduōlìyàgǎng.",
+    "en": "Hong Kong has Victoria Harbour."
+   },
+   {
+    "id": "xianggang.culture",
+    "topic": "culture",
+    "zh": "香港用繁体字。",
+    "pinyin": "Xiānggǎng yòng fántǐzì.",
+    "en": "Hong Kong uses traditional characters."
+   },
+   {
+    "id": "xianggang.food",
+    "topic": "food",
+    "zh": "香港的茶餐厅很有名。",
+    "pinyin": "Xiānggǎng de chá cāntīng hěn yǒumíng.",
+    "en": "Hong Kong's cha chaan teng cafés are well known."
+   }
+  ],
+  "sichuan": [
+   {
+    "id": "sichuan.capital",
+    "topic": "capital",
+    "zh": "四川的省会是成都。",
+    "pinyin": "Sìchuān de shěnghuì shì Chéngdū.",
+    "en": "The capital of Sichuan is Chengdu."
+   },
+   {
+    "id": "sichuan.abbr",
+    "topic": "abbr",
+    "zh": "四川的简称是川，也叫蜀。",
+    "pinyin": "Sìchuān de jiǎnchēng shì chuān, yě jiào shǔ.",
+    "en": "Sichuan's abbreviation is 川; it is also called 蜀."
+   },
+   {
+    "id": "sichuan.language",
+    "topic": "language",
+    "zh": "四川人说四川话，属于西南官话。",
+    "pinyin": "Sìchuān rén shuō Sìchuān huà, shǔyú xīnán guānhuà.",
+    "en": "People in Sichuan speak Sichuanese, a Southwestern Mandarin dialect."
+   },
+   {
+    "id": "sichuan.culture",
+    "topic": "culture",
+    "zh": "大熊猫的故乡在四川。",
+    "pinyin": "Dàxióngmāo de gùxiāng zài Sìchuān.",
+    "en": "Sichuan is the home of the giant panda."
+   },
+   {
+    "id": "sichuan.food",
+    "topic": "food",
+    "zh": "川菜以麻辣出名。",
+    "pinyin": "Chuāncài yǐ málà chūmíng.",
+    "en": "Sichuan cuisine is famous for being numbing and spicy."
+   },
+   {
+    "id": "sichuan.food2",
+    "topic": "food",
+    "zh": "火锅是四川有名的菜。",
+    "pinyin": "Huǒguō shì Sìchuān yǒumíng de cài.",
+    "en": "Hotpot is a famous Sichuan dish."
+   },
+   {
+    "id": "sichuan.geography",
+    "topic": "geography",
+    "zh": "四川盆地在四川的东部。",
+    "pinyin": "Sìchuānpéndì zài Sìchuān de dōngbù.",
+    "en": "The Sichuan Basin is in the east of Sichuan."
+   },
+   {
+    "id": "sichuan.history",
+    "topic": "history",
+    "zh": "都江堰是两千多年前修建的水利工程。",
+    "pinyin": "Dūjiāngyàn shì liǎngqiān duōnián qián xiūjiàn de shuǐlìgōngchéng.",
+    "en": "Dujiangyan is an irrigation system built over two thousand years ago."
+   },
+   {
+    "id": "sichuan.people",
+    "topic": "people",
+    "zh": "凉山是中国最大的彝族聚居区。",
+    "pinyin": "Liángshān shì Zhōngguó zuìdà de yízú jùjū qū.",
+    "en": "Liangshan is the largest Yi community in China."
+   },
+   {
+    "id": "sichuan.culture2",
+    "topic": "culture",
+    "zh": "乐山大佛在四川。",
+    "pinyin": "Lèshān dàfó zài Sìchuān.",
+    "en": "The Leshan Giant Buddha is in Sichuan."
+   }
+  ],
+  "zhejiang": [
+   {
+    "id": "zhejiang.capital",
+    "topic": "capital",
+    "zh": "浙江的省会是杭州。",
+    "pinyin": "Zhèjiāng de shěnghuì shì Hángzhōu.",
+    "en": "The capital of Zhejiang is Hangzhou."
+   },
+   {
+    "id": "zhejiang.abbr",
+    "topic": "abbr",
+    "zh": "浙江的简称是浙。",
+    "pinyin": "Zhèjiāng de jiǎnchēng shì zhè.",
+    "en": "Zhejiang's abbreviation is 浙."
+   },
+   {
+    "id": "zhejiang.language",
+    "topic": "language",
+    "zh": "浙江人说吴语。",
+    "pinyin": "Zhèjiāng rén shuō wúyǔ.",
+    "en": "People in Zhejiang speak Wu dialects."
+   },
+   {
+    "id": "zhejiang.geography",
+    "topic": "geography",
+    "zh": "西湖在杭州。",
+    "pinyin": "Xīhú zài Hángzhōu.",
+    "en": "West Lake is in Hangzhou."
+   },
+   {
+    "id": "zhejiang.economy",
+    "topic": "economy",
+    "zh": "阿里巴巴的总部在杭州。",
+    "pinyin": "Ālǐbābā de zǒngbù zài Hángzhōu.",
+    "en": "Alibaba's headquarters is in Hangzhou."
+   },
+   {
+    "id": "zhejiang.economy2",
+    "topic": "economy",
+    "zh": "义乌有世界上最大的小商品市场。",
+    "pinyin": "Yìwū yǒu shìjiè shàng zuìdà de xiǎo shāngpǐn shìchǎng.",
+    "en": "Yiwu has the largest small-commodities market in the world."
+   },
+   {
+    "id": "zhejiang.economy3",
+    "topic": "economy",
+    "zh": "浙江的民营经济很发达。",
+    "pinyin": "Zhèjiāng de mínyíng jīngjì hěn fādá.",
+    "en": "Zhejiang's private economy is very developed."
+   },
+   {
+    "id": "zhejiang.history",
+    "topic": "history",
+    "zh": "杭州是南宋的都城。",
+    "pinyin": "Hángzhōu shì nánsòng de dūchéng.",
+    "en": "Hangzhou was the capital of the Southern Song dynasty."
+   },
+   {
+    "id": "zhejiang.food",
+    "topic": "food",
+    "zh": "龙井茶产自杭州。",
+    "pinyin": "Lóngjǐngchá chǎn zì Hángzhōu.",
+    "en": "Longjing tea comes from Hangzhou."
+   },
+   {
+    "id": "zhejiang.history2",
+    "topic": "history",
+    "zh": "京杭大运河的南端在杭州。",
+    "pinyin": "Jīnghángdàyùnhé de nánduān zài Hángzhōu.",
+    "en": "The southern end of the Grand Canal is in Hangzhou."
+   }
+  ],
+  "jiangsu": [
+   {
+    "id": "jiangsu.capital",
+    "topic": "capital",
+    "zh": "江苏的省会是南京。",
+    "pinyin": "Jiāngsū de shěnghuì shì Nánjīng.",
+    "en": "The capital of Jiangsu is Nanjing."
+   },
+   {
+    "id": "jiangsu.abbr",
+    "topic": "abbr",
+    "zh": "江苏的简称是苏。",
+    "pinyin": "Jiāngsū de jiǎnchēng shì sū.",
+    "en": "Jiangsu's abbreviation is 苏."
+   },
+   {
+    "id": "jiangsu.language",
+    "topic": "language",
+    "zh": "江苏南部的人说吴语。",
+    "pinyin": "Jiāngsū nánbù de rén shuō wúyǔ.",
+    "en": "People in southern Jiangsu speak Wu dialects."
+   },
+   {
+    "id": "jiangsu.economy",
+    "topic": "economy",
+    "zh": "江苏的经济总量全国第二。",
+    "pinyin": "Jiāngsū de jīngjì zǒngliàng quánguó dì èr.",
+    "en": "Jiangsu has the second largest provincial economy in China."
+   },
+   {
+    "id": "jiangsu.history",
+    "topic": "history",
+    "zh": "南京是六朝古都。",
+    "pinyin": "Nánjīng shì liùcháo gǔdōu.",
+    "en": "Nanjing was the capital of six dynasties."
+   },
+   {
+    "id": "jiangsu.culture",
+    "topic": "culture",
+    "zh": "苏州园林很有名。",
+    "pinyin": "Sūzhōu yuánlín hěn yǒumíng.",
+    "en": "The gardens of Suzhou are famous."
+   },
+   {
+    "id": "jiangsu.geography",
+    "topic": "geography",
+    "zh": "太湖在江苏和浙江之间。",
+    "pinyin": "Tàihú zài Jiāngsū hé Zhèjiāng zhījiān.",
+    "en": "Lake Tai lies between Jiangsu and Zhejiang."
+   },
+   {
+    "id": "jiangsu.geography2",
+    "topic": "geography",
+    "zh": "江苏地势低平，河流湖泊很多。",
+    "pinyin": "Jiāngsū dìshì dī píng, héliú húbó hěnduō.",
+    "en": "Jiangsu is low and flat, with many rivers and lakes."
+   },
+   {
+    "id": "jiangsu.food",
+    "topic": "food",
+    "zh": "淮扬菜是江苏有名的菜系。",
+    "pinyin": "Huáiyáng cài shì Jiāngsū yǒumíng de càixì.",
+    "en": "Huaiyang cuisine is a famous cuisine of Jiangsu."
+   }
+  ],
+  "chongqing": [
+   {
+    "id": "chongqing.capital",
+    "topic": "capital",
+    "zh": "重庆是中国的直辖市。",
+    "pinyin": "Chóngqìng shì Zhōngguó de zhíxiáshì.",
+    "en": "Chongqing is a municipality directly under the central government."
+   },
+   {
+    "id": "chongqing.abbr",
+    "topic": "abbr",
+    "zh": "重庆的简称是渝。",
+    "pinyin": "Chóngqìng de jiǎnchēng shì yú.",
+    "en": "Chongqing's abbreviation is 渝."
+   },
+   {
+    "id": "chongqing.language",
+    "topic": "language",
+    "zh": "重庆人说重庆话，属于西南官话。",
+    "pinyin": "Chóngqìng rén shuō Chóngqìng huà, shǔyú xīnán guānhuà.",
+    "en": "People in Chongqing speak the Chongqing dialect, a Southwestern Mandarin dialect."
+   },
+   {
+    "id": "chongqing.history",
+    "topic": "history",
+    "zh": "重庆一九九七年成为直辖市。",
+    "pinyin": "Chóngqìng yījiǔjiǔqī nián chéngwéi zhíxiáshì.",
+    "en": "Chongqing became a municipality in 1997."
+   },
+   {
+    "id": "chongqing.geography",
+    "topic": "geography",
+    "zh": "重庆多山，被叫做山城。",
+    "pinyin": "Chóngqìng duōshān, bèi jiàozuò shānchéng.",
+    "en": "Chongqing is hilly and is called the Mountain City."
+   },
+   {
+    "id": "chongqing.geography2",
+    "topic": "geography",
+    "zh": "长江和嘉陵江在重庆交汇。",
+    "pinyin": "Chángjiāng hé Jiālíngjiāng zài Chóngqìng jiāohuì.",
+    "en": "The Yangtze and Jialing rivers meet in Chongqing."
+   },
+   {
+    "id": "chongqing.food",
+    "topic": "food",
+    "zh": "重庆火锅很有名。",
+    "pinyin": "Chóngqìng huǒguō hěn yǒumíng.",
+    "en": "Chongqing hotpot is famous."
+   },
+   {
+    "id": "chongqing.economy",
+    "topic": "economy",
+    "zh": "重庆是汽车制造中心。",
+    "pinyin": "Chóngqìng shì qìchē zhìzào zhōngxīn.",
+    "en": "Chongqing is a centre of car manufacturing."
+   },
+   {
+    "id": "chongqing.geography3",
+    "topic": "geography",
+    "zh": "重庆的夏天非常热。",
+    "pinyin": "Chóngqìng de xiàtiān fēicháng rè.",
+    "en": "Summers in Chongqing are very hot."
+   }
+  ],
+  "shaanxi": [
+   {
+    "id": "shaanxi.capital",
+    "topic": "capital",
+    "zh": "陕西的省会是西安。",
+    "pinyin": "Shǎnxī de shěnghuì shì Xī'ān.",
+    "en": "The capital of Shaanxi is Xi'an."
+   },
+   {
+    "id": "shaanxi.abbr",
+    "topic": "abbr",
+    "zh": "陕西的简称是陕，也叫秦。",
+    "pinyin": "Shǎnxī de jiǎnchēng shì shǎn, yě jiào qín.",
+    "en": "Shaanxi's abbreviation is 陕; it is also called 秦."
+   },
+   {
+    "id": "shaanxi.history",
+    "topic": "history",
+    "zh": "西安是十三朝古都。",
+    "pinyin": "Xī'ān shì shísān cháo gǔdōu.",
+    "en": "Xi'an was the capital of thirteen dynasties."
+   },
+   {
+    "id": "shaanxi.history2",
+    "topic": "history",
+    "zh": "兵马俑在西安。",
+    "pinyin": "Bīngmǎyǒng zài Xī'ān.",
+    "en": "The Terracotta Army is in Xi'an."
+   },
+   {
+    "id": "shaanxi.history3",
+    "topic": "history",
+    "zh": "西安是丝绸之路的起点。",
+    "pinyin": "Xī'ān shì Sīchóuzhīlù de qǐdiǎn.",
+    "en": "Xi'an was the starting point of the Silk Road."
+   },
+   {
+    "id": "shaanxi.history4",
+    "topic": "history",
+    "zh": "延安是中国革命的圣地。",
+    "pinyin": "Yán'ān shì Zhōngguó gémìng de shèngdì.",
+    "en": "Yan'an is a revered site of the Chinese revolution."
+   },
+   {
+    "id": "shaanxi.geography",
+    "topic": "geography",
+    "zh": "秦岭是中国南北的分界线。",
+    "pinyin": "Qínlǐng shì Zhōngguó nánběi de fēnjièxiàn.",
+    "en": "The Qinling Mountains mark the line between north and south China."
+   },
+   {
+    "id": "shaanxi.geography2",
+    "topic": "geography",
+    "zh": "陕西北部是黄土高原。",
+    "pinyin": "Shǎnxī běibù shì Huángtǔgāoyuán.",
+    "en": "Northern Shaanxi is on the Loess Plateau."
+   },
+   {
+    "id": "shaanxi.food",
+    "topic": "food",
+    "zh": "肉夹馍是陕西有名的小吃。",
+    "pinyin": "Ròujiámó shì Shǎnxī yǒumíng de xiǎochī.",
+    "en": "Roujiamo is a famous Shaanxi snack."
+   }
+  ],
+  "yunnan": [
+   {
+    "id": "yunnan.capital",
+    "topic": "capital",
+    "zh": "云南的省会是昆明。",
+    "pinyin": "Yúnnán de shěnghuì shì Kūnmíng.",
+    "en": "The capital of Yunnan is Kunming."
+   },
+   {
+    "id": "yunnan.abbr",
+    "topic": "abbr",
+    "zh": "云南的简称是云，也叫滇。",
+    "pinyin": "Yúnnán de jiǎnchēng shì yún, yě jiào diān.",
+    "en": "Yunnan's abbreviation is 云; it is also called 滇."
+   },
+   {
+    "id": "yunnan.people",
+    "topic": "people",
+    "zh": "云南是少数民族最多的省份。",
+    "pinyin": "Yúnnán shì shǎoshùmínzú zuì duō de shěngfèn.",
+    "en": "Yunnan is the province with the most ethnic minorities."
+   },
+   {
+    "id": "yunnan.geography",
+    "topic": "geography",
+    "zh": "昆明四季如春，叫做春城。",
+    "pinyin": "Kūnmíng sìjìrúchūn, jiàozuò chūn chéng.",
+    "en": "Kunming is like spring all year and is called the City of Spring."
+   },
+   {
+    "id": "yunnan.culture",
+    "topic": "culture",
+    "zh": "丽江古城在云南。",
+    "pinyin": "Lìjiāng gǔchéng zài Yúnnán.",
+    "en": "The old town of Lijiang is in Yunnan."
+   },
+   {
+    "id": "yunnan.culture2",
+    "topic": "culture",
+    "zh": "西双版纳是傣族的家乡。",
+    "pinyin": "Xīshuāngbǎnnà shì dǎizú de jiāxiāng.",
+    "en": "Xishuangbanna is the home of the Dai people."
+   },
+   {
+    "id": "yunnan.food",
+    "topic": "food",
+    "zh": "普洱茶产自云南。",
+    "pinyin": "Pǔ'ěrchá chǎn zì Yúnnán.",
+    "en": "Pu'er tea comes from Yunnan."
+   },
+   {
+    "id": "yunnan.food2",
+    "topic": "food",
+    "zh": "过桥米线是云南有名的小吃。",
+    "pinyin": "Guòqiáomǐxiàn shì Yúnnán yǒumíng de xiǎochī.",
+    "en": "Crossing-the-bridge rice noodles are a famous Yunnan snack."
+   },
+   {
+    "id": "yunnan.geography2",
+    "topic": "geography",
+    "zh": "云南和越南、老挝、缅甸接壤。",
+    "pinyin": "Yúnnán hé Yuènán, Lǎowō, Miǎndiàn jiērǎng.",
+    "en": "Yunnan borders Vietnam, Laos and Myanmar."
+   }
+  ],
+  "xizang": [
+   {
+    "id": "xizang.capital",
+    "topic": "capital",
+    "zh": "西藏的首府是拉萨。",
+    "pinyin": "Xīzàng de shǒufǔ shì Lāsà.",
+    "en": "The capital of Xizang is Lhasa."
+   },
+   {
+    "id": "xizang.abbr",
+    "topic": "abbr",
+    "zh": "西藏的简称是藏。",
+    "pinyin": "Xīzàng de jiǎnchēng shì cáng.",
+    "en": "Xizang's abbreviation is 藏."
+   },
+   {
+    "id": "xizang.people",
+    "topic": "people",
+    "zh": "西藏的主要民族是藏族。",
+    "pinyin": "Xīzàng de zhǔyào mínzú shì zàngzú.",
+    "en": "The main people of Xizang are Tibetans."
+   },
+   {
+    "id": "xizang.language",
+    "topic": "language",
+    "zh": "西藏人说藏语。",
+    "pinyin": "Xīzàng rén shuō cángyǔ.",
+    "en": "People in Xizang speak Tibetan."
+   },
+   {
+    "id": "xizang.geography",
+    "topic": "geography",
+    "zh": "西藏在青藏高原上。",
+    "pinyin": "Xīzàng zài Qīngzànggāoyuán shàng.",
+    "en": "Xizang is on the Qinghai-Tibet Plateau."
+   },
+   {
+    "id": "xizang.geography2",
+    "topic": "geography",
+    "zh": "珠穆朗玛峰在中国和尼泊尔的边境上。",
+    "pinyin": "Zhūmùlǎngmǎfēng zài Zhōngguó hé Níbó'ěr de biānjìng shàng.",
+    "en": "Mount Everest is on the border between China and Nepal."
+   },
+   {
+    "id": "xizang.culture",
+    "topic": "culture",
+    "zh": "布达拉宫在拉萨。",
+    "pinyin": "Bùdálāgōng zài Lāsà.",
+    "en": "The Potala Palace is in Lhasa."
+   },
+   {
+    "id": "xizang.food",
+    "topic": "food",
+    "zh": "西藏人喝酥油茶。",
+    "pinyin": "Xīzàng rén hē sūyóuchá.",
+    "en": "People in Xizang drink butter tea."
+   },
+   {
+    "id": "xizang.economy",
+    "topic": "economy",
+    "zh": "旅游业是西藏的重要产业。",
+    "pinyin": "Lǚyóuyè shì Xīzàng de zhòngyào chǎnyè.",
+    "en": "Tourism is an important industry in Xizang."
+   }
+  ],
+  "xinjiang": [
+   {
+    "id": "xinjiang.capital",
+    "topic": "capital",
+    "zh": "新疆的首府是乌鲁木齐。",
+    "pinyin": "Xīnjiāng de shǒufǔ shì Wūlǔmùqí.",
+    "en": "The capital of Xinjiang is Urumqi."
+   },
+   {
+    "id": "xinjiang.abbr",
+    "topic": "abbr",
+    "zh": "新疆的简称是新。",
+    "pinyin": "Xīnjiāng de jiǎnchēng shì xīn.",
+    "en": "Xinjiang's abbreviation is 新."
+   },
+   {
+    "id": "xinjiang.geography",
+    "topic": "geography",
+    "zh": "新疆是中国面积最大的省级行政区。",
+    "pinyin": "Xīnjiāng shì Zhōngguó miànjī zuìdà de shěngjí xíngzhèngqū.",
+    "en": "Xinjiang is China's largest provincial-level division by area."
+   },
+   {
+    "id": "xinjiang.people",
+    "topic": "people",
+    "zh": "新疆有维吾尔族、汉族、哈萨克族等民族。",
+    "pinyin": "Xīnjiāng yǒu wéiwú'ěrzú, hànzú, hāsàkèzú děng mínzú.",
+    "en": "Xinjiang is home to Uyghurs, Han, Kazakhs and other peoples."
+   },
+   {
+    "id": "xinjiang.language",
+    "topic": "language",
+    "zh": "很多新疆人说维吾尔语。",
+    "pinyin": "Hěnduō Xīnjiāng rén shuō wéiwú'ěryǔ.",
+    "en": "Many people in Xinjiang speak Uyghur."
+   },
+   {
+    "id": "xinjiang.geography2",
+    "topic": "geography",
+    "zh": "塔克拉玛干沙漠在新疆。",
+    "pinyin": "Tǎkèlāmǎgān Shāmò zài Xīnjiāng.",
+    "en": "The Taklamakan Desert is in Xinjiang."
+   },
+   {
+    "id": "xinjiang.geography3",
+    "topic": "geography",
+    "zh": "天山在新疆的中部。",
+    "pinyin": "Tiānshān zài Xīnjiāng de zhōngbù.",
+    "en": "The Tian Shan mountains run through the middle of Xinjiang."
+   },
+   {
+    "id": "xinjiang.history",
+    "topic": "history",
+    "zh": "古代丝绸之路经过新疆。",
+    "pinyin": "Gǔdài Sīchóuzhīlù jīngguò Xīnjiāng.",
+    "en": "The ancient Silk Road passed through Xinjiang."
+   },
+   {
+    "id": "xinjiang.economy",
+    "topic": "economy",
+    "zh": "新疆是中国最大的棉花产地。",
+    "pinyin": "Xīnjiāng shì Zhōngguó zuìdà de miánhuā chǎndì.",
+    "en": "Xinjiang is China's largest cotton-growing region."
+   },
+   {
+    "id": "xinjiang.food",
+    "topic": "food",
+    "zh": "吐鲁番的葡萄和哈密瓜很有名。",
+    "pinyin": "Tǔlǔfān de pútáo hé hāmìguā hěn yǒumíng.",
+    "en": "Turpan grapes and Hami melons are famous."
+   }
+  ],
+  "fujian": [
+   {
+    "id": "fujian.capital",
+    "topic": "capital",
+    "zh": "福建的省会是福州。",
+    "pinyin": "Fújiàn de shěnghuì shì Fúzhōu.",
+    "en": "The capital of Fujian is Fuzhou."
+   },
+   {
+    "id": "fujian.abbr",
+    "topic": "abbr",
+    "zh": "福建的简称是闽。",
+    "pinyin": "Fújiàn de jiǎnchēng shì mǐn.",
+    "en": "Fujian's abbreviation is 闽."
+   },
+   {
+    "id": "fujian.language",
+    "topic": "language",
+    "zh": "福建人说闽语，比如闽南话和福州话。",
+    "pinyin": "Fújiàn rén shuō mǐn yǔ, bǐrú mǐnnánhuà hé Fúzhōu huà.",
+    "en": "People in Fujian speak Min dialects, such as Southern Min and the Fuzhou dialect."
+   },
+   {
+    "id": "fujian.geography",
+    "topic": "geography",
+    "zh": "福建在台湾海峡的西边。",
+    "pinyin": "Fújiàn zài Táiwānhǎixiá de xībiān.",
+    "en": "Fujian is on the west side of the Taiwan Strait."
+   },
+   {
+    "id": "fujian.geography2",
+    "topic": "geography",
+    "zh": "福建多山，森林很多。",
+    "pinyin": "Fújiàn duōshān, sēnlín hěnduō.",
+    "en": "Fujian is mountainous with many forests."
+   },
+   {
+    "id": "fujian.culture",
+    "topic": "culture",
+    "zh": "福建土楼是客家人的传统住宅。",
+    "pinyin": "Fújiàn tǔlóu shì kèjiārén de chuántǒng zhùzhái.",
+    "en": "The Fujian tulou are traditional Hakka homes."
+   },
+   {
+    "id": "fujian.food",
+    "topic": "food",
+    "zh": "福建的乌龙茶很有名。",
+    "pinyin": "Fújiàn de wūlóngchá hěn yǒumíng.",
+    "en": "Fujian's oolong tea is famous."
+   },
+   {
+    "id": "fujian.economy",
+    "topic": "economy",
+    "zh": "厦门是经济特区。",
+    "pinyin": "Xiàmén shì jīngjìtèqū.",
+    "en": "Xiamen is a special economic zone."
+   },
+   {
+    "id": "fujian.economy2",
+    "topic": "economy",
+    "zh": "宁德时代的总部在福建宁德。",
+    "pinyin": "Níngdé shídài de zǒngbù zài Fújiàn Níngdé.",
+    "en": "CATL has its headquarters in Ningde, Fujian."
+   }
+  ],
+  "hubei": [
+   {
+    "id": "hubei.capital",
+    "topic": "capital",
+    "zh": "湖北的省会是武汉。",
+    "pinyin": "Húběi de shěnghuì shì Wǔhàn.",
+    "en": "The capital of Hubei is Wuhan."
+   },
+   {
+    "id": "hubei.abbr",
+    "topic": "abbr",
+    "zh": "湖北的简称是鄂。",
+    "pinyin": "Húběi de jiǎnchēng shì è.",
+    "en": "Hubei's abbreviation is 鄂."
+   },
+   {
+    "id": "hubei.language",
+    "topic": "language",
+    "zh": "武汉人说武汉话，属于西南官话。",
+    "pinyin": "Wǔhàn rén shuō Wǔhàn huà, shǔyú xīnán guānhuà.",
+    "en": "People in Wuhan speak the Wuhan dialect, a Southwestern Mandarin dialect."
+   },
+   {
+    "id": "hubei.geography",
+    "topic": "geography",
+    "zh": "长江流过湖北。",
+    "pinyin": "Chángjiāng liúguò Húběi.",
+    "en": "The Yangtze River flows through Hubei."
+   },
+   {
+    "id": "hubei.geography2",
+    "topic": "geography",
+    "zh": "湖北有很多湖，叫做千湖之省。",
+    "pinyin": "Húběi yǒu hěnduō hú, jiàozuò qiān hú zhī shěng.",
+    "en": "Hubei has many lakes and is called the province of a thousand lakes."
+   },
+   {
+    "id": "hubei.economy",
+    "topic": "economy",
+    "zh": "三峡大坝在湖北宜昌。",
+    "pinyin": "Sānxiádàbà zài Húběi Yíchāng.",
+    "en": "The Three Gorges Dam is at Yichang in Hubei."
+   },
+   {
+    "id": "hubei.history",
+    "topic": "history",
+    "zh": "一九一一年武昌起义在武汉爆发。",
+    "pinyin": "Yījiǔyīyī nián wǔchāngqǐyì zài Wǔhàn bàofā.",
+    "en": "The Wuchang Uprising broke out in Wuhan in 1911."
+   },
+   {
+    "id": "hubei.food",
+    "topic": "food",
+    "zh": "热干面是武汉有名的早餐。",
+    "pinyin": "Règānmiàn shì Wǔhàn yǒumíng de zǎocān.",
+    "en": "Hot dry noodles are a famous Wuhan breakfast."
+   },
+   {
+    "id": "hubei.culture",
+    "topic": "culture",
+    "zh": "黄鹤楼在武汉。",
+    "pinyin": "Huánghèlóu zài Wǔhàn.",
+    "en": "The Yellow Crane Tower is in Wuhan."
+   }
+  ],
+  "shandong": [
+   {
+    "id": "shandong.capital",
+    "topic": "capital",
+    "zh": "山东的省会是济南。",
+    "pinyin": "Shāndōng de shěnghuì shì Jǐnán.",
+    "en": "The capital of Shandong is Jinan."
+   },
+   {
+    "id": "shandong.abbr",
+    "topic": "abbr",
+    "zh": "山东的简称是鲁。",
+    "pinyin": "Shāndōng de jiǎnchēng shì lǔ.",
+    "en": "Shandong's abbreviation is 鲁."
+   },
+   {
+    "id": "shandong.history",
+    "topic": "history",
+    "zh": "孔子出生在山东曲阜。",
+    "pinyin": "Kǒngzǐ chūshēng zài Shāndōng Qūfù.",
+    "en": "Confucius was born in Qufu, Shandong."
+   },
+   {
+    "id": "shandong.culture",
+    "topic": "culture",
+    "zh": "泰山在山东。",
+    "pinyin": "Tàishān zài Shāndōng.",
+    "en": "Mount Tai is in Shandong."
+   },
+   {
+    "id": "shandong.geography",
+    "topic": "geography",
+    "zh": "黄河在山东流入大海。",
+    "pinyin": "Huánghé zài Shāndōng liúrù dàhǎi.",
+    "en": "The Yellow River flows into the sea in Shandong."
+   },
+   {
+    "id": "shandong.geography2",
+    "topic": "geography",
+    "zh": "山东有山东半岛。",
+    "pinyin": "Shāndōng yǒu shāndōngbàndǎo.",
+    "en": "Shandong has the Shandong Peninsula."
+   },
+   {
+    "id": "shandong.food",
+    "topic": "food",
+    "zh": "鲁菜是中国八大菜系之一。",
+    "pinyin": "Lǔcài shì Zhōngguó bādà càixì zhīyī.",
+    "en": "Shandong cuisine is one of China's eight great cuisines."
+   },
+   {
+    "id": "shandong.economy",
+    "topic": "economy",
+    "zh": "青岛啤酒产自青岛。",
+    "pinyin": "Qīngdǎo píjiǔ chǎn zì Qīngdǎo.",
+    "en": "Tsingtao beer comes from Qingdao."
+   },
+   {
+    "id": "shandong.economy2",
+    "topic": "economy",
+    "zh": "海尔的总部在青岛。",
+    "pinyin": "Hǎi'ěr de zǒngbù zài Qīngdǎo.",
+    "en": "Haier's headquarters is in Qingdao."
+   },
+   {
+    "id": "shandong.people",
+    "topic": "people",
+    "zh": "山东是人口大省。",
+    "pinyin": "Shāndōng shì rénkǒu dà shěng.",
+    "en": "Shandong is one of the most populous provinces."
+   }
+  ],
+  "tianjin": [
+   {
+    "id": "tianjin.capital",
+    "topic": "capital",
+    "zh": "天津是中国的直辖市。",
+    "pinyin": "Tiānjīn shì Zhōngguó de zhíxiáshì.",
+    "en": "Tianjin is a municipality directly under the central government."
+   },
+   {
+    "id": "tianjin.abbr",
+    "topic": "abbr",
+    "zh": "天津的简称是津。",
+    "pinyin": "Tiānjīn de jiǎnchēng shì jīn.",
+    "en": "Tianjin's abbreviation is 津."
+   },
+   {
+    "id": "tianjin.language",
+    "topic": "language",
+    "zh": "天津人说天津话。",
+    "pinyin": "Tiānjīn rén shuō Tiānjīn huà.",
+    "en": "People in Tianjin speak the Tianjin dialect."
+   },
+   {
+    "id": "tianjin.geography",
+    "topic": "geography",
+    "zh": "天津在北京的东南边，靠近渤海。",
+    "pinyin": "Tiānjīn zài Běijīng de dōngnán biān, kàojìn Bóhǎi.",
+    "en": "Tianjin is southeast of Beijing, near the Bohai Sea."
+   },
+   {
+    "id": "tianjin.geography2",
+    "topic": "geography",
+    "zh": "海河流过天津。",
+    "pinyin": "Hǎihé liúguò Tiānjīn.",
+    "en": "The Hai River flows through Tianjin."
+   },
+   {
+    "id": "tianjin.economy",
+    "topic": "economy",
+    "zh": "天津港是中国北方的大港口。",
+    "pinyin": "Tiānjīn gǎng shì Zhōngguó běifāng de dà gǎngkǒu.",
+    "en": "The Port of Tianjin is a major port in northern China."
+   },
+   {
+    "id": "tianjin.food",
+    "topic": "food",
+    "zh": "狗不理包子是天津有名的小吃。",
+    "pinyin": "Gǒubùlǐ bāozi shì Tiānjīn yǒumíng de xiǎochī.",
+    "en": "Goubuli baozi are a famous Tianjin snack."
+   },
+   {
+    "id": "tianjin.culture",
+    "topic": "culture",
+    "zh": "天津人喜欢听相声。",
+    "pinyin": "Tiānjīn rén xǐhuan tīng xiàngsheng.",
+    "en": "People in Tianjin love crosstalk comedy."
+   }
+  ],
+  "hunan": [
+   {
+    "id": "hunan.capital",
+    "topic": "capital",
+    "zh": "湖南的省会是长沙。",
+    "pinyin": "Húnán de shěnghuì shì Chángshā.",
+    "en": "The capital of Hunan is Changsha."
+   },
+   {
+    "id": "hunan.abbr",
+    "topic": "abbr",
+    "zh": "湖南的简称是湘。",
+    "pinyin": "Húnán de jiǎnchēng shì xiāng.",
+    "en": "Hunan's abbreviation is 湘."
+   },
+   {
+    "id": "hunan.language",
+    "topic": "language",
+    "zh": "湖南人说湘语。",
+    "pinyin": "Húnán rén shuō xiāng yǔ.",
+    "en": "People in Hunan speak Xiang dialects."
+   },
+   {
+    "id": "hunan.food",
+    "topic": "food",
+    "zh": "湘菜很辣。",
+    "pinyin": "Xiāngcài hěn là.",
+    "en": "Hunan cuisine is very spicy."
+   },
+   {
+    "id": "hunan.history",
+    "topic": "history",
+    "zh": "毛泽东出生在湖南韶山。",
+    "pinyin": "Máo Zédōng chūshēng zài Húnán Sháoshān.",
+    "en": "Mao Zedong was born in Shaoshan, Hunan."
+   },
+   {
+    "id": "hunan.geography",
+    "topic": "geography",
+    "zh": "洞庭湖在湖南的北部。",
+    "pinyin": "Dòngtínghú zài Húnán de běibù.",
+    "en": "Dongting Lake is in the north of Hunan."
+   },
+   {
+    "id": "hunan.geography2",
+    "topic": "geography",
+    "zh": "张家界的山很有名。",
+    "pinyin": "Zhāngjiājiè de shān hěn yǒumíng.",
+    "en": "The mountains of Zhangjiajie are famous."
+   },
+   {
+    "id": "hunan.people",
+    "topic": "people",
+    "zh": "湘西有很多土家族和苗族人。",
+    "pinyin": "Xiāngxī yǒu hěnduō tǔjiāzú hé miáozú rén.",
+    "en": "Western Hunan has many Tujia and Miao people."
+   },
+   {
+    "id": "hunan.economy",
+    "topic": "economy",
+    "zh": "长沙有很多工程机械公司。",
+    "pinyin": "Chángshā yǒu hěnduō gōngchéng jīxiè gōngsī.",
+    "en": "Changsha has many construction-machinery companies."
+   }
+  ],
+  "hainan": [
+   {
+    "id": "hainan.capital",
+    "topic": "capital",
+    "zh": "海南的省会是海口。",
+    "pinyin": "Hǎinán de shěnghuì shì Hǎikǒu.",
+    "en": "The capital of Hainan is Haikou."
+   },
+   {
+    "id": "hainan.abbr",
+    "topic": "abbr",
+    "zh": "海南的简称是琼。",
+    "pinyin": "Hǎinán de jiǎnchēng shì qióng.",
+    "en": "Hainan's abbreviation is 琼."
+   },
+   {
+    "id": "hainan.geography",
+    "topic": "geography",
+    "zh": "海南是中国最南的省份。",
+    "pinyin": "Hǎinán shì Zhōngguó zuì nán de shěngfèn.",
+    "en": "Hainan is China's southernmost province."
+   },
+   {
+    "id": "hainan.geography2",
+    "topic": "geography",
+    "zh": "海南岛是热带岛屿。",
+    "pinyin": "Hǎinándǎo shì rèdài dǎoyǔ.",
+    "en": "Hainan Island is a tropical island."
+   },
+   {
+    "id": "hainan.history",
+    "topic": "history",
+    "zh": "海南一九八八年成为省。",
+    "pinyin": "Hǎinán yījiǔbābā nián chéngwéi shěng.",
+    "en": "Hainan became a province in 1988."
+   },
+   {
+    "id": "hainan.economy",
+    "topic": "economy",
+    "zh": "三亚是有名的旅游城市。",
+    "pinyin": "Sānyà shì yǒumíng de lǚyóu chéngshì.",
+    "en": "Sanya is a famous tourist city."
+   },
+   {
+    "id": "hainan.people",
+    "topic": "people",
+    "zh": "海南有很多黎族人。",
+    "pinyin": "Hǎinán yǒu hěnduō lízú rén.",
+    "en": "Hainan has many Li people."
+   },
+   {
+    "id": "hainan.food",
+    "topic": "food",
+    "zh": "文昌鸡是海南有名的菜。",
+    "pinyin": "Wénchāng jī shì Hǎinán yǒumíng de cài.",
+    "en": "Wenchang chicken is a famous Hainan dish."
+   },
+   {
+    "id": "hainan.language",
+    "topic": "language",
+    "zh": "很多海南人说海南话，属于闽语。",
+    "pinyin": "Hěnduō Hǎinán rén shuō Hǎinán huà, shǔyú mǐn yǔ.",
+    "en": "Many people in Hainan speak Hainanese, a Min dialect."
+   }
+  ],
+  "aomen": [
+   {
+    "id": "aomen.capital",
+    "topic": "capital",
+    "zh": "澳门是中国的特别行政区。",
+    "pinyin": "Àomén shì Zhōngguó de tèbié xíngzhèngqū.",
+    "en": "Macao is a special administrative region of China."
+   },
+   {
+    "id": "aomen.abbr",
+    "topic": "abbr",
+    "zh": "澳门的简称是澳。",
+    "pinyin": "Àomén de jiǎnchēng shì ào.",
+    "en": "Macao's abbreviation is 澳."
+   },
+   {
+    "id": "aomen.language",
+    "topic": "language",
+    "zh": "澳门人主要说粤语。",
+    "pinyin": "Àomén rén zhǔyào shuō yuèyǔ.",
+    "en": "People in Macao mainly speak Cantonese."
+   },
+   {
+    "id": "aomen.language2",
+    "topic": "language",
+    "zh": "澳门的官方语言是中文和葡萄牙文。",
+    "pinyin": "Àomén de guānfāngyǔyán shì zhōngwén hé pútáoyáwén.",
+    "en": "Macao's official languages are Chinese and Portuguese."
+   },
+   {
+    "id": "aomen.history",
+    "topic": "history",
+    "zh": "澳门一九九九年回归中国。",
+    "pinyin": "Àomén yījiǔjiǔjiǔ nián huíguī Zhōngguó.",
+    "en": "Macao returned to China in 1999."
+   },
+   {
+    "id": "aomen.economy",
+    "topic": "economy",
+    "zh": "旅游业和博彩业是澳门的主要产业。",
+    "pinyin": "Lǚyóuyè hé bócǎi yè shì Àomén de zhǔyào chǎnyè.",
+    "en": "Tourism and gaming are Macao's main industries."
+   },
+   {
+    "id": "aomen.food",
+    "topic": "food",
+    "zh": "葡式蛋挞是澳门有名的小吃。",
+    "pinyin": "Púshì dàntà shì Àomén yǒumíng de xiǎochī.",
+    "en": "Portuguese egg tarts are a famous Macao snack."
+   },
+   {
+    "id": "aomen.geography",
+    "topic": "geography",
+    "zh": "澳门在珠江口的西边。",
+    "pinyin": "Àomén zài Zhūjiāng kǒu de xībiān.",
+    "en": "Macao is on the west side of the Pearl River estuary."
+   }
+  ],
+  "henan": [
+   {
+    "id": "henan.capital",
+    "topic": "capital",
+    "zh": "河南的省会是郑州。",
+    "pinyin": "Hénán de shěnghuì shì Zhèngzhōu.",
+    "en": "The capital of Henan is Zhengzhou."
+   },
+   {
+    "id": "henan.abbr",
+    "topic": "abbr",
+    "zh": "河南的简称是豫。",
+    "pinyin": "Hénán de jiǎnchēng shì yù.",
+    "en": "Henan's abbreviation is 豫."
+   },
+   {
+    "id": "henan.geography",
+    "topic": "geography",
+    "zh": "黄河流过河南。",
+    "pinyin": "Huánghé liúguò Hénán.",
+    "en": "The Yellow River flows through Henan."
+   },
+   {
+    "id": "henan.geography2",
+    "topic": "geography",
+    "zh": "河南在中原地区。",
+    "pinyin": "Hénán zài Zhōngyuán dìqū.",
+    "en": "Henan is in the Central Plains."
+   },
+   {
+    "id": "henan.history",
+    "topic": "history",
+    "zh": "洛阳和开封都是古都。",
+    "pinyin": "Luòyáng hé Kāifēng dōu shì gǔdōu.",
+    "en": "Luoyang and Kaifeng are both ancient capitals."
+   },
+   {
+    "id": "henan.culture",
+    "topic": "culture",
+    "zh": "少林寺在河南嵩山。",
+    "pinyin": "Shǎolínsì zài Hénán Sōngshān.",
+    "en": "The Shaolin Temple is on Mount Song in Henan."
+   },
+   {
+    "id": "henan.people",
+    "topic": "people",
+    "zh": "河南是人口大省。",
+    "pinyin": "Hénán shì rénkǒu dà shěng.",
+    "en": "Henan is one of the most populous provinces."
+   },
+   {
+    "id": "henan.economy",
+    "topic": "economy",
+    "zh": "河南是农业大省，小麦很多。",
+    "pinyin": "Hénán shì nóngyè dà shěng, xiǎomài hěnduō.",
+    "en": "Henan is a major farming province that grows a lot of wheat."
+   },
+   {
+    "id": "henan.food",
+    "topic": "food",
+    "zh": "胡辣汤是河南有名的早餐。",
+    "pinyin": "Húlàtāng shì Hénán yǒumíng de zǎocān.",
+    "en": "Hulatang (peppery soup) is a famous Henan breakfast."
+   }
+  ],
+  "guangxi": [
+   {
+    "id": "guangxi.capital",
+    "topic": "capital",
+    "zh": "广西的首府是南宁。",
+    "pinyin": "Guǎngxī de shǒufǔ shì Nánníng.",
+    "en": "The capital of Guangxi is Nanning."
+   },
+   {
+    "id": "guangxi.abbr",
+    "topic": "abbr",
+    "zh": "广西的简称是桂。",
+    "pinyin": "Guǎngxī de jiǎnchēng shì guì.",
+    "en": "Guangxi's abbreviation is 桂."
+   },
+   {
+    "id": "guangxi.people",
+    "topic": "people",
+    "zh": "壮族是中国人口最多的少数民族，主要住在广西。",
+    "pinyin": "Zhuàngzú shì Zhōngguó rénkǒu zuì duō de shǎoshùmínzú, zhǔyào zhù zài Guǎngxī.",
+    "en": "The Zhuang are China's largest ethnic minority and live mainly in Guangxi."
+   },
+   {
+    "id": "guangxi.geography",
+    "topic": "geography",
+    "zh": "桂林山水甲天下。",
+    "pinyin": "Guìlín shānshuǐ jiǎ tiānxià.",
+    "en": "Guilin's scenery is the finest under heaven."
+   },
+   {
+    "id": "guangxi.geography2",
+    "topic": "geography",
+    "zh": "广西有很多喀斯特地貌。",
+    "pinyin": "Guǎngxī yǒu hěnduō kāsītè dìmào.",
+    "en": "Guangxi has a lot of karst landscape."
+   },
+   {
+    "id": "guangxi.geography3",
+    "topic": "geography",
+    "zh": "广西和越南接壤。",
+    "pinyin": "Guǎngxī hé Yuènán jiērǎng.",
+    "en": "Guangxi borders Vietnam."
+   },
+   {
+    "id": "guangxi.economy",
+    "topic": "economy",
+    "zh": "广西是中国最大的甘蔗产地。",
+    "pinyin": "Guǎngxī shì Zhōngguó zuìdà de gānzhè chǎndì.",
+    "en": "Guangxi is China's largest sugarcane-growing region."
+   },
+   {
+    "id": "guangxi.food",
+    "topic": "food",
+    "zh": "柳州螺蛳粉很有名。",
+    "pinyin": "Liǔzhōu luósīfěn hěn yǒumíng.",
+    "en": "Liuzhou snail rice noodles are famous."
+   },
+   {
+    "id": "guangxi.language",
+    "topic": "language",
+    "zh": "广西有人说粤语，也有人说壮语。",
+    "pinyin": "Guǎngxī yǒurén shuō yuèyǔ, yě yǒurén shuō zhuàngyǔ.",
+    "en": "In Guangxi some people speak Cantonese and some speak Zhuang."
+   }
+  ],
+  "heilongjiang": [
+   {
+    "id": "heilongjiang.capital",
+    "topic": "capital",
+    "zh": "黑龙江的省会是哈尔滨。",
+    "pinyin": "Hēilóngjiāng de shěnghuì shì Hā'ěrbīn.",
+    "en": "The capital of Heilongjiang is Harbin."
+   },
+   {
+    "id": "heilongjiang.abbr",
+    "topic": "abbr",
+    "zh": "黑龙江的简称是黑。",
+    "pinyin": "Hēilóngjiāng de jiǎnchēng shì hēi.",
+    "en": "Heilongjiang's abbreviation is 黑."
+   },
+   {
+    "id": "heilongjiang.geography",
+    "topic": "geography",
+    "zh": "黑龙江是中国最北的省份。",
+    "pinyin": "Hēilóngjiāng shì Zhōngguó zuì běi de shěngfèn.",
+    "en": "Heilongjiang is China's northernmost province."
+   },
+   {
+    "id": "heilongjiang.geography2",
+    "topic": "geography",
+    "zh": "黑龙江的冬天非常冷。",
+    "pinyin": "Hēilóngjiāng de dōngtiān fēicháng lěng.",
+    "en": "Winters in Heilongjiang are very cold."
+   },
+   {
+    "id": "heilongjiang.culture",
+    "topic": "culture",
+    "zh": "哈尔滨的冰雪节很有名。",
+    "pinyin": "Hā'ěrbīn de bīngxuě jié hěn yǒumíng.",
+    "en": "Harbin's Ice and Snow Festival is famous."
+   },
+   {
+    "id": "heilongjiang.geography3",
+    "topic": "geography",
+    "zh": "黑龙江和俄罗斯接壤。",
+    "pinyin": "Hēilóngjiāng hé Éluósī jiērǎng.",
+    "en": "Heilongjiang borders Russia."
+   },
+   {
+    "id": "heilongjiang.economy",
+    "topic": "economy",
+    "zh": "大庆油田在黑龙江。",
+    "pinyin": "Dàqìng yóutián zài Hēilóngjiāng.",
+    "en": "The Daqing oil field is in Heilongjiang."
+   },
+   {
+    "id": "heilongjiang.economy2",
+    "topic": "economy",
+    "zh": "黑龙江是中国重要的粮食产地。",
+    "pinyin": "Hēilóngjiāng shì Zhōngguó zhòngyào de liángshí chǎndì.",
+    "en": "Heilongjiang is an important grain-producing region of China."
+   },
+   {
+    "id": "heilongjiang.language",
+    "topic": "language",
+    "zh": "黑龙江人说东北话。",
+    "pinyin": "Hēilóngjiāng rén shuō dōngběi huà.",
+    "en": "People in Heilongjiang speak Northeastern Mandarin."
+   }
+  ],
+  "liaoning": [
+   {
+    "id": "liaoning.capital",
+    "topic": "capital",
+    "zh": "辽宁的省会是沈阳。",
+    "pinyin": "Liáoníng de shěnghuì shì Shěnyáng.",
+    "en": "The capital of Liaoning is Shenyang."
+   },
+   {
+    "id": "liaoning.abbr",
+    "topic": "abbr",
+    "zh": "辽宁的简称是辽。",
+    "pinyin": "Liáoníng de jiǎnchēng shì liáo.",
+    "en": "Liaoning's abbreviation is 辽."
+   },
+   {
+    "id": "liaoning.language",
+    "topic": "language",
+    "zh": "辽宁人说东北话。",
+    "pinyin": "Liáoníng rén shuō dōngběi huà.",
+    "en": "People in Liaoning speak Northeastern Mandarin."
+   },
+   {
+    "id": "liaoning.history",
+    "topic": "history",
+    "zh": "沈阳故宫是清朝早期的皇宫。",
+    "pinyin": "Shěnyáng Gùgōng shì qīngcháo zǎoqī de huánggōng.",
+    "en": "The Shenyang Imperial Palace was the palace of the early Qing dynasty."
+   },
+   {
+    "id": "liaoning.economy",
+    "topic": "economy",
+    "zh": "辽宁是中国的老工业基地。",
+    "pinyin": "Liáoníng shì Zhōngguó de lǎo gōngyè jīdì.",
+    "en": "Liaoning is one of China's old industrial bases."
+   },
+   {
+    "id": "liaoning.economy2",
+    "topic": "economy",
+    "zh": "大连是重要的港口城市。",
+    "pinyin": "Dàlián shì zhòngyào de gǎngkǒuchéngshì.",
+    "en": "Dalian is an important port city."
+   },
+   {
+    "id": "liaoning.people",
+    "topic": "people",
+    "zh": "辽宁有很多满族人。",
+    "pinyin": "Liáoníng yǒu hěnduō mǎnzú rén.",
+    "en": "Liaoning has many Manchu people."
+   },
+   {
+    "id": "liaoning.geography",
+    "topic": "geography",
+    "zh": "辽宁在渤海和黄海边上。",
+    "pinyin": "Liáoníng zài Bóhǎi hé Huánghǎi biānshàng.",
+    "en": "Liaoning lies on the Bohai Sea and the Yellow Sea."
+   },
+   {
+    "id": "liaoning.geography2",
+    "topic": "geography",
+    "zh": "辽宁和朝鲜接壤。",
+    "pinyin": "Liáoníng hé Cháoxiǎn jiērǎng.",
+    "en": "Liaoning borders North Korea."
+   }
+  ],
+  "neimenggu": [
+   {
+    "id": "neimenggu.capital",
+    "topic": "capital",
+    "zh": "内蒙古的首府是呼和浩特。",
+    "pinyin": "Nèi Měnggǔ de shǒufǔ shì Hūhéhàotè.",
+    "en": "The capital of Inner Mongolia is Hohhot."
+   },
+   {
+    "id": "neimenggu.abbr",
+    "topic": "abbr",
+    "zh": "内蒙古的简称是蒙。",
+    "pinyin": "Nèi Měnggǔ de jiǎnchēng shì méng.",
+    "en": "Inner Mongolia's abbreviation is 蒙."
+   },
+   {
+    "id": "neimenggu.people",
+    "topic": "people",
+    "zh": "内蒙古有很多蒙古族人。",
+    "pinyin": "Nèi Měnggǔ yǒu hěnduō měnggǔzú rén.",
+    "en": "Inner Mongolia has many Mongolian people."
+   },
+   {
+    "id": "neimenggu.language",
+    "topic": "language",
+    "zh": "很多蒙古族人说蒙古语。",
+    "pinyin": "Hěnduō měnggǔzú rén shuō měnggǔyǔ.",
+    "en": "Many Mongolian people speak Mongolian."
+   },
+   {
+    "id": "neimenggu.geography",
+    "topic": "geography",
+    "zh": "内蒙古有很大的草原。",
+    "pinyin": "Nèi Měnggǔ yǒu hěndà de cǎoyuán.",
+    "en": "Inner Mongolia has vast grasslands."
+   },
+   {
+    "id": "neimenggu.geography2",
+    "topic": "geography",
+    "zh": "内蒙古和蒙古国、俄罗斯接壤。",
+    "pinyin": "Nèi Měnggǔ hé Měnggǔguó, Éluósī jiērǎng.",
+    "en": "Inner Mongolia borders Mongolia and Russia."
+   },
+   {
+    "id": "neimenggu.economy",
+    "topic": "economy",
+    "zh": "内蒙古的煤炭很多。",
+    "pinyin": "Nèi Měnggǔ de méitàn hěnduō.",
+    "en": "Inner Mongolia has a lot of coal."
+   },
+   {
+    "id": "neimenggu.economy2",
+    "topic": "economy",
+    "zh": "伊利和蒙牛的总部在呼和浩特。",
+    "pinyin": "Yīlì hé méngniú de zǒngbù zài Hūhéhàotè.",
+    "en": "Yili and Mengniu have their headquarters in Hohhot."
+   },
+   {
+    "id": "neimenggu.food",
+    "topic": "food",
+    "zh": "内蒙古人喜欢吃羊肉，喝奶茶。",
+    "pinyin": "Nèi Měnggǔ rén xǐhuan chī yángròu, hē nǎichá.",
+    "en": "People in Inner Mongolia like mutton and milk tea."
+   }
+  ],
+  "anhui": [
+   {
+    "id": "anhui.capital",
+    "topic": "capital",
+    "zh": "安徽的省会是合肥。",
+    "pinyin": "Ānhuī de shěnghuì shì Héféi.",
+    "en": "The capital of Anhui is Hefei."
+   },
+   {
+    "id": "anhui.abbr",
+    "topic": "abbr",
+    "zh": "安徽的简称是皖。",
+    "pinyin": "Ānhuī de jiǎnchēng shì wǎn.",
+    "en": "Anhui's abbreviation is 皖."
+   },
+   {
+    "id": "anhui.culture",
+    "topic": "culture",
+    "zh": "黄山在安徽。",
+    "pinyin": "Huángshān zài Ānhuī.",
+    "en": "Huangshan (Yellow Mountain) is in Anhui."
+   },
+   {
+    "id": "anhui.geography",
+    "topic": "geography",
+    "zh": "长江和淮河都流过安徽。",
+    "pinyin": "Chángjiāng hé Huáihé dōu liúguò Ānhuī.",
+    "en": "Both the Yangtze and the Huai rivers flow through Anhui."
+   },
+   {
+    "id": "anhui.history",
+    "topic": "history",
+    "zh": "古代的徽商很有名。",
+    "pinyin": "Gǔdài de huī shāng hěn yǒumíng.",
+    "en": "The merchants of ancient Huizhou were famous."
+   },
+   {
+    "id": "anhui.culture2",
+    "topic": "culture",
+    "zh": "宏村和西递是有名的古村落。",
+    "pinyin": "Hóngcūn hé Xīdì shì yǒumíng de gǔ cūnluò.",
+    "en": "Hongcun and Xidi are famous old villages."
+   },
+   {
+    "id": "anhui.economy",
+    "topic": "economy",
+    "zh": "合肥有很多科技公司。",
+    "pinyin": "Héféi yǒu hěnduō kējì gōngsī.",
+    "en": "Hefei has many technology companies."
+   },
+   {
+    "id": "anhui.food",
+    "topic": "food",
+    "zh": "徽菜是中国八大菜系之一。",
+    "pinyin": "Huī cài shì Zhōngguó bādà càixì zhīyī.",
+    "en": "Anhui cuisine is one of China's eight great cuisines."
+   }
+  ],
+  "jiangxi": [
+   {
+    "id": "jiangxi.capital",
+    "topic": "capital",
+    "zh": "江西的省会是南昌。",
+    "pinyin": "Jiāngxī de shěnghuì shì Nánchāng.",
+    "en": "The capital of Jiangxi is Nanchang."
+   },
+   {
+    "id": "jiangxi.abbr",
+    "topic": "abbr",
+    "zh": "江西的简称是赣。",
+    "pinyin": "Jiāngxī de jiǎnchēng shì gàn.",
+    "en": "Jiangxi's abbreviation is 赣."
+   },
+   {
+    "id": "jiangxi.language",
+    "topic": "language",
+    "zh": "江西人说赣语。",
+    "pinyin": "Jiāngxī rén shuō gàn yǔ.",
+    "en": "People in Jiangxi speak Gan dialects."
+   },
+   {
+    "id": "jiangxi.geography",
+    "topic": "geography",
+    "zh": "鄱阳湖是中国最大的淡水湖。",
+    "pinyin": "Póyánghú shì Zhōngguó zuìdà de dànshuǐhú.",
+    "en": "Poyang Lake is China's largest freshwater lake."
+   },
+   {
+    "id": "jiangxi.culture",
+    "topic": "culture",
+    "zh": "景德镇是有名的瓷都。",
+    "pinyin": "Jǐngdézhèn shì yǒumíng de cí dōu.",
+    "en": "Jingdezhen is the famous porcelain capital."
+   },
+   {
+    "id": "jiangxi.history",
+    "topic": "history",
+    "zh": "一九二七年南昌起义在南昌爆发。",
+    "pinyin": "Yījiǔ'èrqī nián nánchāngqǐyì zài Nánchāng bàofā.",
+    "en": "The Nanchang Uprising broke out in Nanchang in 1927."
+   },
+   {
+    "id": "jiangxi.history2",
+    "topic": "history",
+    "zh": "井冈山是中国革命的摇篮。",
+    "pinyin": "Jǐnggāngshān shì Zhōngguó gémìng de yáolán.",
+    "en": "Jinggangshan is called the cradle of the Chinese revolution."
+   },
+   {
+    "id": "jiangxi.culture2",
+    "topic": "culture",
+    "zh": "庐山在江西。",
+    "pinyin": "Lúshān zài Jiāngxī.",
+    "en": "Mount Lu is in Jiangxi."
+   },
+   {
+    "id": "jiangxi.food",
+    "topic": "food",
+    "zh": "江西菜比较辣。",
+    "pinyin": "Jiāngxī cài bǐjiào là.",
+    "en": "Jiangxi food is fairly spicy."
+   }
+  ],
+  "hebei": [
+   {
+    "id": "hebei.capital",
+    "topic": "capital",
+    "zh": "河北的省会是石家庄。",
+    "pinyin": "Héběi de shěnghuì shì Shíjiāzhuāng.",
+    "en": "The capital of Hebei is Shijiazhuang."
+   },
+   {
+    "id": "hebei.abbr",
+    "topic": "abbr",
+    "zh": "河北的简称是冀。",
+    "pinyin": "Héběi de jiǎnchēng shì jì.",
+    "en": "Hebei's abbreviation is 冀."
+   },
+   {
+    "id": "hebei.geography",
+    "topic": "geography",
+    "zh": "河北包围着北京和天津。",
+    "pinyin": "Héběi bāowéi zhe Běijīng hé Tiānjīn.",
+    "en": "Hebei surrounds Beijing and Tianjin."
+   },
+   {
+    "id": "hebei.culture",
+    "topic": "culture",
+    "zh": "山海关在河北。",
+    "pinyin": "Shānhǎiguān zài Héběi.",
+    "en": "Shanhaiguan Pass is in Hebei."
+   },
+   {
+    "id": "hebei.culture2",
+    "topic": "culture",
+    "zh": "承德避暑山庄是清朝皇帝的夏宫。",
+    "pinyin": "Chéngdé Bìshǔshānzhuāng shì qīngcháo huángdì de xià gōng.",
+    "en": "The Chengde Mountain Resort was the summer palace of the Qing emperors."
+   },
+   {
+    "id": "hebei.economy",
+    "topic": "economy",
+    "zh": "河北是钢铁大省。",
+    "pinyin": "Héběi shì gāngtiě dà shěng.",
+    "en": "Hebei is a major steel-producing province."
+   },
+   {
+    "id": "hebei.geography2",
+    "topic": "geography",
+    "zh": "河北在华北平原上。",
+    "pinyin": "Héběi zài Huáběipíngyuán shàng.",
+    "en": "Hebei is on the North China Plain."
+   },
+   {
+    "id": "hebei.food",
+    "topic": "food",
+    "zh": "驴肉火烧是河北有名的小吃。",
+    "pinyin": "Lǘròu huǒshāo shì Héběi yǒumíng de xiǎochī.",
+    "en": "Donkey-meat burgers are a famous Hebei snack."
+   }
+  ],
+  "shanxi": [
+   {
+    "id": "shanxi.capital",
+    "topic": "capital",
+    "zh": "山西的省会是太原。",
+    "pinyin": "Shānxī de shěnghuì shì Tàiyuán.",
+    "en": "The capital of Shanxi is Taiyuan."
+   },
+   {
+    "id": "shanxi.abbr",
+    "topic": "abbr",
+    "zh": "山西的简称是晋。",
+    "pinyin": "Shānxī de jiǎnchēng shì jìn.",
+    "en": "Shanxi's abbreviation is 晋."
+   },
+   {
+    "id": "shanxi.language",
+    "topic": "language",
+    "zh": "很多山西人说晋语。",
+    "pinyin": "Hěnduō Shānxī rén shuō jìn yǔ.",
+    "en": "Many people in Shanxi speak Jin dialects."
+   },
+   {
+    "id": "shanxi.economy",
+    "topic": "economy",
+    "zh": "山西是中国的煤炭大省。",
+    "pinyin": "Shānxī shì Zhōngguó de méitàn dà shěng.",
+    "en": "Shanxi is one of China's major coal provinces."
+   },
+   {
+    "id": "shanxi.geography",
+    "topic": "geography",
+    "zh": "山西在黄土高原上。",
+    "pinyin": "Shānxī zài Huángtǔgāoyuán shàng.",
+    "en": "Shanxi is on the Loess Plateau."
+   },
+   {
+    "id": "shanxi.history",
+    "topic": "history",
+    "zh": "古代的晋商很有名。",
+    "pinyin": "Gǔdài de jìn shāng hěn yǒumíng.",
+    "en": "The merchants of ancient Shanxi were famous."
+   },
+   {
+    "id": "shanxi.culture",
+    "topic": "culture",
+    "zh": "平遥古城在山西。",
+    "pinyin": "Píngyáo gǔchéng zài Shānxī.",
+    "en": "The ancient city of Pingyao is in Shanxi."
+   },
+   {
+    "id": "shanxi.culture2",
+    "topic": "culture",
+    "zh": "五台山和云冈石窟在山西。",
+    "pinyin": "Wǔtáishān hé Yúngāngshíkū zài Shānxī.",
+    "en": "Mount Wutai and the Yungang Grottoes are in Shanxi."
+   },
+   {
+    "id": "shanxi.food",
+    "topic": "food",
+    "zh": "山西人喜欢吃面和醋。",
+    "pinyin": "Shānxī rén xǐhuan chī miàn hé cù.",
+    "en": "People in Shanxi love noodles and vinegar."
+   }
+  ],
+  "guizhou": [
+   {
+    "id": "guizhou.capital",
+    "topic": "capital",
+    "zh": "贵州的省会是贵阳。",
+    "pinyin": "Guìzhōu de shěnghuì shì Guìyáng.",
+    "en": "The capital of Guizhou is Guiyang."
+   },
+   {
+    "id": "guizhou.abbr",
+    "topic": "abbr",
+    "zh": "贵州的简称是黔，也叫贵。",
+    "pinyin": "Guìzhōu de jiǎnchēng shì qián, yě jiào guì.",
+    "en": "Guizhou's abbreviation is 黔; it is also called 贵."
+   },
+   {
+    "id": "guizhou.people",
+    "topic": "people",
+    "zh": "贵州有很多苗族、布依族和侗族人。",
+    "pinyin": "Guìzhōu yǒu hěnduō miáozú, bùyīzú hé dòngzú rén.",
+    "en": "Guizhou has many Miao, Bouyei and Dong people."
+   },
+   {
+    "id": "guizhou.geography",
+    "topic": "geography",
+    "zh": "贵州多山，有很多喀斯特地貌。",
+    "pinyin": "Guìzhōu duōshān, yǒu hěnduō kāsītè dìmào.",
+    "en": "Guizhou is mountainous with a lot of karst landscape."
+   },
+   {
+    "id": "guizhou.culture",
+    "topic": "culture",
+    "zh": "黄果树瀑布在贵州。",
+    "pinyin": "Huángguǒshù Pùbù zài Guìzhōu.",
+    "en": "The Huangguoshu Waterfall is in Guizhou."
+   },
+   {
+    "id": "guizhou.economy",
+    "topic": "economy",
+    "zh": "茅台酒产自贵州。",
+    "pinyin": "Máotáijiǔ chǎn zì Guìzhōu.",
+    "en": "Moutai liquor comes from Guizhou."
+   },
+   {
+    "id": "guizhou.history",
+    "topic": "history",
+    "zh": "一九三五年遵义会议在贵州遵义召开。",
+    "pinyin": "Yījiǔsānwǔ nián zūnyìhuìyì zài Guìzhōu Zūnyì zhàokāi.",
+    "en": "The Zunyi Conference was held in Zunyi, Guizhou, in 1935."
+   },
+   {
+    "id": "guizhou.food",
+    "topic": "food",
+    "zh": "酸汤鱼是贵州有名的菜。",
+    "pinyin": "Suāntāng yú shì Guìzhōu yǒumíng de cài.",
+    "en": "Sour soup fish is a famous Guizhou dish."
+   }
+  ],
+  "jilin": [
+   {
+    "id": "jilin.capital",
+    "topic": "capital",
+    "zh": "吉林的省会是长春。",
+    "pinyin": "Jílín de shěnghuì shì Chángchūn.",
+    "en": "The capital of Jilin is Changchun."
+   },
+   {
+    "id": "jilin.abbr",
+    "topic": "abbr",
+    "zh": "吉林的简称是吉。",
+    "pinyin": "Jílín de jiǎnchēng shì jí.",
+    "en": "Jilin's abbreviation is 吉."
+   },
+   {
+    "id": "jilin.language",
+    "topic": "language",
+    "zh": "吉林人说东北话。",
+    "pinyin": "Jílín rén shuō dōngběi huà.",
+    "en": "People in Jilin speak Northeastern Mandarin."
+   },
+   {
+    "id": "jilin.people",
+    "topic": "people",
+    "zh": "延边有很多朝鲜族人。",
+    "pinyin": "Yánbiān yǒu hěnduō cháoxiǎnzú rén.",
+    "en": "Yanbian has many Korean Chinese people."
+   },
+   {
+    "id": "jilin.geography",
+    "topic": "geography",
+    "zh": "长白山在吉林和朝鲜的边境上。",
+    "pinyin": "Chángbáishān zài Jílín hé Cháoxiǎn de biānjìng shàng.",
+    "en": "Changbai Mountain is on the border between Jilin and North Korea."
+   },
+   {
+    "id": "jilin.economy",
+    "topic": "economy",
+    "zh": "长春是中国重要的汽车城。",
+    "pinyin": "Chángchūn shì Zhōngguó zhòngyào de qìchē chéng.",
+    "en": "Changchun is an important car city in China."
+   },
+   {
+    "id": "jilin.economy2",
+    "topic": "economy",
+    "zh": "吉林是重要的粮食产地。",
+    "pinyin": "Jílín shì zhòngyào de liángshí chǎndì.",
+    "en": "Jilin is an important grain-producing region."
+   },
+   {
+    "id": "jilin.culture",
+    "topic": "culture",
+    "zh": "吉林市的雾凇很有名。",
+    "pinyin": "Jílínshì de wùsōng hěn yǒumíng.",
+    "en": "The rime ice of Jilin City is famous."
+   }
+  ],
+  "gansu": [
+   {
+    "id": "gansu.capital",
+    "topic": "capital",
+    "zh": "甘肃的省会是兰州。",
+    "pinyin": "Gānsù de shěnghuì shì Lánzhōu.",
+    "en": "The capital of Gansu is Lanzhou."
+   },
+   {
+    "id": "gansu.abbr",
+    "topic": "abbr",
+    "zh": "甘肃的简称是甘，也叫陇。",
+    "pinyin": "Gānsù de jiǎnchēng shì gān, yě jiào lǒng.",
+    "en": "Gansu's abbreviation is 甘; it is also called 陇."
+   },
+   {
+    "id": "gansu.food",
+    "topic": "food",
+    "zh": "兰州牛肉面很有名。",
+    "pinyin": "Lánzhōu niúròumiàn hěn yǒumíng.",
+    "en": "Lanzhou beef noodles are famous."
+   },
+   {
+    "id": "gansu.geography",
+    "topic": "geography",
+    "zh": "黄河流过兰州。",
+    "pinyin": "Huánghé liúguò Lánzhōu.",
+    "en": "The Yellow River flows through Lanzhou."
+   },
+   {
+    "id": "gansu.geography2",
+    "topic": "geography",
+    "zh": "甘肃的形状很狭长。",
+    "pinyin": "Gānsù de xíngzhuàng hěn xiácháng.",
+    "en": "Gansu is long and narrow."
+   },
+   {
+    "id": "gansu.history",
+    "topic": "history",
+    "zh": "河西走廊是丝绸之路的一部分。",
+    "pinyin": "Héxīzǒuláng shì Sīchóuzhīlù de yíbùfen.",
+    "en": "The Hexi Corridor was part of the Silk Road."
+   },
+   {
+    "id": "gansu.culture",
+    "topic": "culture",
+    "zh": "敦煌莫高窟在甘肃。",
+    "pinyin": "Dūnhuáng Mògāokū zài Gānsù.",
+    "en": "The Mogao Caves at Dunhuang are in Gansu."
+   },
+   {
+    "id": "gansu.culture2",
+    "topic": "culture",
+    "zh": "嘉峪关是明长城的西端。",
+    "pinyin": "Jiāyùguān shì míng Chángchéng de xīduān.",
+    "en": "Jiayuguan is the western end of the Ming Great Wall."
+   },
+   {
+    "id": "gansu.people",
+    "topic": "people",
+    "zh": "甘肃有很多回族人。",
+    "pinyin": "Gānsù yǒu hěnduō huízú rén.",
+    "en": "Gansu has many Hui people."
+   }
+  ],
+  "qinghai": [
+   {
+    "id": "qinghai.capital",
+    "topic": "capital",
+    "zh": "青海的省会是西宁。",
+    "pinyin": "Qīnghǎi de shěnghuì shì Xīníng.",
+    "en": "The capital of Qinghai is Xining."
+   },
+   {
+    "id": "qinghai.abbr",
+    "topic": "abbr",
+    "zh": "青海的简称是青。",
+    "pinyin": "Qīnghǎi de jiǎnchēng shì qīng.",
+    "en": "Qinghai's abbreviation is 青."
+   },
+   {
+    "id": "qinghai.geography",
+    "topic": "geography",
+    "zh": "青海湖是中国最大的湖泊。",
+    "pinyin": "Qīnghǎihú shì Zhōngguó zuìdà de húbó.",
+    "en": "Qinghai Lake is China's largest lake."
+   },
+   {
+    "id": "qinghai.geography2",
+    "topic": "geography",
+    "zh": "长江和黄河都发源于青海。",
+    "pinyin": "Chángjiāng hé Huánghé dōu fāyuán yú Qīnghǎi.",
+    "en": "Both the Yangtze and the Yellow River rise in Qinghai."
+   },
+   {
+    "id": "qinghai.geography3",
+    "topic": "geography",
+    "zh": "青海在青藏高原上。",
+    "pinyin": "Qīnghǎi zài Qīngzànggāoyuán shàng.",
+    "en": "Qinghai is on the Qinghai-Tibet Plateau."
+   },
+   {
+    "id": "qinghai.people",
+    "topic": "people",
+    "zh": "青海有很多藏族人和回族人。",
+    "pinyin": "Qīnghǎi yǒu hěnduō zàngzúrén hé huízú rén.",
+    "en": "Qinghai has many Tibetan and Hui people."
+   },
+   {
+    "id": "qinghai.economy",
+    "topic": "economy",
+    "zh": "青海有很多盐湖。",
+    "pinyin": "Qīnghǎi yǒu hěnduō yánhú.",
+    "en": "Qinghai has many salt lakes."
+   },
+   {
+    "id": "qinghai.culture",
+    "topic": "culture",
+    "zh": "塔尔寺在西宁附近。",
+    "pinyin": "Tǎ'ěrsì zài Xīníng fùjìn.",
+    "en": "Kumbum Monastery is near Xining."
+   }
+  ],
+  "ningxia": [
+   {
+    "id": "ningxia.capital",
+    "topic": "capital",
+    "zh": "宁夏的首府是银川。",
+    "pinyin": "Níngxià de shǒufǔ shì Yínchuān.",
+    "en": "The capital of Ningxia is Yinchuan."
+   },
+   {
+    "id": "ningxia.abbr",
+    "topic": "abbr",
+    "zh": "宁夏的简称是宁。",
+    "pinyin": "Níngxià de jiǎnchēng shì níng.",
+    "en": "Ningxia's abbreviation is 宁."
+   },
+   {
+    "id": "ningxia.people",
+    "topic": "people",
+    "zh": "宁夏是回族自治区，有很多回族人。",
+    "pinyin": "Níngxià shì huízú zìzhìqū, yǒu hěnduō huízú rén.",
+    "en": "Ningxia is the Hui autonomous region and has many Hui people."
+   },
+   {
+    "id": "ningxia.geography",
+    "topic": "geography",
+    "zh": "黄河流过宁夏。",
+    "pinyin": "Huánghé liúguò Níngxià.",
+    "en": "The Yellow River flows through Ningxia."
+   },
+   {
+    "id": "ningxia.history",
+    "topic": "history",
+    "zh": "西夏王陵在银川。",
+    "pinyin": "Xīxià Wánglíng zài Yínchuān.",
+    "en": "The Western Xia tombs are in Yinchuan."
+   },
+   {
+    "id": "ningxia.economy",
+    "topic": "economy",
+    "zh": "宁夏的枸杞很有名。",
+    "pinyin": "Níngxià de gǒuqǐ hěn yǒumíng.",
+    "en": "Ningxia's goji berries are famous."
+   },
+   {
+    "id": "ningxia.economy2",
+    "topic": "economy",
+    "zh": "宁夏产葡萄酒。",
+    "pinyin": "Níngxià chǎn pútáojiǔ.",
+    "en": "Ningxia produces wine."
+   },
+   {
+    "id": "ningxia.geography2",
+    "topic": "geography",
+    "zh": "宁夏在中国的西北。",
+    "pinyin": "Níngxià zài Zhōngguó de xīběi.",
+    "en": "Ningxia is in northwest China."
+   }
+  ]
+ }
+}

@@ -1,7 +1,13 @@
 package dev.jeromeswannack.chineselearning.lab.data.geography
 
 import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactCheck
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
+import dev.jeromeswannack.chineselearning.lab.data.api.GeoFactsResultsBody
+import dev.jeromeswannack.chineselearning.lab.data.api.checkGeoFacts
+import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
 import dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
 import dev.jeromeswannack.chineselearning.lab.data.api.GeoResultsBody
@@ -33,8 +39,24 @@ class GeographyAppHost(private val app: LabApp) : GeographyHost {
 
     override suspend fun pullResults(): List<GeoRoundResult>? {
         if (!online()) return null
-        val remote = runCatching { app.repo.api.geographyResults().results }.getOrNull() ?: return null
-        return GeographyStore.merge(app.cache, remote)
+        val remote = runCatching { app.repo.api.geographyResults() }.getOrNull() ?: return null
+        runCatching { GeographyStore.mergeFacts(app.cache, remote.facts) }
+        return GeographyStore.merge(app.cache, remote.results)
+    }
+
+    override suspend fun loadFacts(): List<GeoFactsResult> = GeographyStore.loadFacts(app.cache)
+
+    override suspend fun recordFacts(result: GeoFactsResult) {
+        runCatching { GeographyStore.mergeFacts(app.cache, listOf(result)) }
+        // The same id again (a learn session with more said): the outbox keeps the newest copy of that id.
+        runCatching { app.outbox.enqueueJson(OUTBOX_KIND, "POST", RESULTS_PATH, GeoFactsResultsBody(listOf(result)), id = "${result.id}-${result.finished_at}") }
+        uploadResults()
+    }
+
+    override suspend fun checkFacts(region: String, text: String): Result<GeoFactCheck> {
+        if (!online()) return Result.failure(IllegalStateException(OFFLINE_CHECK))
+        return runCatching { GeoFactCheck(app.repo.api.checkGeoFacts(region, text).claims) }
+            .recoverCatching { throw IllegalStateException(it.userMessage()) }
     }
 
     override suspend fun record(result: GeoRoundResult) {
@@ -56,6 +78,7 @@ class GeographyAppHost(private val app: LabApp) : GeographyHost {
     companion object {
         const val OUTBOX_KIND = "geography-result"
         const val RESULTS_PATH = "/api/me/geography/results"
+        const val OFFLINE_CHECK = "The check needs a connection — try again when you’re online."
     }
 }
 
@@ -73,10 +96,23 @@ object GeographyStore {
         return all
     }
 
+    const val FACTS_KEY = "geography/facts"
+    private val factsSer = ListSerializer(GeoFactsResult.serializer())
+
+    suspend fun loadFacts(cache: JsonCache): List<GeoFactsResult> = runCatching { cache.get(FACTS_KEY, factsSer) }.getOrNull().orEmpty()
+
+    /** Round 3's results merged by id (a later version of a session wins). */
+    suspend fun mergeFacts(cache: JsonCache, incoming: List<GeoFactsResult>): List<GeoFactsResult> {
+        val all = GeographyFacts.merge(loadFacts(cache), incoming)
+        cache.put(FACTS_KEY, "geography", all, factsSer)
+        return all
+    }
+
     /** Pulls the account's rounds after a sync (hourly), so the web's rounds count offline here. */
     val Sync = FeatureSync { ctx: SyncContext ->
         if (!ctx.full && ctx.cache.isFresh(KEY, 3_600_000L)) return@FeatureSync
-        val remote = ctx.api.geographyResults().results
-        merge(ctx.cache, remote)
+        val remote = ctx.api.geographyResults()
+        mergeFacts(ctx.cache, remote.facts)
+        merge(ctx.cache, remote.results)
     }
 }

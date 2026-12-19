@@ -197,7 +197,8 @@ Endpoints (rows live in `quests`):
 ### China map (`worker/src/routes/geography.ts`, `services/geography.ts`, page at `/practice/geography`; docs/GEOGRAPHY.md)
 
 - `POST /api/me/geography/results { results: GeoRoundResult[] }` → `{ accepted, stored, rejected }` — the devices' outbox (≤ 200, idempotent by client id; malformed = rejected)
-- `GET /api/me/geography/results` → `{ results (newest first), day_rollover_hour }` — the account's rounds (both apps)
+- `GET /api/me/geography/results` → `{ results (newest first), facts (Round 3), day_rollover_hour }` — the account's rounds (both apps)
+- `POST /api/geography/fact-check { region, text }` → `{ claims: [{ claim, quote, verdict, correction, fact_id }], summary }` — Round 3's recall check (one model call; cost guard `ai`; E2E stand-in)
 
 ### Tone ear (`worker/src/routes/tone-ear.ts`, `services/tone-ear.ts`, page at `/practice/tones`; docs/TONES.md)
 

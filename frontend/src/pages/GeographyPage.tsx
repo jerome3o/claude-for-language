@@ -3,7 +3,8 @@
  * divisions in 汉字, typed or said, until he can't think of any more; each one fills in on the map. Round 2 (once the
  * provinces are named unaided on 3 study days): one province at a time, zoomed in, its cities — unlocking in order of
  * how well known they are. 💡 Hint highlights and shakes the best-known unnamed place and shows a character (more on
- * the next press). The end shows what he missed on the map with names + pinyin.
+ * the next press). The end shows what he missed on the map with names + pinyin. Round 3 (the basics): each place's
+ * facts to learn and say back, then a recall checked by Claude (components/geography/FactsView.tsx).
  *
  * Offline-first: the map and the rules are bundled (shared/geography); results are kept in IndexedDB and uploaded by
  * the outbox (services/geography.ts). Voice needs a connection — VoiceTextInput falls back to typing.
@@ -14,8 +15,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CHINA_MAP, GEO_MASTERY_DAYS, GEO_SCOPE_CHINA, answerGeoRound, endGeoRound, geoCanHintMore, geoCityRounds, geoHintText,
   geoMatchLine, geoPlace, geoRegion, geoRoundResult, geoRoundSummary, geoScopeProgress, hintGeoRound, isGeoScopeMastered,
-  startGeoRound, type GeoMatch, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  startGeoRound, geoFactRegions, geoFactsProgress, GEO_FACT_MASTERY_DAYS, mergeGeoFactsResults,
+  type GeoFactsResult, type GeoMatch, type GeoRound, type GeoRoundKind, type GeoRoundResult,
 } from '@shared/geography';
+import { FactsView } from '../components/geography/FactsView';
+import { useExplorer } from '../components/explorer/ExplorerContext';
+import { itemForText } from '@shared/explorer';
 import { ChinaMapView, type GeoLabel, type GeoMark } from '../components/geography/ChinaMapView';
 import { VoiceTextInput, type DictatedAnswer } from '../components/voice/VoiceTextInput';
 import { Confetti } from '../components/Confetti';
@@ -23,13 +28,14 @@ import { studyFeel } from '../services/studyFeel';
 import { playFanfare } from '../utils/fanfare';
 import { track } from '../services/analytics';
 import { studyToday } from '../services/studyDay';
-import { flushGeographyOutbox, loadGeoResults, pullGeoResults, recordGeoResult } from '../services/geography';
+import { flushGeographyOutbox, loadGeoFactsResults, loadGeoResults, pullGeoResults, recordGeoFactsResult, recordGeoResult } from '../services/geography';
 import './GeographyPage.css';
 
 type Screen =
   | { name: 'hub' }
   | { name: 'play'; round: GeoRound }
-  | { name: 'end'; round: GeoRound; result: GeoRoundResult; masteredNow: boolean };
+  | { name: 'end'; round: GeoRound; result: GeoRoundResult; masteredNow: boolean }
+  | { name: 'facts'; region: string };
 
 function uuid(): string {
   try {
@@ -57,13 +63,20 @@ export function GeographyPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [results, setResults] = useState<GeoRoundResult[]>([]);
+  const [factResults, setFactResults] = useState<GeoFactsResult[]>([]);
   const [screen, setScreen] = useState<Screen>({ name: 'hub' });
   const today = studyToday();
 
   useEffect(() => {
     let alive = true;
     void loadGeoResults().then((r) => alive && setResults(r));
-    void pullGeoResults().then((r) => alive && setResults(r));
+    void loadGeoFactsResults().then((r) => alive && setFactResults(r));
+    void pullGeoResults().then(async (r) => {
+      if (!alive) return;
+      setResults(r);
+      const facts = await loadGeoFactsResults();
+      if (alive) setFactResults(facts);
+    });
     return () => {
       alive = false;
     };
@@ -83,6 +96,7 @@ export function GeographyPage() {
     if (!play) return;
     autoStarted.current = true;
     if (play === 'provinces') start('provinces', GEO_SCOPE_CHINA);
+    else if (play.startsWith('facts:') && geoRegion(play.slice(6))) setScreen({ name: 'facts', region: play.slice(6) });
     else if (geoRegion(play)?.cities.length) start('cities', play);
   }, [params, start]);
 
@@ -106,6 +120,13 @@ export function GeographyPage() {
     if (online()) void flushGeographyOutbox();
   }, [results]);
 
+  const recordFacts = useCallback((r: GeoFactsResult) => {
+    setFactResults((all) => mergeGeoFactsResults([r], all));
+    void recordGeoFactsResult(r).then(() => {
+      if (online()) void flushGeographyOutbox();
+    });
+  }, []);
+
   const close = () => {
     if (screen.name === 'hub') navigate(-1);
     else setScreen({ name: 'hub' });
@@ -113,7 +134,12 @@ export function GeographyPage() {
 
   return (
     <div className="geo-page" data-testid="geography-page">
-      {screen.name === 'hub' && <Hub results={results} today={today} onStart={start} onClose={close} />}
+      {screen.name === 'hub' && (
+        <Hub results={results} factResults={factResults} today={today} onStart={start} onFacts={(region) => setScreen({ name: 'facts', region })} onClose={close} />
+      )}
+      {screen.name === 'facts' && (
+        <FactsView key={screen.region} region={screen.region} results={factResults} onRecord={recordFacts} onBack={() => setScreen({ name: 'hub' })} />
+      )}
       {screen.name === 'play' && (
         <Play key={screen.round.startedAt} initial={screen.round} onEnd={(r) => void finish(r)} onLeave={() => setScreen({ name: 'hub' })} />
       )}
@@ -134,10 +160,12 @@ export function GeographyPage() {
 
 // ------------------------------------------------------------------------------------------------ hub
 
-function Hub({ results, today, onStart, onClose }: {
+function Hub({ results, factResults, today, onStart, onFacts, onClose }: {
   results: GeoRoundResult[];
+  factResults: GeoFactsResult[];
   today: string;
   onStart: (kind: GeoRoundKind, scope: string) => void;
+  onFacts: (region: string) => void;
   onClose: () => void;
 }) {
   const provinces = geoScopeProgress(results, 'provinces', GEO_SCOPE_CHINA, today);
@@ -209,6 +237,35 @@ function Hub({ results, today, onStart, onClose }: {
                   <span className="geo-city-round-meta">
                     {r.kind === 'municipality' ? `${count} districts` : `${count} cities`}
                     {!locked && c.status !== 'mastered' && <Pips n={c.perfectDays} />}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="geo-card" data-testid="geography-round3">
+        <div className="geo-card-head">
+          <h2 className="geo-card-title">Round 3 · The basics <span className="geo-title-zh">常识</span></h2>
+        </div>
+        <p className="geo-card-text">
+          The common knowledge about each place — capital, dialect, peoples, economy, history, food. Learn the facts and say
+          them back, then say 3 things from memory: any true fact counts. {GEO_FACT_MASTERY_DAYS} good days master a place.
+        </p>
+        <ul className="geo-city-rounds">
+          {geoFactRegions().map((r) => {
+            const p = geoFactsProgress(factResults, r.id);
+            return (
+              <li key={r.id} className={`geo-city-round ${p.mastered ? 'is-mastered' : 'is-open'}`} data-testid={`geography-facts-round-${r.id}`}>
+                <button type="button" className="geo-city-round-btn" onClick={() => onFacts(r.id)} aria-label={`${r.hanzi} — the basics`}>
+                  <span className="geo-city-round-icon" aria-hidden="true">{p.mastered ? '✓' : '📖'}</span>
+                  <span className="geo-city-round-name">
+                    <span lang="zh-CN">{r.hanzi}</span> <span className="geo-pinyin">{r.pinyin}</span>
+                  </span>
+                  <span className="geo-city-round-meta">
+                    {p.said.length}/{p.total} said
+                    {!p.mastered && <Pips n={p.goodDays.length} of={GEO_FACT_MASTERY_DAYS} />}
                   </span>
                 </button>
               </li>
@@ -388,6 +445,16 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
     return l;
   }, [round, s.missed]);
   const next = masteredNow ? geoCityRounds(results).find((c) => c.status === 'open' && c.region !== round.scope) : undefined;
+  // A place on the summary (a "To learn" name, any place on the map) → the explorer: its characters, meanings,
+  // stroke order and + Add as card. The short name (福建, not 福建省).
+  const explorer = useExplorer();
+  const lookUp = (id: string) => {
+    const p = geoPlace(id);
+    if (!p) return;
+    const english = geoRegion(id)?.english ?? CHINA_MAP.regions.flatMap((r) => r.cities).find((c) => c.id === id)?.english;
+    const item = itemForText(p.hanzi, { pinyin: p.pinyin, gloss: english });
+    if (item) explorer.open(item, { source: 'geography' });
+  };
 
   return (
     <div className="geo-end" data-testid="geography-end">
@@ -402,7 +469,8 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
           {s.perfect ? 'Every one, no hints! 🎉' : s.complete ? 'All named — some with a hint' : round.gaveUp ? `${s.missed.length} to learn` : ''}
         </span>
       </div>
-      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} marks={marks} labels={labels} testId="geography-end-map" />
+      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} marks={marks} labels={labels} testId="geography-end-map" onPlaceTap={lookUp} />
+      <p className="geo-tap-note">Tap a place to look at its characters.</p>
       <div className="geo-stats" data-testid="geography-stats">
         <span><span className="geo-swatch is-unaided" aria-hidden="true" /> {s.unaided.length} unaided</span>
         <span><span className="geo-swatch is-hinted" aria-hidden="true" /> {s.hinted.length} with a hint</span>
@@ -430,10 +498,12 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
               const p = geoPlace(id)!;
               const english = round.kind === 'provinces' ? geoRegion(id)?.english : CHINA_MAP.regions.find((r) => r.id === round.scope)?.cities.find((c) => c.id === id)?.english;
               return (
-                <li key={id} className="geo-missed-item">
-                  <span lang="zh-CN" className="geo-missed-hanzi">{p.hanzi}</span>
-                  <span className="geo-pinyin">{p.pinyin}</span>
-                  {english && <span className="geo-missed-en">{english}</span>}
+                <li key={id}>
+                  <button type="button" className="geo-missed-item" onClick={() => lookUp(id)} data-testid={`geography-missed-${id}`} aria-label={`${p.hanzi} ${p.pinyin} — look it up`}>
+                    <span lang="zh-CN" className="geo-missed-hanzi">{p.hanzi}</span>
+                    <span className="geo-pinyin">{p.pinyin}</span>
+                    {english && <span className="geo-missed-en">{english}</span>}
+                  </button>
                 </li>
               );
             })}

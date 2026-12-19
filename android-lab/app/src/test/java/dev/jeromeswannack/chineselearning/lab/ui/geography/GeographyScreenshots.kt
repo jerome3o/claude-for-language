@@ -66,4 +66,26 @@ class GeographyScreenshots : LabScreenshotTest() {
         var r = provinces("广东 四川 北京 浙江 江苏 新疆 西藏 云南 山东 湖南 黑龙江 上海", hints = 1).round
         GeographyScreen(GeographyUi(screen = GeoScreen.PLAY, round = r, today = today, lines = listOf(GeoLine("new", "✓ 上海"))), GeographyActions())
     }
+
+    @Test fun factsLearn() = shoot("geography-facts-01-learn") {
+        GeographyScreen(GeographyUi(screen = GeoScreen.FACTS, factsRegion = "sichuan", sessionSaid = listOf("sichuan.capital"), today = today), GeographyActions())
+    }
+
+    @Test fun factsRecall() = shoot("geography-facts-02-recall") {
+        GeographyScreen(
+            GeographyUi(screen = GeoScreen.FACTS, factsRegion = "sichuan", factsMode = "recall", checks = listOf(GeographySamples.sichuanCheck), today = today),
+            GeographyActions(),
+        )
+    }
+
+    @Test fun factsRecallDark() = shoot("geography-facts-03-recall-dark", dark = true) {
+        GeographyScreen(
+            GeographyUi(screen = GeoScreen.FACTS, factsRegion = "sichuan", factsMode = "recall", checks = listOf(GeographySamples.sichuanCheck), today = today),
+            GeographyActions(),
+        )
+    }
+
+    @Test fun hubRound3() = shoot("geography-facts-04-hub") {
+        GeographyScreen(GeographyUi(today = today), GeographyActions())
+    }
 }

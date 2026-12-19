@@ -506,6 +506,8 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `geography.round_start` | `round`, `offline` | Started a 🗺️ China map round (docs/GEOGRAPHY.md; `round` = provinces / cities). |
 | `geography.round_end` | `round`, `named`, `total`, `hinted`, `hints`, `gave_up`, `perfect`, `mastered` | A China map round ended (`named` / `total` = needed places; `perfect` = all unaided; `mastered` = this made the scope mastered). |
 | `geography.hint` | `round`, `level`, `another` | 💡 Hint in a China map round (`level` = characters shown; `another` = moved to another place). |
+| `geography.fact_said` | `result`, `topic`, `first` | Round 3 Learn: a fact said back (`result` = the practise check's state; `first` = first time said right). |
+| `geography.fact_check` | `claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang` | Round 3 Recall: one check of what he said (counts; `facts` = listed facts ticked off; `lang` = zh / en). |
 | `geography.results_uploaded` | `count`, `rejected` | Server: a device uploaded China map round results. |
 
 ### lessons

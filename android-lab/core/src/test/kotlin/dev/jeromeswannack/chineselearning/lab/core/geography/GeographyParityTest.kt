@@ -125,4 +125,31 @@ class GeographyParityTest {
             same(o["merged"], Geography.merge(results.take(5), results).map { it.id }, ListSerializer(String.serializer()), "set $n merged")
         }
     }
+
+    @Test
+    fun `round 3 facts, summaries, progress and the merge`() {
+        val f = data["facts"]!!.jsonObject
+        same(f["regions"], GeographyFacts.regions().map { it.id }, ListSerializer(String.serializer()), "fact regions")
+        for ((region, list) in f["all"]!!.jsonObject) {
+            same(list, GeographyFacts.of(region), ListSerializer(GeoFact.serializer()), "facts of $region")
+        }
+        for (c in f["saidRight"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["right"]!!.jsonPrimitive.boolean, GeographyFacts.isSaidRight(o["outcome"]!!.jsonPrimitive.content), "said right ${o["outcome"]}")
+        }
+        for ((n, c) in f["summaries"]!!.jsonArray.withIndex()) {
+            val checks = json.decodeFromJsonElement(ListSerializer(GeoFactCheck.serializer()), c.jsonObject["checks"]!!)
+            same(c.jsonObject["summary"], GeographyFacts.summary(checks), GeoFactCheckSummary.serializer(), "summary $n")
+        }
+        for ((n, set) in f["sets"]!!.jsonArray.withIndex()) {
+            val o = set.jsonObject
+            val results = json.decodeFromJsonElement(ListSerializer(GeoFactsResult.serializer()), o["results"]!!)
+            for (p in o["progress"]!!.jsonArray) {
+                val region = p.jsonObject["region"]!!.jsonPrimitive.content
+                same(p.jsonObject["progress"], GeographyFacts.progress(results, region), GeoFactsProgress.serializer(), "set $n $region progress")
+            }
+            val merged = GeographyFacts.merge(results.take(4), results).map { JsonArray(listOf(JsonPrimitive(it.id), JsonPrimitive(it.finished_at), JsonPrimitive(it.facts.size))) }
+            assertEquals(norm(o["merged"]), norm(JsonArray(merged)), "set $n merged")
+        }
+    }
 }

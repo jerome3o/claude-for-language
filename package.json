@@ -34,6 +34,7 @@
     "build:erhua-words": "esbuild scripts/build-erhua-words.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/build-erhua-words.mjs --log-level=warning && node scripts/.cache/build-erhua-words.mjs",
     "build:china-map": "esbuild scripts/build-china-map.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/build-china-map.mjs --log-level=warning && node scripts/.cache/build-china-map.mjs",
     "build:map-quiz": "esbuild scripts/build-map-quiz.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/build-map-quiz.mjs --log-level=warning && node scripts/.cache/build-map-quiz.mjs",
+    "build:china-facts": "esbuild scripts/build-china-facts.ts --bundle --platform=node --format=esm --loader:.txt=text --alias:@shared=./shared --outfile=scripts/.cache/build-china-facts.mjs --log-level=warning && node scripts/.cache/build-china-facts.mjs",
     "build:english-index": "esbuild scripts/build-english-index.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/build-english-index.mjs --log-level=warning && node scripts/.cache/build-english-index.mjs"
   },
   "devDependencies": {
