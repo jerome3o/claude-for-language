@@ -1,26 +1,33 @@
 /* 🎯 Mini goals (MiniGoal.tsx). */
 
-/* The bar: a 3px strip on the top bar's bottom edge (the top bar is position: relative). Its tap area reaches a few
-   px below the edge, never over the counts or the buttons. */
+/* The bar: a 3px strip on the top bar's bottom edge (the top bar is position: relative). Its tap area is the top bar's
+   empty bottom strip only: it never reaches into the card below, and the counts and buttons sit above it. */
+.study-fullscreen .study-topbar .queue-counts,
+.study-fullscreen .study-topbar-controls > :not(.hard-mode-chip-wrap),
+.study-fullscreen .study-topbar .hard-mode-chip {
+  /* Leaf controls only (never the Hard mode chip's wrap, whose menu must stack above the card). */
+  position: relative;
+  z-index: 2;
+}
 .mini-goal-bar {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -11px;
-  height: 14px;
+  bottom: 0;
+  height: 10px;
   padding: 0;
   margin: 0;
   border: 0;
   background: transparent;
   cursor: pointer;
-  z-index: 3;
+  z-index: 1;
   -webkit-tap-highlight-color: transparent;
 }
 .mini-goal-bar-track {
   position: absolute;
   left: 0.75rem;
   right: 0.75rem;
-  top: 0;
+  bottom: 0;
   height: 3px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.22);
@@ -35,7 +42,7 @@
 }
 .mini-goal-bar-tip {
   position: absolute;
-  top: 12px;
+  top: 16px;
   left: 50%;
   transform: translateX(-50%);
   padding: 0.3rem 0.8rem;
