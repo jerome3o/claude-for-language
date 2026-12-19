@@ -10,7 +10,8 @@ Immersive: the game has its own chrome; the web's floating feedback button is hi
 
 - **Round 1 · Provinces** — name the 34 provincial-level divisions in 汉字.
 - **Round 2 · Cities** — one province at a time, zoomed in: its prefecture-level cities (a municipality: its districts).
-- Round 3 (the basics about each place, a fact check) lands in a later PR.
+- **Round 3 · The basics** — the common knowledge about each place: learn the facts and say them back, then say 3
+  things from memory, checked by Claude (below).
 
 ## The data — `shared/data/geography/china-map.json`
 
@@ -108,6 +109,46 @@ device drops it; a finish more than a day in the future is refused), stores idem
 request; `GET /api/me/geography/results` → `{ results (newest first, ≤ 5000), day_rollover_hour }`. Only the user's own
 rows. Not a costly path (no cost-guard group). Deleted with the account. Counted as unsent work before signing out.
 
+## Round 3 · The basics — `shared/geography/facts.ts`
+
+Jerome: "I mean like common knowledge … what language is predominant, what kind of people are there, are there any big
+companies, what is the economy like, something about the history … first you can just read them and then repeat them
+back … next time … say them without reading them … They just have to be facts. So we need to have some kind of check."
+
+- **The facts** — `shared/geography/facts-source.ts` (curated, conservative: only well-established facts), 8–10 per place
+  for the 33 places with a city round or a SAR (台湾 none: the UI stays neutral), covering the capital, the 简称, the main
+  dialect or language, notable peoples, economy and big companies, a key point of history, food, geography. One short
+  Chinese sentence each + English. **`npm run build:china-facts`** (`scripts/build-china-facts.ts`) writes
+  `shared/data/geography/china-facts.json` (both apps read it; Lab a core resource) with each fact's id
+  (`<place>.<topic>[n]`) and **pinyin made by the app's own automatic pinyin** (the worker's `appPinyin`: the segmenter's
+  words joined, 一 / 不 changes, a sentence capitalised — the card standard) plus `shared/geography/facts-build.ts`:
+  place and landmark names capitalised (places exactly as `places.ts` writes them: Xī'ān, Nèi Měnggǔ), an apostrophe only
+  where a word can't be read without one, a year apart from 年. Where the segmenter cuts a name wrongly the source gives
+  the pinyin by hand (4th element). `geography-facts.test.ts` fails while the JSON is behind the source.
+- **Learn** (web `components/geography/FactsView.tsx`, Lab `GeographyFactsScreen.kt`): each fact (topic, Chinese,
+  pinyin, English) with the coach's **🎤 Practise saying it** row relabelled "Say it back" (web `PractiseSentence`, Lab
+  `PractiseSentenceRow`): ▶ plays it (practice TTS, cached), 🎤 records with the same live transcription and checks it
+  like a spoken answer ("You said …"). A take that is a match / sounds right / contains it (`isFactSaidRight`) marks the
+  fact **✓ Said**. The session (one id) is kept and re-kept as more are said.
+- **Recall**: "Say 3 things about 四川" (`GEO_RECALL_TARGET`) — said or typed, 中文 or English (the box's language).
+  `POST /api/geography/fact-check { region, text }` → `{ claims, summary }`. Each claim: ✓ **accurate** (true of THIS
+  place on general knowledge — not only the list), ✗ **not quite** + a one-line correction, ? **unsure** (vague /
+  unverifiable — never guessed); `fact_id` = the listed fact it says the same as (ticked off; accurate claims only, each
+  fact once). Say more to add claims; 3 accurate = confetti. Offline: "The check needs a connection", the text kept.
+- **The check** (`worker/src/services/geography-facts.ts`): ONE `structuredCall` — forced tool `record_fact_check`,
+  thinking off, `SONNET_MODEL` with the last attempt on `HAIKU_MODEL`, system prompt cached, his text capped at 600
+  characters, at most 8 claims, validated by `cleanGeoFactCheck` (a bad shape is asked again with the reason). Cost guard
+  `ai`. 503 `{ retryable }` busy / not configured, 502 declined, 400 bad request. **E2E_TEST_MODE**: the deterministic
+  stand-in `fakeGeoFactCheck` (a piece sharing a listed fact's distinctive words is accurate, 不是 / "not" inaccurate, the
+  rest unsure), checked first.
+- **Progress** (`geoFactsProgress`): facts said back and facts ticked off (ever), good recall days (a recall round with ≥ 3
+  accurate) — **3 good days master a place's basics** (`GEO_FACT_MASTERY_DAYS`). No lock: every place is open, in fame order.
+- **Storage**: a `GeoFactsResult` (kind `facts_learn` / `facts_recall`, scope = the place, study day, facts, claims /
+  accurate / inaccurate) in the same table and outbox as the map rounds (web Dexie `geographyFacts` v42 + `geographyOutbox`;
+  Lab JsonCache `geography/facts` + the outbox). The server lets a later version of the same id replace the earlier (a
+  learn session with more said); `GET /api/me/geography/results` returns them as `facts`, apart from `results` (so an
+  older app that only knows map rounds is unaffected). Not added as cards (a later option).
+
 ## Screens
 
 - **Web** `pages/GeographyPage.tsx` (+ `.css`), the map `components/geography/ChinaMapView.tsx` (SVG; pinch / ctrl-wheel
@@ -124,7 +165,8 @@ rows. Not a costly path (no cost-guard group). Deleted with the account. Counted
 
 ## Analytics
 
-`geography.round_start` (`round` = provinces | cities, `offline`), `geography.round_end` (`round`, `named`, `total`,
+`geography.round_start` (`round` = provinces | cities, `offline`), Round 3 `geography.fact_said` (`result` = the
+practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang`), `geography.round_end` (`round`, `named`, `total`,
 `hinted`, `hints`, `gave_up`, `perfect`, `mastered`), `geography.hint` (`round`, `level`, `another`), server
 `geography.results_uploaded` (`count`, `rejected`). Counts and enums only — never names. The input box records
 `voice_input.used` with `surface` = `geography`.
@@ -137,7 +179,9 @@ rows. Not a costly path (no cost-guard group). Deleted with the account. Counted
 | The map data | `shared/data/geography/china-map.json`, `shared/geography/data.ts` | core resource; `Geography.kt` `ChinaMapData` |
 | Rounds, hints, copy | `shared/geography/round.ts` | `core/…/geography/Geography.kt` (`GeographyParityTest`, `parity/fixtures/geography.ts`) |
 | Results, mastery, unlocks | `shared/geography/progress.ts`, `results.ts` | `Geography.kt` (parity-tested) |
+| Round 3: facts, the check's shape, stand-in, progress | `shared/geography/facts.ts`, `facts-source.ts`, `facts-build.ts`; `scripts/build-china-facts.ts`; `shared/data/geography/china-facts.json`; server `worker/src/services/geography-facts.ts` | `core/…/geography/GeographyFacts.kt` (parity-tested); `ui/geography/GeographyFactsScreen.kt` |
 | Device | `frontend/src/services/geography.ts` | `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt` |
 | Server | `worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 | — |
 | Screens | `pages/GeographyPage.tsx`, `components/geography/ChinaMapView.tsx` | `ui/geography/` |
+| Tests (Round 3) | `shared/geography/geography-facts.test.ts`, `worker/src/routes/__tests__/geography-facts.test.ts`, e2e `geography-facts.spec.ts` | `GeographyParityTest` (facts), `GeographyGameTest.round3LearnAndRecall`, Roborazzi `geography-facts-01…04` |
 | Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, mastery, unlocks, validation), `worker/src/routes/__tests__/geography-results.test.ts`, e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest`, Roborazzi `GeographyScreenshots` (`geography-01…08`) |

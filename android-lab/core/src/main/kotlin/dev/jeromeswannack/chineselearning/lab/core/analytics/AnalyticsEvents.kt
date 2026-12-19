@@ -302,6 +302,8 @@ object AnalyticsEvents {
         ev("geography.round_start", "geography", listOf("round", "offline")),
         ev("geography.round_end", "geography", listOf("round", "named", "total", "hinted", "hints", "gave_up", "perfect", "mastered")),
         ev("geography.hint", "geography", listOf("round", "level", "another")),
+        ev("geography.fact_said", "geography", listOf("result", "topic", "first")),
+        ev("geography.fact_check", "geography", listOf("claims", "accurate", "inaccurate", "unsure", "facts", "lang")),
         ev("geography.results_uploaded", "geography", listOf("count", "rejected"), server = true),
         ev("idioms.open", "idioms", listOf("source", "cached")),
         ev("idioms.generate", "idioms", listOf("status", "retry"), server = true),

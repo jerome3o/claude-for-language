@@ -35,7 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactCheck
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiRain
@@ -50,6 +53,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.study.resultSurface
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 🗺️ China map (中国地图) — the web's pages/GeographyPage.tsx: the hub (Round 1 · Provinces with its perfect days,
@@ -68,6 +72,16 @@ data class GeographyUi(
     val lines: List<GeoLine> = emptyList(),
     val shakeKey: Int = 0,
     val masteredNow: Boolean = false,
+    // Round 3
+    val factResults: List<GeoFactsResult> = emptyList(),
+    val factsRegion: String? = null,
+    val factsMode: String = "learn",
+    val sessionSaid: List<String> = emptyList(),
+    val checks: List<GeoFactCheck> = emptyList(),
+    val recallDraft: String = "",
+    val recallLang: String = "zh",
+    val recallBusy: Boolean = false,
+    val recallError: String? = null,
 )
 
 data class GeographyActions(
@@ -80,12 +94,20 @@ data class GeographyActions(
     val onGiveUp: () -> Unit = {},
     val onLeave: () -> Unit = {},
     val onDone: () -> Unit = {},
+    val onFacts: (String) -> Unit = {},
+    val onFactsMode: (String) -> Unit = {},
+    val onFactOutcome: (id: String, outcome: String, topic: String) -> Unit = { _, _, _ -> },
+    val onRecallDraft: (String) -> Unit = {},
+    val onRecallSubmit: (String) -> Unit = {},
+    val onRecallLang: (String) -> Unit = {},
 )
 
 @Composable
 fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
     LaunchedEffect(Unit) { state.load() }
     LaunchedEffect(state.pending) { state.flush() }
+    LaunchedEffect(state.pendingFacts) { state.flushFacts() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(state.finishing) {
         if (state.finishing) {
             delay(GEO_FINISH_DELAY_MS)
@@ -96,6 +118,9 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
         GeographyUi(
             screen = state.screen, results = state.results, today = state.today, round = state.round, draft = state.draft,
             lines = state.lines, shakeKey = state.shakeKey, masteredNow = state.masteredNow,
+            factResults = state.factResults, factsRegion = state.factsRegion, factsMode = state.factsMode, sessionSaid = state.sessionSaid,
+            checks = state.checks, recallDraft = state.recallDraft, recallLang = state.recallLang, recallBusy = state.recallBusy,
+            recallError = state.recallError,
         ),
         GeographyActions(
             onBack = onBack,
@@ -107,6 +132,12 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
             onGiveUp = state::giveUp,
             onLeave = state::leave,
             onDone = state::toHub,
+            onFacts = state::openFacts,
+            onFactsMode = { state.factsMode = it },
+            onFactOutcome = state::factOutcome,
+            onRecallDraft = { state.recallDraft = it },
+            onRecallSubmit = { text -> scope.launch { state.submitRecall(text) } },
+            onRecallLang = { state.recallLang = it },
         ),
     )
 }
@@ -116,6 +147,7 @@ fun GeographyScreen(ui: GeographyUi, actions: GeographyActions) {
     when {
         ui.screen == GeoScreen.PLAY && ui.round != null -> GeoPlay(ui, actions)
         ui.screen == GeoScreen.END && ui.round != null -> GeoEnd(ui, actions)
+        ui.screen == GeoScreen.FACTS && ui.factsRegion != null -> GeoFactsScreen(ui, actions)
         else -> GeoHub(ui, actions)
     }
 }
@@ -232,6 +264,25 @@ private fun GeoHub(ui: GeographyUi, actions: GeographyActions) {
                             Text(r.pinyin, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(if (r.kind == "municipality") "$count districts" else "$count cities", color = Lab.colors.muted, fontSize = 13.sp)
                             if (c.status == "open") Pips(c.perfectDays)
+                        }
+                    }
+                }
+                Card("geo-round3") {
+                    Text("Round 3 · The basics", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Muted("The common knowledge about each place — capital, dialect, peoples, economy, history, food. Learn the facts and say them back, then say 3 things from memory: any true fact counts.")
+                    for (r in GeographyFacts.regions()) {
+                        val p = GeographyFacts.progress(ui.factResults, r.id)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).bouncyClickable { actions.onFacts(r.id) }
+                                .testTag("geo-facts-round-${r.id}").semantics { contentDescription = "${r.hanzi} — the basics" },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(if (p.mastered) "✓" else "📖", modifier = Modifier.width(24.dp), fontSize = 16.sp, color = ResultColors.ink(ResultState.RIGHT))
+                            Text(r.hanzi, color = Lab.colors.ink, fontSize = 17.sp)
+                            Text(r.pinyin, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Text("${p.said.size}/${p.total} said", color = Lab.colors.muted, fontSize = 13.sp)
+                            if (!p.mastered) Pips(p.goodDays.size, of = GeographyFacts.MASTERY_DAYS)
                         }
                     }
                 }

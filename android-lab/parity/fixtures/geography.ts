@@ -12,6 +12,8 @@ import {
   CHINA_MAP, answerGeoRound, endGeoRound, geoAnswerRuns, geoCanHintMore, geoCityRounds, geoHintText, geoMatchLine,
   geoPerfectDays, geoRoundResult, geoRoundSummary, geoScopeProgress, hintGeoRound, isGeoScopeMastered, mergeGeoResults,
   startGeoRound, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  GEO_FACTS, fakeGeoFactCheck, geoFactCheckSummary, geoFactRegions, geoFactsProgress, isFactSaidRight, mergeGeoFactsResults,
+  type GeoFactsResult,
 } from '../../../shared/geography';
 
 const OUT = process.argv[2];
@@ -144,4 +146,34 @@ const progress = sets.map((results) => ({
   merged: mergeGeoResults(results.slice(0, 5), results).map((r) => r.id),
 }));
 
-writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, progress }));
+// ------------------------------------------------------------------------------------------- Round 3 (facts)
+
+const factRegions = geoFactRegions().map((r) => r.id);
+const saidRight = ['match', 'sound', 'contains', 'close', 'wrong', 'failed', 'empty'].map((o) => ({ outcome: o, right: isFactSaidRight(o) }));
+const checkTexts = ['四川的省会是成都。川菜很麻辣。四川不是在海边。四川人很热情', 'Giant pandas live there. It is not by the sea.', '火锅。成都。乐山大佛很大'];
+const checks = checkTexts.map((t) => fakeGeoFactCheck('sichuan', t));
+const summaries = [[], [checks[0]], checks, [checks[1], checks[2]]].map((cs) => ({ checks: cs, summary: geoFactCheckSummary(cs) }));
+const frnd = datesRng(2028);
+function factResults(k: number): GeoFactsResult[] {
+  const out: GeoFactsResult[] = [];
+  for (let i = 0; i < k; i++) {
+    const region = factRegions[Math.floor(frnd() * 4)];
+    const ids = GEO_FACTS[region].map((f) => f.id).filter(() => frnd() < 0.4);
+    const kind = frnd() < 0.5 ? 'facts_learn' : 'facts_recall';
+    const accurate = kind === 'facts_recall' ? Math.floor(frnd() * 5) : 0;
+    out.push({
+      id: `f-${String(i % Math.max(1, k - 3)).padStart(4, '0')}-x`, kind, scope: region, study_day: `2026-12-0${1 + Math.floor(frnd() * 8)}`,
+      started_at: T0 + i, finished_at: T0 + i * 7 + Math.floor(frnd() * 3), facts: ids, claims: accurate + Math.floor(frnd() * 2),
+      accurate, inaccurate: 0, via: 'solo', client: frnd() < 0.5 ? 'web' : 'lab',
+    });
+  }
+  return out;
+}
+const factSets = [[], factResults(10), factResults(40)].map((results) => ({
+  results,
+  progress: factRegions.slice(0, 5).map((r) => ({ region: r, progress: geoFactsProgress(results, r) })),
+  merged: mergeGeoFactsResults(results.slice(0, 4), results).map((r) => [r.id, r.finished_at, r.facts.length]),
+}));
+const facts = { regions: factRegions, all: GEO_FACTS, saidRight, summaries, sets: factSets };
+
+writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, progress, facts }));

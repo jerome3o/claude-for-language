@@ -115,4 +115,45 @@ class GeographyGameTest : LabScreenshotTest() {
         assertEquals(1, h.dones)
         compose.onNodeWithTag("geo-score").assertTextContains("Every one, no hints", substring = true)
     }
+
+    @Test
+    fun round3LearnAndRecall() {
+        val h = FakeGeographyHost()
+        val state = GeographyState(h)
+        compose.setContent { LabTheme { GeographyGame(state, onBack = {}) } }
+        compose.waitForIdle()
+        click("geo-facts-round-sichuan")
+        assertEquals(GeoScreen.FACTS, state.screen)
+        compose.onNodeWithTag("geo-fact-sichuan.capital").assertExists()
+
+        // Learn: a take that matches counts as said (kept + queued); close doesn't.
+        state.factOutcome("sichuan.food", "close", "food")
+        state.factOutcome("sichuan.capital", "match", "capital")
+        compose.waitForIdle()
+        compose.onNodeWithTag("geo-fact-said-sichuan.capital", useUnmergedTree = true).assertExists()
+        val learn = assertNotNull(h.factsRecorded.lastOrNull())
+        assertEquals("facts_learn", learn.kind)
+        assertEquals(listOf("sichuan.capital"), learn.facts)
+        assertEquals(mapOf("result" to "match", "topic" to "capital", "first" to true), h.tracked.last { it.first == "geography.fact_said" }.second)
+
+        // Recall offline: the message, nothing kept.
+        click("geo-facts-recall")
+        runBlocking { state.submitRecall("四川的省会是成都") }
+        compose.waitForIdle()
+        compose.onNodeWithTag("geo-recall-error", useUnmergedTree = true).assertTextContains("needs a connection", substring = true)
+
+        // Recall online: the claims, 3 accurate reached, kept.
+        h.check = GeographySamples.sichuanCheck
+        runBlocking { state.submitRecall("四川的省会是成都。川菜很麻辣。四川在海边。成都有很多茶馆。四川人很热情") }
+        compose.waitForIdle()
+        compose.onNodeWithTag("geo-recall-score", useUnmergedTree = true).assertTextContains("3 / 3 accurate", substring = true)
+        compose.onNodeWithTag("geo-claim-2").assertTextContains("Sichuan is inland", substring = true)
+        val recall = h.factsRecorded.last()
+        assertEquals("facts_recall", recall.kind)
+        assertEquals(listOf("sichuan.capital", "sichuan.food"), recall.facts)
+        assertEquals(5, recall.claims)
+        assertEquals(3, recall.accurate)
+        assertEquals(1, h.dones)
+        assertEquals(mapOf("claims" to 5, "accurate" to 3, "inaccurate" to 1, "unsure" to 1, "facts" to 2, "lang" to "zh"), h.tracked.last { it.first == "geography.fact_check" }.second)
+    }
 }
