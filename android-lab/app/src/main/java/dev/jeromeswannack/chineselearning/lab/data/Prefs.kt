@@ -264,6 +264,18 @@ class Prefs(context: Context) {
         }
 
     /**
+     * 🎯 "Mini goal" (core MiniGoal; Settings → Study, every 20 cards by default, 0 = Off). From /api/auth/me,
+     * /api/sync/changes or a save; the study session reads it (data/study/MiniGoalStore.kt).
+     */
+    var miniGoal: Int
+        get() = dev.jeromeswannack.chineselearning.lab.core.MiniGoal.chunk(if (sp.contains("mini_goal")) sp.getInt("mini_goal", 20) else null)
+        set(v) {
+            if (!dev.jeromeswannack.chineselearning.lab.core.MiniGoal.isChoice(v)) return
+            sp.edit().putInt("mini_goal", v).apply()
+            dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value = v
+        }
+
+    /**
      * "New day starts at" (core StudyDay; Settings → Study, 4 am by default). From /api/auth/me,
      * /api/sync/changes or a save; StudyDayClock follows it (every "today" of study reads that).
      */
@@ -338,6 +350,7 @@ class Prefs(context: Context) {
         dev.jeromeswannack.chineselearning.lab.data.lessons.SkipHandwriting.state.value = sp.getBoolean("skip_handwriting", false)
         dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state.value = revisionBoxMinutes
         dev.jeromeswannack.chineselearning.lab.data.homework.StackRevisions.state.value = stackRevisionsADay
+        dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value = miniGoal
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle
         ToneCheckStore.mode.value = toneCheck

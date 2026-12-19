@@ -144,6 +144,11 @@ import { useReportTake } from '../components/voice/TakeLock';
 import { takePhase } from '@shared/voice/takeLock';
 import { playFanfare } from '../utils/fanfare';
 import { getTodayReviewSummary } from '../db/database';
+import { MiniGoalBar, MiniGoalBreak } from '../components/study/MiniGoal';
+import { claimMiniGoal, useMiniGoal } from '../services/miniGoal';
+import { studyFeel } from '../services/studyFeel';
+import { studyToday } from '../services/studyDay';
+import { miniGoalProgress, type MiniGoalProgress } from '@shared/study/miniGoal';
 import { DEFAULT_TTS_SPEED } from '../types';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { autoPinyin, devicePinyinLine, spokenPinyinLine } from '../utils/autoPinyin';
@@ -422,6 +427,7 @@ export function StudyCard({
   sessionQueueCardIds,
   onAddOtherCards,
   onCardsReleased,
+  miniGoal,
 }: {
   card: CardWithNote;
   cardIsSecondaryNew: boolean;
@@ -474,6 +480,8 @@ export function StudyCard({
   onAddOtherCards?: (cardIds: string[]) => void;
   /** ⋯ → an other card → Unsuspend / Wake now: the released cards, for the session to take back in when due. */
   onCardsReleased?: (cardIds: string[]) => void;
+  /** 🎯 Today's mini goal progress (the regular session only; null = Off / not counted yet): the top bar's thin bar. */
+  miniGoal?: MiniGoalProgress | null;
 }) {
   // Analytics only: the study events say when the card was a homework pass word.
   const where = pass ? ('homework' as const) : undefined;
@@ -3650,6 +3658,7 @@ export function StudyCard({
               ✕
             </button>
           </div>
+          {!pass && miniGoal && <MiniGoalBar progress={miniGoal} />}
         </div>
         {banner}
         {bumped && (
@@ -4256,11 +4265,73 @@ export function StudyPage() {
     }
   }, []);
 
+  // 🎯 Mini goals (shared/study/miniGoal.ts; docs/STUDY_SESSION.md "Mini goals"): today's review count, read from the
+  // device's review events of the study day once the queue has loaded (so leaving and coming back carries on), then
+  // +1 per rating and −1 per Undo. A rating that reaches a multiple of the chunk shows the milestone card in place
+  // of the next card — never when that rating emptied today's queue (the session-end celebration wins).
+  const miniGoalChunk = useMiniGoal();
+  const miniGoalChunkRef = useRef(miniGoalChunk);
+  miniGoalChunkRef.current = miniGoalChunk;
+  const miniGoalCountRef = useRef<{ day: string; n: number } | null>(null);
+  const [miniGoalCount, setMiniGoalCount] = useState<number | null>(null);
+  const [miniGoalMoment, setMiniGoalMoment] = useState<{ reached: number; chunk: number } | null>(null);
+  const miniGoalMomentRef = useRef(miniGoalMoment);
+  miniGoalMomentRef.current = miniGoalMoment;
+  useEffect(() => {
+    if (!studyStarted || isLoading || miniGoalCountRef.current) return;
+    let cancelled = false;
+    getTodayReviewSummary()
+      .then(({ reviews }) => {
+        if (cancelled || miniGoalCountRef.current) return;
+        miniGoalCountRef.current = { day: studyToday(), n: reviews };
+        setMiniGoalCount(reviews);
+      })
+      .catch(() => { /* no count: no mini goal this visit, study carries on */ });
+    return () => { cancelled = true; };
+  }, [studyStarted, isLoading]);
+  /** Today's count moves by [delta]; returns the milestone a +1 reached (claimed), else null. */
+  const stepMiniGoal = useCallback((delta: 1 | -1): number | null => {
+    const c = miniGoalCountRef.current;
+    if (!c) return null;
+    const day = studyToday();
+    const before = c.day === day ? c.n : 0;
+    const after = Math.max(0, before + delta);
+    miniGoalCountRef.current = { day, n: after };
+    setMiniGoalCount(after);
+    return delta > 0 ? claimMiniGoal(before, after, miniGoalChunkRef.current) : null;
+  }, []);
+  const miniGoalDone = useCallback((action: 'keep_going' | 'break') => {
+    const m = miniGoalMomentRef.current;
+    if (!m) return;
+    miniGoalMomentRef.current = null;
+    setMiniGoalMoment(null);
+    track('study.mini_goal', { chunk: m.chunk, n_today: m.reached, action });
+  }, []);
+  // Left Study (back) while the milestone card was up: that was a break.
+  useEffect(() => () => {
+    const m = miniGoalMomentRef.current;
+    if (m) track('study.mini_goal', { chunk: m.chunk, n_today: m.reached, action: 'break' });
+  }, []);
+
   // Handle rating a card (called from StudyCard)
   const handleRateCard = useCallback((rating: Rating, timeSpentMs: number, userAnswer?: string, recordingBlob?: Blob) => {
     if (sessionTrackRef.current) sessionTrackRef.current.reviews++;
-    rateCard(rating, timeSpentMs, userAnswer, recordingBlob);
-  }, [rateCard]);
+    const reached = stepMiniGoal(1);
+    const chunk = miniGoalChunkRef.current;
+    const next = rateCard(rating, timeSpentMs, userAnswer, recordingBlob);
+    if (reached == null) return;
+    void next.then((more) => {
+      // The last card of today's queue: "All done" celebrates instead (no double celebration).
+      if (!more) return;
+      setMiniGoalMoment({ reached, chunk });
+      studyFeel('success');
+    }).catch(() => { /* the rating's own error handling applies; no milestone card */ });
+  }, [rateCard, stepMiniGoal]);
+
+  const handleUndo = useCallback(() => {
+    if (canUndo) stepMiniGoal(-1);
+    void undoLastReview();
+  }, [canUndo, stepMiniGoal, undoLastReview]);
 
   // The close button just leaves: nothing ends. The card on screen (revealed or not, its answer,
   // a recording) and the undo are kept, and Study picks up right there next time
@@ -4355,7 +4426,7 @@ export function StudyPage() {
               {canUndo && (
                 <button
                   className="btn btn-secondary btn-block"
-                  onClick={undoLastReview}
+                  onClick={handleUndo}
                 >
                   ↺ Undo Last Review
                 </button>
@@ -4392,6 +4463,18 @@ export function StudyPage() {
       {!isLoading && currentCard && <FirstCardExplainer />}
       {isLoading ? (
         <Loading />
+      ) : miniGoalMoment ? (
+        // 🎯 A milestone: a brief card in place of the next one (which waits, unplayed, until Keep going).
+        <MiniGoalBreak
+          reached={miniGoalMoment.reached}
+          chunk={miniGoalMoment.chunk}
+          leftToday={counts.new + counts.secondaryNew + counts.learning + counts.review}
+          onKeepGoing={() => miniGoalDone('keep_going')}
+          onBreak={() => {
+            miniGoalDone('break');
+            leaveStudy();
+          }}
+        />
       ) : currentGrammar ? (
         <StudyGrammar
           key={`${currentGrammar.grammar_point_id}-${cardVersion}`}
@@ -4421,7 +4504,7 @@ export function StudyPage() {
           isRating={isRating}
           canUndo={canUndo}
           onRate={handleRateCard}
-          onUndo={undoLastReview}
+          onUndo={handleUndo}
           onEnd={leaveStudy}
           onUpdateNote={updateCurrentNote}
           onDeleteCurrentCard={() => removeNoteFromSession(currentCard.note.id)}
@@ -4440,6 +4523,7 @@ export function StudyPage() {
           sessionQueueCardIds={queueCardIds}
           onAddOtherCards={addBumpedCards}
           onCardsReleased={(ids) => void restoreCardsToSession(ids)}
+          miniGoal={miniGoalCount != null ? miniGoalProgress(miniGoalCount, miniGoalChunk) : null}
         />
       ) : dailyReaderPending || grammarPending ? (
         // Cards are done but today's story/lesson is still being generated —

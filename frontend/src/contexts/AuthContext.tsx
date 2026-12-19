@@ -9,6 +9,7 @@ import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
 import { writeRevisionBoxMinutes } from '../services/revisionBox';
 import { writeStackRevisions } from '../services/stackRevisions';
+import { writeMiniGoal } from '../services/miniGoal';
 import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
@@ -103,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
       writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
       writeStackRevisions(userData as { stack_revisions_a_day?: unknown });
+      writeMiniGoal(userData as { mini_goal?: unknown });
       writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
@@ -203,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeSkipHandwriting(userData as { skip_handwriting?: unknown });
         writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
         writeStackRevisions(userData as { stack_revisions_a_day?: unknown });
+        writeMiniGoal(userData as { mini_goal?: unknown });
         writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);

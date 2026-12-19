@@ -59,6 +59,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     dev.jeromeswannack.chineselearning.lab.ui.study.SpokenAnswerSettings(app)
                     // Suspend & snooze: sibling burying + the held cards list (core CardHolds).
                     dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.CardControlsSettingsCard(app) { nav.open(it) }
+                    // 🎯 "Mini goal" (core MiniGoal, every 20 cards by default).
+                    MiniGoalSettingsCard(app)
                     // "Revision a day" (core RevisionPool, about 20 minutes by default).
                     RevisionBoxSettingsCard(app)
                     // "Revisions in the homework stack a day" (core HomeworkStack, 5 by default).

@@ -222,6 +222,8 @@ import cardHoldsRoutes from './routes/card-holds';
 import skipHandwritingRoutes from './routes/skip-handwriting';
 import revisionBoxRoutes from './routes/revision-box';
 import { getRevisionBoxMinutes, getStackRevisions } from './services/revision-box';
+import miniGoalRoutes from './routes/mini-goal';
+import { getMiniGoal } from './services/mini-goal';
 import dayRolloverRoutes from './routes/day-rollover';
 import listeningSpeedRoutes from './routes/listening-speed';
 import { getListeningSpeed } from './services/listening-speed';
@@ -645,6 +647,8 @@ app.get('/api/auth/me', async (c) => {
     revision_box_minutes: await getRevisionBoxMinutes(c.env.DB, user.id).catch(() => null),
     // "Revisions in the homework stack a day" (0 = Off; shared/homework/stack.ts) — cached on the device.
     stack_revisions_a_day: await getStackRevisions(c.env.DB, user.id).catch(() => null),
+    // 🎯 "Mini goal" (every 10 / 20 / 30 cards, 0 = Off; shared/study/miniGoal.ts) — cached on the device.
+    mini_goal: await getMiniGoal(c.env.DB, user.id).catch(() => null),
     // Settings → "🎧 Real voices (experimental)" (docs/REAL_VOICES.md): what applies (default on for admins) + the stored choice.
     real_voices: realVoicesEnabled(user as { is_admin?: number; real_voices?: number | null }),
     real_voices_setting: realVoicesSetting(user as { real_voices?: number | null }),
@@ -831,6 +835,7 @@ app.route('/api', cardForgetsRoutes); // Forget this card — GET/POST /api/me/c
 app.route('/api', cardHoldsRoutes); // Suspend & snooze — GET/POST /api/me/card-holds, POST /api/me/card-holds/clear, PUT /api/profile/bury-siblings
 app.route('/api', skipHandwritingRoutes); // "Skip handwriting exercises" — PUT /api/profile/skip-handwriting
 app.route('/api', revisionBoxRoutes); // "Revision a day" (Today's revision) — PUT /api/profile/revision-box; PUT /api/profile/stack-revisions
+app.route('/api', miniGoalRoutes); // 🎯 "Mini goal" — PUT /api/profile/mini-goal
 app.route('/api', dayRolloverRoutes); // "New day starts at" — PUT /api/profile/day-rollover
 app.route('/api', listeningSpeedRoutes); // "Listening speed" — PUT /api/profile/listening-speed
 app.route('/api', sentenceStyleRoutes); // "Example sentence style" — PUT /api/profile/sentence-style
@@ -5142,6 +5147,8 @@ app.get('/api/sync/changes', async (c) => {
     revision_box_minutes: await getRevisionBoxMinutes(c.env.DB, userId).catch(() => null),
     // "Revisions in the homework stack a day" (0 = Off; default 5; shared/homework/stack.ts).
     stack_revisions_a_day: await getStackRevisions(c.env.DB, userId).catch(() => null),
+    // 🎯 "Mini goal" (every 10 / 20 / 30 cards, 0 = Off; default 20; shared/study/miniGoal.ts).
+    mini_goal: await getMiniGoal(c.env.DB, userId).catch(() => null),
     // "New day starts at" (0–6, default 4 am; shared/study/studyDay.ts) — the device's study day follows it.
     day_rollover_hour: await getDayRolloverHour(c.env.DB, userId).catch(() => null),
     // "Example sentence style" (default everyday; shared/study/sentenceStyle.ts) — Settings shows it offline.

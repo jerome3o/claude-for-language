@@ -223,6 +223,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.skip_handwriting?.let { prefs.skipHandwriting = it }
         me.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         me.stack_revisions_a_day?.let { prefs.stackRevisionsADay = it }
+        me.mini_goal?.let { prefs.miniGoal = it }
         me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
@@ -369,6 +370,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         changes.skip_handwriting?.let { prefs.skipHandwriting = it }
         changes.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         changes.stack_revisions_a_day?.let { prefs.stackRevisionsADay = it }
+        changes.mini_goal?.let { prefs.miniGoal = it }
         changes.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         changes.sentence_style?.let { prefs.sentenceStyle = it }
         changes.tone_check?.let { prefs.toneCheck = it }
