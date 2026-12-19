@@ -35,8 +35,10 @@ data class MahjongClaimView(
     val from: Int,
     val rob: Boolean = false,
     val deadline: Long = 0,
+    /** The window stays open at least until then (a call's pause; 0 = none). */
+    val until: Long = 0,
+    /** My seats' choices only — never whether anyone else can claim or has answered. */
     val mine: List<MahjongMyClaim> = emptyList(),
-    @SerialName("waiting_others") val waitingOthers: Boolean = false,
 )
 
 @Serializable
@@ -103,9 +105,8 @@ object MahjongViews {
         val c = g.claim
         if (g.phase == "claim" && c != null) {
             claim = MahjongClaimView(
-                tile = c.tile, from = c.from, rob = c.rob, deadline = c.deadline,
+                tile = c.tile, from = c.from, rob = c.rob, deadline = c.deadline, until = c.until,
                 mine = me.filter { c.options[it] != null }.map { MahjongMyClaim(it, c.options[it]!!, c.responses[it]) },
-                waitingOthers = c.options.indices.any { c.options[it] != null && !mine(it) && c.responses[it] == null },
             )
         }
         val to = MahjongEngine.turnOptions(g, g.turn)
@@ -139,13 +140,13 @@ object MahjongViews {
 
     fun digest(g: MahjongGame): String {
         val lines = mutableListOf<String>()
-        lines.add("v=${g.v} hand=${g.handNo} dealer=${g.dealer} rot=${g.rotations} streak=${g.streak} phase=${g.phase} turn=${g.turn} ak=${g.afterKong} kd=${g.kongDiscard} bao=${g.bao ?: "-"}")
+        lines.add("v=${g.v} sec=${g.secureWall} pause=${g.pauseMs} hand=${g.handNo} dealer=${g.dealer} rot=${g.rotations} streak=${g.streak} phase=${g.phase} turn=${g.turn} ak=${g.afterKong} kd=${g.kongDiscard} bao=${g.bao ?: "-"}")
         lines.add("wall=${g.wall.joinToString("")}")
         g.seat.forEachIndexed { i, s ->
             lines.add("s$i hand=${s.hand.joinToString("")} drawn=${s.drawn ?: "-"} melds=${s.melds.joinToString(";") { meldText(it) }} disc=${s.discards.joinToString("")} taken=${s.taken.joinToString(",")} fl=${s.flowers.joinToString("")} ready=${s.ready} void=${s.voidSuit ?: "-"} won=${s.won} score=${s.score}")
         }
         g.claim?.let { c ->
-            lines.add("claim ${c.tile}<${c.from} rob=${c.rob} dl=${c.deadline} opts=${c.options.joinToString("|") { optText(it) }} resp=${c.responses.joinToString("|") { respText(it) }}")
+            lines.add("claim ${c.tile}<${c.from} rob=${c.rob} dl=${c.deadline} un=${c.until} opts=${c.options.joinToString("|") { optText(it) }} resp=${c.responses.joinToString("|") { respText(it) }}")
         }
         lines.add("last=${g.last?.let { "${it.seat}:${it.type}:${it.tile ?: "-"}" } ?: "-"}")
         lines.add("wins=${g.wins.joinToString(" ; ") { winText(it) }}")

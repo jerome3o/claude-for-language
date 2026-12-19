@@ -221,9 +221,11 @@ function randomAction(g: MahjongGame, seat: number): MahjongAction {
 const games = [];
 for (const preset of PRESET_ORDER) {
   for (const seats of [2, 4]) {
-    for (let k = 0; k < 3; k++) {
-      const rules = normalizeRules({ preset, claim_ms: k === 2 ? 5000 : 0 }, seats);
-      let g = newGame({ id: `g-${preset}-${seats}-${k}`, seed: `parity-${preset}-${seats}-${k}`, rules, seats, now: 0 }) as MahjongGame;
+    for (let k = 0; k < 4; k++) {
+      const rules = normalizeRules({ preset, claim_ms: k >= 2 ? 5000 : 0 }, seats);
+      // k = 3: a call's game — every discard pauses the same (`pause_ms`), claimable or not.
+      const pause_ms = k === 3 ? 1500 : 0;
+      let g = newGame({ id: `g-${preset}-${seats}-${k}`, seed: `parity-${preset}-${seats}-${k}`, rules, seats, now: 0, pause_ms }) as MahjongGame;
       const start = digestMahjong(g);
       const steps: Step[] = [];
       const ends: { game: MahjongGame; views: unknown[] }[] = [];
@@ -241,7 +243,7 @@ for (const preset of PRESET_ORDER) {
           g = n;
           continue;
         }
-        if (g.claim && g.claim.deadline > 0 && r() < 0.3) {
+        if (g.claim && ((g.claim.deadline > 0 && r() < 0.3) || seatsToAct(g).length === 0)) {
           const t = tickMahjong(g, now);
           steps.push({ seat: -1, bot: false, action: null, kind: 'tick', now, ok: t !== null, digest: hash32(digestMahjong(t ?? g)) });
           if (t) g = t;
@@ -260,7 +262,7 @@ for (const preset of PRESET_ORDER) {
           if (g.phase === 'play') turnOptions(g, g.turn);
         }
       }
-      games.push({ preset, seats, rules, id: g.id, seed: `parity-${preset}-${seats}-${k}`, start, steps, ends, views });
+      games.push({ preset, seats, rules, pause_ms, id: g.id, seed: `parity-${preset}-${seats}-${k}`, start, steps, ends, views });
     }
   }
 }

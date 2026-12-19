@@ -38,6 +38,7 @@ import type {
 import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_ENGLISH_FLAGS, MAX_REVIEW_COMMENT_CHARS } from './types';
 import { MAX_ENGLISH_TEXT } from './englishCheck';
 import { englishStarsLost } from './games';
+import { mahjongLobby } from '../mahjong/call';
 
 // ------------------------------------------------------------------ seeded shuffle
 
@@ -78,6 +79,8 @@ export function seededShuffle<T>(items: readonly T[], key: string): T[] {
 
 export function totalRounds(spec: ActivitySpec): number {
   switch (spec.kind) {
+    case 'mahjong':
+      return 1;
     case 'describe':
       return spec.items.length;
     case 'info_gap':
@@ -208,6 +211,9 @@ export function builtText(spec: BuildSpec, round: number, placed: readonly numbe
 function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: ActivityRoundData; v?: number; results?: readonly ActivityRoundResult[] }, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
   const spec = s.spec;
   switch (spec.kind) {
+    case 'mahjong':
+      // 🀄 The lobby (or the public side of the game); the room changes it through its own mahjong messages.
+      return { phase: 'play', data: { mahjong: s.data?.mahjong ?? mahjongLobby() } };
     case 'describe':
       return { phase: 'play', data: { options: describeOptions(spec, s.session_id, round), pick: null } };
     case 'info_gap':
@@ -266,6 +272,8 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
  */
 export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityRole[] {
   switch (s.spec.kind) {
+    case 'mahjong':
+      return ['a', 'b'];
     case 'describe':
     case 'quiz':
     case 'dictation':
@@ -312,6 +320,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
   const player = a || b;
   if (!player && !host) return false;
   const kind = s.spec.kind;
+  // 🀄 Mahjong moves never go through this state machine (the room's `mahjong` messages); only ✕ closes it.
+  if (kind === 'mahjong') return false;
   switch (type) {
     case 'finish':
       return true;
@@ -467,7 +477,7 @@ export function startActivity(spec: ActivitySpec, o: StartOptions): ActivitySess
   const names: Record<string, string> = {};
   for (const p of people) names[p] = o.names[p] ?? 'Someone';
   const base = { session_id: o.sessionId, spec, roles, host: lead, names, round: 0, results: [], started_at: o.now, updated_at: o.now, v: 1 };
-  const english = o.chineseOnly === true && spec.kind !== 'roleplay' && spec.kind !== 'review' ? { chinese_only: true, english: [] } : {};
+  const english = o.chineseOnly === true && spec.kind !== 'roleplay' && spec.kind !== 'review' && spec.kind !== 'mahjong' ? { chinese_only: true, english: [] } : {};
   return { ...base, ...roundData(base, 0, o.now), ...english };
 }
 
@@ -720,6 +730,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
           return null;
       }
     }
+    case 'mahjong':
+      return null;
     case 'directions': {
       if (s.phase !== 'play') return null;
       switch (action.type) {
@@ -924,6 +936,8 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         break;
     }
   }
+  // 🀄 Mahjong: one line per finished hand (the public log; never anyone's tiles).
+  if (spec.kind === 'mahjong') lines.push(...(s.data.mahjong?.log ?? []));
   const sc = scoreOf(s);
   return {
     activity_id: spec.id,
@@ -973,6 +987,8 @@ function scenarioWithEnglish(sum: NonNullable<ActivitySummary['scenario']>, s: A
 /** A short name for round `i` (for "skipped" lines and progress). */
 export function roundTitle(spec: ActivitySpec, i: number): string {
   switch (spec.kind) {
+    case 'mahjong':
+      return '麻将 Mahjong';
     case 'describe':
       return spec.items[i]?.hanzi ?? `Round ${i + 1}`;
     case 'info_gap':
@@ -1021,6 +1037,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
 /** The big "what I do" badge for a role: "You describe" / "You guess", "You ask" / "You answer"… */
 export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
   switch (spec.kind) {
+    case 'mahjong':
+      return 'You play';
     case 'describe':
       return role === 'a' ? 'You describe' : 'You guess';
     case 'quiz':

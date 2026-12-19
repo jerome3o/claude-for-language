@@ -12,7 +12,7 @@
 import { decompositions, waitingKinds } from './hand';
 import { rulesProblem, type MahjongRules } from './rules';
 import { scoreWin, settleWin, kindsInPlay, type HandScore, type WinInput } from './scoring';
-import { shuffle } from './rng';
+import { secureShuffle, shuffle } from './rng';
 import {
   KINDS,
   SUITS,
@@ -98,6 +98,10 @@ export interface NewGameInput {
   rules: MahjongRules;
   seats: number;
   now: number;
+  /** Deal from the CSPRNG (every game between people). Default false: the seeded wall (solo, parity). */
+  secure_wall?: boolean;
+  /** See `MahjongGame.pause_ms`. Default 0. */
+  pause_ms?: number;
 }
 
 /** A new game: hand 1 dealt, seat 0 deals. Null when the rules can't be played with these seats. */
@@ -106,6 +110,8 @@ export function newGame(input: NewGameInput): MahjongGame | null {
   const g: MahjongGame = {
     id: input.id,
     seed: input.seed,
+    secure_wall: input.secure_wall === true,
+    pause_ms: Math.max(0, Math.min(10000, Math.floor(input.pause_ms ?? 0) || 0)),
     v: 0,
     rules: { ...input.rules },
     seats: input.seats,
@@ -131,7 +137,7 @@ export function newGame(input: NewGameInput): MahjongGame | null {
 }
 
 function deal(g: MahjongGame): void {
-  g.wall = shuffle(buildTiles(g.rules), `${g.seed}:${g.hand_no}`);
+  g.wall = g.secure_wall ? secureShuffle(buildTiles(g.rules)) : shuffle(buildTiles(g.rules), `${g.seed}:${g.hand_no}`);
   g.seat = g.seat.map((s) => emptySeat(s.score));
   g.bao = null;
   g.claim = null;
@@ -301,14 +307,19 @@ function claimOptions(g: MahjongGame, seat: number, tile: Tile, from: number, ro
 
 function openClaims(g: MahjongGame, from: number, tile: Tile, rob: boolean, now: number): boolean {
   const options = g.seat.map((_, i) => claimOptions(g, i, tile, from, rob));
-  if (options.every((o) => o === null)) return false;
+  const pause = g.pause_ms > 0;
+  if (!pause && options.every((o) => o === null)) return false;
+  const until = pause ? now + g.pause_ms : 0;
+  // The time to claim never ends before the pause does.
+  const deadline = g.rules.claim_ms > 0 ? Math.max(now + g.rules.claim_ms, until) : 0;
   g.claim = {
     tile,
     from,
     rob,
     options,
     responses: options.map(() => null),
-    deadline: g.rules.claim_ms > 0 ? now + g.rules.claim_ms : 0,
+    deadline,
+    until,
   };
   g.phase = 'claim';
   return true;
@@ -346,9 +357,10 @@ function pendingClaimSeats(c: ClaimWindow): number[] {
   return out;
 }
 
-/** True when no seat still to answer could beat what has been said. */
-function claimSettled(g: MahjongGame): boolean {
+/** True when no seat still to answer could beat what has been said (and the window's pause is over). */
+function claimSettled(g: MahjongGame, now: number): boolean {
   const c = g.claim as ClaimWindow;
+  if (c.until > 0 && now < c.until) return false;
   const pending = pendingClaimSeats(c);
   if (pending.length === 0) return true;
   let bestRank = 0;
@@ -570,6 +582,8 @@ function resolveClaims(g: MahjongGame, now: number): void {
 function respond(g: MahjongGame, seat: number, r: ClaimResponse, now: number): boolean {
   const c = g.claim;
   if (!c || g.phase !== 'claim') return false;
+  // Time's up: a late answer is refused (the window closes on the room's clock, `tickMahjong`).
+  if (c.deadline > 0 && now >= c.deadline) return false;
   const o = c.options[seat];
   if (!o || c.responses[seat]) return false;
   switch (r.type) {
@@ -588,7 +602,7 @@ function respond(g: MahjongGame, seat: number, r: ClaimResponse, now: number): b
     default: return false;
   }
   c.responses[seat] = r;
-  if (claimSettled(g)) resolveClaims(g, now);
+  if (claimSettled(g, now)) resolveClaims(g, now);
   return true;
 }
 
@@ -728,13 +742,38 @@ function nextHand(g: MahjongGame): void {
   deal(g);
 }
 
-/** Close a claim window whose time is up (unanswered seats pass). Null when there is nothing to do. */
+/**
+ * The room's clock: close a claim window whose time is up (unanswered seats pass), or one whose pause is over
+ * with everything said. Null when there is nothing to do.
+ */
 export function tickMahjong(game: MahjongGame, now: number): MahjongGame | null {
-  if (game.phase !== 'claim' || !game.claim || game.claim.deadline <= 0 || now < game.claim.deadline) return null;
-  const g = clone(game);
-  pass(g, g.seat.map((_, i) => i), now);
-  g.v = game.v + 1;
-  return g;
+  const c = game.claim;
+  if (game.phase !== 'claim' || !c) return null;
+  if (c.deadline > 0 && now >= c.deadline) {
+    const g = clone(game);
+    pass(g, g.seat.map((_, i) => i), now);
+    g.v = game.v + 1;
+    return g;
+  }
+  if (c.until > 0 && now >= c.until && claimSettled(game, now)) {
+    const g = clone(game);
+    resolveClaims(g, now);
+    g.v = game.v + 1;
+    return g;
+  }
+  return null;
+}
+
+/**
+ * When the room's clock must next look at this game (`tickMahjong`): the pause's end, then the deadline. Null when
+ * nothing is timed (no window, or one that only waits for answers).
+ */
+export function mahjongWakeAt(g: MahjongGame, now: number): number | null {
+  const c = g.claim;
+  if (g.phase !== 'claim' || !c) return null;
+  if (c.until > now) return c.until;
+  if (c.deadline > 0) return Math.max(now, c.deadline);
+  return c.until > 0 && claimSettled(g, now) ? now : null;
 }
 
 /** The seats that must act before the game can go on (the turn seat; seats to answer a claim; seats to drop a suit). */

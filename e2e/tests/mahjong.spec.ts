@@ -1,0 +1,179 @@
+import { test, expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { pressJoin } from './fixtures/calls';
+
+/**
+ * 🀄 Mahjong — docs/MAHJONG.md. Solo practice against bots (offline, on a phone) plays a whole hand to the win
+ * screen; in a call two people set up the lobby together, the room deals, each sees only their own tiles, and a
+ * move from one reaches the other.
+ */
+
+const API = process.env.E2E_API_URL || 'http://localhost:8787';
+const LAUNCH = process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {};
+
+test.use({
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...LAUNCH },
+  permissions: ['camera', 'microphone'],
+});
+
+async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: 'GET' | 'POST'; token?: string; data?: unknown } = {}): Promise<T> {
+  const res = await request.fetch(`${API}${path}`, {
+    method: opts.method ?? 'GET',
+    headers: { 'content-type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    data: opts.data === undefined ? undefined : JSON.stringify(opts.data),
+  });
+  if (!res.ok()) throw new Error(`${opts.method ?? 'GET'} ${path} → ${res.status()}`);
+  return (await res.json()) as T;
+}
+
+async function seed(request: APIRequestContext, tag: string, name: string) {
+  const email = `mj-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const r = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name } });
+  return { email, token: r.session_token };
+}
+
+async function openAs(browser: Browser, token: string, opts: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1280, height: 860 }, ...opts });
+  const page = await ctx.newPage();
+  await page.goto(`/?session_token=${token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  return page;
+}
+
+/** Play my seat until the hand is over: win when offered, pass claims, throw the drawn tile. */
+async function playOut(page: Page, maxSteps = 400) {
+  for (let i = 0; i < maxSteps; i++) {
+    if (await page.getByTestId('mj-over').isVisible()) return;
+    const claim = page.getByTestId('mj-claim');
+    if (await claim.isVisible()) {
+      const win = claim.getByTestId('mj-act-win');
+      if (await win.isVisible()) await win.click();
+      else if (await claim.getByTestId('mj-act-pass').isVisible()) await claim.getByTestId('mj-act-pass').click();
+      continue;
+    }
+    const turn = page.getByTestId('mj-turn-actions');
+    if (await turn.isVisible()) {
+      const win = turn.getByTestId('mj-act-win');
+      if (await win.isVisible()) {
+        await win.click();
+        continue;
+      }
+      const drawn = page.getByTestId('mj-drawn-tile');
+      const target = (await drawn.count()) > 0 ? drawn : page.getByTestId('mj-hand-tile').last();
+      // A tile you may not throw now (缺一门 etc.) is dimmed: pick the first one that isn't.
+      const tile = (await target.getAttribute('class'))?.includes('dim') ? page.locator('[data-testid="mj-hand-tile"]:not(.dim)').first() : target;
+      await tile.click();
+      await tile.click();
+      continue;
+    }
+    await page.waitForTimeout(60);
+  }
+  throw new Error('the hand did not finish');
+}
+
+test('solo practice on a phone, offline: rules sheet, a whole hand against a bot, the win screen, the next hand', async ({ page, request, context }) => {
+  test.setTimeout(180_000);
+  const me = await seed(request, 'solo', 'Jerome');
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(`/?session_token=${me.token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  await page.goto('/mahjong?fast=1&seed=e2e-solo-1');
+  await expect(page.getByTestId('mj-lobby')).toBeVisible();
+  // Northeast is the default; every rule is a plain-language toggle.
+  await expect(page.getByTestId('mj-preset-northeast')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('mj-open-rules').click();
+  await expect(page.getByTestId('mj-rule-open_required')).toContainText('开门');
+  await expect(page.getByTestId('mj-rule-min_suits')).toContainText('三色全');
+  await page.getByTestId('mj-rule-seven_pairs').locator('input').check();
+  await page.getByTestId('mj-rules-done').click();
+  await expect(page.getByTestId('mj-blurb')).toContainText('Custom: 1 rule changed');
+
+  // From here nothing needs the network.
+  await context.setOffline(true);
+  await page.getByTestId('mj-start').click();
+  await expect(page.getByTestId('mj-table')).toBeVisible();
+  // I deal: 14 tiles, two rows on a folded phone, each tile a real button.
+  await expect(page.locator('[data-testid="mj-hand-tile"], [data-testid="mj-drawn-tile"]')).toHaveCount(14);
+  const box = await page.getByTestId('mj-hand-tile').first().boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(40);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  // Hold a tile: its name in Chinese, pinyin and English.
+  const first = page.getByTestId('mj-hand-tile').first();
+  const fb = (await first.boundingBox())!;
+  await page.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await expect(page.getByTestId('mj-tile-name')).toContainText(/[一二三四五六七八九东南西北红发白][万筒条风中财板]?/);
+
+  await playOut(page);
+  const over = page.getByTestId('mj-over');
+  await expect(over).toBeVisible();
+  const outcome = await over.getAttribute('data-outcome');
+  if (outcome === 'win') {
+    await expect(page.getByTestId('mj-hand-name')).toBeVisible();
+    await expect(page.getByTestId('mj-win-item').first()).toBeVisible();
+  } else {
+    await expect(over).toContainText('流局');
+  }
+  await page.getByTestId('mj-next-hand').click();
+  await expect(page.getByTestId('mj-over')).toHaveCount(0);
+  await expect(page.getByTestId('mj-table')).toContainText('第2局');
+  await context.setOffline(false);
+});
+
+test('in a call: either person sets up the lobby, the room deals, each sees only their own two hands, a move reaches the other', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const tutor = await seed(request, 'tutor', '王老师');
+  const student = await seed(request, 'student', 'Jerome');
+  const rel = await api<{ data: { id: string } }>(request, '/api/relationships', { method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' } });
+  await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: student.token });
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: tutor.token, data: { relationship_id: rel.data.id } });
+  const tp = await openAs(browser, tutor.token);
+  const sp = await openAs(browser, student.token, { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
+  for (const p of [tp, sp]) {
+    await p.goto(`/calls/${call.id}`);
+    await expect(p.getByTestId('join-call')).toBeEnabled({ timeout: 20000 });
+    await p.getByTestId('record-toggle').uncheck();
+    await pressJoin(p);
+  }
+
+  // The student starts it from ⋯ → 🎲.
+  await sp.getByLabel('More').click();
+  await sp.getByTestId('menu-activities').click();
+  await sp.locator('[data-testid="activity-picker-row"][data-activity="mahjong"]').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('mj-lobby')).toBeVisible({ timeout: 15000 });
+  // He picks four seats; she sees it. She picks Sichuan, then back to Northeast; he sees it.
+  await sp.getByTestId('mj-seats-4').click();
+  await expect(tp.getByTestId('mj-seats-4')).toHaveAttribute('aria-checked', 'true');
+  await tp.getByTestId('mj-preset-sichuan').click();
+  await expect(sp.getByTestId('mj-preset-sichuan')).toHaveAttribute('aria-checked', 'true');
+  await tp.getByTestId('mj-preset-northeast').click();
+  await expect(sp.getByTestId('mj-preset-northeast')).toHaveAttribute('aria-checked', 'true');
+  await tp.getByTestId('mj-start').click();
+
+  for (const p of [tp, sp]) await expect(p.getByTestId('mj-table')).toBeVisible({ timeout: 15000 });
+  // Two hands each: tabs for his 东 and 西 hands; seat 0 (his) deals.
+  await expect(sp.getByTestId('mj-tab-0')).toBeVisible();
+  await expect(sp.getByTestId('mj-tab-2')).toBeVisible();
+  await expect(tp.getByTestId('mj-tab-1')).toBeVisible();
+  await expect(tp.getByTestId('mj-tab-3')).toBeVisible();
+  await expect(sp.getByTestId('mj-me')).toHaveAttribute('data-seat', '0');
+  await expect(sp.locator('[data-testid="mj-hand-tile"], [data-testid="mj-drawn-tile"]')).toHaveCount(14);
+  // Hidden information on her screen: his seats are backs only — no face of his.
+  await expect(tp.getByTestId('mj-seat-0').locator('.mj-backs [data-tile="back"]')).toHaveCount(14);
+  await expect(tp.getByTestId('mj-seat-0').locator('.mj-backs [data-tile]:not([data-tile="back"])')).toHaveCount(0);
+  await expect(tp.getByTestId('mj-waiting')).toContainText('Jerome');
+
+  // He throws his drawn tile; it lands in his river on her screen.
+  const drawn = sp.getByTestId('mj-drawn-tile');
+  const tile = await drawn.getAttribute('data-tile');
+  await drawn.click();
+  await drawn.click();
+  await expect(tp.getByTestId('mj-river-0').locator(`[data-tile="${tile}"]`)).toHaveCount(1, { timeout: 10000 });
+  // Either a claim prompt or the next turn reaches her (her 南 hand is next).
+  await expect(tp.getByTestId('mj-claim').or(tp.getByTestId('mj-turn-actions'))).toBeVisible({ timeout: 10000 });
+
+  // Closing ends it for both; the call goes on.
+  await tp.getByTestId('activity-close').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('mj-table')).toHaveCount(0, { timeout: 10000 });
+});

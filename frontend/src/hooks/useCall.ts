@@ -51,6 +51,8 @@ import { DEFAULT_ANNOT_PERSIST, announceDevice, deviceOnWhenOpened, CAMERA_ON_AT
 import { materialTarget, type PresentedMaterial } from '@shared/materials';
 import { isGuestUserId, type GuestEntry } from '@shared/calls';
 import type { ActivityAction, ActivitySession, DirectionsPose } from '@shared/call-activities';
+import type { MahjongView } from '@shared/mahjong';
+import type { MahjongOp } from '@shared/mahjong/call';
 import { PoseBus } from '../components/calls/directions/poseBus';
 import {
   acquireMedia,
@@ -216,6 +218,8 @@ export function useCall(callId: string, myUserId: string) {
     activityRef.current = next;
     setActivityState(next);
   };
+  // 🀄 Mahjong: MY view of the game (the room sends each person only their own tiles + the table), per session.
+  const [mahjong, setMahjong] = useState<{ session_id: string; view: MahjongView | null } | null>(null);
   // 🧭 Directions: the walker's pose (~10 Hz), outside React state (components/calls/directions/poseBus.ts).
   const poseBusRef = useRef<PoseBus | null>(null);
   if (!poseBusRef.current) poseBusRef.current = new PoseBus();
@@ -614,6 +618,10 @@ export function useCall(callId: string, myUserId: string) {
         return;
       case 'activity':
         takeActivity(msg.session);
+        if (!msg.session || msg.session.spec.kind !== 'mahjong') setMahjong(null);
+        return;
+      case 'mahjong':
+        setMahjong((cur) => (cur && cur.session_id === msg.session_id && cur.view && msg.view && cur.view.id === msg.view.id && msg.view.v < cur.view.v ? cur : { session_id: msg.session_id, view: msg.view }));
         return;
       case 'view':
         setSharedView(msg.view);
@@ -958,6 +966,12 @@ export function useCall(callId: string, myUserId: string) {
     if (!cur || cur.spec.kind !== 'directions') return;
     roomRef.current?.sendLight({ type: 'pose', session_id: cur.session_id, p });
   }, []);
+  /** 🀄 Mahjong: a lobby change, a move for one of my seats, "time's up", the next hand, back to the lobby. */
+  const sendMahjong = useCallback((op: MahjongOp) => {
+    const cur = activityRef.current;
+    if (!cur || cur.spec.kind !== 'mahjong') return;
+    roomRef.current?.send({ type: 'mahjong', session_id: cur.session_id, op });
+  }, []);
   const closeActivity = useCallback(() => {
     const cur = activityRef.current;
     if (cur) roomRef.current?.send({ type: 'activity_close', session_id: cur.session_id });
@@ -1122,6 +1136,7 @@ export function useCall(callId: string, myUserId: string) {
     sendAnnotation, sendPing, clearAnnotations, annotPersist, setAnnotationsKept, sendAnnotText, deleteAnnotText,
     presenting, presentMaterial, turnMaterialPage, stopPresenting, materialAnnotations: materialAnnotRef.current, materialAnnot,
     activity, startActivity, actInActivity, closeActivity, sendPose, poseBus: poseBusRef.current,
+    mahjongView: mahjong && activity && mahjong.session_id === activity.session_id ? mahjong.view : null, sendMahjong,
     guests, guestAction, roomError,
     tutorId, sharedView, viewWelcome, sendView, reserveViewCid, lastViewCid, announceViewMode, stopTheirShare, shareStoppedBy, dismissShareStopped,
     screenSurface, timer, timerAction, roomNow, goals, goalsFrom, goalsAction, lessonPlan: lessonPlan?.plan ?? null, lessonPlanFrom: lessonPlan?.from ?? null, lessonPlanAction, selfClientId, presenceAlerts, dismissPresenceAlert,

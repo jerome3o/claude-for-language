@@ -107,6 +107,10 @@ enum class ActivityFeel { TICK, CORRECT, WRONG, DONE }
 data class ActivityActions(
     /** Act in the running session (the room runs the engine). */
     val act: (ActivityAction) -> Unit = {},
+    /** 🀄 Mahjong: an op for the room (MahjongCall.*Op); the room answers with my own `mahjong` view. */
+    val mahjong: (kotlinx.serialization.json.JsonObject) -> Unit = {},
+    /** 🀄 Mahjong analytics (event, props). */
+    val mahjongTrack: (String, Map<String, Any?>) -> Unit = { _, _ -> },
     /** ✕ — close it for both (its result is kept with the lesson). */
     val close: () -> Unit = {},
     /** Say a Chinese line on this device only (a dialogue line, a phrase, the answerer's replay). */
@@ -189,6 +193,10 @@ fun ActivityTile(
     roundVerdict: String? = null,
     /** 🤝 In person: ONE phone in a room listens — the flags carry the caveat; the ● says the tips come in the game's history. */
     inPerson: Boolean = false,
+    /** 🀄 Mahjong: my view of the game from the room (only my own tiles); null = the lobby / dealing. */
+    mahjongView: dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongView? = null,
+    /** The room's clock on this phone (mahjong claim countdowns). */
+    roomNow: () -> Long = System::currentTimeMillis,
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
@@ -244,6 +252,16 @@ fun ActivityTile(
         Column(modifier.fillMaxSize().background(Lab.colors.background).padding(10.dp), verticalArrangement = Arrangement.Center) {
             Text("${CallActivities.KIND_INFO[s.spec.kind]?.icon ?: "🎲"} ${s.spec.title}", color = Lab.colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 12.sp)
+        }
+        return
+    }
+
+    if (s.spec.kind == ActivityKinds.MAHJONG) {
+        Column(modifier.fillMaxSize().background(Lab.colors.background).testTag("activity-tile")) {
+            ActivityHeader(v, false, onViewAs = {}, endInset = endInset, initialMenu = false, action = headerAction)
+            Box(Modifier.fillMaxWidth().weight(1f).padding(top = topInset).padding(4.dp)) {
+                dev.jeromeswannack.chineselearning.lab.ui.mahjong.MahjongActivityBody(s, me, mahjongView, actions.mahjong, actions.mahjongTrack, roomNow)
+            }
         }
         return
     }
@@ -1418,6 +1436,8 @@ fun ActivityPickerSheet(
     initialQuery: String = "",
     /** Review together at the end (only in a call between a tutor and her student; not 🤝 in person). */
     review: Boolean = true,
+    /** 🀄 Mahjong (a call: the room deals it; not 🤝 in person). */
+    mahjong: Boolean = false,
     /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this phone's switch); null hides it. */
     chineseOnly: Boolean = true,
     onChineseOnly: ((Boolean) -> Unit)? = null,
@@ -1571,6 +1591,19 @@ fun ActivityPickerSheet(
                                 }
                             }
                         }
+                    }
+                }
+                // 🀄 Mahjong: the room deals it (not in the catalogue).
+                if (mahjong) {
+                    PickerKindHeader("🀄", "麻将 Mahjong", "Play together — say 吃 碰 杠 胡 out loud")
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                            .border(1.dp, if (running?.spec?.id == ActivityKinds.MAHJONG) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+                            .bouncyClickable(pressedScale = 0.98f) { onPick(ActivityKinds.MAHJONG) }.padding(14.dp).testTag("pick-mahjong"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("Mahjong · 麻将", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("A hand each, or a table of four where you each play two. Northeast rules by default — every regional rule is a setting.", color = Lab.colors.muted, fontSize = 13.sp)
                     }
                 }
                 // Review together: built per call from what needs the tutor's ear (not in the catalogue).
