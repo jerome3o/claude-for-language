@@ -253,6 +253,21 @@ function AnalyticsListener() {
   return null;
 }
 
+/**
+ * 🌍 /maps inside the app (an in-app link, or Pages handing an unknown /maps/<x> to the app): load the public page
+ * itself. Once only — `?mq=1` marks the hop, so a misconfigured server can never loop.
+ */
+function MapQuizRedirect() {
+  const location = useLocation();
+  const looped = new URLSearchParams(location.search).has('mq');
+  useEffect(() => {
+    if (looped) return;
+    const known = /^\/maps(\/(china|india|usa|brazil|russia))?\/?$/.test(location.pathname);
+    window.location.replace(`${known ? location.pathname.replace(/\/$/, '') || '/maps' : '/maps'}?mq=1`);
+  }, [looped, location.pathname]);
+  return looped ? <p style={{ padding: 16 }}><a href="/maps">Open the Map Quiz</a></p> : <LazyFallback />;
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<LazyFallback />}>
@@ -263,6 +278,9 @@ function AppRoutes() {
       {/* Public: the privacy policy (Google Play listing of the Lab app links here). */}
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/about/licences" element={<LicencesPage />} />
+      {/* 🌍 Map quiz (docs/MAP_QUIZ.md) is its own page (maps.html), not the app: an app link to it reloads there. */}
+      <Route path="/maps" element={<MapQuizRedirect />} />
+      <Route path="/maps/*" element={<MapQuizRedirect />} />
       {/* Bottom tab bar destinations: Chats (every conversation) and More. Decks (deck list + card
           search) left the bar for More's first row; /decks is unchanged. */}
       <Route

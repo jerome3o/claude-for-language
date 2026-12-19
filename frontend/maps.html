@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- 🌍 Map quiz: the public, no-account game (docs/MAP_QUIZ.md). Its own small entry — not the app, no sign-in,
+         no service worker of its own. The build writes one copy per country (dist/maps/<id>.html) with its own
+         title and preview tags (vite.config.ts mapQuizPagesPlugin): the MQ_* markers below are replaced there. -->
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Map Quiz · name every province, state and region</title>
+    <meta name="description" content="Name every province of China, every state of India, the USA and Brazil, and Russia's regions. A daily 10 to compare with friends. Free, no sign-up." />
+    <link rel="canonical" href="https://zh.jeromelanguage.com/maps" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Map Quiz" />
+    <meta property="og:title" content="Map Quiz · name every province, state and region" />
+    <meta property="og:description" content="Name every province of China, every state of India, the USA and Brazil, and Russia's regions. A daily 10 to compare with friends. Free, no sign-up." />
+    <meta property="og:url" content="https://zh.jeromelanguage.com/maps" />
+    <meta property="og:image" content="https://zh.jeromelanguage.com/map-quiz/og-maps.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Map Quiz" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Map Quiz · name every province, state and region" />
+    <meta name="twitter:description" content="Name every province of China, every state of India, the USA and Brazil, and Russia's regions. A daily 10 to compare with friends. Free, no sign-up." />
+    <meta name="twitter:image" content="https://zh.jeromelanguage.com/map-quiz/og-maps.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Map Quiz needs JavaScript to play.</noscript>
+    <script type="module" src="/src/maps/main.tsx"></script>
+  </body>
+</html>

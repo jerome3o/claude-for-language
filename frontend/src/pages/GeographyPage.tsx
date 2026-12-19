@@ -216,6 +216,10 @@ function Hub({ results, today, onStart, onClose }: {
           })}
         </ul>
       </section>
+      {/* 🌍 The public Map quiz (docs/MAP_QUIZ.md): a separate page anyone can open — a full load, not a route. */}
+      <p className="geo-card-text" data-testid="geography-map-quiz-link">
+        🌍 With friends? <a href="/maps/china">The public Map quiz</a> — China, India, the USA, Brazil and Russia, a daily 10 to compare, no account needed.
+      </p>
     </>
   );
 }

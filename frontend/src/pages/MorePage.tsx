@@ -15,6 +15,8 @@ interface RowProps {
   label: string;
   desc?: string;
   to?: string;
+  /** A page outside the app (a full load, e.g. the public 🌍 Map quiz at /maps). */
+  href?: string;
   onClick?: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -22,7 +24,7 @@ interface RowProps {
 }
 
 /** One 56px row: icon · label + one-line description · chevron. */
-export function NavRow({ icon, label, desc, to, onClick, disabled, danger, badge }: RowProps) {
+export function NavRow({ icon, label, desc, to, href, onClick, disabled, danger, badge }: RowProps) {
   const body = (
     <>
       <span className="nav-row-icon" aria-hidden="true">{icon}</span>
@@ -39,6 +41,9 @@ export function NavRow({ icon, label, desc, to, onClick, disabled, danger, badge
   const className = `nav-row${danger ? ' nav-row-danger' : ''}`;
   if (to) {
     return <Link to={to} className={className}>{body}</Link>;
+  }
+  if (href) {
+    return <a href={href} className={className}>{body}</a>;
   }
   return (
     <button type="button" className={className} onClick={onClick} disabled={disabled}>
@@ -166,6 +171,7 @@ export function MorePage() {
           <NavRow icon="🔎" label="Picture hunt" desc="看图找词 · Name what you see in a picture" to="/picture-hunt" />
           <NavRow icon="🎧" label="Tone ear (听声调)" desc="Hear a word, tap which one — your words that differ by tone" to="/practice/tones" />
           <NavRow icon="🗺️" label="China map (中国地图)" desc="Name the provinces, then their cities — a little each day" to="/practice/geography" />
+          <NavRow icon="🌍" label="Map quiz (public)" desc="China, India, USA, Brazil, Russia — a daily 10 to share with friends, no account" href="/maps" />
           <NavRow icon="📅" label="Dates by ear (听日期)" desc="Hear a date, tap it in — how many in a minute?" to="/practice/dates" />
           <NavRow icon="💬" label="Conversation helper (beta)" desc="Talking with someone? New words pop up as they say them" to="/conversation" />
           <NavRow icon="🤝" label="Games in person" desc="Play a game for two on both your phones — they scan a QR code" to="/in-person" />
