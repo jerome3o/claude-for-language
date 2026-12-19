@@ -67,7 +67,7 @@ class GeographyGameTest : LabScreenshotTest() {
         compose.onNodeWithTag("geo-stats").assertTextContains("4 unaided", substring = true)
         compose.onNodeWithTag("geo-stats").assertTextContains("1 with a hint", substring = true)
         compose.onNodeWithTag("geo-stats").assertTextContains("29 missed", substring = true)
-        compose.onNodeWithTag("geo-missed").performScrollTo().assertTextContains("香港", substring = true)
+        compose.onNodeWithTag("geo-missed-xianggang").performScrollTo().assertTextContains("香港", substring = true)
 
         val kept = assertNotNull(h.recorded.singleOrNull())
         assertEquals(listOf("guangdong", "sichuan", "beijing", "zhejiang"), kept.unaided)

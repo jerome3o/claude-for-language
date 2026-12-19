@@ -35,7 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem
+import dev.jeromeswannack.chineselearning.lab.core.geography.ChinaMapData
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactCheck
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.LocalExplorer
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
@@ -100,6 +103,8 @@ data class GeographyActions(
     val onRecallDraft: (String) -> Unit = {},
     val onRecallSubmit: (String) -> Unit = {},
     val onRecallLang: (String) -> Unit = {},
+    /** A place tapped on a summary (a "To learn" name or the map) → the explorer. */
+    val onPlace: (String) -> Unit = {},
 )
 
 @Composable
@@ -107,6 +112,7 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
     LaunchedEffect(Unit) { state.load() }
     LaunchedEffect(state.pending) { state.flush() }
     LaunchedEffect(state.pendingFacts) { state.flushFacts() }
+    val explorer = LocalExplorer.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(state.finishing) {
         if (state.finishing) {
@@ -138,6 +144,7 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
             onRecallDraft = { state.recallDraft = it },
             onRecallSubmit = { text -> scope.launch { state.submitRecall(text) } },
             onRecallLang = { state.recallLang = it },
+            onPlace = { id -> lookUpPlace(explorer, id) },
         ),
     )
 }
@@ -394,7 +401,8 @@ private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
                             color = Lab.colors.ink, fontSize = 16.sp, modifier = Modifier.padding(bottom = 7.dp),
                         )
                     }
-                    ChinaMapCanvas(if (round.kind == "cities") round.scope else null, marks, labels, testTag = "geo-end-map")
+                    ChinaMapCanvas(if (round.kind == "cities") round.scope else null, marks, labels, testTag = "geo-end-map", onPlaceTap = actions.onPlace)
+                    Text("Tap a place to look at its characters.", color = Lab.colors.muted, fontSize = 13.sp)
                     Row(Modifier.testTag("geo-stats").semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Swatch(ResultState.RIGHT, "${s.unaided.size} unaided")
                         Swatch(ResultState.CLOSE, "${s.hinted.size} with a hint")
@@ -427,7 +435,10 @@ private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
                                     for (id in pair) {
                                         val p = Geography.place(id) ?: continue
                                         val english = if (region == null) Geography.region(id)?.english else region.cities.firstOrNull { it.id == id }?.english
-                                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                        Column(
+                                            Modifier.weight(1f).heightIn(min = 48.dp).bouncyClickable { actions.onPlace(id) }.padding(vertical = 4.dp)
+                                                .testTag("geo-missed-$id").semantics(mergeDescendants = true) { contentDescription = "${p.hanzi} ${p.pinyin} — look it up" },
+                                        ) {
                                             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(p.hanzi, color = ResultColors.ink(ResultState.WRONG), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                                 Text(p.pinyin, color = Lab.colors.muted, fontSize = 14.sp)
@@ -464,3 +475,11 @@ private fun Swatch(state: String, text: String) {
     }
 }
 
+
+/** A place → the explorer's Word view of its short name (福建, not 福建省), as Decks and ＋ Add open it. */
+fun lookUpPlace(explorer: dev.jeromeswannack.chineselearning.lab.ui.explorer.ExplorerController?, id: String) {
+    val p = Geography.place(id) ?: return
+    val english = Geography.region(id)?.english
+        ?: ChinaMapData.map.regions.firstNotNullOfOrNull { r -> r.cities.firstOrNull { it.id == id }?.english }
+    explorer?.open(ExplorerItem.Word(p.hanzi, p.pinyin, english), "geography")
+}

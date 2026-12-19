@@ -19,6 +19,8 @@ import {
   type GeoFactsResult, type GeoMatch, type GeoRound, type GeoRoundKind, type GeoRoundResult,
 } from '@shared/geography';
 import { FactsView } from '../components/geography/FactsView';
+import { useExplorer } from '../components/explorer/ExplorerContext';
+import { itemForText } from '@shared/explorer';
 import { ChinaMapView, type GeoLabel, type GeoMark } from '../components/geography/ChinaMapView';
 import { VoiceTextInput, type DictatedAnswer } from '../components/voice/VoiceTextInput';
 import { Confetti } from '../components/Confetti';
@@ -439,6 +441,16 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
     return l;
   }, [round, s.missed]);
   const next = masteredNow ? geoCityRounds(results).find((c) => c.status === 'open' && c.region !== round.scope) : undefined;
+  // A place on the summary (a "To learn" name, any place on the map) → the explorer: its characters, meanings,
+  // stroke order and + Add as card. The short name (福建, not 福建省).
+  const explorer = useExplorer();
+  const lookUp = (id: string) => {
+    const p = geoPlace(id);
+    if (!p) return;
+    const english = geoRegion(id)?.english ?? CHINA_MAP.regions.flatMap((r) => r.cities).find((c) => c.id === id)?.english;
+    const item = itemForText(p.hanzi, { pinyin: p.pinyin, gloss: english });
+    if (item) explorer.open(item, { source: 'geography' });
+  };
 
   return (
     <div className="geo-end" data-testid="geography-end">
@@ -453,7 +465,8 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
           {s.perfect ? 'Every one, no hints! 🎉' : s.complete ? 'All named — some with a hint' : round.gaveUp ? `${s.missed.length} to learn` : ''}
         </span>
       </div>
-      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} marks={marks} labels={labels} testId="geography-end-map" />
+      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} marks={marks} labels={labels} testId="geography-end-map" onPlaceTap={lookUp} />
+      <p className="geo-tap-note">Tap a place to look at its characters.</p>
       <div className="geo-stats" data-testid="geography-stats">
         <span><span className="geo-swatch is-unaided" aria-hidden="true" /> {s.unaided.length} unaided</span>
         <span><span className="geo-swatch is-hinted" aria-hidden="true" /> {s.hinted.length} with a hint</span>
@@ -481,10 +494,12 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
               const p = geoPlace(id)!;
               const english = round.kind === 'provinces' ? geoRegion(id)?.english : CHINA_MAP.regions.find((r) => r.id === round.scope)?.cities.find((c) => c.id === id)?.english;
               return (
-                <li key={id} className="geo-missed-item">
-                  <span lang="zh-CN" className="geo-missed-hanzi">{p.hanzi}</span>
-                  <span className="geo-pinyin">{p.pinyin}</span>
-                  {english && <span className="geo-missed-en">{english}</span>}
+                <li key={id}>
+                  <button type="button" className="geo-missed-item" onClick={() => lookUp(id)} data-testid={`geography-missed-${id}`} aria-label={`${p.hanzi} ${p.pinyin} — look it up`}>
+                    <span lang="zh-CN" className="geo-missed-hanzi">{p.hanzi}</span>
+                    <span className="geo-pinyin">{p.pinyin}</span>
+                    {english && <span className="geo-missed-en">{english}</span>}
+                  </button>
                 </li>
               );
             })}

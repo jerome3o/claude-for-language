@@ -76,6 +76,11 @@ Pure and serialisable (`GeoRound`); the Lab port `Geography.kt` is parity-tested
   something named does the same; with nothing named it just goes back). The end screen: the missed in red on the map
   with their names + pinyin, unaided / with a hint / missed counts, the perfect days, the list to learn (hanzi, pinyin,
   English), ↻ Again (or **Next: 上海 →** when this round opened the next city round), confetti + fanfare when perfect.
+  **Every place on the summary can be tapped** — any region or city dot on the map, named or missed, and each "To learn"
+  name — and opens the word explorer on its short name (福建, not 福建省; source `geography`): its characters, meanings,
+  stroke order, ▶ and + Add as card (Jerome: "make these clickable so I can pull up the characters"). Web
+  `ChinaMapView onPlaceTap` (a drag / pinch is never a tap); Lab `ChinaMapCanvas onPlaceTap` + `geoPlaceAt` (the region
+  whose outline holds the point, a tiny place's ring, the nearest city dot) → `lookUpPlace`.
 
 ## Progress — `shared/geography/progress.ts`
 
