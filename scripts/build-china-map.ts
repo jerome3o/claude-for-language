@@ -230,6 +230,36 @@ function pathOf(polys: Poly[], tx: (p: [number, number]) => [number, number]): s
   return d;
 }
 
+/** Rounded outline vertices ("x,y") — two regions sharing a border share them (mapshaper keeps shared arcs). */
+function vertexKeys(polys: Poly[], tx: (p: [number, number]) => [number, number]): Set<string> {
+  const out = new Set<string>();
+  for (const poly of polys) for (const ring of poly) for (const q of ring) {
+    const [x, y] = tx(q);
+    out.add(`${round1(x)},${round1(y)}`);
+  }
+  return out;
+}
+
+/** Borders the simplified outlines lose (澳门 is a few vertices after simplifying). */
+const EXTRA_NEIGHBOURS: [string, string][] = [['aomen', 'guangdong']];
+
+/** Each region's neighbours (sharing at least 2 border vertices), in fame order — the in-call "neighbours" clue. */
+function neighboursOf(ids: string[], keys: Map<string, Set<string>>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const extra = (a: string, b: string) => EXTRA_NEIGHBOURS.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  for (const a of ids) {
+    const mine = keys.get(a)!;
+    out.set(a, ids.filter((b) => {
+      if (b === a) return false;
+      if (extra(a, b)) return true;
+      let shared = 0;
+      for (const k of keys.get(b)!) if (mine.has(k) && ++shared >= 2) return true;
+      return false;
+    }));
+  }
+  return out;
+}
+
 function main() {
   const outlines = buildOutlines();
   const gn = loadGeoNames();
@@ -243,6 +273,8 @@ function main() {
   const height = Math.ceil((maxY - minY) * scale + 2 * PAD);
   const tx = ([x, y]: [number, number]): [number, number] => [(x - minX) * scale + PAD, (y - minY) * scale + PAD];
 
+  const keys = new Map(REGION_SOURCES.map((r) => [r.id, vertexKeys(outlines.get(r.id) ?? [], tx)]));
+  const neighbours = neighboursOf(REGION_SOURCES.map((r) => r.id), keys);
   const missing: string[] = [];
   const regions = REGION_SOURCES.map((r, fame) => {
     const polys = outlines.get(r.id);
@@ -298,6 +330,7 @@ function main() {
       label,
       bbox,
       ...(tiny ? { dot: true } : {}),
+      neighbours: neighbours.get(r.id) ?? [],
       cities: ranked.map(({ c, x, y }) => ({
         id: `${r.id}.${placeKey(c.pinyin)}`,
         hanzi: c.hanzi,

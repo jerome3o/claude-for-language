@@ -19,9 +19,11 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw' | 'meet';
+import type { GeoCallData, GeoCallMode } from './geography';
+
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw' | 'meet' | 'geography';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet', 'geography'];
 
 export type ActivityRole = 'a' | 'b';
 /** 'advanced' (高, HSK5+) came with the scenario games (Dec 2026). */
@@ -913,7 +915,21 @@ export interface MeetSpec extends SpecBase {
   friend_phrases: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec | MeetSpec;
+// ------------------------------------------------------------------ 🗺️ China map (中国地图)
+
+/**
+ * 🗺️ China map (中国地图): the solo geography game played together — the NAMER (a, the student) names provinces,
+ * a province's cities or a place's basics; the GUIDE (b, the tutor) highlights places and picks clues only she can
+ * see the options of. Each round starts with a pick. Rules: ./geography.ts.
+ */
+export interface GeographySpec extends SpecBase {
+  kind: 'geography';
+  emoji: string;
+  /** Rounds a session may play. */
+  max_rounds: number;
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec | MeetSpec | GeographySpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -1003,6 +1019,8 @@ export interface ActivityRoundData {
   strokes?: DrawStroke[];
   /** draw: the checklist items the describer ticked as right (after the reveal). */
   ticks?: string[];
+  /** geography: the round being played (the namer's socket gets `geoCallViewFor`'s view of it). */
+  geo?: GeoCallData;
 }
 
 /** ❓ twenty: what the answerer taps. */
@@ -1140,6 +1158,15 @@ export type ActivityAction =
   | { type: 'draw_tick'; item: string; on: boolean }
   // 🇬🇧 the English check (either player, while a round is played, Chinese only on): English my mic heard; and
   // "That wasn't English" (either player, any time) on a flag.
+  // geography: either player picks the round (while ready), answers, says facts (with their check) or ends it; the
+  // guide highlights a place (the next / another / the one tapped), shows a clue, marks a claim by hand.
+  | { type: 'geo_pick'; mode: GeoCallMode; scope: string }
+  | { type: 'geo_answer'; text: string }
+  | { type: 'geo_hint'; another?: boolean; id?: string | null }
+  | { type: 'geo_clue'; key: string }
+  | { type: 'geo_check'; text: string; claims: unknown[] }
+  | { type: 'geo_mark'; check: number; claim: number; mark: 'accurate' | 'inaccurate' | null }
+  | { type: 'geo_end' }
   | { type: 'english'; text: string; words: number }
   | { type: 'english_dismiss'; id: string };
 

@@ -55,6 +55,15 @@
   fill: color-mix(in srgb, var(--result-pending) 40%, var(--color-surface));
 }
 
+/* 🗺️ In a call: the "neighbours" clue outlines them; the namer's hint is drawn over the map from its outline alone. */
+.geo-region.is-near {
+  stroke: var(--result-pending);
+  stroke-dasharray: 4 3;
+}
+.geo-spot-near { fill: color-mix(in srgb, var(--result-pending) 12%, transparent); }
+.geo-spot,
+.geo-spot-near { pointer-events: none; }
+
 .geo-dot {
   fill: none;
   stroke: var(--geo-line);

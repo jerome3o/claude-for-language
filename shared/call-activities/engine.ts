@@ -22,6 +22,7 @@ import { stepTwenty, twentyPick, twentyRoundLine, twentySecretOf, twentySummary 
 import { shopRoundLine, shopSummary, stepShop } from './shop';
 import { drawRoundLine, drawSummary, stepDraw } from './draw';
 import { meetRoundLine, meetSummary, stepMeet } from './meet';
+import { geographyRoundLine, stepGeography } from './geography';
 import type {
   ActivityAction,
   ActivityRole,
@@ -118,6 +119,8 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.scenes.length;
     case 'meet':
       return spec.levels.length;
+    case 'geography':
+      return spec.max_rounds;
   }
 }
 
@@ -255,6 +258,9 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
     case 'meet':
       // The friend's form empty; the deal carries on from level to level (a swap / restart deals fresh details).
       return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
+    case 'geography':
+      // Either player picks what this round plays (`geo_pick`).
+      return { phase: 'ready', data: {} };
   }
 }
 
@@ -289,6 +295,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'shop':
     case 'draw':
     case 'meet':
+    case 'geography':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -319,6 +326,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'reset_round':
       return host;
     case 'swap_roles':
+      // 🗺️ China map: the tutor stays the guide (only the guide's screen ever has the names of the places hinted at).
+      if (kind === 'geography') return false;
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
       return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty' || kind === 'shop' || kind === 'draw' || kind === 'meet') && player);
@@ -424,6 +433,17 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'draw' && b;
     case 'draw_tick':
       return kind === 'draw' && (a || host);
+    // 🗺️ China map: either player picks the round, names places, says facts (with their check) and ends it; the guide
+    // alone highlights places, shows clues and marks a claim by hand.
+    case 'geo_pick':
+    case 'geo_answer':
+    case 'geo_check':
+    case 'geo_end':
+      return kind === 'geography' && player;
+    case 'geo_hint':
+    case 'geo_clue':
+    case 'geo_mark':
+      return kind === 'geography' && b;
     // 🇬🇧 The English check: each player's own device reports what their mic heard; either player dismisses a flag.
     case 'english':
     case 'english_dismiss':
@@ -541,7 +561,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       if (s.phase === 'reveal') return goTo(s, s.round + 1, now);
       {
         // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
-        const variant = spec.kind === 'scenario' ? scenarioDealOf(s)?.round.id : spec.kind === 'twenty' ? twentySecretOf(s)?.id : undefined;
+        const variant = spec.kind === 'scenario' ? scenarioDealOf(s)?.round.id : spec.kind === 'twenty' ? twentySecretOf(s)?.id : spec.kind === 'geography' && d.geo ? `${d.geo.mode}:${d.geo.scope}` : undefined;
         return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true, ...(variant ? { variant } : {}) }) }, s.round + 1, now);
       }
     case 'next':
@@ -596,6 +616,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepDraw(s, spec, action);
     case 'meet':
       return stepMeet(s, spec, action);
+    case 'geography':
+      return stepGeography(s, spec, action, actor, now);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -922,6 +944,10 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(meetRoundLine(spec, r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'geography':
+        lines.push(geographyRoundLine(r));
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -1013,6 +1039,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.scenes[i] ? `${spec.emoji} ${spec.scenes[i].title.hanzi}` : `Scene ${i + 1}`;
     case 'meet':
       return spec.levels[i] ? `${spec.emoji} ${spec.levels[i].title.hanzi}` : `Level ${i + 1}`;
+    case 'geography':
+      return `${spec.emoji} Round ${i + 1}`;
   }
 }
 
@@ -1060,6 +1088,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You describe' : 'You draw';
     case 'meet':
       return role === 'a' ? 'You invite your friend' : 'You’re the friend';
+    case 'geography':
+      return role === 'a' ? 'You name the places' : 'You guide and give clues';
   }
 }
 

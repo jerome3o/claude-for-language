@@ -128,7 +128,8 @@ import { materialTarget, parseMaterialTarget, turnPage, type PresentedMaterial }
 import { advanceCallProcessing } from '../services/calls/processing';
 import { relationshipTutor, saveActivityResult } from '../services/calls/activities';
 import { recordGameBest } from '../services/calls/game-bests';
-import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
+import { findActivity, geoCallViewFor, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
+import { recordCallGeoRound } from '../services/geography';
 import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import { buildDirectionsSpec } from '@shared/directions/spec';
 import { takePreparedForCall } from '../services/prepared-activities/store';
@@ -204,7 +205,7 @@ const PERSIST_EVERY_MS = 400;
 const GUEST_RECHECK_MS = 2 * 60_000;
 /** 🔗 TURN credential fetches one guest seat may make (the page refreshes them every ~20 min; a 2 h link ≈ 6). */
 const GUEST_ICE_FETCHES = 12;
-const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english']);
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english', 'geo_answer', 'geo_check', 'geo_clue', 'geo_hint']);
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;
@@ -815,6 +816,9 @@ export class CallRoom extends DurableObject<Env> {
       // 🔗 A guest hears only what a guest may: never the host's lesson data, only this call's board pages.
       toGuest = !!a?.guest;
       if (toGuest) out = this.forGuest(msg);
+      // 🗺️ China map: only the guide's socket gets the hinted place's name and the clue options' answers
+      // (`geoCallViewFor` — shared/call-activities/geography.ts); anyone else gets the namer's view.
+      else if (a) out = this.activityFor(msg, a.userId);
     } catch {
       out = null;
     }
@@ -832,6 +836,13 @@ export class CallRoom extends DurableObject<Env> {
     } catch {
       /* socket already closing */
     }
+  }
+
+  /** A message as this member may see it: an activity session through `geoCallViewFor` (a no-op for other kinds). */
+  private activityFor(msg: ServerMessage, userId: string): ServerMessage {
+    if (msg.type === 'activity' && msg.session) return { ...msg, session: geoCallViewFor(msg.session, userId) };
+    if (msg.type === 'welcome' && msg.activity) return { ...msg, activity: geoCallViewFor(msg.activity, userId) };
+    return msg;
   }
 
   private broadcast(msg: ServerMessage, except?: WebSocket): void {
@@ -1260,6 +1271,10 @@ export class CallRoom extends DurableObject<Env> {
         // 🇬🇧 A flag dismissed on the results: the lesson's record follows.
         const englishChanged = next.english !== base.english;
         if ((next.phase === 'done' && cur.phase !== 'done') || (englishChanged && next.phase === 'done')) await this.keepActivity(next);
+        // 🗺️ China map: a round just ended — it counts in the namer's own map progress (played via a call).
+        if (next.spec.kind === 'geography' && next.phase === 'reveal' && base.phase === 'play') {
+          await recordCallGeoRound(this.env.DB, next).catch((err) => console.error('[call-room] geography result save failed:', err));
+        }
         // 🎲 A round just scored (or English cost / gave back a star): keep the student's best at this game (the picker's ★).
         if (next.results !== base.results || englishChanged) await this.keepGameBest(next);
         // 📋 This lesson: the item this activity does ticks itself once a round of it is finished.

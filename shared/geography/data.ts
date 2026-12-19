@@ -44,6 +44,8 @@ export interface GeoRegion {
   bbox: [number, number, number, number];
   /** Too small to see at full size (香港, 澳门): draw a ring around it. */
   dot?: boolean;
+  /** The regions it borders (fame order) — the in-call "neighbours" clue. */
+  neighbours: string[];
   cities: GeoCity[];
 }
 
