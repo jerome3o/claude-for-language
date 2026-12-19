@@ -58,6 +58,7 @@ import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushToneEarOutbox } from './toneEar';
+import { flushGeographyOutbox } from './geography';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
 import { flushGameFeedbackMarks } from './gameHistory';
@@ -674,6 +675,13 @@ class SyncService {
       if (tones.sent > 0) console.log('[Sync] Tone ear answers uploaded:', tones.sent);
     } catch (err) {
       console.error('[Sync] Tone ear answer upload failed:', err);
+    }
+    try {
+      // 🗺️ China map round results (docs/GEOGRAPHY.md "Progress"); idempotent by client id. Never throws.
+      const geo = await flushGeographyOutbox();
+      if (geo.sent > 0) console.log('[Sync] China map results uploaded:', geo.sent);
+    } catch (err) {
+      console.error('[Sync] China map result upload failed:', err);
     }
     try {
       // 🕘 "✓ Got it" on game feedback marked offline (docs/VIDEO_CALLS.md "Game history"); idempotent.

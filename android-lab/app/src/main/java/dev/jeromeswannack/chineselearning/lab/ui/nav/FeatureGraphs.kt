@@ -31,6 +31,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.teaching.homeworkLibraryGraph
 import dev.jeromeswannack.chineselearning.lab.ui.strokes.strokesGraph
 import dev.jeromeswannack.chineselearning.lab.ui.dates.datesGraph
 import dev.jeromeswannack.chineselearning.lab.ui.toneear.toneEarGraph
+import dev.jeromeswannack.chineselearning.lab.ui.geography.geographyGraph
 import dev.jeromeswannack.chineselearning.lab.ui.quests.questsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.coach.coachGraph
 import dev.jeromeswannack.chineselearning.lab.ui.claude.claudeThreadGraph
@@ -77,6 +78,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     strokesGraph(nav)       // "/practice/strokes" H
     datesGraph(nav)         // "/practice/dates"  📅 Dates by ear
     toneEarGraph(nav)       // "/practice/tones"  🎧 Tone ear
+    geographyGraph(nav)     // "/practice/geography"  🗺️ China map
     lessonsGraph(nav)       // "/lessons", "/lesson-attempts"  B
     lessonReplayGraph(nav)  // "/lessons/:id/play" (▶ Do it again / ▶ Start)
     revisionPoolGraph(nav)  // "/revision" (🔁 Today's revision)

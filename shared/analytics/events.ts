@@ -27,6 +27,7 @@ export type AnalyticsArea =
   | 'picture_hunt'
   | 'dates'
   | 'tone_ear'
+  | 'geography'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -357,6 +358,10 @@ export const ANALYTICS_EVENTS = {
   'tone_ear.finish': e('tone_ear', 'Finished a 🎧 Tone ear round (right / total = answers incl. the misses asked again; streak = longest run right; best = a new best for this mode on this device; ended_early = ✕ before the last question).', ['mode', 'right', 'total', 'streak', 'best', 'ended_early']),
   'tone_ear.sentences_queued': e('tone_ear', 'Opening 🎧 Tone ear queued In a sentence frames for his tone-mate groups (count = groups queued, capped per day).', ['count'], { server: true }),
   'tone_ear.answers_uploaded': e('tone_ear', 'A device uploaded 🎧 Tone ear answers (POST /api/me/tone-ear/answers; count = answers newly stored, rejected = refused as malformed).', ['count', 'rejected'], { server: true }),
+  'geography.round_start': e('geography', 'Started a 🗺️ China map round (docs/GEOGRAPHY.md; round = provinces | cities; offline = no connection).', ['round', 'offline']),
+  'geography.round_end': e('geography', 'Finished a 🗺️ China map round (named / total = needed places named; hinted = named after a hint; hints = Hint presses; gave_up = I give up; perfect = all unaided; mastered = this made the scope mastered).', ['round', 'named', 'total', 'hinted', 'hints', 'gave_up', 'perfect', 'mastered']),
+  'geography.hint': e('geography', 'Pressed Hint in a 🗺️ China map round (round = provinces | cities; level = characters shown; another = moved to another place).', ['round', 'level', 'another']),
+  'geography.results_uploaded': e('geography', 'A device uploaded 🗺️ China map round results (POST /api/me/geography/results; count = newly stored, rejected = refused as malformed).', ['count', 'rejected'], { server: true }),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),

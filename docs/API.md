@@ -194,6 +194,11 @@ Endpoints (rows live in `quests`):
 - `POST /api/quests/:id/complete` - Record a finished play-through (`{ moves }`)
 - `DELETE /api/quests/:id` - Delete a quest
 
+### China map (`worker/src/routes/geography.ts`, `services/geography.ts`, page at `/practice/geography`; docs/GEOGRAPHY.md)
+
+- `POST /api/me/geography/results { results: GeoRoundResult[] }` → `{ accepted, stored, rejected }` — the devices' outbox (≤ 200, idempotent by client id; malformed = rejected)
+- `GET /api/me/geography/results` → `{ results (newest first), day_rollover_hour }` — the account's rounds (both apps)
+
 ### Tone ear (`worker/src/routes/tone-ear.ts`, `services/tone-ear.ts`, page at `/practice/tones`; docs/TONES.md)
 
 - `GET /api/tone-ear/sentences` → `{ sets: [{ groupKey, sentences: [{ id, frame, fills: [{ hanzi, sentence, pinyin, translation }], ambiguous }] }], pending }` — every ready tone-mate group's In a sentence frames

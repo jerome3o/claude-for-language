@@ -1329,3 +1329,6 @@ export interface AppNotification {
  * shared/tones/answers.ts `ToneEarAnswer`; a stored one also carries `received_at`.
  */
 export type { ToneEarAnswer, ToneAnswerChoice } from '@shared/tones/answers';
+
+/** 🗺️ China map round results (migration 0197 `geography_results`; docs/GEOGRAPHY.md "Progress"): shared/geography/progress.ts. */
+export type { GeoRoundResult } from '@shared/geography/progress';
