@@ -224,7 +224,8 @@ describe('CallRoom: 🀄 mahjong', () => {
         expect(s.view()!.seat.filter((x) => !mineS.includes(x.seat)).every((x) => x.hand === null)).toBe(true);
       }
     }
-  });
+    // Six whole games with a bot choosing every move: a few seconds locally, longer on a shared CI runner.
+  }, 60_000);
 
   it('refuses a move for the other person’s seat, out of turn, malformed or for an old session — nothing changes', async () => {
     const { t, s, say, session, game } = await started(2);
