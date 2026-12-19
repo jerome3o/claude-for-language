@@ -100,6 +100,62 @@ function playPagePlugin(): Plugin {
   }
 }
 
+/**
+ * 🌍 Map quiz (docs/MAP_QUIZ.md): the public, no-account game is its own entry, maps.html. Cloudflare Pages serves
+ * /maps from maps.html and /maps/<country> from maps/<country>.html — copies of it written here after the build, each
+ * with its own title and link-preview tags (so a pasted link previews the right country). The dev server needs
+ * telling (it would hand /maps to the app). No service worker is registered from these pages (a friend opening a
+ * link never installs the whole app); for the app's own users the app's worker precaches them.
+ */
+function mapQuizPagesPlugin(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'map-quiz-pages',
+    enforce: 'post',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url && /^\/maps(\/[a-z]*)?\/?(\?|$)/.test(req.url)) req.url = '/maps.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')
+        next()
+      })
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (!ctx.filename.endsWith('/maps.html')) return html
+        return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '')
+      },
+    },
+    writeBundle() {
+      const file = path.join(outDir, 'maps.html')
+      if (!fs.existsSync(file)) return
+      // Read as data: the config can't import TypeScript from outside frontend/ (tsc -b, tsconfig.node.json).
+      const { origin: MAP_QUIZ_ORIGIN, home: MAP_QUIZ_HOME, countries: MAP_QUIZ_COUNTRIES } = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, '../shared/map-quiz/countries.json'), 'utf8'),
+      ) as { origin: string; home: { title: string; description: string }; countries: Array<{ id: string; title: string; description: string }> }
+      const html = fs.readFileSync(file, 'utf8')
+      fs.mkdirSync(path.join(outDir, 'maps'), { recursive: true })
+      for (const c of MAP_QUIZ_COUNTRIES) {
+        const swaps: Array<[string, string]> = [
+          [`<title>${MAP_QUIZ_HOME.title}</title>`, `<title>${c.title}</title>`],
+          [`content="${MAP_QUIZ_HOME.title}"`, `content="${c.title}"`],
+          [`content="${MAP_QUIZ_HOME.description}"`, `content="${c.description}"`],
+          [`"${MAP_QUIZ_ORIGIN}/maps"`, `"${MAP_QUIZ_ORIGIN}/maps/${c.id}"`],
+          [`/map-quiz/og-maps.png`, `/map-quiz/og-${c.id}.png`],
+        ]
+        let out = html
+        for (const [from, to] of swaps) {
+          if (!out.includes(from)) throw new Error(`map-quiz-pages: maps.html has no ${from} (keep it in step with shared/map-quiz/countries.json)`)
+          out = out.split(from).join(to)
+        }
+        fs.writeFileSync(path.join(outDir, 'maps', `${c.id}.html`), out)
+      }
+    },
+  }
+}
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -125,10 +181,12 @@ export default defineConfig({
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for
         // whoever opens a world — kept once fetched (below), never precached for everyone.
         // 🔗 The video-call guest page (g.html) is never precached: a service worker must never serve it.
-        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html'],
+        // 🌍 The Map quiz's link-preview pictures are for chat apps, never needed offline.
+        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html', '**/map-quiz/og-*.png'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
         // 🔗 …and nor is the video-call guest page (g.html, /g).
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/],
+        // 🌍 …and the public Map quiz (maps.html, maps/<country>.html: precached, so they open offline).
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -149,6 +207,16 @@ export default defineConfig({
             options: {
               cacheName: 'vr-worlds',
               expiration: { maxEntries: 200, maxAgeSeconds: 180 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // 🌍 Map quiz (docs/MAP_QUIZ.md): a country's map data (hashed, so never stale), kept once fetched.
+            urlPattern: /\/assets\/(china|india|usa|brazil|russia)-[\w-]+\.json$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'map-quiz',
+              expiration: { maxEntries: 20, maxAgeSeconds: 365 * 24 * 60 * 60 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
@@ -191,6 +259,7 @@ export default defineConfig({
     }),
     // After the PWA plugin, so its register script can be taken off the guest page.
     playPagePlugin(),
+    mapQuizPagesPlugin(),
   ],
   server: {
     // E2E on other ports (e2e/playwright.config.ts E2E_WEB_PORT / E2E_API_PORT).
@@ -209,7 +278,8 @@ export default defineConfig({
     rollupOptions: {
       // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
       // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links").
-      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html') },
+      // 🌍 …and the public Map quiz (docs/MAP_QUIZ.md).
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html'), maps: path.resolve(__dirname, 'maps.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
