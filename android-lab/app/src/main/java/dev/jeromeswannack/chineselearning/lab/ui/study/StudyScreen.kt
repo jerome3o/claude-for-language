@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -210,6 +211,10 @@ class StudyActions(
     val onReaderFinished: (timeSpentMs: Long, how: String) -> Unit = { _, _ -> },
     /** Lab "today split": Continue on the "Flashcards done" pause. (Later = [onClose].) */
     val onContinueExtras: () -> Unit = {},
+    /** 🎯 "Keep going" on a mini goal's card (core MiniGoal): the next card. */
+    val onMiniGoalKeepGoing: () -> Unit = {},
+    /** 🎯 "Take a break" on a mini goal's card: leave Study (the count carries on). */
+    val onMiniGoalBreak: () -> Unit = {},
     // ---- the homework pass on the study card (PassCardUi) ----
     /**
      * Not yet / Got it: [answered] = take | spoken | typed | choice | none, [suggested] = right | wrong | null,
@@ -422,6 +427,8 @@ fun StudyRoute(
             readerEnv = { id -> dev.jeromeswannack.chineselearning.lab.ui.readers.rememberReaderEnv(app, id) }, // Package B
             onReaderFinished = vm::finishReader, // Package B
             onContinueExtras = vm::continueToExtras, // Lab today split
+            onMiniGoalKeepGoing = vm::miniGoalKeepGoing,
+            onMiniGoalBreak = { vm.miniGoalBreak(); onExit() },
             onPassAnswer = { right, answered, suggested, hard ->
                 vm.passAnswered(right)
                 passActions?.onPassAnswer?.invoke(right, answered, suggested, hard)
@@ -453,6 +460,9 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
     var countsCopy by remember { mutableStateOf(initialCountsCopy) }
     var copyTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(copyTick) { if (copyTick > 0) { kotlinx.coroutines.delay(2500); countsCopy = null } }
+    // 🎯 A tap on the top bar's progress row: "Mini goal · 7 / 20" for a moment.
+    var miniGoalTip by remember { mutableIntStateOf(0) }
+    LaunchedEffect(miniGoalTip) { if (miniGoalTip > 0) { kotlinx.coroutines.delay(2500); miniGoalTip = 0 } }
     val context = androidx.compose.ui.platform.LocalContext.current
     // The session's reader: ✕ while a 🎤 Read it aloud take is under way stops the take first.
     val readerTake = dev.jeromeswannack.chineselearning.lab.ui.readers.rememberReaderTakeLock()
@@ -461,24 +471,31 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
     Box(modifier.fillMaxSize().background(Lab.colors.background).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize()) {
             if (pass != null) PassTopBar(pass, ui, actions, pendingReviews, onClose)
-            else StudyTopBar(ui, actions, pendingReviews, onCountsCopied = { countsCopy = it; copyTick++ }, onClose = onClose)
+            else StudyTopBar(ui, actions, pendingReviews, onCountsCopied = { countsCopy = it; copyTick++ }, onClose = onClose, onMiniGoalTap = { miniGoalTip = if (miniGoalTip > 0) 0 else miniGoalTip + 1 })
             ui.practice?.let { p -> if (ui.phase is StudyPhase.Showing) PracticeBanner(p.counts) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                // 🎯 A mini goal's card stands in for the next card (which isn't composed — no auto-play under it).
+                val stage: Any = ui.miniGoalMoment?.takeIf { ui.phase is StudyPhase.Showing && pass == null } ?: ui.phase
                 AnimatedContent(
-                    targetState = ui.phase,
-                    contentKey = { p -> when (p) { is StudyPhase.Showing -> p.view.presentation; is StudyPhase.Reader -> "reader-${p.reader.key}"; is StudyPhase.Extras -> "extras"; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading" } },
+                    targetState = stage,
+                    contentKey = { p -> when (p) { is MiniGoalMoment -> "mini-goal-${p.seq}"; is StudyPhase.Showing -> p.view.presentation; is StudyPhase.Reader -> "reader-${p.reader.key}"; is StudyPhase.Extras -> "extras"; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading"; else -> "other" } },
                     transitionSpec = { cardTransition(ui.lastRating) },
                     label = "card",
                 ) { phase ->
                     when (phase) {
+                        is MiniGoalMoment -> MiniGoalBreakView(phase, actions.onMiniGoalKeepGoing, actions.onMiniGoalBreak)
                         StudyPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Lab.colors.accent) }
                         is StudyPhase.Showing -> CardStage(phase.view, ui, playingKey, actions, cardStart ?: phase.view.start, autoplay, pass = pass, practisePreview = sentencePractisePreview)
                         is StudyPhase.Reader -> dev.jeromeswannack.chineselearning.lab.ui.readers.StudyReaderView(phase.reader, actions.readerEnv(phase.reader.reader.id), actions.onReaderFinished, readerTake) // Package B
                         is StudyPhase.Extras -> ExtrasBreakView(phase, ui, actions) // Lab today split
                         StudyPhase.Done -> DoneView(ui, actions)
+                        else -> Unit
                     }
                 }
             }
+        }
+        AnimatedVisibility(miniGoalTip > 0 && ui.miniGoal != null && pass == null, Modifier.align(Alignment.TopCenter).padding(top = 64.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
+            ui.miniGoal?.let { MiniGoalTipChip(it) }
         }
         AnimatedVisibility(countsCopy != null, Modifier.align(Alignment.TopCenter).padding(top = 58.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
             countsCopy?.let { CountsCopiedChip(it, onShare = { QueueCountsShare.share(context, ui.counts); countsCopy = null }) }
@@ -499,7 +516,7 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
 private fun cardTransition(lastRating: Int?): ContentTransform = studyCardTransition(lastRating)
 
 @Composable
-private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int, onCountsCopied: (CountsCopy) -> Unit, onClose: () -> Unit = actions.onClose) {
+private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int, onCountsCopied: (CountsCopy) -> Unit, onClose: () -> Unit = actions.onClose, onMiniGoalTap: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { StudyPrefs.get(ctx) }
     val hardMode by prefs.hardMode.collectAsState()
@@ -536,11 +553,24 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
                 }
             }
             val progress by animateFloatAsState(ui.progress, spring(dampingRatio = 0.9f, stiffness = 120f), label = "progress")
-            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(6.dp).clip(CircleShape).background(Lab.colors.faint)) {
-                Box(
-                    Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).clip(CircleShape)
-                        .background(Brush.horizontalGradient(listOf(Lab.colors.accent, Palette.Gold))),
-                )
+            // 🎯 The mini goal's ring at the end of the row (core MiniGoal); a tap on the row shows "Mini goal · 7 / 20".
+            val miniGoal = ui.miniGoal
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (miniGoal != null) Modifier.clickable(onClickLabel = "Show the mini goal", onClick = onMiniGoalTap) else Modifier)
+                    .padding(start = 12.dp, end = if (miniGoal != null) 6.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(Lab.colors.faint)) {
+                    Box(
+                        Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(Lab.colors.accent, Palette.Gold))),
+                    )
+                }
+                if (miniGoal != null) {
+                    Spacer(Modifier.width(8.dp))
+                    MiniGoalRing(miniGoal)
+                }
             }
         }
     }

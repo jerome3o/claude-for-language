@@ -129,6 +129,7 @@ export const ANALYTICS_EVENTS = {
   'study.study_more': e('study', 'Pressed Study More (bonus new cards).', ['count']),
   'study.new_cards_paused': e('study', 'Home said "New cards paused" — today\'s review load is over the account\'s "Pause new cards on heavy days" limit (once a local day; load = reviews due today, limit = the setting).', ['load', 'limit']),
   'study.celebration': e('study', "Emptied today's queue (the once-a-day celebration).", ['reviews', 'active_ms']),
+  'study.mini_goal': e('study', '🎯 A mini goal reached in the study session (docs/STUDY_SESSION.md "Mini goals"; shared/study/miniGoal.ts): chunk = 10 | 20 | 30 (the setting), n_today = today\'s review count at the milestone, action = keep_going | break (Take a break, or left Study while it was up).', ['chunk', 'n_today', 'action']),
   'study.long_term_toggle': e('study', '"Add to my long-term review" switched for a word.', ['value']),
   'study.sentence_reveal': e('study', 'Tapped an example sentence row open.', ['step']),
   'study.sentence_explain': e('study', '"What\'s going on here?" on an example sentence.', []),
@@ -174,6 +175,7 @@ export const ANALYTICS_EVENTS = {
   'card.leech_open': e('study', 'Opened the "⚠ Missed N×" leech sheet on a card (lapses = how many times missed).', ['lapses', 'card_type']),
   'settings.bury_siblings': e('settings', 'Turned "Don\'t show a word\'s other card types on the same day" on or off.', ['on']),
   'settings.stack_revisions': e('settings', 'Settings → Study → "Revisions in the homework stack a day" (docs/HOMEWORK.md "Homework stack"): per_day = 0 (Off) … 50 revision exercises joining the 📚 Homework stack a study day.', ['per_day']),
+  'settings.mini_goal': e('settings', 'Settings → Study → "🎯 Mini goal" (docs/STUDY_SESSION.md "Mini goals"): chunk = 10 | 20 | 30 cards, 0 = Off.', ['chunk']),
   'settings.revision_box': e('settings', 'Settings → Study → "Revision a day" (docs/STUDY_SESSION.md "Today\'s revision"): minutes = 10 | 20 | 30, 0 = Off (a row per lesson\'s revision).', ['minutes']),
   'settings.skip_handwriting': e('settings', 'Turned "Skip handwriting exercises" on or off (Settings → Study, or a lesson row\'s menu: source = settings | row_menu | undo): write_handwriting left out of mini lessons, handwritten dictation typed.', ['on', 'source']),
 
