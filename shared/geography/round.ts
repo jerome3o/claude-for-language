@@ -1,0 +1,381 @@
+/**
+ * 🗺️ China map — one round (docs/GEOGRAPHY.md "A round"): name the provinces of China (scope 'china') or the cities
+ * of one province (scope = its id), typed or said in 汉字, until all are named or he gives up. Pure and serialisable;
+ * the Lab port (core/…/geography/Geography.kt) is parity-tested against it (parity/fixtures/geography.ts).
+ *
+ * - Answers: the short or the full name (广东 / 广东省, 延边 / 延边州 / 延边朝鲜族自治州), several at once —
+ *   separated by anything that isn't a character (spaces, 、, ，) or run together ("广东广西湖南", as speech comes
+ *   out): the longest accepted name is taken at each point.
+ * - A repeat is a gentle "already named"; a city in the provinces round (or another province's city in a city round)
+ *   says where it is; anything else is "not a …".
+ * - Hints: the best-known unnamed place is highlighted (and shaken) and its first character shown; another hint on the
+ *   same place shows one more character, the whole name with pinyin at the end. `revealChar: false` (in a call: the
+ *   tutor prompts him herself) only highlights. A place named after a hint counts as "with a hint", not unaided.
+ */
+import { CHINA_MAP, type ChinaMap, type GeoCity, type GeoRegion } from './data';
+
+export type GeoRoundKind = 'provinces' | 'cities';
+export const GEO_SCOPE_CHINA = 'china';
+
+export interface GeoHint {
+  /** The place being hinted at. */
+  id: string;
+  /** Characters shown (0 = only highlighted). */
+  level: number;
+}
+
+export interface GeoRound {
+  kind: GeoRoundKind;
+  /** 'china' or the province's id. */
+  scope: string;
+  /** Every place of the round (bonus extras last), best known first. */
+  items: string[];
+  /** The places needed to finish (no bonus extras). */
+  required: string[];
+  /** Named so far, in the order named. */
+  named: string[];
+  /** Places that got a hint this round (named later = "with a hint"). */
+  hinted: string[];
+  /** The place hinted at now (cleared when it is named). */
+  hint: GeoHint | null;
+  /** Hints given (each press that showed something new). */
+  hints: number;
+  startedAt: number;
+  endedAt: number | null;
+  gaveUp: boolean;
+}
+
+/** One place, as the round sees it (a province or a city). */
+export interface GeoPlace {
+  id: string;
+  hanzi: string;
+  pinyin: string;
+  answers: string[];
+  /** Order of fame (lower = better known). */
+  order: number;
+  bonus: boolean;
+}
+
+function regionPlace(r: GeoRegion): GeoPlace {
+  return { id: r.id, hanzi: r.hanzi, pinyin: r.pinyin, answers: r.answers, order: r.fame, bonus: false };
+}
+
+function cityPlace(c: GeoCity): GeoPlace {
+  return { id: c.id, hanzi: c.hanzi, pinyin: c.pinyin, answers: c.answers, order: c.rank, bonus: c.bonus === true };
+}
+
+/** The places of a round, best known first, extras last. */
+export function geoRoundPlaces(kind: GeoRoundKind, scope: string, map: ChinaMap = CHINA_MAP): GeoPlace[] {
+  let places: GeoPlace[];
+  if (kind === 'provinces') {
+    places = map.regions.map(regionPlace);
+  } else {
+    const region = map.regions.find((r) => r.id === scope);
+    if (!region) throw new Error(`unknown province ${scope}`);
+    places = region.cities.map(cityPlace);
+  }
+  return places.sort((a, b) => Number(a.bonus) - Number(b.bonus) || a.order - b.order || (a.id < b.id ? -1 : 1));
+}
+
+export function geoPlace(id: string, map: ChinaMap = CHINA_MAP): GeoPlace | null {
+  for (const r of map.regions) {
+    if (r.id === id) return regionPlace(r);
+    for (const c of r.cities) if (c.id === id) return cityPlace(c);
+  }
+  return null;
+}
+
+export function startGeoRound(kind: GeoRoundKind, scope: string, now: number, map: ChinaMap = CHINA_MAP): GeoRound {
+  const places = geoRoundPlaces(kind, kind === 'provinces' ? GEO_SCOPE_CHINA : scope, map);
+  return {
+    kind,
+    scope: kind === 'provinces' ? GEO_SCOPE_CHINA : scope,
+    items: places.map((p) => p.id),
+    required: places.filter((p) => !p.bonus).map((p) => p.id),
+    named: [],
+    hinted: [],
+    hint: null,
+    hints: 0,
+    startedAt: now,
+    endedAt: null,
+    gaveUp: false,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ answers
+
+export type GeoMatchKind = 'new' | 'repeat' | 'elsewhere' | 'unknown';
+
+export interface GeoMatch {
+  kind: GeoMatchKind;
+  /** What he wrote for it. */
+  text: string;
+  /** new / repeat: the round's place; elsewhere: the place it matched (a city, or a province in a city round). */
+  id?: string;
+  /** elsewhere: the province it belongs to (itself for a province). */
+  where?: string;
+  /** new: named after a hint. */
+  hinted?: boolean;
+}
+
+const HAN = /\p{Script=Han}/u;
+
+/** Splits an answer into runs of characters (anything else separates), after NFKC (full-width → plain). */
+export function geoAnswerRuns(text: string): string[] {
+  const runs: string[] = [];
+  let cur = '';
+  for (const ch of text.normalize('NFKC')) {
+    if (HAN.test(ch)) {
+      cur += ch;
+    } else if (cur) {
+      runs.push(cur);
+      cur = '';
+    }
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+
+type Index = Map<string, { id: string; where: string }>;
+
+function addIndex(index: Index, answers: string[], id: string, where: string): void {
+  for (const a of answers) if (!index.has(a)) index.set(a, { id, where });
+}
+
+/** A run cut into known names (longest first at each point) and the unknown stretches between them. */
+function segment(run: string, index: Index): Array<{ text: string; hit: { id: string; where: string } | null }> {
+  const out: Array<{ text: string; hit: { id: string; where: string } | null }> = [];
+  const chars = [...run];
+  let unknown = '';
+  let i = 0;
+  while (i < chars.length) {
+    let hit: { id: string; where: string } | null = null;
+    let len = 0;
+    for (let n = Math.min(chars.length - i, 16); n >= 1; n--) {
+      const piece = chars.slice(i, i + n).join('');
+      const h = index.get(piece);
+      if (h) {
+        hit = h;
+        len = n;
+        break;
+      }
+    }
+    if (hit) {
+      if (unknown) out.push({ text: unknown, hit: null });
+      unknown = '';
+      out.push({ text: chars.slice(i, i + len).join(''), hit });
+      i += len;
+    } else {
+      unknown += chars[i];
+      i++;
+    }
+  }
+  if (unknown) out.push({ text: unknown, hit: null });
+  return out;
+}
+
+function roundIndex(round: GeoRound, map: ChinaMap): Index {
+  const index: Index = new Map();
+  for (const id of round.items) {
+    const p = geoPlace(id, map);
+    if (p) addIndex(index, p.answers, id, round.scope);
+  }
+  return index;
+}
+
+/** Names that aren't in this round but are worth a pointer: cities (elsewhere), and the provinces in a city round. */
+function elsewhereIndex(round: GeoRound, map: ChinaMap): Index {
+  const index: Index = new Map();
+  const regions = [...map.regions].sort((a, b) => a.fame - b.fame);
+  if (round.kind === 'cities') for (const r of regions) addIndex(index, r.answers, r.id, r.id);
+  for (const r of regions) {
+    if (round.kind === 'cities' && r.id === round.scope) continue;
+    for (const c of r.cities) addIndex(index, c.answers, c.id, r.id);
+  }
+  return index;
+}
+
+export interface GeoAnswerOutcome {
+  round: GeoRound;
+  matches: GeoMatch[];
+  /** All the needed places are named now (the round ended). */
+  finished: boolean;
+}
+
+/** Checks one typed or spoken answer (several names allowed) and names what it got right. */
+export function answerGeoRound(round: GeoRound, text: string, now: number, map: ChinaMap = CHINA_MAP): GeoAnswerOutcome {
+  if (round.endedAt !== null) return { round, matches: [], finished: true };
+  const index = roundIndex(round, map);
+  let elsewhere: Index | null = null;
+  const named = [...round.named];
+  const matches: GeoMatch[] = [];
+  let hint = round.hint;
+  for (const run of geoAnswerRuns(text)) {
+    for (const piece of segment(run, index)) {
+      if (piece.hit) {
+        const id = piece.hit.id;
+        if (named.includes(id)) {
+          matches.push({ kind: 'repeat', text: piece.text, id });
+        } else {
+          named.push(id);
+          matches.push({ kind: 'new', text: piece.text, id, hinted: round.hinted.includes(id) });
+          if (hint && hint.id === id) hint = null;
+        }
+        continue;
+      }
+      elsewhere ??= elsewhereIndex(round, map);
+      for (const sub of segment(piece.text, elsewhere)) {
+        if (sub.hit) matches.push({ kind: 'elsewhere', text: sub.text, id: sub.hit.id, where: sub.hit.where });
+        else matches.push({ kind: 'unknown', text: sub.text });
+      }
+    }
+  }
+  const finished = round.required.every((id) => named.includes(id));
+  const next: GeoRound = { ...round, named, hint, endedAt: finished ? now : null };
+  return { round: next, matches, finished };
+}
+
+// ------------------------------------------------------------------------------------------------ hints
+
+export interface GeoHintOptions {
+  /** Show characters (solo). In a call only the highlight: false. Default true. */
+  revealChar?: boolean;
+  /** Skip the place hinted at now and hint at the next one. */
+  another?: boolean;
+}
+
+/** Characters a hint can show for this place (its short name's length). */
+export function geoHintMax(id: string, map: ChinaMap = CHINA_MAP): number {
+  const p = geoPlace(id, map);
+  return p ? [...p.hanzi].length : 0;
+}
+
+/** Whether Hint would show something new (else the UI offers "Another place"). */
+export function geoCanHintMore(round: GeoRound, opts: GeoHintOptions = {}, map: ChinaMap = CHINA_MAP): boolean {
+  if (round.endedAt !== null) return false;
+  const reveal = opts.revealChar !== false;
+  if (round.hint && !opts.another) return reveal && round.hint.level < geoHintMax(round.hint.id, map);
+  return round.required.some((id) => !round.named.includes(id) && id !== round.hint?.id);
+}
+
+/**
+ * One press of Hint: more of the same place while there is more to show, else (or with `another`) the best-known
+ * unnamed place after it. Returns the round unchanged when there is nothing to show.
+ */
+export function hintGeoRound(round: GeoRound, opts: GeoHintOptions = {}, map: ChinaMap = CHINA_MAP): GeoRound {
+  if (round.endedAt !== null) return round;
+  const reveal = opts.revealChar !== false;
+  const cur = round.hint;
+  if (cur && !opts.another && !round.named.includes(cur.id)) {
+    if (!reveal) return { ...round, hints: round.hints + 1 }; // shake it again
+    const max = geoHintMax(cur.id, map);
+    if (cur.level >= max) return round;
+    return { ...round, hint: { id: cur.id, level: cur.level + 1 }, hints: round.hints + 1 };
+  }
+  const unnamed = round.required.filter((id) => !round.named.includes(id));
+  if (unnamed.length === 0) return round;
+  let pick: string;
+  if (cur && opts.another) {
+    // The next one after the current in fame order (wrapping), never the current itself.
+    const others = unnamed.filter((id) => id !== cur.id);
+    if (others.length === 0) return round;
+    const at = round.items.indexOf(cur.id);
+    pick = others.find((id) => round.items.indexOf(id) > at) ?? others[0];
+  } else {
+    // Places hinted at before (and still unnamed) come back first, then the best known.
+    pick = unnamed.find((id) => round.hinted.includes(id)) ?? unnamed[0];
+  }
+  const level = reveal ? 1 : 0;
+  return {
+    ...round,
+    hint: { id: pick, level },
+    hinted: round.hinted.includes(pick) ? round.hinted : [...round.hinted, pick],
+    hints: round.hints + 1,
+  };
+}
+
+/** What a hint shows: 广＿ (one character), 广东 + pinyin once complete. */
+export function geoHintText(round: GeoRound, map: ChinaMap = CHINA_MAP): { chars: string; pinyin: string | null } | null {
+  if (!round.hint) return null;
+  const p = geoPlace(round.hint.id, map);
+  if (!p) return null;
+  const chars = [...p.hanzi];
+  const shown = Math.min(round.hint.level, chars.length);
+  if (shown === 0) return { chars: '', pinyin: null };
+  const text = chars.map((ch, i) => (i < shown ? ch : '＿')).join('');
+  return { chars: text, pinyin: shown >= chars.length ? p.pinyin : null };
+}
+
+// ------------------------------------------------------------------------------------------------ end
+
+export function endGeoRound(round: GeoRound, now: number, gaveUp: boolean): GeoRound {
+  if (round.endedAt !== null) return round;
+  return { ...round, endedAt: now, gaveUp, hint: null };
+}
+
+export interface GeoRoundSummary {
+  total: number;
+  /** Named without a hint (needed places only). */
+  unaided: string[];
+  /** Named after a hint. */
+  hinted: string[];
+  /** Not named (needed places only), best known first. */
+  missed: string[];
+  /** Extras named. */
+  bonus: string[];
+  hints: number;
+  /** Every needed place named. */
+  complete: boolean;
+  /** Every needed place named without a hint — what counts towards mastery. */
+  perfect: boolean;
+}
+
+export function geoRoundSummary(round: GeoRound): GeoRoundSummary {
+  const req = new Set(round.required);
+  const unaided = round.named.filter((id) => req.has(id) && !round.hinted.includes(id));
+  const hinted = round.named.filter((id) => req.has(id) && round.hinted.includes(id));
+  const missed = round.required.filter((id) => !round.named.includes(id));
+  const bonus = round.named.filter((id) => !req.has(id));
+  const complete = missed.length === 0;
+  return {
+    total: round.required.length,
+    unaided,
+    hinted,
+    missed,
+    bonus,
+    hints: round.hints,
+    complete,
+    perfect: complete && hinted.length === 0,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ copy
+
+/** The scope's name in a sentence: 中国 / 四川. */
+function scopeName(round: GeoRound, map: ChinaMap): string {
+  if (round.kind === 'provinces') return '中国';
+  return map.regions.find((r) => r.id === round.scope)?.hanzi ?? round.scope;
+}
+
+/** One line of feedback for a match (both apps show these words). */
+export function geoMatchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = CHINA_MAP): string {
+  switch (m.kind) {
+    case 'new': {
+      const p = m.id ? geoPlace(m.id, map) : null;
+      return `✓ ${p?.hanzi ?? m.text}${m.hinted ? ' (with a hint)' : ''}`;
+    }
+    case 'repeat': {
+      const p = m.id ? geoPlace(m.id, map) : null;
+      return `${p?.hanzi ?? m.text} — already named`;
+    }
+    case 'elsewhere': {
+      const where = map.regions.find((r) => r.id === m.where);
+      if (m.id === m.where) return `${where?.hanzi ?? m.text} is a province — name the places in ${scopeName(round, map)}`;
+      const city = m.id ? geoPlace(m.id, map) : null;
+      if (round.kind === 'provinces') return `${city?.hanzi ?? m.text} is a city in ${where?.hanzi ?? '?'} — name the provinces`;
+      return `${city?.hanzi ?? m.text} is in ${where?.hanzi ?? '?'}, not ${scopeName(round, map)}`;
+    }
+    default:
+      return round.kind === 'provinces' ? `${m.text} — not a province` : `${m.text} — not one of ${scopeName(round, map)}'s places`;
+  }
+}
