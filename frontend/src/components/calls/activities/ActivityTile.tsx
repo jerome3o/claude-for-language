@@ -10,7 +10,7 @@
 
 import { IN_PERSON_ENGLISH_CAVEAT } from '@shared/in-person';
 import { requestCallReload } from '../../../services/calls/callReload';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ACTIVITY_KIND_INFO,
   activitySummary,
@@ -49,6 +49,12 @@ import { DirectionsActivity } from '../directions/DirectionsActivity';
 import type { PoseBus } from '../directions/poseBus';
 import type { DirectionsPose } from '@shared/call-activities';
 import { ConfettiBurst } from '../../ConfettiBurst';
+import type { MahjongView } from '@shared/mahjong';
+import type { MahjongOp } from '@shared/mahjong/call';
+import { TileErrorBoundary } from '../TileErrorBoundary';
+
+// 🀄 The mahjong table loads with its own chunk (only when a game is on).
+const MahjongActivity = lazy(() => import('../../mahjong/MahjongActivity').then((m) => ({ default: m.MahjongActivity })));
 import { track } from '../../../services/analytics';
 import type { EnglishCheckState } from '../../../hooks/useGameEnglishCheck';
 import { GAME_VERDICT_LABEL, type GameRoundVerdict } from '@shared/call-activities';
@@ -59,6 +65,9 @@ export interface ActivityTileProps {
   myUserId: string;
   act: (action: ActivityAction) => void;
   close: () => void;
+  /** 🀄 Mahjong: my view of the game (only my own tiles) and how to talk to the room. */
+  mahjongView?: MahjongView | null;
+  sendMahjong?: (op: MahjongOp) => void;
   /** 🧭 Directions: the walker's poses from the room, my pose to the room, whether the tile is on the stage. */
   poses?: PoseBus;
   sendPose?: (p: DirectionsPose) => void;
@@ -96,7 +105,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off', roundVerdict = null, speak: speakOverride, canClose = true, doneNote, guest = false, inPerson = false }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, mahjongView = null, sendMahjong, active = true, now, updateReady = false, bests, englishCheck = 'off', roundVerdict = null, speak: speakOverride, canClose = true, doneNote, guest = false, inPerson = false }: ActivityTileProps) {
   const lessonSpeak = useLessonSpeak();
   const speak = speakOverride ?? lessonSpeak;
   const mine = rolesOf(session, myUserId);
@@ -223,7 +232,15 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         )}
         {canClose && <button type="button" className="act-btn act-close" onClick={close} title="Close the activity (for both)" aria-label="Close the activity" data-testid="activity-close">✕</button>}
       </div>
-      {session.spec.kind === 'directions' && session.phase !== 'done' && poses && sendPose ? (
+      {session.spec.kind === 'mahjong' && sendMahjong ? (
+        <div className="act-scroll mj-scroll">
+          <TileErrorBoundary name="Mahjong">
+            <Suspense fallback={<p className="act-loading">🀄 …</p>}>
+              <MahjongActivity session={session} me={myUserId} view={mahjongView} send={sendMahjong} now={now ?? Date.now} />
+            </Suspense>
+          </TileErrorBoundary>
+        </div>
+      ) : session.spec.kind === 'directions' && session.phase !== 'done' && poses && sendPose ? (
         <div className="act-scroll dir-scroll">
           <DirectionsActivity session={session} me={myUserId} act={act} can={can} poses={poses} sendPose={sendPose} active={active} close={close} />
         </div>

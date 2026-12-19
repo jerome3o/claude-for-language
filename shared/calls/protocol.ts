@@ -11,6 +11,8 @@ import type { AnnotStroke, AnnotText, KeptAnnotations } from './annotate';
 import type { PresentedMaterial } from '../materials';
 import type { ActivityAction, ActivitySession } from '../call-activities/types';
 import type { DirectionsPose } from '../call-activities/directions';
+import type { MahjongOp } from '../mahjong/call';
+import type { MahjongView } from '../mahjong/view';
 import type { CallDiagEvent } from './connection';
 import type { BoardPageMeta } from './pages';
 import type { ShowView, ShownState } from './follow';
@@ -123,6 +125,11 @@ export type ClientMessage =
    * session, a valid pose, a rate limit) and drops anything else silently.
    */
   | { type: 'pose'; session_id: string; p: DirectionsPose }
+  /**
+   * 🀄 Mahjong (docs/MAHJONG.md "In a call"): the lobby, a move for one of MY seats, "time's up", the next hand,
+   * back to the lobby. The room holds the game and answers each person with their own `mahjong` view.
+   */
+  | { type: 'mahjong'; session_id: string; op: MahjongOp }
   /** Keep drawings on the shared screen (true) or let them fade (false) — one setting for both. */
   | { type: 'annot_mode'; persist: boolean }
   | { type: 'chat'; text: string }
@@ -245,6 +252,11 @@ export type ServerMessage =
   | { type: 'activity'; session: ActivitySession | null; from?: string; name?: string }
   /** 🧭 Directions: where the walker (`from` = their client) is and looks. */
   | { type: 'pose'; from: string; session_id: string; p: DirectionsPose }
+  /**
+   * 🀄 Mahjong: what THIS person may see of the game (their own tiles + the table; never the wall or another hand).
+   * null = no game (the lobby). Sent to each person separately after every change, and after a (re)join.
+   */
+  | { type: 'mahjong'; session_id: string; view: MahjongView | null }
   | { type: 'chat'; message: CallChatMessage }
   /** What the tutor shows now (after a `show`). */
   | { type: 'shown'; shown: ShownState | null }

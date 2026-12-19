@@ -341,6 +341,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   review: { icon: '🎧', name: 'Review together', blurb: 'Recordings and flagged cards — both hear them' },
   arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
   directions: { icon: '🧭', name: 'Directions (city walk)', blurb: 'One walks a 3D city, the other has the map and guides in Chinese' },
+  mahjong: { icon: '🀄', name: 'Mahjong', blurb: 'Play mahjong together — 2 hands, or 4 with two each' },
   booking: { icon: '📞', name: 'Book by phone', blurb: 'One calls to book, the other takes the booking on the console' },
   numbers: { icon: '🔢', name: 'Numbers', blurb: 'One reads numbers out, the other types them — 2 minutes' },
   errand: { icon: '🚕', name: 'Real-life errands', blurb: 'Call a Didi, check into a hotel — a task card in English, a console in Chinese' },

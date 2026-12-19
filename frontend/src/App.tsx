@@ -29,6 +29,7 @@ import { SplashPage } from './pages/SplashPage';
 // Lazy-loaded pages
 const DeckDetailPage = lazy(() => import('./pages/DeckDetailPage').then(m => ({ default: m.DeckDetailPage })));
 const ClipsPage = lazy(() => import('./pages/ClipsPage').then(m => ({ default: m.ClipsPage })));
+const MahjongPage = lazy(() => import('./pages/MahjongPage').then(m => ({ default: m.MahjongPage })));
 // 🥽 VR (beta, docs/VR.md): three.js + the Chinese font live only in this chunk.
 const VrPage = lazy(() => import('./vr/VrPage').then(m => ({ default: m.VrPage })));
 const VrWorldsPage = lazy(() => import('./vr/worlds/WorldsPage').then(m => ({ default: m.WorldsPage })));
@@ -701,6 +702,7 @@ function AppRoutes() {
       <Route path="/conversation/history" element={<ProtectedRoute><Header /><ConversationHistoryPage /></ProtectedRoute>} />
       <Route path="/conversation/history/:id" element={<ProtectedRoute><Header /><ConversationSessionPage /></ProtectedRoute>} />
       {/* 🤝 Games in person (docs/IN_PERSON_GAMES.md): pick a game + past games; one game (immersive). The guest's page is play.html (/play). */}
+      <Route path="/mahjong" element={<ProtectedRoute><Header /><ErrorBoundary fallbackTitle="Couldn't open mahjong"><MahjongPage /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/in-person" element={<ProtectedRoute><Header /><InPersonPage /></ProtectedRoute>} />
       <Route path="/in-person/:id" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't open the game"><InPersonGamePage /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/phone" element={<ProtectedRoute><Header /><PhonePracticePage /></ProtectedRoute>} />

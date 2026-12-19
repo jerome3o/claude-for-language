@@ -488,7 +488,7 @@ export function CallPage() {
     call.startActivity(id, chineseOnly);
     const picked = ACTIVITY_CATALOGUE.find((a) => a.id === id);
     track('call.activity_start', {
-      activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
+      activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id === 'mahjong' ? 'mahjong' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
       role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
       // Numbers: the level the game opens on (the level actually played is in call.numbers_round).
       ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : picked?.kind === 'haggle' || picked?.kind === 'bill' ? { scene: picked.id.replace(/^(haggle|bill)-/, '').replace(/-/g, '_') } : {}),
@@ -931,6 +931,8 @@ export function CallPage() {
           close={call.closeActivity}
           poses={call.poseBus}
           sendPose={call.sendPose}
+          mahjongView={call.mahjongView}
+          sendMahjong={call.sendMahjong}
           active={stageTiles.includes('activity')}
           now={call.roomNow}
           updateReady={updateReady}
@@ -1141,6 +1143,7 @@ export function CallPage() {
       )}
       {activitiesOpen && (
         <ActivityPickerSheet
+          mahjong
           running={call.activity && call.activity.phase !== 'done' ? call.activity.spec.title : null}
           prepared={
             iLead && callRelId

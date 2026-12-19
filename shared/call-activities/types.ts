@@ -19,7 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw' | 'meet';
+import type { MahjongPublic } from '../mahjong/call';
+
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw' | 'meet' | 'mahjong';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
 export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet'];
 
@@ -192,6 +194,15 @@ export interface DirectionsSpec extends SpecBase {
   /** City id (shared/directions/cities.ts). */
   city: string;
   places: DirectionsPlace[];
+}
+
+/**
+ * 🀄 Mahjong (docs/MAHJONG.md "In a call"): built by the room (`mahjong`), never in the catalogue. This state
+ * machine only carries the PUBLIC side (`data.mahjong`: the lobby's seats and rules, the running scores, one line per
+ * hand); the wall and every hand live in the room's private storage and travel as per-person `mahjong` views.
+ */
+export interface MahjongSpec extends SpecBase {
+  kind: 'mahjong';
 }
 
 // ------------------------------------------------------------------ arrange the room (摆一摆)
@@ -913,7 +924,7 @@ export interface MeetSpec extends SpecBase {
   friend_phrases: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec | MeetSpec;
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec | MeetSpec | MahjongSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -941,6 +952,8 @@ export interface ActivityRoundResult {
 
 /** The current round's working state, per kind (only the fields the kind uses). */
 export interface ActivityRoundData {
+  /** 🀄 Mahjong: the public side (lobby, scores, hand lines) — never a tile of anyone's hand (shared/mahjong/call.ts). */
+  mahjong?: MahjongPublic;
   /** describe: the four options shown (hanzi, shuffled). */
   options?: string[];
   /** describe: the hanzi B picked; quiz: the option index B picked, as a string ("0".."3"). */
