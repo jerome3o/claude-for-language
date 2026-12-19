@@ -114,6 +114,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
   // 🎧 Tone ear answers uploaded by the devices (migration 0191).
   { label: 'tone_ear_answers', sql: `DELETE FROM tone_ear_answers WHERE user_id = ?1` },
+  // 🗺️ China map round results (migration 0197).
+  { label: 'geography_results', sql: `DELETE FROM geography_results WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').

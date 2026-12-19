@@ -1,0 +1,124 @@
+/* 🗺️ The China map (components/geography/ChinaMapView.tsx). Colours are the app's tokens, so the dark set applies
+   under data-theme="dark"; named = the right green, with a hint = the "close" yellow, missed = the wrong red, the
+   hinted place = the pending blue, pulsing and shaken. */
+
+.geo-map {
+  --geo-land: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
+  --geo-line: color-mix(in srgb, var(--color-text) 38%, var(--color-surface));
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1000 / 844;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--result-pending) 6%, var(--color-surface));
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.geo-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.geo-region {
+  fill: var(--geo-land);
+  stroke: var(--geo-line);
+  stroke-linejoin: round;
+  transition: fill 0.35s ease;
+}
+
+.geo-region.is-faded {
+  fill: color-mix(in srgb, var(--color-text) 4%, var(--color-surface));
+  stroke: color-mix(in srgb, var(--color-text) 18%, var(--color-surface));
+}
+
+.geo-region.is-focus {
+  fill: color-mix(in srgb, var(--color-text) 9%, var(--color-surface));
+  stroke: color-mix(in srgb, var(--color-text) 60%, var(--color-surface));
+}
+
+.geo-region.is-unaided { fill: color-mix(in srgb, var(--result-right) 45%, var(--color-surface)); }
+.geo-region.is-hinted { fill: color-mix(in srgb, var(--result-close) 55%, var(--color-surface)); }
+.geo-region.is-missed { fill: color-mix(in srgb, var(--result-wrong) 38%, var(--color-surface)); }
+
+.geo-region.is-hint,
+.geo-dot.is-hint,
+.geo-city.is-hint {
+  stroke: var(--result-pending);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: geo-shake 0.5s ease-in-out 2, geo-pulse 1.4s ease-in-out 1s infinite;
+}
+
+.geo-region.is-hint {
+  fill: color-mix(in srgb, var(--result-pending) 40%, var(--color-surface));
+}
+
+.geo-dot {
+  fill: none;
+  stroke: var(--geo-line);
+}
+
+.geo-dot.is-unaided { stroke: var(--result-right); }
+.geo-dot.is-hinted { stroke: var(--result-close-ink); }
+.geo-dot.is-missed { stroke: var(--result-wrong); }
+
+.geo-city {
+  fill: var(--color-surface);
+  stroke: var(--geo-line);
+}
+
+.geo-city.is-bonus { stroke-dasharray: 2 2; }
+.geo-city.is-unaided { fill: var(--result-right); stroke: var(--result-right-ink); }
+.geo-city.is-hinted { fill: var(--result-close); stroke: var(--result-close-ink); }
+.geo-city.is-missed { fill: var(--result-wrong); stroke: var(--result-wrong-ink); }
+.geo-city.is-hint { fill: var(--result-pending); }
+
+.geo-label {
+  fill: var(--color-text);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 0.28em;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.geo-label.is-missed { fill: var(--result-wrong-ink); }
+.geo-label-sub { font-weight: 500; }
+
+.geo-map-reset {
+  position: absolute;
+  right: 0.4rem;
+  bottom: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1.2rem;
+  box-shadow: var(--shadow-md);
+}
+
+@keyframes geo-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4%); }
+  40% { transform: translateX(4%); }
+  60% { transform: translateX(-3%); }
+  80% { transform: translateX(2%); }
+}
+
+@keyframes geo-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geo-region.is-hint,
+  .geo-dot.is-hint,
+  .geo-city.is-hint {
+    animation: none;
+  }
+}

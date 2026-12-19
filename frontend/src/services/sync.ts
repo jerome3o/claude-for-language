@@ -9,6 +9,7 @@ import { writeBurySiblings } from './burySiblings';
 import { writeSkipHandwriting } from './skipHandwriting';
 import { writeRevisionBoxMinutes } from './revisionBox';
 import { writeStackRevisions } from './stackRevisions';
+import { writeMiniGoal } from './miniGoal';
 import type { ApiCardHold } from '../api/cardHolds';
 import { replaceLocalRevisitEvents, uploadRevisitEvents } from './lessonLearn';
 import { uploadLessonDeletes } from './lessonDeletes';
@@ -57,6 +58,7 @@ import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushToneEarOutbox } from './toneEar';
+import { flushGeographyOutbox } from './geography';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
 import { flushGameFeedbackMarks } from './gameHistory';
@@ -149,6 +151,8 @@ interface SyncChangesResponse {
   revision_box_minutes?: number | null;
   /** "Revisions in the homework stack a day" (0 = Off; shared/homework/stack.ts). */
   stack_revisions_a_day?: number | null;
+  /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (shared/study/miniGoal.ts). */
+  mini_goal?: number | null;
   /** The old "Done for good" / "Bring back" marks on lessons (a retire = done forever, shared/study/lessonRevision.ts). */
   revisit_events?: Array<{ id: string; item_kind: 'lesson' | 'reader'; item_id: string; action: 'retire' | 'restore'; created_at: string }> | null;
 }
@@ -673,6 +677,13 @@ class SyncService {
       console.error('[Sync] Tone ear answer upload failed:', err);
     }
     try {
+      // 🗺️ China map round results (docs/GEOGRAPHY.md "Progress"); idempotent by client id. Never throws.
+      const geo = await flushGeographyOutbox();
+      if (geo.sent > 0) console.log('[Sync] China map results uploaded:', geo.sent);
+    } catch (err) {
+      console.error('[Sync] China map result upload failed:', err);
+    }
+    try {
       // 🕘 "✓ Got it" on game feedback marked offline (docs/VIDEO_CALLS.md "Game history"); idempotent.
       const marks = await flushGameFeedbackMarks();
       if (marks.sent > 0) console.log('[Sync] Game feedback marks sent:', marks.sent);
@@ -828,6 +839,7 @@ class SyncService {
     if (typeof changes.skip_handwriting === 'boolean') writeSkipHandwriting(changes.skip_handwriting);
     if (typeof changes.revision_box_minutes === 'number') writeRevisionBoxMinutes(changes.revision_box_minutes);
     if (typeof changes.stack_revisions_a_day === 'number') writeStackRevisions(changes.stack_revisions_a_day);
+    if (typeof changes.mini_goal === 'number') writeMiniGoal(changes.mini_goal);
     // "Forget this card": the server's forgets, this device's pending ones on top; changed cards replayed.
     if (Array.isArray(changes.card_forgets)) await replaceLocalForgets(changes.card_forgets).catch(err => console.error('[Sync] Forgets failed:', err));
     // "Up next": the server's list, unless a change made here is still waiting.

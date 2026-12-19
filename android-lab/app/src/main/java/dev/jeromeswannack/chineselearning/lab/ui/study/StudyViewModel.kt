@@ -517,6 +517,7 @@ class StudyViewModel(
         _ui.update { it.copy(hasMoreNew = built.hasMoreNew, bonus = bonus, deckName = deckId?.let { id -> deckNames[id] }, today = null, cardControls = true) }
         extras.load(cutoff, queue.map { it.noteId }.distinct(), viewModelScope, ::onReaderArrived) // Package B
         _ui.update { it.copy(todayLeft = todayLeft()) }
+        loadMiniGoal()
         // The card left on screen (even by a process that's gone) comes back first, as it was.
         if (!resumeChecked && practice == null) {
             resumeChecked = true
@@ -561,6 +562,8 @@ class StudyViewModel(
      */
     fun onLeave() {
         if (leftAt != null) return
+        // Left Study (back, ✕) while a milestone's card was up: that was a break.
+        if (_ui.value.miniGoalMoment != null) miniGoalDone("break")
         val now = System.currentTimeMillis()
         leftAt = now
         if (pass == null) dayStore.pause()
@@ -598,6 +601,7 @@ class StudyViewModel(
                 _ui.value.phase is StudyPhase.Done || _ui.value.phase is StudyPhase.Extras -> load(resetRecent = true)
                 else -> refreshKeepingCard()
             }
+            loadMiniGoal()
         }
     }
 
@@ -2281,6 +2285,7 @@ class StudyViewModel(
         val snapshotReviewed = reviewedNoteIds.toSet()
         val snapshotRecent = recentNoteIds
         _ui.update { it.copy(stats = stats, lastRating = rating) }
+        val miniGoalReached = stepMiniGoal(1)
 
         viewModelScope.launch {
             if (recorder.recording) { takeJob?.cancel(); keepNewTake() }
@@ -2307,6 +2312,9 @@ class StudyViewModel(
             var chosen = nextItem(card.id) // Package B (was StudyQueue.selectNext)
             if (chosen == null) chosen = findDelayedLearningCard()?.also { queue.add(it) }?.let { dev.jeromeswannack.chineselearning.lab.core.SessionItem.Card(it) }
             presentNext(chosen)
+            // 🎯 A milestone: its card stands in for the next card — never when this rating emptied today's cards
+            // (Done / "Flashcards done": the session-end celebration wins).
+            if (miniGoalReached != null && _ui.value.phase is StudyPhase.Showing) showMiniGoal(miniGoalReached)
             busy = false
             schedulePush()
         }
@@ -2322,6 +2330,60 @@ class StudyViewModel(
             .filter { (deckId == null || it.deckId == deckId) && it.id !in queued && it.id !in held && CardQueue.isLearning(it.queue) }
             .filter { it.state.dueTimestamp == null || it.state.dueTimestamp!! <= cutoff.ts }
             .minByOrNull { it.state.dueTimestamp ?: 0L }
+    }
+
+    // ---------------- 🎯 mini goals (core MiniGoal; docs/STUDY_SESSION.md "Mini goals") ----------------
+
+    /** Today's review count as the session knows it (the study day's review events, then ±1 per rating / Undo). */
+    private var miniGoalCount: Int? = null
+    private var miniGoalDay: String? = null
+    private var miniGoalSeq = 0
+
+    /** Reads today's count from the phone's review events of the study day (the regular session only). */
+    private suspend fun loadMiniGoal() {
+        if (practice != null || pass != null) return
+        val dayStart = StudyQueue.startOfDay(System.currentTimeMillis(), zone, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.rolloverHour)
+        val n = runCatching { withContext(Dispatchers.IO) { repo.dao.reviewSummarySince(Js.toIsoString(dayStart)).reviews } }.getOrNull() ?: return
+        miniGoalCount = n
+        miniGoalDay = today()
+        _ui.update { it.copy(miniGoal = dev.jeromeswannack.chineselearning.lab.core.MiniGoal.progress(n, dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value)) }
+    }
+
+    /** Today's count moves by [delta]; a +1 returns the milestone it reached (claimed once a study day), else null. */
+    private fun stepMiniGoal(delta: Int): Int? {
+        val c = miniGoalCount ?: return null
+        val day = today()
+        val before = if (miniGoalDay == day) c else 0
+        val after = maxOf(0, before + delta)
+        miniGoalCount = after
+        miniGoalDay = day
+        val chunk = dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value
+        _ui.update { it.copy(miniGoal = dev.jeromeswannack.chineselearning.lab.core.MiniGoal.progress(after, chunk)) }
+        return if (delta > 0) dayStore.claimMiniGoal(before, after, chunk) else null
+    }
+
+    private fun showMiniGoal(reached: Int) {
+        val chunk = dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value
+        _ui.update { it.copy(miniGoalMoment = MiniGoalMoment(reached, chunk, it.counts.total, ++miniGoalSeq)) }
+        app.sounds.play(Sounds.Sfx.MILESTONE, 0.7f)
+        app.haptics.success()
+    }
+
+    /** "Keep going" on the milestone's card: the next card, its clock starting now. */
+    fun miniGoalKeepGoing() {
+        if (_ui.value.miniGoalMoment == null) return
+        shownAt = System.currentTimeMillis()
+        miniGoalDone("keep_going")
+        app.haptics.tick()
+    }
+
+    /** "Take a break" (the screen then goes Home): the count carries on when he comes back. */
+    fun miniGoalBreak() = miniGoalDone("break")
+
+    private fun miniGoalDone(action: String) {
+        val m = _ui.value.miniGoalMoment ?: return
+        _ui.update { it.copy(miniGoalMoment = null) }
+        app.analytics.track("study.mini_goal", mapOf("chunk" to m.chunk, "n_today" to m.reached, "action" to action))
     }
 
     /**
@@ -2388,7 +2450,8 @@ class StudyViewModel(
             reviewedNoteIds = snap.reviewed.toMutableSet()
             recentNoteIds = snap.recent
             if (snap.wasBumped) bumpedCardIds.add(restored.id)
-            _ui.update { it.copy(stats = snap.stats, canUndo = false, lastRating = null, today = null) }
+            stepMiniGoal(-1)
+            _ui.update { it.copy(stats = snap.stats, canUndo = false, lastRating = null, today = null, miniGoalMoment = null) }
             app.haptics.tick()
             present(restored)
         }

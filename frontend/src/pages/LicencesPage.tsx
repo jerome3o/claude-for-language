@@ -79,6 +79,17 @@ export function LicencesPage() {
           </li>
         </ul>
 
+        <h2>China map</h2>
+        <ul>
+          <li>
+            Province outlines: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> (1:10m admin-1), public domain.
+          </li>
+          <li>
+            City points: <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>, licensed{' '}
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
+          </li>
+        </ul>
+
         <p className="privacy-back">
           <Link to="/privacy">Privacy policy</Link> · <Link to="/">Back to the app</Link>
         </p>

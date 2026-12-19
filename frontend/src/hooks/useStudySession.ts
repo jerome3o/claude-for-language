@@ -903,12 +903,14 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
   });
 
   // Rate the current card and transition to next
-  const rateCard = useCallback(async (rating: Rating, timeSpentMs: number, userAnswer?: string, recordingBlob?: Blob) => {
+  const rateCard = useCallback(async (rating: Rating, timeSpentMs: number, userAnswer?: string, recordingBlob?: Blob): Promise<boolean | null> => {
+    // Resolves true when something comes next (a card, the story, a lesson), false when today's queue ran dry with
+    // this rating (the session-end celebration's moment — the 🎯 mini goal stays quiet), null when nothing was rated.
     const currentCard = currentCardState.card;
     const currentNote = currentCardState.note;
     const currentDeck = currentCardState.deck;
 
-    if (!currentCard || !currentNote) return;
+    if (!currentCard || !currentNote) return null;
 
     const cardId = currentCard.id;
     const noteId = currentCard.note_id;
@@ -1038,7 +1040,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
         recordingBlob,
         reviewedAt,
       }));
-      return;
+      return true;
     }
 
     // Nothing in the queues — fall back to delayed learning cards in
@@ -1073,13 +1075,14 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     const delayed = await findDelayedLearningCard();
     if (delayed && await presentCard(delayed, updates)) {
       trackWrite(persistReviewEvent(reviewId, cardId, rating, reviewedAt, timeSpentMs, userAnswer, recordingBlob));
-      return;
+      return true;
     }
 
     // No delayed learning cards - session is truly done
     console.log('[useStudySession] No cards available - session complete');
     presentNothing(updates);
     trackWrite(persistReviewEvent(reviewId, cardId, rating, reviewedAt, timeSpentMs, userAnswer, recordingBlob));
+    return false;
   }, [currentCardState, queue, readerQueue, grammarLesson, recentNoteIds, sessionStats, reviewMutation, presentCard, presentSelection, presentNothing, trackWrite, persistReviewEvent, findDelayedLearningCard]);
 
   // Finish the current reader (Finish, or listened to the end) and move on. A

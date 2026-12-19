@@ -112,6 +112,8 @@ fun VoiceTextField(
     defaultMode: String? = null,
     enabled: Boolean = true,
     autoSubmit: Boolean = false,
+    /** The one-row box (box · 🎤 · ➤), as [VoiceTextFieldContent]'s compact. */
+    compact: Boolean = false,
 ) {
     val controller = rememberVoiceDictation(surface, lang, defaultMode, autoSubmit)
     val ui by controller.ui.collectAsState()
@@ -150,6 +152,8 @@ fun VoiceTextField(
         multiline = multiline,
         lang = lang,
         enabled = enabled,
+        compact = compact,
+        sendInRow = compact,
     )
 }
 

@@ -17,3 +17,4 @@ export * from './studyDay';
 export * from './homeCounts';
 export * from './answerOrder';
 export * from './productionSentence';
+export * from './miniGoal';
