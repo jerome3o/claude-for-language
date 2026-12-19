@@ -263,8 +263,10 @@ a { color: var(--mq-accent); }
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: none;
+  /* The page scrolls over a map at rest (one finger); pinch reaches the map. Zoomed, or in a game, the map takes all. */
+  touch-action: pan-y;
 }
+.mq-map.is-zoomed, .mq-game-map .mq-map { touch-action: none; }
 .mq-map-preview, .mq-map-summary { max-height: 72vh; }
 .mq-map-svg { display: block; width: 100%; height: 100%; }
 

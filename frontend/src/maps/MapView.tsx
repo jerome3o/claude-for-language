@@ -40,10 +40,9 @@ const MAX_ZOOM = 24;
 /** A view that shows `box` (plus some of its surroundings) filling a screen box of the given aspect (height / width). */
 function fitView(box: [number, number, number, number], frame: View, minShare: number, screenAspect: number): View {
   const [x0, y0, x1, y1] = box;
-  const bw = Math.max(x1 - x0, frame.w * minShare);
-  const bh = Math.max(y1 - y0, frame.w * minShare * screenAspect);
-  // Visible on screen (meet): the width, and the width × the screen's aspect down — fit both.
-  const w = Math.max(bw, bh / Math.max(0.2, screenAspect)) * 1.6;
+  // Visible on screen (meet): the width, and the width × the screen's aspect down — fit both, with room around it
+  // (enough of the neighbours to know where you are), and never closer than `minShare` of the whole map.
+  const w = Math.max((Math.max(x1 - x0, (y1 - y0) / Math.max(0.2, screenAspect))) * 2.2, frame.w * minShare);
   const h = w * (frame.h / frame.w);
   return clampView({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h }, frame);
 }
@@ -73,9 +72,11 @@ function MapViewInner({ country, marks, labels = {}, hintId, shakeKey = 0, focus
   const svgRef = useRef<SVGSVGElement>(null);
   const [px, setPx] = useState({ w: 400, h: 300 });
   const screenAspect = Math.round((px.h / Math.max(1, px.w)) * 20) / 20;
-  const base = useMemo<View>(() => (focusRegion ? fitView(focusRegion.bbox, frame, 0.14, screenAspect) : frame), [focusRegion, frame, screenAspect]);
+  const base = useMemo<View>(() => (focusRegion ? fitView(focusRegion.bbox, frame, 0.3, screenAspect) : frame), [focusRegion, frame, screenAspect]);
   const [view, setView] = useState<View>(base);
-  useEffect(() => setView(base), [base]);
+  useEffect(() => {
+    setView(base);
+  }, [base]);
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
