@@ -69,7 +69,9 @@ export function MahjongPage() {
   const fixedSeed = params.get('seed');
   const [state, setState] = useState<Saved>(load);
   const { seats, rules, game } = state;
-  useEffect(() => save(state), [state]);
+  useEffect(() => {
+    save(state);
+  }, [state]);
 
   const names = useMemo(() => ['You', ...BOT_NAMES.slice(0, seats - 1)], [seats]);
   const view = useMemo(() => (game ? viewFor(game, [ME]) : null), [game]);
