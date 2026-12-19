@@ -197,6 +197,8 @@ data class CallState(
     val materialAnnotations: Annotations = Annotations(),
     /** The in-call activity being played (shared/call-activities; the room owns it), null = none. */
     val activity: dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession? = null,
+    /** 🀄 Mahjong: MY view of the game (the room sends each person only their own tiles), for the running session. */
+    val mahjong: dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongView? = null,
     val recording: Boolean = false,
     val recordSupported: Boolean = false,
     val pendingUploads: Int = 0,
@@ -962,6 +964,15 @@ class CallController(
                 s.copy(presenting = next, materialAnnotations = if (samePage) s.materialAnnotations else Annotations(persist = s.materialAnnotations.persist))
             }
             is ServerMessage.Activity -> applyActivity(msg.session, live = true)
+            is ServerMessage.Mahjong -> _state.update { s ->
+                val cur = s.mahjong
+                val next = msg.view
+                when {
+                    s.activity?.sessionId != msg.sessionId -> s
+                    cur != null && next != null && cur.id == next.id && next.v < cur.v -> s // an older echo
+                    else -> s.copy(mahjong = next)
+                }
+            }
             is ServerMessage.MaterialAnnotsMsg -> _state.update { s ->
                 if (s.presenting?.target != msg.target) s
                 else s.copy(materialAnnotations = Annotations(persist = s.materialAnnotations.persist).withKept(msg.annots, now()))
@@ -1263,7 +1274,8 @@ class CallController(
             pendingDraft = null
         }
         _activity.value = next
-        _state.update { it.copy(activity = next) }
+        // 🀄 Another session (or none): my mahjong view goes with the old one.
+        _state.update { it.copy(activity = next, mahjong = if (next?.spec?.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.MAHJONG && next.sessionId == cur?.sessionId) it.mahjong else null) }
     }
 
     /** What the quiz / dictation round says aloud: the question's `audio`, the dictation word. */
@@ -1286,7 +1298,8 @@ class CallController(
             "call.activity_start",
             mapOf(
                 "activity_kind" to (kind ?: dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.kind
-                    ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.REVIEW_ACTIVITY_ID }),
+                    ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.REVIEW_ACTIVITY_ID }
+                    ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.MAHJONG.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongCall.ACTIVITY_ID }),
                 "role" to activityStarterRole(_state.value, myId()),
                 // Arrange the room's scene / Book by phone's venue.
                 // Numbers: the level the game opens on (the level played is in call.numbers_round).
@@ -1387,6 +1400,13 @@ class CallController(
         // A draft still waiting goes first (Submit must carry the last keystroke).
         flushDraft()
         room?.send(CallProtocol.activityAction(cur.sessionId, action))
+    }
+
+    /** 🀄 Mahjong: an op (lobby / my move / time's up / next hand / lobby) for the running mahjong session. */
+    fun sendMahjong(op: kotlinx.serialization.json.JsonObject) {
+        val cur = _state.value.activity ?: return
+        if (cur.spec.kind != dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.MAHJONG) return
+        room?.send(CallProtocol.mahjong(cur.sessionId, op))
     }
 
     /** ✕ on the activity tile (anyone): its result is kept with the lesson. */

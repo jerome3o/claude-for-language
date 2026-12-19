@@ -7,8 +7,8 @@ those rules."
 
 - **Engine** (this doc's first half): `shared/mahjong/` — pure, deterministic, seeded; every regional rule is a toggle
   of one variant model; Kotlin port in `android-lab/core/…/mahjong/`, parity-tested by replaying whole games.
-- **Playing it** — the 🀄 in-call activity (a lesson with the tutor) and solo practice against bots — lands in the
-  next PR on top of this engine.
+- **Playing it**: the 🀄 in-call activity (a lesson with the tutor — "In a call") and solo practice against bots
+  (`/mahjong`, offline — "Solo practice"), web and Lab.
 
 ## Contents
 
@@ -20,7 +20,10 @@ those rules."
 6. [Hidden information](#hidden-information)
 7. [The bot](#the-bot)
 8. [Lab parity & tests](#lab-parity--tests)
-9. [Sources](#sources)
+9. [In a call](#in-a-call)
+10. [Solo practice](#solo-practice)
+11. [The screens](#the-screens)
+12. [Sources](#sources)
 
 ## Regional rules — the research
 
@@ -289,6 +292,76 @@ bot seats until a human must act. It is "reasonable", not strong.
   `game.test.ts` (claim priority, 截胡 vs 一炮多响, refusals, timeouts, kongs + replacement, robbing, 刮风下雨, flowers,
   draws + dealer rotation, 缺一门 phase, 血战 continuing, 报听 + 宝 visibility, hidden information, bots playing every
   preset to the end with tiles conserved and zero-sum scores).
+
+## In a call
+
+⋯ → 🎲 Activities → **🀄 Mahjong** (a row of its own; either person starts it). It is an in-call activity
+(docs/VIDEO_CALLS.md) whose session carries **only the public side**; the game lives in the room.
+
+- **The activity session** (`spec.kind: 'mahjong'`, built by `buildMahjongSpec`, never in the catalogue):
+  `data.mahjong` = `MahjongPublic { status: lobby | playing, seats, rules, game_id, hands, scores, log }`
+  (`shared/mahjong/call.ts`). Generic activity actions are refused (`mayAct` → false for this kind); ✕ closes it. The
+  lesson's record (`activitySummary` lines) is `log` — one line per finished hand ("Hand 2 (东北麻将, 4 seats) · Jerome’s 西
+  won on 王老师’s 南 discard with 五条 — 自摸 zìmō, 夹胡 jiā hú · 2 番 · +12"), never anyone's tiles.
+- **The room is authoritative** (`worker/src/durable/call-room.ts`, "🀄 mahjong"): the game (`MahjongGame`, incl. the wall
+  and the secret seed — two random UUIDs) is in its private storage under `mahjong`; **each socket gets only
+  `viewFor(game, seatsForRoles(itsRoles))`** as `{ type: 'mahjong', session_id, view }` — after every change, and after a
+  (re)join (with the welcome). Guests get nothing (games never run with a guest).
+- **Seats ↔ people**: 2 seats → role a (the student), role b (the tutor); 4 seats → a, b, a, b — **two hands each**,
+  alternating, so the turn always passes between the two people and each of your hands sits opposite the other. A solo
+  (test) call holds both roles → every seat.
+- **Client → room** `{ type: 'mahjong', session_id, op }` (`parseMahjongOp`; anything malformed is dropped):
+  `config { seats?, rules? }` (lobby only, either person; the rules go through `normalizeRules` — never trusted),
+  `start` (deals from a fresh secret seed), `act { seat, action }` (the seat must be one of the sender's; `applyMahjong`
+  must accept it), `tick` (the client's claim countdown ran out — the room's **own clock** decides), `next_hand`, `lobby`
+  (the game ends; its lines stay). A refused op changes nothing and sends the sender their current view. Ops share the
+  activity flood limit (10 a second).
+- **The end**: a hand that ends updates the public side (scores, a log line) for both. **Leave** ends a game gracefully
+  (back to the lobby, "Jerome left — the game ended" in the log, the record kept); a dropped socket just resumes on rejoin;
+  closing / replacing the activity or a guest coming in drops the hidden state.
+- **Hidden-information test**: `worker/src/durable/__tests__/call-room-mahjong.test.ts` — every message a person received
+  (raw JSON) never contains the seed, a run of the wall, the `wall` / `seed` keys; in every view the other seats' hands and
+  drawn tiles are null, hidden kongs empty, claim / turn options only for their own seats, no 宝 before their 听 — through
+  whole hands of 东北 / 哈尔滨 / 四川 with 2 and 4 seats; plus refusals (the other person's seat, out of turn, malformed,
+  an old session, an early tick, changing rules mid-game), the room's clock closing a window, rejoin / leave / close.
+
+## Solo practice
+
+`/mahjong` (More → Practice; tutors: Tools) — the same engine run on the device, **fully offline** (nothing is fetched):
+the lobby (2 seats = you + 1 bot, 4 = you + 3 bots; any preset and toggles), then the table. You are seat 0; 小明 小红 小刚
+play the rest with a short pause per move (`runBots`-style, one at a time). Claim windows wait for you (solo forces
+`claim_ms: 0`). The game is kept on the device (web localStorage `mahjong-solo-v1`; Lab JsonCache `mahjong/solo`), so
+leaving and coming back resumes it. Web `?seed=` deals a fixed game and `?fast=1` makes the bots instant (E2E,
+screenshots).
+
+## The screens
+
+Web `frontend/src/components/mahjong/` (`MahjongTile` SVG, `MahjongTable`, `MahjongLobby` + `RulesSheet`,
+`MahjongActivity`; lazy-loaded inside the activity tile's own `TileErrorBoundary`), `pages/MahjongPage.tsx`; Lab
+`ui/mahjong/` (`MahjongTileView` Canvas, `MahjongTable`, `MahjongLobby` + `RulesSheet`, `MahjongActivityBody`, `MahjongNav`).
+
+- **Tile art is our own** (no Unicode mahjong glyphs, no other game's artwork): ivory face with a depth edge; 万 = the
+  number in Chinese over a red 万; 筒 = rings laid out by count (blue / green / red, 一筒 a big red ring); 条 = bamboo sticks
+  with a joint (一条 a single stalk with a leaf and a red bud — not a bird); 东南西北 dark ink, 中 red, 发 green, 白 an empty
+  blue frame; flowers = the character + a small five-petal blossom; backs green with an inner line.
+- **Folded phone (412 px)**: the hand is 44 px tiles that wrap to two rows (14 tiles: 8 + 6), every tile a ≥ 44 px button;
+  the drawn tile sits apart at the end. Tap once to lift, again (or 打 dǎ) to throw; 听 tīng checkbox when that throw makes
+  the hand ready (报听 tables). Other seats are panels (name, wind, 庄, count, 听, 缺, score, melds, river); in 4 seats your
+  other hand is a panel too, face up, and **tabs** switch between "Your 东 hand / Your 西 hand" — the table switches to the
+  hand that must act ("⇄ Your 西 hand now", ● on the tab).
+- **Chinese-learning touches**: buttons 吃 chī / 碰 pèng / 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ / 下一局 xià yì jú; the
+  centre line says what happened ("王老师 打 五条 wǔ tiáo", "Jerome 碰 pèng!"); the claim prompt names the tile in Chinese,
+  pinyin and English; **hold any tile** (~0.45 s) for its name (一万 · yí wàn · One of Characters, also 一饼 / 幺鸡);
+  the **win screen** names the hand (its biggest item) and lists every scoring item in Chinese + pinyin + English with
+  its 番, the total (and the cap), and each seat's payment; a draw is 流局 liújú.
+- **Dark mode**: the table is felt green in both themes (darker in dark mode); the rules sheet follows the app theme.
+- **Analytics** (no text): `mahjong.start { mode, preset, in_call }`, `mahjong.hand_end { result: win | lose | draw,
+  fan, seats, in_call }`, `mahjong.tile_name { in_call }` (+ `call.activity_start` with `activity_kind: mahjong`).
+- **Tests**: web E2E `e2e/tests/mahjong.spec.ts` (solo on a phone, offline: rules sheet, a whole hand to the win screen,
+  the next hand, tile size, hold for the name; in a call: two browsers set up the lobby together, the room deals, two-hand
+  tabs, her screen shows only backs for his seats, his discard reaches her, close); Lab Roborazzi `lab-mahjong-01…09`
+  (`MahjongScreenshots`: lobby, rules sheet, 2 seats, 4 seats, claim prompt, win screen, solo, the in-call tile, dark —
+  plus tap twice to throw, hold for the name, the in-call op), `MahjongCallTest`.
 
 ## Sources
 
