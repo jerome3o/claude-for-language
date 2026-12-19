@@ -394,7 +394,7 @@ when they match the text, else the device segmenter over the whole text; a ONE-w
 `fullStart` for a coloured span of a sentence; `tapSegments` / `itemAt` / `explorableSlice` in `shared/explorer/segments.ts`,
 per-character rows via `tapItemAt` / Lab `TapWord`), by character only while the segmenter's lists load. Used on
 the study card answer side, the homework pass answer side, reader word chips, chat word chips, sentence breakdown rows
-(study / homework / chat Explain / Coach) and lesson note sentences — never where a tap already means something (answer
+(study / homework / chat Explain / Coach), lesson note sentences and the 🗺️ China map's end summaries (a place → its short name, source `geography`, docs/GEOGRAPHY.md) — never where a tap already means something (answer
 inputs, call board, games, the sentence rows' reveal). Word data: **`GET /api/words?w=银行,学生`** (≤ 50) → `{ version,
 records: { hanzi: WordRecord }, missing }` from `worker/char-dict/words/NNN.dat` (60,000 most frequent CC-CEDICT words,
 `npm run build:word-dict`, `buildWordDict` in `shared/chars/build.ts`, sharded by `wordShard`), cached on the device

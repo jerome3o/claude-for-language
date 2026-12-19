@@ -1,0 +1,203 @@
+/* 🗺️ China map Round 3 (components/geography/FactsView.tsx). Tokens only (dark under data-theme="dark"). */
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.facts-tabs {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.facts-tab {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.facts-tab.is-on {
+  border-color: var(--result-pending);
+  background: color-mix(in srgb, var(--result-pending) 12%, var(--color-surface));
+  color: var(--result-pending-ink);
+}
+
+.facts-progress {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--color-text-light);
+}
+
+.facts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.facts-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.facts-card.is-said {
+  border-color: color-mix(in srgb, var(--result-right) 45%, transparent);
+}
+
+.facts-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.facts-topic {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+
+.facts-said {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--result-right-ink);
+}
+
+.facts-zh {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.45;
+}
+
+.facts-pinyin {
+  margin: 0;
+  font-size: 0.98rem;
+  color: var(--color-text-light);
+}
+
+.facts-en {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.facts-recall {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.facts-ask {
+  margin: 0.2rem 0 0;
+  font-size: 1.3rem;
+}
+
+.facts-hint {
+  margin: 0;
+  color: var(--color-text-light);
+  font-size: 0.95rem;
+}
+
+.facts-score {
+  font-size: 1.05rem;
+}
+
+.facts-score strong {
+  font-size: 1.5rem;
+}
+
+.facts-claims {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.facts-claim {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.facts-claim.is-accurate {
+  border-color: color-mix(in srgb, var(--result-right) 45%, transparent);
+  background: color-mix(in srgb, var(--result-right) 8%, var(--color-surface));
+}
+
+.facts-claim.is-inaccurate {
+  border-color: color-mix(in srgb, var(--result-wrong) 40%, transparent);
+  background: color-mix(in srgb, var(--result-wrong) 6%, var(--color-surface));
+}
+
+.facts-verdict {
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.facts-claim.is-accurate .facts-verdict { color: var(--result-right-ink); }
+.facts-claim.is-inaccurate .facts-verdict { color: var(--result-wrong-ink); }
+.facts-claim.is-unsure .facts-verdict { color: var(--color-text-light); }
+
+.facts-claim-text {
+  font-size: 1rem;
+}
+
+.facts-quote,
+.facts-tick {
+  font-size: 0.9rem;
+  color: var(--color-text-light);
+}
+
+.facts-correction {
+  font-size: 0.95rem;
+  color: var(--result-wrong-ink);
+}
+
+.facts-error {
+  margin: 0;
+  color: var(--result-wrong-ink);
+  font-size: 0.95rem;
+}
+
+.facts-lang {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.facts-lang-btn {
+  min-height: 40px;
+  min-width: 5rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.95rem;
+}
+
+.facts-lang-btn.is-on {
+  border-color: var(--color-text);
+  font-weight: 700;
+}
+
+.facts-done {
+  min-height: 48px;
+}

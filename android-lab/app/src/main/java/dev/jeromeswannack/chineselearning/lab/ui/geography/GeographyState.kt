@@ -4,7 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactCheck
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
 import java.util.UUID
@@ -33,9 +36,16 @@ interface GeographyHost {
     fun track(event: String, props: Map<String, Any?>)
     fun feelRight()
     fun feelDone()
+
+    // Round 3 (the basics)
+    suspend fun loadFacts(): List<GeoFactsResult>
+    /** Keep a learn session / recall round (a later version of the same id replaces it) and queue it for upload. */
+    suspend fun recordFacts(result: GeoFactsResult)
+    /** POST /api/geography/fact-check; a failure carries the message to show (offline: needs a connection). */
+    suspend fun checkFacts(region: String, text: String): Result<GeoFactCheck>
 }
 
-enum class GeoScreen { HUB, PLAY, END }
+enum class GeoScreen { HUB, PLAY, END, FACTS }
 
 /** One feedback chip under the map. */
 data class GeoLine(val kind: String, val text: String)
@@ -68,9 +78,96 @@ class GeographyState(private val host: GeographyHost) {
 
     val today: String get() = host.studyDay()
 
+    // ---------------------------------------------------------------- Round 3
+    var factResults by mutableStateOf<List<GeoFactsResult>>(emptyList())
+        private set
+    var factsRegion by mutableStateOf<String?>(null)
+        private set
+    var factsMode by mutableStateOf("learn")
+    var sessionSaid by mutableStateOf<List<String>>(emptyList())
+        private set
+    var checks by mutableStateOf<List<GeoFactCheck>>(emptyList())
+        private set
+    var recallDraft by mutableStateOf("")
+    var recallLang by mutableStateOf("zh")
+    var recallBusy by mutableStateOf(false)
+        private set
+    var recallError by mutableStateOf<String?>(null)
+        private set
+    private var learnId: String? = null
+    private var learnStarted = 0L
+    private var recallId: String? = null
+    private var recallStarted = 0L
+    /** Round 3 results waiting to be kept, oldest first (the screen's effect calls [flushFacts]). */
+    var pendingFacts by mutableStateOf<List<GeoFactsResult>>(emptyList())
+        private set
+
     suspend fun load() {
         results = host.loadResults()
+        factResults = host.loadFacts()
         host.pullResults()?.let { results = it }
+        factResults = host.loadFacts()
+    }
+
+    fun openFacts(region: String) {
+        factsRegion = region
+        factsMode = "learn"
+        sessionSaid = emptyList()
+        checks = emptyList()
+        recallDraft = ""
+        recallError = null
+        learnId = null
+        recallId = null
+        screen = GeoScreen.FACTS
+    }
+
+    /** A "say it back" take on a fact ([outcome] = the practise check's). */
+    fun factOutcome(id: String, outcome: String, topic: String) {
+        val region = factsRegion ?: return
+        val right = GeographyFacts.isSaidRight(outcome)
+        val saidBefore = id in sessionSaid || id in GeographyFacts.progress(factResults, region).said
+        host.track("geography.fact_said", mapOf("result" to outcome, "topic" to topic, "first" to (right && !saidBefore)))
+        if (!right || id in sessionSaid) return
+        if (learnId == null) { learnId = host.newId(); learnStarted = host.now() }
+        sessionSaid = sessionSaid + id
+        if (!saidBefore) host.feelRight()
+        keepFacts(GeoFactsResult(learnId!!, "facts_learn", region, host.studyDay(), learnStarted, host.now(), sessionSaid, client = "lab"))
+    }
+
+    suspend fun submitRecall(text: String) {
+        val region = factsRegion ?: return
+        val t = text.trim()
+        if (t.isEmpty() || recallBusy) return
+        recallBusy = true
+        recallError = null
+        val out = host.checkFacts(region, t)
+        recallBusy = false
+        out.onFailure { recallError = it.message ?: "Couldn’t check that right now — try again in a moment." }
+        val check = out.getOrNull() ?: return
+        val before = GeographyFacts.summary(checks).accurate
+        checks = checks + check
+        recallDraft = ""
+        val one = GeographyFacts.summary(listOf(check))
+        val s = GeographyFacts.summary(checks)
+        host.track(
+            "geography.fact_check",
+            mapOf("claims" to one.claims, "accurate" to one.accurate, "inaccurate" to one.inaccurate, "unsure" to one.unsure, "facts" to one.facts.size, "lang" to recallLang),
+        )
+        if (s.accurate >= GeographyFacts.RECALL_TARGET && before < GeographyFacts.RECALL_TARGET) host.feelDone() else if (one.accurate > 0) host.feelRight()
+        if (recallId == null) { recallId = host.newId(); recallStarted = host.now() }
+        keepFacts(GeoFactsResult(recallId!!, "facts_recall", region, host.studyDay(), recallStarted, host.now(), s.facts, s.claims, s.accurate, s.inaccurate, client = "lab"))
+    }
+
+    private fun keepFacts(r: GeoFactsResult) {
+        factResults = GeographyFacts.merge(listOf(r), factResults)
+        pendingFacts = pendingFacts + r
+    }
+
+    suspend fun flushFacts() {
+        val waiting = pendingFacts
+        if (waiting.isEmpty()) return
+        pendingFacts = emptyList()
+        for (r in waiting) host.recordFacts(r)
     }
 
     fun start(kind: String, scope: String) {

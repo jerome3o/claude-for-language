@@ -104,6 +104,8 @@ fun ChinaMapCanvas(
     shakeKey: Int = 0,
     zoomable: Boolean = true,
     testTag: String = "geo-map",
+    /** Places can be tapped (the end screens: → the explorer); [geoPlaceAt] finds which. */
+    onPlaceTap: ((String) -> Unit)? = null,
 ) {
     val map = ChinaMapData.map
     val base = remember(focus) { geoFocusView(map, focus) }
@@ -189,7 +191,16 @@ fun ChinaMapCanvas(
                     if (zoomable) {
                         Modifier
                             .transformable(transform, canPan = { zoomed })
-                            .pointerInput(base) { detectTapGestures(onDoubleTap = { view = base }) }
+                            .pointerInput(base, onPlaceTap) {
+                                detectTapGestures(
+                                    onDoubleTap = { view = base },
+                                    onTap = { pos ->
+                                        val tap = onPlaceTap ?: return@detectTapGestures
+                                        val s = size.width / view.width
+                                        geoPlaceAt(map, focus, view.left + pos.x / s, view.top + pos.y / s, 18f * density / s)?.let(tap)
+                                    },
+                                )
+                            }
                     } else Modifier,
                 ),
         ) {
@@ -304,4 +315,59 @@ private fun DrawScope.haloText(layout: androidx.compose.ui.text.TextLayoutResult
     for ((ox, oy) in listOf(-d to 0f, d to 0f, 0f to -d, 0f to d, -d to -d, d to d, -d to d, d to -d)) {
         drawText(layout, color = halo, topLeft = topLeft + Offset(ox, oy))
     }
+}
+
+/** A region's outline as polygon rings (the path data is "M x y l dx dy … z" per ring; see build-china-map.ts). */
+private object GeoRings {
+    val byId: Map<String, List<List<Offset>>> by lazy { ChinaMapData.map.regions.associate { it.id to parseGeoRings(it.path) } }
+}
+
+/** Parses the map's path data (absolute M, relative l pairs, z) into rings. */
+fun parseGeoRings(path: String): List<List<Offset>> {
+    val rings = mutableListOf<List<Offset>>()
+    for (m in Regex("M(-?[\\d.]+) (-?[\\d.]+)l([^z]*)z").findAll(path)) {
+        var x = m.groupValues[1].toFloat()
+        var y = m.groupValues[2].toFloat()
+        val pts = mutableListOf(Offset(x, y))
+        val nums = Regex("-?\\d+(?:\\.\\d+)?").findAll(m.groupValues[3]).map { it.value.toFloat() }.toList()
+        var i = 0
+        while (i + 1 < nums.size) {
+            x += nums[i]; y += nums[i + 1]
+            pts += Offset(x, y)
+            i += 2
+        }
+        rings += pts
+    }
+    return rings
+}
+
+private fun insideRings(x: Float, y: Float, rings: List<List<Offset>>): Boolean {
+    var n = 0
+    for (r in rings) {
+        var inside = false
+        var j = r.size - 1
+        for (i in r.indices) {
+            val a = r[i]
+            val b = r[j]
+            if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside
+            j = i
+        }
+        if (inside) n++
+    }
+    return n % 2 == 1
+}
+
+/**
+ * The place at map point ([x], [y]): in a city round ([focus] = a province) the nearest city within [slop] map units;
+ * on all of China a tiny place's ring (香港, 澳门) within [slop], else the region whose outline holds the point.
+ */
+fun geoPlaceAt(map: ChinaMap, focus: String?, x: Float, y: Float, slop: Float): String? {
+    if (focus != null) {
+        val cities = map.regions.firstOrNull { it.id == focus }?.cities.orEmpty()
+        return cities.minByOrNull { hypot(it.x.toFloat() - x, it.y.toFloat() - y) }
+            ?.takeIf { hypot(it.x.toFloat() - x, it.y.toFloat() - y) <= slop }?.id
+    }
+    map.regions.filter { it.dot }.minByOrNull { hypot(it.label[0].toFloat() - x, it.label[1].toFloat() - y) }
+        ?.takeIf { hypot(it.label[0].toFloat() - x, it.label[1].toFloat() - y) <= slop * 0.6f }?.let { return it.id }
+    return map.regions.firstOrNull { r -> insideRings(x, y, GeoRings.byId[r.id].orEmpty()) }?.id
 }

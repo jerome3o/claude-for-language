@@ -31,6 +31,8 @@ export interface ChinaMapViewProps {
   className?: string;
   ariaLabel?: string;
   testId?: string;
+  /** Places can be tapped (the end screens: → the explorer). A drag / pinch never counts as a tap. */
+  onPlaceTap?: (id: string) => void;
 }
 
 type View = { x: number; y: number; w: number; h: number };
@@ -66,7 +68,7 @@ function clampView(v: View, base: View): View {
   return { x: Math.min(maxX, Math.max(minX, v.x)), y: Math.min(maxY, Math.max(minY, v.y)), w, h };
 }
 
-export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map' }: ChinaMapViewProps) {
+export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap }: ChinaMapViewProps) {
   const region = focus ? CHINA_MAP.regions.find((r) => r.id === focus) ?? null : null;
   const base = useMemo(() => focusView(region), [region]);
   const [view, setView] = useState<View>(base);
@@ -93,6 +95,13 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ view: View; dist: number; cx: number; cy: number } | null>(null);
   const lastTap = useRef(0);
+  // Where the pointer went down and how far it travelled: a drag or a pinch is not a tap on a place.
+  const downAt = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const tap = (id: string) => (e: React.MouseEvent) => {
+    if (!onPlaceTap || downAt.current?.moved) return;
+    e.stopPropagation();
+    onPlaceTap(id);
+  };
 
   const toMap = useCallback((clientX: number, clientY: number, v: View) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -114,7 +123,9 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
 
   const onPointerDown = (e: React.PointerEvent) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    downAt.current = pointers.current.size === 1 ? { x: e.clientX, y: e.clientY, moved: false } : { x: e.clientX, y: e.clientY, moved: true };
+    // Capturing would retarget the click to the svg: only while zoomable gestures need it (not for a tap on a place).
+    if (!onPlaceTap) (e.target as Element).setPointerCapture?.(e.pointerId);
     startGesture();
     if (pointers.current.size === 1) {
       const now = Date.now();
@@ -126,6 +137,7 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
   const onPointerMove = (e: React.PointerEvent) => {
     if (!pointers.current.has(e.pointerId) || !gesture.current) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (downAt.current && Math.hypot(e.clientX - downAt.current.x, e.clientY - downAt.current.y) > 8) downAt.current.moved = true;
     const g = gesture.current;
     const pts = [...pointers.current.values()];
     const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
@@ -206,6 +218,8 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
               data-region={r.id}
               data-mark={marks[r.id] ?? 'none'}
               data-hint={hintId === r.id ? 'true' : undefined}
+              onClick={onPlaceTap && !focus ? tap(r.id) : undefined}
+              style={onPlaceTap && !focus ? { cursor: 'pointer' } : undefined}
             />
           ))}
         </g>
@@ -218,6 +232,9 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
             r={7 * unit}
             className={`geo-dot ${marks[r.id] ? `is-${marks[r.id]}` : ''} ${hintId === r.id ? 'is-hint' : ''}`}
             strokeWidth={1.4 * unit}
+            data-dot={r.id}
+            onClick={onPlaceTap ? tap(r.id) : undefined}
+            style={onPlaceTap ? { cursor: 'pointer', pointerEvents: 'all' } : undefined}
           />
         ))}
         {/* A small place being hinted at (上海, 天津…) also gets a pulsing ring, so the highlight can be seen. */}
@@ -245,6 +262,8 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
               className={`geo-city ${m ? `is-${m}` : ''} ${hint ? 'is-hint' : ''} ${c.bonus ? 'is-bonus' : ''}`}
               data-city={c.id}
               data-mark={m ?? 'none'}
+              onClick={onPlaceTap ? tap(c.id) : undefined}
+              style={onPlaceTap ? { cursor: 'pointer' } : undefined}
             />
           );
         })}
