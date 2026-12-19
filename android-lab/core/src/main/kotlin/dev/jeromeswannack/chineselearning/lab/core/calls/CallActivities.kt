@@ -68,6 +68,11 @@ object ActivityKinds {
     const val DRAW = "draw"
     /** 📍 Let's meet (约个时间见面): a plan card vs the friend's diary + places, the friend writes the plan (LetsMeet.kt). */
     const val MEET = "meet"
+    /**
+     * 🀄 Mahjong (docs/MAHJONG.md "In a call"): the session carries only the public side ([ActivityRoundData.mahjong]);
+     * the room holds the game and sends each person their own `mahjong` view (CallProtocol). Not in [ALL] (built by the room).
+     */
+    const val MAHJONG = "mahjong"
     /** 🗺️ China map (中国地图): the solo geography game together — the tutor highlights places and picks clues (GeographyCall.kt). */
     const val GEOGRAPHY = "geography"
     /** Kinds this app shows but never plays (they need the web app). */
@@ -343,6 +348,8 @@ data class ActivityRoundResult(
 /** `ActivityRoundData`: the current round's working state (only the fields the kind uses). */
 @Serializable
 data class ActivityRoundData(
+    /** 🀄 Mahjong: the lobby (seats + rules), the running scores, one line per finished hand — never a tile of a hand. */
+    val mahjong: dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPublic? = null,
     val options: List<String>? = null,
     val pick: String? = null,
     /** describe / quiz: who picked (user id) — the reveal names this person, never "the guesser" by role. */
@@ -1691,6 +1698,7 @@ object CallActivities {
         ActivityKinds.SHOP to ActivityKindInfo("🛒", "Shopkeeper", "One prices the real things around you in Chinese, the other shops from a list within a budget and haggles"),
         ActivityKinds.DRAW to ActivityKindInfo("✏️", "Draw what I say", "One describes a picture in Chinese, the other draws it — then compare"),
         ActivityKinds.MEET to ActivityKindInfo("📍", "Let’s meet", "One invites with a plan card, the other checks the diary, negotiates and writes the plan down"),
+        ActivityKinds.MAHJONG to ActivityKindInfo("🀄", "Mahjong", "Play mahjong together — 2 hands, or 4 with two each"),
         ActivityKinds.GEOGRAPHY to ActivityKindInfo("🗺️", "China map", "Name the provinces, a province’s cities or a place’s basics — the tutor highlights places and picks clues"),
     )
 

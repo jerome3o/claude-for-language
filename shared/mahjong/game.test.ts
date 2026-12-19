@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyMahjong, buildTiles, newGame, parseMahjongAction, seatsToAct, tickMahjong, turnOptions } from './game';
+import { applyMahjong, buildTiles, mahjongWakeAt, newGame, parseMahjongAction, seatsToAct, tickMahjong, turnOptions } from './game';
+import { shuffle } from './rng';
 import { botAction, runBots } from './bot';
 import { normalizeRules, PRESET_ORDER, type MahjongPresetId, type MahjongRules } from './rules';
 import { sortTiles, type Tile } from './tiles';
@@ -126,6 +127,89 @@ describe('claims', () => {
     expect(t.turn).toBe(1);
     expect(t.seat[1].drawn).toBe('z5');
     expect(t.v).toBe(g.v + 1);
+  });
+});
+
+describe('claims in a call (docs/MAHJONG.md "Hidden information")', () => {
+  const free: Partial<MahjongRules> = { min_fan: 0, scoring: 'northeast', open_required: false, need_terminal: false, min_suits: 0, need_pung: false, claim_ms: 10000 };
+  // Two seats. Seat 0 throws p5 (A) or z5 (B): with p5 seat 1 can 碰; with z5 nobody can claim anything.
+  const hands = ['p5 z5 s2 s3 s4 s5 s6 s7 s8 s9 z7 z7 z7 z6', 'p5 p5 m4 m5 m6 m7 m8 m9 s9 s9 z3 z3 z4'];
+  const wall = 'm1 m2 m3 m4 m5 m6 m7 m8';
+  function paused(): MahjongGame {
+    const g = setup('northeast', hands, wall, free);
+    g.pause_ms = 1500;
+    return g;
+  }
+  /** What the discarder can see, minus the tile itself. */
+  const discarderSees = (g: MahjongGame) => {
+    const v = viewFor(g, [0]);
+    return { phase: v.phase, to_act: v.to_act, turn_options: v.turn_options, claim: v.claim && { ...v.claim, tile: '-' }, wall: v.wall_count, last: v.last && { ...v.last, tile: '-' }, keys: Object.keys(v.claim ?? {}).sort() };
+  };
+
+  it('every discard pauses the same, claimable or not — the discarder cannot tell which', () => {
+    const a = act(paused(), 0, { type: 'discard', tile: 'p5' }, 1000);
+    const b = act(paused(), 0, { type: 'discard', tile: 'z5' }, 1000);
+    expect(a.claim?.options[1]).toMatchObject({ pung: true });
+    expect(b.claim?.options.every((o) => o === null)).toBe(true);
+    for (const g of [a, b]) {
+      expect(g.phase).toBe('claim');
+      expect(g.claim).toMatchObject({ until: 2500, deadline: 11000 });
+    }
+    expect(discarderSees(a)).toEqual(discarderSees(b));
+    expect(viewFor(a, [0]).claim).not.toHaveProperty('waiting_others');
+    // The other seat answers at once: still nothing for the discarder to see, and the window stays to its end.
+    const a2 = act(a, 1, { type: 'pass' }, 1100);
+    expect(a2.phase).toBe('claim');
+    expect(discarderSees(a2)).toEqual(discarderSees(b));
+    // Both close on the room's clock at the pause's end, the same way.
+    for (const g of [a2, b]) {
+      expect(mahjongWakeAt(g, 1200)).toBe(2500);
+      expect(tickMahjong(g, 2499)).toBeNull();
+      const t = tickMahjong(g, 2500) as MahjongGame;
+      expect(t.phase).toBe('play');
+      expect(t.turn).toBe(1);
+      expect(t.seat[1].drawn).toBe('m1');
+    }
+  });
+
+  it('a claim made in the pause waits for its end, then is taken', () => {
+    const a = act(act(paused(), 0, { type: 'discard', tile: 'p5' }, 1000), 1, { type: 'pung' }, 1200);
+    expect(a.phase).toBe('claim');
+    const t = tickMahjong(a, 2500) as MahjongGame;
+    expect(t.last).toMatchObject({ seat: 1, type: 'pung' });
+  });
+
+  it('a late answer is refused; the deadline passes everyone', () => {
+    const a = act(paused(), 0, { type: 'discard', tile: 'p5' }, 1000);
+    expect(mahjongWakeAt(a, 3000)).toBe(11000);
+    expect(applyMahjong(a, 1, { type: 'pung' }, 11000)).toBeNull();
+    expect(applyMahjong(a, 1, { type: 'pung' }, 20000)).toBeNull();
+    const t = tickMahjong(a, 11000) as MahjongGame;
+    expect(t.phase).toBe('play');
+    expect(t.seat[1].melds).toHaveLength(0);
+    // Solo (no pause) too: an answer after the deadline never counts.
+    const solo = act(setup('northeast', hands, wall, free), 0, { type: 'discard', tile: 'p5' }, 1000);
+    expect(applyMahjong(solo, 1, { type: 'pung' }, 10999)).not.toBeNull();
+    expect(applyMahjong(solo, 1, { type: 'pung' }, 11000)).toBeNull();
+  });
+
+  it('a call deals from the CSPRNG, never the seeded shuffle', () => {
+    const rules = normalizeRules({ preset: 'northeast' }, 4);
+    const games = Array.from({ length: 4 }, () => newGame({ id: 'g', seed: 'same', rules, seats: 4, now: 0, secure_wall: true }) as MahjongGame);
+    const seeded = newGame({ id: 'g', seed: 'same', rules, seats: 4, now: 0 }) as MahjongGame;
+    const walls = new Set(games.map((g) => g.seat.map((s) => s.hand.join('')).join('|') + g.wall.join('')));
+    expect(walls.size).toBe(4); // the same seed, four different deals
+    for (const g of games) {
+      expect(g.secure_wall).toBe(true);
+      expect(g.wall.join('')).not.toBe(seeded.wall.join(''));
+      expect(tileTotal(g)).toBe(136);
+      expect(sortTiles(g.seat.flatMap((s) => s.hand).concat(g.wall))).toEqual(sortTiles(buildTiles(rules)));
+    }
+    // The next hand is dealt the same way.
+    const done = { ...games[0], phase: 'over' as const, result: { outcome: 'draw' as const, wins: [], deltas: [0, 0, 0, 0], hands: [], ready_at_draw: [] } };
+    const next = applyMahjong(done, 0, { type: 'next_hand' }, 0) as MahjongGame;
+    expect(next.hand_no).toBe(2);
+    expect(next.wall.join('')).not.toBe(shuffle(buildTiles(rules), 'same:2').slice(4 * 13 + 1).join(''));
   });
 });
 

@@ -37,6 +37,7 @@ import {
   type MenuGame,
   type PreparedActivity,
 } from '@shared/call-activities';
+import { MAHJONG_ACTIVITY_ID } from '@shared/mahjong/call';
 import { track } from '../../../services/analytics';
 import type { GameHistoryState } from '../../../hooks/useGameHistory';
 import { useLessonSpeak } from '../../editor/useLessonSpeak';
@@ -112,6 +113,7 @@ export function ActivityPickerSheet({
   games: givenGames = null,
   title = '🎲 Games for two',
   review = true,
+  mahjong = false,
   chineseOnly = true,
   onChineseOnly,
   history = null,
@@ -122,6 +124,8 @@ export function ActivityPickerSheet({
   title?: string;
   /** Show Review together (only in a call between a tutor and her student). */
   review?: boolean;
+  /** 🀄 Show Mahjong (a call: the room deals it; not in person). */
+  mahjong?: boolean;
   /** Opened from 📋 This lesson's directions item: open 交通 at the 🧭 cities. */
   focus?: 'directions' | null;
   running: string | null;
@@ -350,6 +354,17 @@ export function ActivityPickerSheet({
                   </section>
                 );
               })}
+              {mahjong && (
+                <section className="act-sheet-group" data-testid="activity-picker-mahjong">
+                  <h3><span aria-hidden="true">🀄</span> 麻将 Mahjong <span className="act-sheet-blurb">Play together — say 吃 碰 杠 胡 out loud</span></h3>
+                  <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(MAHJONG_ACTIVITY_ID)} data-testid="activity-picker-row" data-activity={MAHJONG_ACTIVITY_ID}>
+                    <span className="pm-main">
+                      <span className="pm-title">Mahjong<span className="act-sheet-zh"> · 麻将</span></span>
+                      <span className="act-sheet-summary">A hand each, or a table of four where you each play two. Northeast rules by default — every regional rule is a setting.</span>
+                    </span>
+                  </button>
+                </section>
+              )}
               {review && <section className="act-sheet-group">
                 <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.review.icon}</span> {ACTIVITY_KIND_INFO.review.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.review.blurb}</span></h3>
                 <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(REVIEW_ACTIVITY_ID)} data-testid="activity-picker-row" data-activity={REVIEW_ACTIVITY_ID}>

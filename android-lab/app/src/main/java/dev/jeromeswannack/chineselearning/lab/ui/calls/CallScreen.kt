@@ -748,6 +748,8 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                         bests = info.gameBests,
                         englishCheck = info.englishCheck,
                         roundVerdict = info.roundVerdicts["${activity.sessionId}:${activity.round}"],
+                        mahjongView = s.mahjong,
+                        roomNow = actions.timer.roomNow,
                     )
                 }
             })
@@ -958,6 +960,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
         LaunchedEffect(Unit) { actions.onOpenGames() }
         ActivityPickerSheet(
             s.activity,
+            mahjong = true,
             bests = info.gameBests,
             history = info.gameHistory,
             onCategory = actions.onGamesCategory,

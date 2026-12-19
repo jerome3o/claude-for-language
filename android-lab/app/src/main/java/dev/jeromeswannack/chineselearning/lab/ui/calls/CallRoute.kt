@@ -538,6 +538,8 @@ fun CallRoute(nav: LabNav, id: String) {
             ),
             activity = ActivityActions(
                 act = vm.controller::act,
+                mahjong = vm.controller::sendMahjong,
+                mahjongTrack = { event, props -> nav.app.analytics.track(event, props) },
                 close = vm.controller::closeActivity,
                 speak = { text -> vm.speaker.speak(text) },
                 feel = { f ->

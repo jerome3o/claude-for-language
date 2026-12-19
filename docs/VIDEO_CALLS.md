@@ -1854,6 +1854,24 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   ground someone can reach, and that the harder cities' trips are long; `world.test.ts` that a ride can't take stairs;
   `ask.test.ts` the passer-by's Chinese.
 
+### 🀄 Mahjong (麻将) — Dec 2026
+
+Jerome: "make Mahjong into the app — I'd like to play it with my tutor, the 2-person variant and the 4-person variant where
+we each play 2 hands; she's from Northeast China." ⋯ → 🎲 Activities → **🀄 Mahjong** (its own row, not in the games
+catalogue; either person starts it). Full design, the regional rules research and the protocol: **docs/MAHJONG.md**.
+
+- **An activity session that carries only the public side** (`spec.kind: 'mahjong'`, `data.mahjong`: lobby seats + rules,
+  running scores, one line per finished hand — the lesson's record). The generic activity actions are all refused for
+  this kind (`mayAct`); only ✕ closes it.
+- **The game itself lives in the CallRoom's private storage (`mahjong`)** — the wall, the seed and every hand. Each person
+  gets only `viewFor(game, theirSeats)` as their own `mahjong` message; moves are `mahjong { session_id, op }` messages the
+  room checks (seat is one of theirs, legal now, its own clock for claim deadlines). Tests:
+  `worker/src/durable/__tests__/call-room-mahjong.test.ts` (no message to a person ever carries the seed, the wall, another
+  hand or another seat's options — through whole hands of three presets with 2 and 4 seats).
+- Seats: 2 → student, tutor; 4 → student, tutor, student, tutor (two hands each, alternating). Reconnect → the view again;
+  Leave → the game ends gracefully (back to the lobby, its hands kept); closing / replacing drops the hidden state.
+- Web `components/mahjong/` (lazy chunk) in the activity tile's own error boundary; Lab `ui/mahjong/MahjongActivityBody.kt`.
+
 ### Prepared activities: pre-cooked from the previous lessons (Oct 2026)
 
 Minghui: "Can the in-app practice activities during class be related to the previous lesson's content? Could

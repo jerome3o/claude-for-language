@@ -65,6 +65,11 @@ export interface ClaimWindow {
   responses: (ClaimResponse | null)[];
   /** Room time the window closes (0 = waits for every answer). */
   deadline: number;
+  /**
+   * Room time before which the window never closes, whoever has answered (0 = none). In a call every discard
+   * opens a window of the same `pause_ms`, claimable or not, so the pause never tells the discarder anything.
+   */
+  until: number;
 }
 
 export type LastEventType = 'deal' | 'draw' | 'discard' | 'chow' | 'pung' | 'kong' | 'win' | 'void' | 'ready' | 'draw_game' | 'pass';
@@ -101,8 +106,15 @@ export type MahjongPhase = 'void' | 'play' | 'claim' | 'over';
 
 export interface MahjongGame {
   id: string;
-  /** Secret: the wall order follows from it. Never sent to a client. */
+  /** Secret: the wall order follows from it (unless `secure_wall`). Never sent to a client. */
   seed: string;
+  /** Walls come from the platform CSPRNG, not the seed (every game between people; solo / parity: false). */
+  secure_wall: boolean;
+  /**
+   * > 0: EVERY discard (and added kong when 抢杠 is on) opens a claim window that stays open at least this long,
+   * whether or not anyone can claim — the same for every seat (calls). 0: a window only when someone can claim (solo).
+   */
+  pause_ms: number;
   /** Bumped on every change. */
   v: number;
   rules: MahjongRules;

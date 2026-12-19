@@ -353,6 +353,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   shop: { icon: '🛒', name: 'Shopkeeper', blurb: 'One prices the real things around you in Chinese, the other shops from a list within a budget and haggles' },
   draw: { icon: '✏️', name: 'Draw what I say', blurb: 'One describes a picture in Chinese, the other draws it — then compare' },
   meet: { icon: '📍', name: 'Let’s meet', blurb: 'One invites with a plan card, the other checks the diary, negotiates and writes the plan down' },
+  mahjong: { icon: '🀄', name: 'Mahjong', blurb: 'Play mahjong together — 2 hands, or 4 with two each' },
   geography: { icon: '🗺️', name: 'China map', blurb: 'Name the provinces, a province’s cities or a place’s basics — the tutor highlights places and picks clues' },
 };
 
