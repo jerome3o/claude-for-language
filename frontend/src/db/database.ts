@@ -12,7 +12,9 @@ import { seenCharactersOf } from '@shared/study/newCharacters';
 import { readReviewLoadCap, readStudyBudget } from '../services/studyBudget';
 import { readNewCardOrder } from '../services/newCardOrder';
 import { readBurySiblings } from '../services/burySiblings';
-import { studyCutoffNow, studyDayStartMs, studyToday } from '../services/studyDay';
+import { studyCutoffNow, studyDayNow, studyDayStartMs, studyToday } from '../services/studyDay';
+import { miniGoalRatingsFromHistory, type MiniGoalRating } from '@shared/study/miniGoal';
+import type { StudyDay } from '@shared/study/studyDay';
 import { loadWordFrequency } from '../services/wordFrequency';
 import { loadWordTagLexicon } from '../services/wordTags';
 import { noteFormalities } from '../services/noteFormality';
@@ -1588,6 +1590,43 @@ export async function getTodayReviewSummary(): Promise<{ reviews: number; correc
       if (e.rating >= 2) correct++;
     });
   return { reviews, correct };
+}
+
+/**
+ * 🎯 The mini goal's ratings of the study day (shared/study/miniGoal.ts "cards finished for the day"): every card
+ * rated today is replayed from its whole history (+ live forgets) so each of today's ratings carries the card's due
+ * time right after it — the same derived state on every device, offline, after a reload or another device's sync.
+ * Ratings the server refused (`_synced = -1`) never count.
+ */
+export async function getMiniGoalRatingsToday(day: StudyDay = studyDayNow()): Promise<MiniGoalRating[]> {
+  const today = await db.reviewEvents.where('reviewed_at').aboveOrEqual(new Date(day.startMs).toISOString()).toArray();
+  const live = new Set<string>();
+  const cardIds = new Set<string>();
+  for (const e of today) {
+    if ((e as { _synced?: number })._synced === -1) continue;
+    live.add(e.id);
+    cardIds.add(e.card_id);
+  }
+  if (cardIds.size === 0) return [];
+  const [events, forgets] = await Promise.all([
+    db.reviewEvents.where('card_id').anyOf([...cardIds]).toArray(),
+    forgetsByCard(cardIds),
+  ]);
+  const byCard = new Map<string, SchedulerReviewEvent[]>();
+  for (const e of events) {
+    const list = byCard.get(e.card_id);
+    const row = { id: e.id, card_id: e.card_id, rating: e.rating, reviewed_at: e.reviewed_at };
+    if (list) list.push(row);
+    else byCard.set(e.card_id, [row]);
+  }
+  const out: MiniGoalRating[] = [];
+  for (const [cardId, list] of byCard) {
+    list.sort((a, b) => (a.reviewed_at < b.reviewed_at ? -1 : a.reviewed_at > b.reviewed_at ? 1 : 0));
+    for (const r of miniGoalRatingsFromHistory(withForgetEvents(list, forgets.get(cardId) ?? []), day)) {
+      if (live.has(r.id)) out.push(r);
+    }
+  }
+  return out;
 }
 
 /**

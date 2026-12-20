@@ -5,7 +5,7 @@ import { track } from '../../services/analytics';
 
 /**
  * Settings → Study → "Mini goal" (per account, every 20 cards by default — shared/study/miniGoal.ts, docs/STUDY_SESSION.md
- * "Mini goals"): a small celebration and a chance to take a break every 10 / 20 / 30 cards reviewed in the study day;
+ * "Mini goals"): a small celebration, without stopping, every 10 / 20 / 30 cards finished for the study day;
  * Off = none. Saved on the device at once.
  */
 export function MiniGoalSetting() {

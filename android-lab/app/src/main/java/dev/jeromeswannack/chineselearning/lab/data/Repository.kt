@@ -552,6 +552,28 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         notifyLocalChange()
     }
 
+    /**
+     * 🎯 The mini goal's ratings of the study day [day] (core MiniGoal "cards finished for the day"): every card rated
+     * that day is replayed from its whole history (+ live forgets) so each of the day's ratings carries the card's due
+     * right after it — the same derived state as the web, offline, after a restart or another device's sync. Ratings
+     * the server refused never count.
+     */
+    suspend fun miniGoalRatings(day: dev.jeromeswannack.chineselearning.lab.core.StudyDayInfo): List<dev.jeromeswannack.chineselearning.lab.core.MiniGoal.Rated> =
+        withContext(Dispatchers.IO) {
+            val live = dao.liveEventRefsSince(Js.toIsoString(day.startMs))
+            if (live.isEmpty()) return@withContext emptyList()
+            val liveIds = live.mapTo(HashSet()) { it.id }
+            val out = ArrayList<dev.jeromeswannack.chineselearning.lab.core.MiniGoal.Rated>()
+            for (ids in live.map { it.cardId }.distinct().chunked(400)) {
+                val forgets = dao.liveForgetsForCards(ids).map(::forget).groupBy { it.cardId }
+                for ((cardId, events) in dao.replayEventsForCards(ids).groupBy { it.cardId }) {
+                    val history = Forgets.merge(events.map { ReviewEventInput(it.id, it.cardId, it.rating, it.reviewedAt) }, forgets[cardId].orEmpty())
+                    dev.jeromeswannack.chineselearning.lab.core.MiniGoal.ratingsFromHistory(history, day).filterTo(out) { it.id in liveIds }
+                }
+            }
+            out
+        }
+
     private fun input(e: ReviewEventEntity) = ReviewEventInput(e.id, e.cardId, e.rating, e.reviewedAt)
     private fun forget(f: CardForgetEntity) = CardForget(f.id, f.cardId, f.forgottenAt)
 

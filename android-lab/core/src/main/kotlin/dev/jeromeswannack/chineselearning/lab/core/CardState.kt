@@ -226,6 +226,29 @@ object CardScheduler {
         return out
     }
 
+    /** One point of `computeCardDues`: when the card is due again right after an event (null after a forget). */
+    data class DuePoint(val id: String, val reviewedAt: String, val dueMs: Long?)
+
+    /**
+     * Port of `computeCardDues(events)`: the same replay as [computeCardState], keeping the due time after every
+     * event (the 🎯 mini goal's "did this rating finish the card for today?", core MiniGoal).
+     */
+    fun computeCardDues(events: List<ReviewEventInput>): List<DuePoint> {
+        if (events.isEmpty()) return emptyList()
+        var card = toFsrsCard(initialCardState(), events[0].reviewedAt)
+        val out = ArrayList<DuePoint>(events.size)
+        for (event in events) {
+            if (event.forget) {
+                card = toFsrsCard(initialCardState(), event.reviewedAt)
+                out += DuePoint(event.id, event.reviewedAt, null)
+                continue
+            }
+            card = fsrs.next(card, Js.parseDate(event.reviewedAt), event.rating + 1)
+            out += DuePoint(event.id, event.reviewedAt, if (card.state == FsrsState.New) null else card.due)
+        }
+        return out
+    }
+
     /** `getIntervalPreviews(state, DEFAULT_DECK_SETTINGS, now)` — the labels on the rating buttons. */
     fun intervalPreviews(state: ComputedCardState, nowMs: Long): List<IntervalPreview> {
         val card = toFsrsCard(state, Js.toIsoString(nowMs))

@@ -18,6 +18,7 @@ export {
   type CardCheckpoint,
   type IntervalPreview,
   type CardTimelinePoint,
+  type CardDuePoint,
   type CardForget,
 
   // Constants
@@ -28,6 +29,7 @@ export {
   applyReview,
   computeCardState,
   computeCardTimeline,
+  computeCardDues,
   isForgetEvent,
   forgetAsEvent,
   withForgetEvents,

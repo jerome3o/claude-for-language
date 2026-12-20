@@ -130,7 +130,7 @@ export const ANALYTICS_EVENTS = {
   'study.study_more': e('study', 'Pressed Study More (bonus new cards).', ['count']),
   'study.new_cards_paused': e('study', 'Home said "New cards paused" — today\'s review load is over the account\'s "Pause new cards on heavy days" limit (once a local day; load = reviews due today, limit = the setting).', ['load', 'limit']),
   'study.celebration': e('study', "Emptied today's queue (the once-a-day celebration).", ['reviews', 'active_ms']),
-  'study.mini_goal': e('study', '🎯 A mini goal reached in the study session (docs/STUDY_SESSION.md "Mini goals"; shared/study/miniGoal.ts): chunk = 10 | 20 | 30 (the setting), n_today = today\'s review count at the milestone, action = keep_going | break (Take a break, or left Study while it was up).', ['chunk', 'n_today', 'action']),
+  'study.mini_goal': e('study', '🎯 A mini goal reached in the study session (docs/STUDY_SESSION.md "Mini goals"; shared/study/miniGoal.ts), sent when its banner goes: chunk = 10 | 20 | 30 (the setting), n_today = cards finished today at the milestone, action = faded (went by itself) | rated (he rated the next card, or Undo) | break (Take a break, or left Study while it was up).', ['chunk', 'n_today', 'action']),
   'study.long_term_toggle': e('study', '"Add to my long-term review" switched for a word.', ['value']),
   'study.sentence_reveal': e('study', 'Tapped an example sentence row open.', ['step']),
   'study.sentence_explain': e('study', '"What\'s going on here?" on an example sentence.', []),

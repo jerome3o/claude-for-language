@@ -456,6 +456,39 @@ export function computeCardTimeline(
   return out;
 }
 
+/** When a card is due again right after one of its events (`due_ms` null after a forget: NEW again). */
+export interface CardDuePoint {
+  id: string;
+  reviewed_at: string;
+  due_ms: number | null;
+}
+
+/**
+ * The same replay as `computeCardState(events)` (no checkpoint), keeping the card's due time after
+ * EVERY event — what the 🎯 mini goal reads ("did this rating finish the card for today?",
+ * shared/study/miniGoal.ts). The last point's `due_ms` equals `computeCardState(events).due_timestamp`.
+ * Events sorted by reviewed_at ascending, forgets merged (`withForgetEvents`). Lab: CardScheduler.computeCardDues.
+ */
+export function computeCardDues(
+  events: readonly ReviewEvent[],
+  settings: DeckSettings = DEFAULT_DECK_SETTINGS
+): CardDuePoint[] {
+  if (events.length === 0) return [];
+  const f = settings === DEFAULT_DECK_SETTINGS ? defaultFsrs : createFsrs(settings);
+  let fsrsCard = computedStateToFsrsCard(initialCardState(settings), events[0].reviewed_at);
+  const out: CardDuePoint[] = [];
+  for (const event of events) {
+    if (isForgetEvent(event)) {
+      fsrsCard = computedStateToFsrsCard(initialCardState(settings), event.reviewed_at);
+      out.push({ id: event.id, reviewed_at: event.reviewed_at, due_ms: null });
+      continue;
+    }
+    fsrsCard = applyReviewToFsrsCard(fsrsCard, event.rating, event.reviewed_at, f);
+    out.push({ id: event.id, reviewed_at: event.reviewed_at, due_ms: fsrsCard.state === State.New ? null : fsrsCard.due.getTime() });
+  }
+  return out;
+}
+
 /**
  * Create a checkpoint from the current state.
  * Checkpoints allow efficient incremental computation.

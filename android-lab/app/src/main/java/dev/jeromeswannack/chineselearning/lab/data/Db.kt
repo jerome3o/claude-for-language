@@ -148,6 +148,9 @@ data class ReplayEvent(val id: String, val cardId: String, val rating: Int, val 
 
 data class ReviewSummary(val reviews: Int, val correct: Int)
 
+/** A review event's id and card ([Dao.liveEventRefsSince]). */
+data class EventCardRef(val id: String, val cardId: String)
+
 /** A card's first and latest review (ISO). */
 data class ReviewSpan(val cardId: String, val firstAt: String, val lastAt: String)
 
@@ -227,6 +230,8 @@ interface LabDao {
     )
     suspend fun firstReviews(): List<FirstReview>
     @Query("SELECT COUNT(*) FROM review_events WHERE reviewedAt >= :sinceIso") suspend fun reviewsSince(sinceIso: String): Int
+    /** Today's ratings the server hasn't refused (the 🎯 mini goal's "cards finished for the day", core MiniGoal). */
+    @Query("SELECT id, cardId FROM review_events WHERE reviewedAt >= :sinceIso AND synced != -1") suspend fun liveEventRefsSince(sinceIso: String): List<EventCardRef>
     /** Cards with a review since [sinceIso] — today's review load ("Pause new cards on heavy days", core ReviewLoad). */
     @Query("SELECT DISTINCT cardId FROM review_events WHERE reviewedAt >= :sinceIso") suspend fun cardIdsReviewedSince(sinceIso: String): List<String>
     /** Today's numbers on the All done screen (docs/STUDY_SESSION.md): reviews since [sinceIso] and how many were Good / Easy. */
