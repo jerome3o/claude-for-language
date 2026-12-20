@@ -1,0 +1,85 @@
+/* 🗺️ China map in a call (GeographyView.tsx). Phone first: one column, the map full width. */
+.gc-pick, .gc-round { display: flex; flex-direction: column; gap: 0.7rem; width: 100%; }
+.gc-pick-title { margin: 0; font-size: 1.1rem; font-weight: 700; color: #111827; }
+.gc-pick-card {
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 56px; padding: 0.7rem 0.85rem;
+  border: 1px solid #e5e7eb; border-radius: 14px; background: #fff; color: #111827; font-size: 1rem; text-align: left;
+}
+button.gc-pick-card { cursor: pointer; }
+button.gc-pick-card:disabled { cursor: default; opacity: 0.6; }
+.gc-pick-row { flex-wrap: wrap; }
+.gc-pick-label { display: flex; flex-direction: column; gap: 0.35rem; flex: 1 1 10rem; min-width: 0; }
+.gc-pick-label select { min-height: 44px; font-size: 1rem; border: 1px solid #d1d5db; border-radius: 10px; padding: 0 0.5rem; background: #fff; color: #111827; max-width: 100%; }
+.gc-pick-emoji { font-size: 1.6rem; }
+.gc-note { margin: 0; font-size: 0.9rem; color: #6b7280; }
+
+.gc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.gc-title { font-weight: 700; font-size: 1.05rem; color: #111827; }
+.gc-count { font-weight: 700; font-variant-numeric: tabular-nums; color: #4f46e5; }
+
+.gc-clues { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.gc-clues-label { font-size: 0.85rem; font-weight: 600; color: #6b7280; }
+.gc-clue {
+  padding: 0.3rem 0.65rem; border-radius: 999px; background: #eef2ff; border: 1px solid #c7d2fe; color: #312e81; font-size: 1rem;
+}
+
+.gc-last { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #374151; }
+.gc-last-by { font-weight: 600; }
+.gc-match.is-new { color: #15803d; font-weight: 600; }
+.gc-match.is-repeat { color: #6b7280; }
+.gc-match.is-elsewhere, .gc-match.is-unknown { color: #b45309; }
+
+.gc-guide { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.75rem; border-radius: 14px; background: #fffbeb; border: 1px solid #fde68a; }
+.gc-secret { display: flex; flex-direction: column; gap: 0.1rem; }
+.gc-secret-tag { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #92400e; }
+.gc-secret-name { font-size: 1.8rem; font-weight: 700; color: #111827; }
+.gc-secret-sub { font-size: 0.95rem; color: #374151; }
+.gc-picker-title { margin: 0; font-weight: 700; font-size: 0.95rem; color: #92400e; }
+.gc-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.45rem; }
+.gc-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; min-height: 52px; padding: 0.45rem 0.6rem;
+  border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; color: #111827; text-align: left; cursor: pointer; min-width: 0;
+}
+.gc-option:disabled { cursor: default; }
+.gc-option.is-shown { background: #f0fdf4; border-color: #bbf7d0; color: #6b7280; }
+.gc-option-label { font-size: 0.8rem; font-weight: 600; color: #6b7280; }
+.gc-option-text { font-size: 0.95rem; overflow-wrap: anywhere; }
+.gc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+
+.gc-input { width: 100%; }
+.gc-giveup { align-self: flex-start; }
+
+.gc-end { display: flex; flex-direction: column; gap: 0.55rem; align-items: flex-start; }
+.gc-end-line { margin: 0; font-weight: 700; font-size: 1.05rem; color: #111827; }
+.gc-missed { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.gc-missed-item {
+  display: flex; flex-direction: column; align-items: center; min-height: 48px; padding: 0.3rem 0.7rem;
+  border: 1px solid #fecaca; border-radius: 12px; background: #fef2f2; color: #111827; cursor: pointer;
+}
+.gc-missed-hanzi { font-size: 1.15rem; font-weight: 700; }
+.gc-missed-pinyin { font-size: 0.8rem; color: #6b7280; }
+
+.gc-small-map { max-height: 30vh; }
+.gc-facts-toggle { align-self: flex-start; min-height: 44px; border: 0; background: none; font-weight: 700; color: #92400e; font-size: 0.95rem; cursor: pointer; padding: 0; }
+.gc-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.4rem; }
+.gc-facts li { display: flex; flex-direction: column; }
+.gc-facts li.is-said .gc-fact-zh { color: #15803d; }
+.gc-fact-zh { font-size: 1rem; color: #111827; }
+.gc-fact-sub { font-size: 0.82rem; color: #6b7280; }
+
+.gc-checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
+.gc-check-said { margin: 0 0 0.25rem; font-size: 0.95rem; color: #374151; }
+.gc-claims { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.3rem; }
+.gc-claim { display: flex; align-items: flex-start; gap: 0.45rem; padding: 0.4rem 0.55rem; border-radius: 10px; background: #f9fafb; }
+.gc-claim.is-accurate { background: #f0fdf4; }
+.gc-claim.is-inaccurate { background: #fef2f2; }
+.gc-claim-mark { font-weight: 700; min-width: 1rem; }
+.gc-claim.is-accurate .gc-claim-mark { color: #15803d; }
+.gc-claim.is-inaccurate .gc-claim-mark { color: #dc2626; }
+.gc-claim-text { flex: 1; min-width: 0; font-size: 0.95rem; color: #111827; }
+.gc-claim-fix { color: #b91c1c; }
+.gc-claim-tutor { color: #6b7280; font-size: 0.85rem; }
+.gc-claim-btns { display: inline-flex; gap: 0.3rem; }
+.gc-claim-btns button { min-width: 44px; min-height: 44px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; font-size: 1rem; cursor: pointer; }
+.gc-claim-btns button.is-on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.gc-error { margin: 0; color: #b91c1c; font-size: 0.95rem; }

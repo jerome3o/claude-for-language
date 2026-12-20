@@ -195,7 +195,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, m
     <ActivityGuestContext.Provider value={guest}>
     <div className="call-tile-body act" data-testid="activity-tile" data-kind={session.spec.kind} data-phase={session.phase} data-round={session.round}>
       <div className="act-bar">
-        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' || session.spec.kind === 'showme' || session.spec.kind === 'twenty' || session.spec.kind === 'shop' || session.spec.kind === 'draw' || session.spec.kind === 'meet' ? session.spec.emoji : info.icon}</span>
+        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' || session.spec.kind === 'showme' || session.spec.kind === 'twenty' || session.spec.kind === 'shop' || session.spec.kind === 'draw' || session.spec.kind === 'meet' || session.spec.kind === 'geography' ? session.spec.emoji : info.icon}</span>
         <span className="act-title" title={session.spec.title}>
           {session.spec.title}
           {session.spec.title_zh && !hideZh && <span className="act-title-zh">{session.spec.title_zh}</span>}
@@ -307,10 +307,11 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   shop: { a: '🛍', b: '🏪' },
   draw: { a: '🗣', b: '✏️' },
   meet: { a: '🙋', b: '📅' },
+  geography: { a: '🙋', b: '🧭' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet', 'geography']);
 
 /**
  * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the

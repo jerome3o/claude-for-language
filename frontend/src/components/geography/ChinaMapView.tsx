@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHINA_MAP, type GeoRegion } from '@shared/geography';
+import type { GeoSpot } from '@shared/call-activities/geography';
 import './ChinaMapView.css';
 
 export type GeoMark = 'unaided' | 'hinted' | 'missed';
@@ -33,9 +34,35 @@ export interface ChinaMapViewProps {
   testId?: string;
   /** Places can be tapped (the end screens: → the explorer). A drag / pinch never counts as a tap. */
   onPlaceTap?: (id: string) => void;
+  /**
+   * 🗺️ In a call, the namer's hint: where the hinted place is, without its id (an outline, or a point) — highlighted and
+   * shaken like `hintId` (shared/call-activities/geography.ts `geoCallViewFor`).
+   */
+  spot?: GeoSpot | null;
+  /** In a call, the "neighbours" clue: places to outline (named ones by id; `nearSpots` the others, as outlines). */
+  near?: string[];
+  nearSpots?: GeoSpot[];
 }
 
 type View = { x: number; y: number; w: number; h: number };
+
+/** The bounding box of path data in this map's form (M x y l dx dy … z): [minX, minY, maxX, maxY]. */
+function pathBox(d: string): [number, number, number, number] | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const sub of d.split('M').filter(Boolean)) {
+    const nums = sub.replace(/[lz]/g, ' ').replace(/-/g, ' -').trim().split(/\s+/).map(Number);
+    let x = nums[0];
+    let y = nums[1];
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      if (i > 0) {
+        x += nums[i];
+        y += nums[i + 1];
+      }
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+  }
+  return Number.isFinite(minX) ? [minX, minY, maxX, maxY] : null;
+}
 
 const FULL: View = { x: 0, y: 0, w: CHINA_MAP.width, h: CHINA_MAP.height };
 
@@ -68,7 +95,7 @@ function clampView(v: View, base: View): View {
   return { x: Math.min(maxX, Math.max(minX, v.x)), y: Math.min(maxY, Math.max(minY, v.y)), w, h };
 }
 
-export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap }: ChinaMapViewProps) {
+export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap, spot, near, nearSpots }: ChinaMapViewProps) {
   const region = focus ? CHINA_MAP.regions.find((r) => r.id === focus) ?? null : null;
   const base = useMemo(() => focusView(region), [region]);
   const [view, setView] = useState<View>(base);
@@ -186,6 +213,7 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
     if (focus && r.id === focus) cls.push('is-focus');
     if (m) cls.push(`is-${m}`);
     if (hintId === r.id) cls.push('is-hint');
+    if (near?.includes(r.id)) cls.push('is-near');
     return cls.join(' ');
   };
 
@@ -249,6 +277,31 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
             data-testid={`${testId}-hint-ring`}
           />
         )}
+        {/* 🗺️ In a call: the namer's neighbour outlines, then the hinted place (no id — an outline or a point). */}
+        {(nearSpots ?? []).filter((n) => n.path).map((n, i) => (
+          <path key={`near-${i}`} d={n.path} className="geo-region geo-spot-near is-near" strokeWidth={1.6 * unit} data-testid={`${testId}-near`} />
+        ))}
+        {spot?.path && !spot.dot && (
+          <path key={`spot-${shakeKey}`} d={spot.path} className="geo-region geo-spot is-hint" strokeWidth={0.8 * unit} data-testid={`${testId}-spot`} />
+        )}
+        {spot && (spot.dot || !spot.path) && (
+          <circle
+            key={`spot-dot-${shakeKey}`}
+            cx={spot.x}
+            cy={spot.y}
+            r={(spot.dot ? 7 : 7) * unit}
+            className={spot.dot ? 'geo-dot is-hint' : 'geo-city is-hint'}
+            strokeWidth={1.4 * unit}
+            data-testid={`${testId}-spot`}
+          />
+        )}
+        {spot?.path && !spot.dot && !focus && (() => {
+          // A small place (上海, 天津…): a pulsing ring too, so the highlight can be seen.
+          const b = pathBox(spot.path);
+          return b && Math.hypot(b[2] - b[0], b[3] - b[1]) / unit < 48 ? (
+            <circle key={`spot-ring-${shakeKey}`} cx={(b[0] + b[2]) / 2} cy={(b[1] + b[3]) / 2} r={18 * unit} className="geo-dot geo-hint-ring is-hint" strokeWidth={2 * unit} />
+          ) : null;
+        })()}
         {cities.map((c) => {
           const m = marks[c.id];
           const hint = hintId === c.id;

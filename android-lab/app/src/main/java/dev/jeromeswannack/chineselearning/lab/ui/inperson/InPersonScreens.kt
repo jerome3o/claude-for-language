@@ -128,7 +128,7 @@ fun InPersonListScreen(ui: InPersonListUi, actions: InPersonListActions, initial
     if (picking) {
         LabBottomSheet(onDismiss = { picking = false }, title = "🤝 Games in person") {
             LaunchedEffect(Unit) { actions.onOpenGames() }
-            ActivityPickerSheet(running = null, bests = ui.bests, onCategory = actions.onCategory, review = false, history = ui.gameHistory) { id ->
+            ActivityPickerSheet(running = null, bests = ui.bests, onCategory = actions.onCategory, review = false, history = ui.gameHistory, inPerson = true) { id ->
                 picking = false
                 chosen = id
             }

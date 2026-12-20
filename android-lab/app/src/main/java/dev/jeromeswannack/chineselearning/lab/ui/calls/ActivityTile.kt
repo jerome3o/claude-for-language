@@ -142,10 +142,12 @@ data class ActivityActions(
     val gameBest: (kind: String, stars: Int, role: String) -> Unit = { _, _, _ -> },
     /** 🇬🇧 "That wasn't English" tapped ([mine] = my own flag; [phase] play | reveal | done) — analytics. */
     val englishDismissed: (kind: String, mine: Boolean, phase: String) -> Unit = { _, _, _ -> },
+    /** 🗺️ China map, the basics: check what he said about a place (POST /api/geography/fact-check) → the claims as sent. */
+    val geoFactCheck: suspend (region: String, text: String) -> Result<kotlinx.serialization.json.JsonElement> = { _, _ -> Result.failure(IllegalStateException("The check needs a connection — try again when you’re online.")) },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW, ActivityKinds.MEET)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW, ActivityKinds.MEET, ActivityKinds.GEOGRAPHY)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -317,6 +319,7 @@ fun ActivityTile(
                                 ActivityKinds.SHOP -> ShopBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.DRAW -> DrawBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.MEET -> MeetBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.GEOGRAPHY -> GeographyBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -380,7 +383,7 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY || s.spec.kind == ActivityKinds.SHOP || s.spec.kind == ActivityKinds.DRAW || s.spec.kind == ActivityKinds.MEET) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY || s.spec.kind == ActivityKinds.SHOP || s.spec.kind == ActivityKinds.DRAW || s.spec.kind == ActivityKinds.MEET || s.spec.kind == ActivityKinds.GEOGRAPHY) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
@@ -465,6 +468,7 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.SHOP -> if (role == "a") "🛍" else "🏪"
     ActivityKinds.DRAW -> if (role == "a") "🗣" else "✏️"
     ActivityKinds.MEET -> if (role == "a") "🙋" else "📅"
+    ActivityKinds.GEOGRAPHY -> if (role == "a") "🙋" else "🧭"
     else -> "🎲"
 }
 
@@ -1446,9 +1450,11 @@ fun ActivityPickerSheet(
     /** Screenshots: open on a game's history / the "to go over" list. */
     initialHistoryOf: String? = null,
     initialGoOver: Boolean = false,
+    /** 🤝 In person: not 🗺️ China map (its guide's clues are kept off the namer's screen — one shared phone can't). */
+    inPerson: Boolean = false,
     onPick: (String) -> Unit,
 ) {
-    val games = remember { CallGames.menuGames() }
+    val games = remember(inPerson) { CallGames.menuGames().filter { !inPerson || it.kind != ActivityKinds.GEOGRAPHY } }
     var category by rememberSaveable { mutableStateOf(initialCategory) }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     // 🕘 Game history: one game's plays, or every item to go over (ids fixed when opened, so a "Got it" stays with Undo).

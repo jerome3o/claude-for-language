@@ -747,3 +747,95 @@ describe('CallRoom: errands (🚕 打滴滴 · 🏨 酒店)', () => {
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, errand: { venue: 'didi', tasks: 1, fields_right: 3, fields_total: 3, missed: [] } });
   });
 });
+
+describe('CallRoom: 🗺️ China map (中国地图)', () => {
+  /** Every string in what a socket received (to look for a name it must never get). */
+  const strings = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [k, ...strings(x)]) : [];
+
+  it('the student’s socket never gets the hinted place’s name or a clue not shown yet; the round counts in his map progress', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'china-map' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started).toMatchObject({ phase: 'ready', roles: { a: STUDENT, b: TUTOR }, host: TUTOR });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'geo_pick', mode: 'provinces', scope: 'china' });
+    await act(s, { type: 'geo_answer', text: '北京 上海' });
+    // The student can't hint or pick a clue.
+    const sentBefore = t.sent.length;
+    await act(s, { type: 'geo_hint' });
+    expect(t.sent.length).toBe(sentBefore);
+    const firstStudentMsg = s.sent.length;
+    await act(t, { type: 'geo_hint' });
+    await act(t, { type: 'geo_clue', key: 'char' });
+    await act(t, { type: 'geo_clue', key: 'capital' });
+    // A refused action resyncs the sender alone — through the same filter.
+    await act(s, { type: 'geo_clue', key: 'pinyin' });
+
+    // The tutor's socket: the place, its name (the device works out the options from the id).
+    const tv = t.of('activity').at(-1)!.session!;
+    expect(tv.data.geo!.round!.hint).toEqual({ id: 'guangdong', level: 0 });
+    expect(tv.data.geo!.clues.map((c) => c.text)).toEqual(['广＿', '省会：广州']);
+    // The student's: the outline, the two clues shown — and nothing anywhere names 广东.
+    const sv = s.of('activity').at(-1)!.session!;
+    expect(sv.data.geo!.round!.hint).toBeNull();
+    expect(sv.data.geo!.spot?.path?.length).toBeGreaterThan(10);
+    expect(sv.data.geo!.clues.map((c) => c.text)).toEqual(['广＿', '省会：广州']);
+    const got = s.sent.slice(firstStudentMsg).flatMap((m) => {
+      if (m.type !== 'activity' || !m.session) return strings(m);
+      const g = m.session.data.geo;
+      // (Its round's place list — every province — is the map he already has; the only place an id may be.)
+      return strings({ ...m, session: { ...m.session, data: { ...m.session.data, geo: g ? { ...g, round: g.round ? { ...g.round, items: [], required: [] } : null } : g } } });
+    });
+    expect(got.length).toBeGreaterThan(0);
+    for (const secret of ['广东', 'guangdong', 'Guǎngdōng', 'Guangdong', '简称：粤', 'Gu…', 'G…']) {
+      expect(got.filter((x) => x.includes(secret))).toEqual([]);
+    }
+
+    // He names it; then gives up: the missed places show to both, and the round is his.
+    await act(s, { type: 'geo_answer', text: '广东' });
+    expect(s.of('activity').at(-1)!.session!.data.geo!.round!.hinted).toEqual(['guangdong']);
+    await act(s, { type: 'geo_end' });
+    const done = s.of('activity').at(-1)!.session!;
+    expect(done.phase).toBe('reveal');
+    expect(done.results[0]).toMatchObject({ items_right: 3, items_total: 34, variant: 'provinces:china' });
+    expect(done.results[0].detail!.some((l) => l.startsWith('Missed: ') && l.includes('四川'))).toBe(true);
+    const rows = db.rows<{ user_id: string; id: string; kind: string; scope: string; via: string; client: string; payload_json: string }>(
+      'SELECT user_id, id, kind, scope, via, client, payload_json FROM geography_results',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ user_id: STUDENT, id: `call-${started.session_id}-0`, kind: 'provinces', scope: 'china', via: 'call', client: 'server' });
+    expect(JSON.parse(rows[0].payload_json)).toMatchObject({ total: 34, unaided: ['beijing', 'shanghai'], hinted: ['guangdong'], gave_up: true });
+  });
+
+  it('the basics in a call: the check shows to both, the tutor’s mark wins, a recall round is kept', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'china-map' });
+    const started = s.of('activity').at(-1)!.session!;
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(t, { type: 'geo_pick', mode: 'facts', scope: 'sichuan' });
+    await act(s, {
+      type: 'geo_check',
+      text: '四川的省会是成都。四川在东北。',
+      claims: [
+        { claim: 'Its capital is Chengdu', quote: '省会是成都', verdict: 'accurate', correction: null, fact_id: 'sichuan.capital' },
+        { claim: 'It is in the northeast', quote: '在东北', verdict: 'inaccurate', correction: 'It is in the southwest.', fact_id: null },
+      ],
+    });
+    expect(t.of('activity').at(-1)!.session!.data.geo!.checks[0].claims).toHaveLength(2);
+    await act(s, { type: 'geo_mark', check: 0, claim: 1, mark: 'accurate' });
+    expect(t.of('activity').at(-1)!.session!.data.geo!.checks[0].claims[1].mark).toBeNull();
+    await act(t, { type: 'geo_mark', check: 0, claim: 1, mark: 'accurate' });
+    expect(s.of('activity').at(-1)!.session!.data.geo!.checks[0].claims[1].mark).toBe('accurate');
+    await act(s, { type: 'geo_end' });
+    const rows = db.rows<{ user_id: string; kind: string; scope: string; payload_json: string }>('SELECT user_id, kind, scope, payload_json FROM geography_results');
+    expect(rows).toEqual([{ user_id: STUDENT, kind: 'facts_recall', scope: 'sichuan', payload_json: expect.any(String) }]);
+    expect(JSON.parse(rows[0].payload_json)).toMatchObject({ facts: ['sichuan.capital'], claims: 2, accurate: 2, inaccurate: 0 });
+  });
+});

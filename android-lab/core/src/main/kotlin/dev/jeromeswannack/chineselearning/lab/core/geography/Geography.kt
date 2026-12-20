@@ -40,6 +40,8 @@ data class GeoRegion(
     val label: List<Double>,
     val bbox: List<Double>,
     val dot: Boolean = false,
+    /** The regions it borders (fame order) — the in-call "neighbours" clue. */
+    val neighbours: List<String> = emptyList(),
     val cities: List<GeoCity>,
 )
 

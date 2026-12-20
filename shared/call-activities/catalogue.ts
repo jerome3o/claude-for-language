@@ -25,6 +25,7 @@ import { validateDrawSpec } from './draw';
 import { DRAW_PACKS } from './draw-packs';
 import { validateMeetSpec } from './meet';
 import { MEET_SPECS } from './meet-scenarios';
+import { GEOGRAPHY_SPEC, validateGeographySpec } from './geography';
 import { scenarioSpecProblems } from './scenario';
 import { ALL_SCENARIOS } from './scenarios';
 import type { ActivityKind, ActivitySpec } from './types';
@@ -324,7 +325,7 @@ export const NUMBERS_SPEC: ActivitySpec = {
   max_rounds: 12,
 };
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS, ...SHOWME_PACKS, ...TWENTY_PACKS, ...SHOP_PACKS, ...DRAW_PACKS, ...MEET_SPECS];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS, ...SHOWME_PACKS, ...TWENTY_PACKS, ...SHOP_PACKS, ...DRAW_PACKS, ...MEET_SPECS, GEOGRAPHY_SPEC];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -353,6 +354,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   draw: { icon: '✏️', name: 'Draw what I say', blurb: 'One describes a picture in Chinese, the other draws it — then compare' },
   meet: { icon: '📍', name: 'Let’s meet', blurb: 'One invites with a plan card, the other checks the diary, negotiates and writes the plan down' },
   mahjong: { icon: '🀄', name: 'Mahjong', blurb: 'Play mahjong together — 2 hands, or 4 with two each' },
+  geography: { icon: '🗺️', name: 'China map', blurb: 'Name the provinces, a province’s cities or a place’s basics — the tutor highlights places and picks clues' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -435,6 +437,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'meet':
       p.push(...validateMeetSpec(spec));
+      break;
+    case 'geography':
+      p.push(...validateGeographySpec(spec));
       break;
   }
   return p;

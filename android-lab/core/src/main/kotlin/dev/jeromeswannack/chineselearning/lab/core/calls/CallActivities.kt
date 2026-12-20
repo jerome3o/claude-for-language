@@ -73,10 +73,12 @@ object ActivityKinds {
      * the room holds the game and sends each person their own `mahjong` view (CallProtocol). Not in [ALL] (built by the room).
      */
     const val MAHJONG = "mahjong"
+    /** 🗺️ China map (中国地图): the solo geography game together — the tutor highlights places and picks clues (GeographyCall.kt). */
+    const val GEOGRAPHY = "geography"
     /** Kinds this app shows but never plays (they need the web app). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL, SCENARIO, SHOWME, TWENTY, SHOP, DRAW, MEET)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL, SCENARIO, SHOWME, TWENTY, SHOP, DRAW, MEET, GEOGRAPHY)
 }
 
 /** `ActivityPhase`. */
@@ -396,6 +398,8 @@ data class ActivityRoundData(
     val strokes: List<DrawStroke>? = null,
     /** draw: the checklist items the describer ticked (after the reveal). */
     val ticks: List<String>? = null,
+    /** 🗺️ geography: the round being played (the namer's socket gets the room's filtered view of it). */
+    val geo: GeoCallData? = null,
 )
 
 /** `ActivitySession`. */
@@ -647,12 +651,41 @@ sealed class ActivityAction(val type: String) {
     data class EnglishDismiss(val id: String?) : ActivityAction("english_dismiss") {
         override fun toJson() = buildJsonObject { put("type", type); id?.let { put("id", it) } }
     }
+    /** 🗺️ geography: pick the round ([mode] / [scope] null = not a string, refused). */
+    data class GeoPick(val mode: String?, val scope: String?) : ActivityAction("geo_pick") {
+        override fun toJson() = buildJsonObject { put("type", type); mode?.let { put("mode", it) }; scope?.let { put("scope", it) } }
+    }
+    /** 🗺️ geography: a typed / said answer ([text] null = not a string, refused). */
+    data class GeoAnswer(val text: String?) : ActivityAction("geo_answer") {
+        override fun toJson() = buildJsonObject { put("type", type); text?.let { put("text", it) } }
+    }
+    /** 🗺️ geography (the guide): highlight a place — the next, [another], or the one tapped ([id]). [another] is TS `=== true`. */
+    data class GeoHintAct(val another: Boolean = false, val id: String? = null) : ActivityAction("geo_hint") {
+        override fun toJson() = buildJsonObject { put("type", type); if (another) put("another", true); id?.let { put("id", it) } }
+    }
+    /** 🗺️ geography (the guide): show one of the clue picker's options ([key] null = not a string, refused). */
+    data class GeoClueAct(val key: String?) : ActivityAction("geo_clue") {
+        override fun toJson() = buildJsonObject { put("type", type); key?.let { put("key", it) } }
+    }
+    /** 🗺️ geography, the basics: what he said and its check ([claims] as sent — `cleanGeoFactCheck` reads it). */
+    data class GeoCheck(val text: String?, val claims: JsonElement?) : ActivityAction("geo_check") {
+        override fun toJson() = buildJsonObject { put("type", type); text?.let { put("text", it) }; claims?.let { put("claims", it) } }
+    }
+    /** 🗺️ geography (the guide): mark claim [claim] of check [check] right / wrong ([mark] null + [markOk] = take it back). */
+    data class GeoMarkAct(val check: Double?, val claim: Double?, val mark: String?, val markOk: Boolean) : ActivityAction("geo_mark") {
+        override fun toJson() = buildJsonObject {
+            put("type", type); check?.let { putNumber("check", it) }; claim?.let { putNumber("claim", it) }
+            if (markOk) put("mark", mark?.let { JsonPrimitive(it) } ?: JsonNull)
+        }
+    }
+    /** 🗺️ geography: give up / done (either player). */
+    data object GeoEnd : ActivityAction("geo_end")
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
     companion object {
         // Lazy: the subclasses' objects need the sealed class initialised first.
-        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd, HaggleDeal, HaggleWalk, ShowMeGo, ShowMeEnd, TwentyUndo, TwentyGot, TwentyGiveUp, DrawUndo, DrawClear).associateBy { it.type } }
+        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd, HaggleDeal, HaggleWalk, ShowMeGo, ShowMeEnd, TwentyUndo, TwentyGot, TwentyGiveUp, DrawUndo, DrawClear, GeoEnd).associateBy { it.type } }
 
         /** The action in [el], or null when it isn't an object with a string `type` (the engine refuses both). */
         fun parse(el: JsonElement?): ActivityAction? {
@@ -715,6 +748,17 @@ sealed class ActivityAction(val type: String) {
                 "draw_tick" -> DrawTick(str("item"), (o["on"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
                 "english" -> English(str("text"), (o["words"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
                 "english_dismiss" -> EnglishDismiss(str("id"))
+                // 🗺️ geography: values of the wrong type are refused by the engine (TS typeof checks).
+                "geo_pick" -> GeoPick(str("mode"), str("scope"))
+                "geo_answer" -> GeoAnswer(str("text"))
+                "geo_hint" -> GeoHintAct((o["another"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true, str("id"))
+                "geo_clue" -> GeoClueAct(str("key"))
+                "geo_check" -> GeoCheck(str("text"), o["claims"])
+                "geo_mark" -> {
+                    val m = o["mark"]
+                    val mark = (m as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == "accurate" || it == "inaccurate" }
+                    GeoMarkAct(numv("check"), numv("claim"), mark, markOk = m is JsonNull || mark != null)
+                }
                 "numbers_level" -> NumbersLevel(str("level"))
                 "numbers_answer" -> NumbersAnswer(str("value"))
                 "numbers_go" -> when (val v = o["seconds"]) {
@@ -824,6 +868,7 @@ object CallActivities {
         ActivityKinds.SHOP -> spec.lists.orEmpty().size
         ActivityKinds.DRAW -> spec.scenes.orEmpty().size
         ActivityKinds.MEET -> spec.meetLevels.orEmpty().size
+        ActivityKinds.GEOGRAPHY -> spec.maxRounds ?: 0
         else -> 0
     }
 
@@ -919,6 +964,8 @@ object CallActivities {
         ActivityKinds.DRAW -> ActivityPhases.PLAY to ActivityRoundData(strokes = emptyList(), ticks = emptyList())
         // Let's meet: the friend's form empty; the deal carries on from level to level.
         ActivityKinds.MEET -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
+        // 🗺️ China map: either player picks what this round plays (`geo_pick`).
+        ActivityKinds.GEOGRAPHY -> ActivityPhases.READY to ActivityRoundData()
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
@@ -941,7 +988,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW, ActivityKinds.MEET -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW, ActivityKinds.MEET, ActivityKinds.GEOGRAPHY -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -966,7 +1013,8 @@ object CallActivities {
             // 🇬🇧 The English check: each player's own device reports; either player dismisses a flag.
             "english", "english_dismiss" -> player && kind != ActivityKinds.ROLEPLAY && kind != ActivityKinds.REVIEW
             // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
-            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL || kind == ActivityKinds.SCENARIO || kind == ActivityKinds.SHOWME || kind == ActivityKinds.TWENTY || kind == ActivityKinds.SHOP || kind == ActivityKinds.DRAW || kind == ActivityKinds.MEET) && player)
+            // 🗺️ China map: the tutor stays the guide (only the guide's screen ever has the hinted place's name).
+            "swap_roles" -> kind != ActivityKinds.GEOGRAPHY && host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL || kind == ActivityKinds.SCENARIO || kind == ActivityKinds.SHOWME || kind == ActivityKinds.TWENTY || kind == ActivityKinds.SHOP || kind == ActivityKinds.DRAW || kind == ActivityKinds.MEET) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
@@ -1013,6 +1061,9 @@ object CallActivities {
             // ✏️ Draw what I say: the drawer draws; the describer (or host) ticks.
             "draw_stroke", "draw_undo", "draw_clear" -> kind == ActivityKinds.DRAW && b
             "draw_tick" -> kind == ActivityKinds.DRAW && (a || host)
+            // 🗺️ China map: either player picks, names, says facts and ends; the guide highlights, shows clues, marks.
+            "geo_pick", "geo_answer", "geo_check", "geo_end" -> kind == ActivityKinds.GEOGRAPHY && player
+            "geo_hint", "geo_clue", "geo_mark" -> kind == ActivityKinds.GEOGRAPHY && b
             "line_back" -> {
                 if (kind != ActivityKinds.ROLEPLAY) false
                 else {
@@ -1131,7 +1182,7 @@ object CallActivities {
                 if (done || spec.kind == ActivityKinds.NUMBERS) return null
                 if (s.phase == ActivityPhases.REVEAL) return goTo(s, s.round + 1)
                 // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
-                val variant = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.dealOf(s)?.round?.id else if (spec.kind == ActivityKinds.TWENTY) Twenty.secretOf(s)?.id else null
+                val variant = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.dealOf(s)?.round?.id else if (spec.kind == ActivityKinds.TWENTY) Twenty.secretOf(s)?.id else if (spec.kind == ActivityKinds.GEOGRAPHY) d.geo?.let { "${it.mode}:${it.scope}" } else null
                 return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true, variant = variant?.ifEmpty { null }))), s.round + 1)
             }
             ActivityAction.Next -> return if (s.phase != ActivityPhases.REVEAL) null else goTo(s, s.round + 1)
@@ -1170,6 +1221,7 @@ object CallActivities {
             ActivityKinds.SHOP -> return Shop.step(s, action, actor)
             ActivityKinds.DRAW -> return Draw.step(s, action)
             ActivityKinds.MEET -> return LetsMeet.step(s, action)
+            ActivityKinds.GEOGRAPHY -> return GeographyCall.step(s, action, actor, now)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -1478,6 +1530,10 @@ object CallActivities {
                     lines += Draw.roundLine(spec, r)
                     lines += r.detail.orEmpty()
                 }
+                ActivityKinds.GEOGRAPHY -> {
+                    lines += GeographyCall.roundLine(r)
+                    lines += r.detail.orEmpty()
+                }
                 ActivityKinds.MEET -> {
                     lines += LetsMeet.roundLine(spec, r)
                     lines += r.detail.orEmpty()
@@ -1548,6 +1604,7 @@ object CallActivities {
         ActivityKinds.SHOP -> spec.lists.orEmpty().getOrNull(i)?.let { "${spec.emoji ?: "undefined"} ${it.title.hanzi}" } ?: "Trip ${i + 1}"
         ActivityKinds.DRAW -> spec.scenes.orEmpty().getOrNull(i)?.let { "${spec.emoji ?: "undefined"} ${it.title.hanzi}" } ?: "Scene ${i + 1}"
         ActivityKinds.MEET -> spec.meetLevels.orEmpty().getOrNull(i)?.let { "${spec.emoji ?: "undefined"} ${it.title.hanzi}" } ?: "Level ${i + 1}"
+        ActivityKinds.GEOGRAPHY -> "${spec.emoji ?: "undefined"} Round ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -1573,6 +1630,7 @@ object CallActivities {
         ActivityKinds.SHOP -> if (role == "a") "You’re shopping" else "You run the shop"
         ActivityKinds.DRAW -> if (role == "a") "You describe" else "You draw"
         ActivityKinds.MEET -> if (role == "a") "You invite your friend" else "You’re the friend"
+        ActivityKinds.GEOGRAPHY -> if (role == "a") "You name the places" else "You guide and give clues"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -1641,6 +1699,7 @@ object CallActivities {
         ActivityKinds.DRAW to ActivityKindInfo("✏️", "Draw what I say", "One describes a picture in Chinese, the other draws it — then compare"),
         ActivityKinds.MEET to ActivityKindInfo("📍", "Let’s meet", "One invites with a plan card, the other checks the diary, negotiates and writes the plan down"),
         ActivityKinds.MAHJONG to ActivityKindInfo("🀄", "Mahjong", "Play mahjong together — 2 hands, or 4 with two each"),
+        ActivityKinds.GEOGRAPHY to ActivityKindInfo("🗺️", "China map", "Name the provinces, a province’s cities or a place’s basics — the tutor highlights places and picks clues"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */
@@ -1685,6 +1744,7 @@ object CallActivities {
             ActivityKinds.SHOP -> p += Shop.validate(spec)
             ActivityKinds.DRAW -> p += Draw.validate(spec)
             ActivityKinds.MEET -> p += LetsMeet.validate(spec)
+            ActivityKinds.GEOGRAPHY -> p += GeographyCall.validate(spec)
         }
         return p
     }

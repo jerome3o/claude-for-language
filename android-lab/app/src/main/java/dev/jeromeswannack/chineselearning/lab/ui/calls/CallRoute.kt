@@ -563,6 +563,14 @@ fun CallRoute(nav: LabNav, id: String) {
                 now = vm.controller::roomNow,
                 gameBest = vm.controller::gameBest,
                 englishDismissed = { kind, mine, phase -> nav.app.analytics.track("call.game_english_dismiss", mapOf("activity_kind" to kind, "mine" to mine, "phase" to phase)) },
+                // 🗺️ China map, the basics: the same check as the solo screen (needs a connection — a clear message without).
+                geoFactCheck = { region, text ->
+                    dev.jeromeswannack.chineselearning.lab.data.geography.GeographyAppHost(nav.app).checkFacts(region, text).map { check ->
+                        dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.json.encodeToJsonElement(
+                            kotlinx.serialization.builtins.ListSerializer(dev.jeromeswannack.chineselearning.lab.core.geography.GeoClaim.serializer()), check.claims,
+                        )
+                    }
+                },
             ),
         ),
         video = { handle, mirror, contain, overlay, onFrameSize, modifier -> RtcVideo(handle as? VideoTrack, eglContext, mirror, contain, overlay, onFrameSize, modifier) },

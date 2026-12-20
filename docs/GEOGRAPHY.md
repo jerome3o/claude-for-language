@@ -154,6 +154,17 @@ back … next time … say them without reading them … They just have to be fa
   learn session with more said); `GET /api/me/geography/results` returns them as `facts`, apart from `results` (so an
   older app that only knows map rounds is unaffected). Not added as cards (a later option).
 
+## In a lesson — the in-call China map
+
+The same game inside a video call with the tutor: activity kind `geography` (`shared/call-activities/geography.ts`, docs/
+VIDEO_CALLS.md "In-call activities → China map"). Either of them picks the round (provinces, a province's cities, a place's
+basics); names either of them types or says fill in on both maps; the tutor highlights a place (no character — she prompts
+him) and picks clues only she sees the options of (a character, pinyin, 简称, capital, facts with the name blanked,
+neighbours, English); the room never sends the hinted place's name or an unshown clue to his socket. A finished round is
+written to his own `geography_results` (`via: 'call'`), so it counts for mastery and unlocks like a solo round. The map
+data's `neighbours` (each region's bordering regions, from shared outline vertices in `build-china-map.ts`, 澳门 ↔ 广东
+added by hand) feeds the neighbours clue.
+
 ## Screens
 
 - **Web** `pages/GeographyPage.tsx` (+ `.css`), the map `components/geography/ChinaMapView.tsx` (SVG; pinch / ctrl-wheel

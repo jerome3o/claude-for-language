@@ -28,6 +28,7 @@ export * from './shop';
 export * from './shop-packs';
 export * from './draw';
 export * from './draw-packs';
+export * from './geography';
 export * from './games';
 export * from './englishCheck';
 export * from './gameFeedback';

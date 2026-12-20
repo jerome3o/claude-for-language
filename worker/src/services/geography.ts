@@ -6,8 +6,10 @@
  * progress. Pure D1; no model calls (not a costly path).
  */
 import {
-  GEO_RESULTS_MAX_PER_REQUEST, cleanGeoFactsResult, cleanGeoResult, type GeoFactsResult, type GeoRoundResult,
+  GEO_RESULTS_MAX_PER_REQUEST, cleanGeoFactsResult, cleanGeoResult, geoRoundResult, type GeoFactsResult, type GeoRoundResult,
 } from '../../../shared/geography';
+import { geoCallFactsTally, type ActivitySession } from '../../../shared/call-activities';
+import { getStudyDayUser, userStudyDayKey } from './study-day';
 
 export { GEO_RESULTS_MAX_PER_REQUEST };
 /** At most this many results come back (newest first) — years of daily rounds. */
@@ -110,4 +112,30 @@ export async function listGeoAll(db: D1Database, userId: string): Promise<{ resu
 /** The user's own map rounds, newest first. */
 export async function listGeoResults(db: D1Database, userId: string): Promise<GeoRoundResult[]> {
   return (await listGeoAll(db, userId)).results;
+}
+
+/**
+ * 🗺️ A China map round just finished in a call (the CallRoom, when a round reaches its reveal): kept in the NAMER's
+ * own progress (the student, role a) as a round played `via: 'call'` — the same row a solo round makes, so mastery,
+ * unlocks and Round 3's progress count it. Idempotent per session + round. Returns whether a row was written.
+ */
+export async function recordCallGeoRound(db: D1Database, session: ActivitySession, now = Date.now()): Promise<boolean> {
+  const geo = session.spec.kind === 'geography' ? session.data.geo : undefined;
+  if (!geo || session.phase !== 'reveal') return false;
+  const userId = session.roles.a;
+  const studyDay = userStudyDayKey(await getStudyDayUser(db, userId), now);
+  const id = `call-${session.session_id}-${session.round}`.slice(0, 64);
+  let result: GeoRoundResult | GeoFactsResult;
+  if (geo.mode === 'facts') {
+    const t = geoCallFactsTally(geo);
+    result = {
+      id, kind: 'facts_recall', scope: geo.scope, study_day: studyDay, started_at: geo.started_at, finished_at: Math.max(now, geo.started_at),
+      facts: t.facts, claims: t.claims, accurate: t.accurate, inaccurate: t.inaccurate, via: 'call', client: 'server',
+    };
+  } else {
+    if (!geo.round) return false;
+    result = geoRoundResult(geo.round, { id, studyDay, client: 'server', via: 'call' });
+  }
+  const out = await addGeoResults(db, userId, [result], now);
+  return out.accepted.includes(id);
 }

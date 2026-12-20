@@ -91,10 +91,11 @@ export function sanitizeGuestName(raw: unknown): string {
 /**
  * The games that can be played in person: every game of the menu — the turn-based ones, the live 🛋️ Arrange
  * the room, and the 🧭 3D city walks (web only: the walker's pose is relayed like in a call). Not Review
- * together (it needs a tutor and a student) and not a tutor's prepared one-off.
+ * together (it needs a tutor and a student), not a tutor's prepared one-off, and not 🗺️ China map (its guide's clues
+ * are kept off the namer's screen — one shared phone can't do that).
  */
 export function inPersonGames(): MenuGame[] {
-  return menuGames();
+  return menuGames().filter((g) => g.kind !== 'geography');
 }
 
 let ids: Set<string> | null = null;

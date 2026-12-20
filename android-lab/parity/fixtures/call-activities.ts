@@ -163,11 +163,23 @@ import {
   showMeSecondsLeft,
   scenarioValueWords,
   starsFor,
+  GEOGRAPHY_SPEC,
+  geoBlankName,
+  geoCallCityScopes,
+  geoCallFactScopes,
+  geoCallFactsTally,
+  geoCallTitle,
+  geoCallViewFor,
+  geoClueOptions,
+  geoHintedPlace,
+  geographyRoundLine,
+  isGeoCallPick,
   type ActivitySession,
   type ActivitySpec,
   type ReviewItem,
   type ReviewSpec,
 } from '../../../shared/call-activities';
+import { CHINA_MAP, geoFactsOf, geoPlace, startGeoRound } from '../../../shared/geography';
 
 const OUT = process.argv[2];
 mkdirSync(OUT, { recursive: true });
@@ -198,7 +210,8 @@ const ACTION_TYPES = [
   'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
   'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss',
   'showme_go', 'showme_mark', 'showme_end', 'twenty_reply', 'twenty_undo', 'twenty_got', 'twenty_guess', 'twenty_give_up',
-  'shop_item', 'shop_remove', 'shop_offer', 'shop_deal', 'shop_assign', 'draw_stroke', 'draw_undo', 'draw_clear', 'draw_tick', 'bogus',
+  'shop_item', 'shop_remove', 'shop_offer', 'shop_deal', 'shop_assign', 'draw_stroke', 'draw_undo', 'draw_clear', 'draw_tick',
+  'geo_pick', 'geo_answer', 'geo_hint', 'geo_clue', 'geo_check', 'geo_mark', 'geo_end', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -261,6 +274,18 @@ for (let i = 0; i < 40; i++) for (let round = 0; round < 3; round++) pools.push(
 // ---- actions
 type Raw = unknown;
 const garbage: Raw[] = [
+  // 🗺️ geography: values of the wrong type / out of range.
+  { type: 'geo_pick' }, { type: 'geo_pick', mode: 'provinces' }, { type: 'geo_pick', mode: 'provinces', scope: 5 }, { type: 'geo_pick', mode: 1, scope: 'china' },
+  { type: 'geo_pick', mode: 'provinces', scope: 'sichuan' }, { type: 'geo_pick', mode: 'cities', scope: 'china' }, { type: 'geo_pick', mode: 'cities', scope: 'aomen' },
+  { type: 'geo_answer' }, { type: 'geo_answer', text: 5 }, { type: 'geo_answer', text: '\u3000 \uFEFF' }, { type: 'geo_answer', text: '广'.repeat(81) }, { type: 'geo_answer', text: '😀'.repeat(80) },
+  { type: 'geo_answer', text: ' 广东！' }, { type: 'geo_hint', another: 'yes' }, { type: 'geo_hint', id: 5 }, { type: 'geo_hint', id: '' }, { type: 'geo_hint', id: 'nowhere' },
+  { type: 'geo_clue' }, { type: 'geo_clue', key: 3 }, { type: 'geo_clue', key: 'fact:sichuan.food' },
+  { type: 'geo_check' }, { type: 'geo_check', text: '成都', claims: 'x' }, { type: 'geo_check', text: 7, claims: [] }, { type: 'geo_check', text: '  ', claims: [] },
+  { type: 'geo_check', text: '成都', claims: [{ claim: 'x', verdict: 'maybe' }] }, { type: 'geo_check', text: '成都', claims: [{ claim: 'x', verdict: 'inaccurate' }] },
+  { type: 'geo_check', text: '成都', claims: [null, 5, [], { claim: '  ' }, { claim: ' a \n\u3000 b ', quote: 9, verdict: 'accurate', fact_id: 'sichuan.capital' }, { claim: 'c'.repeat(250), verdict: 'unsure', correction: 'x', fact_id: 'sichuan.capital' }] },
+  { type: 'geo_check', text: '长'.repeat(601), claims: [] }, { type: 'geo_check', text: '成都', claims: [] },
+  { type: 'geo_mark' }, { type: 'geo_mark', check: '0', claim: 0, mark: 'accurate' }, { type: 'geo_mark', check: 0, claim: 0 }, { type: 'geo_mark', check: 0, claim: 0, mark: 'maybe' },
+  { type: 'geo_mark', check: 0.5, claim: 0, mark: 'accurate' }, { type: 'geo_mark', check: 0, claim: -1, mark: 'accurate' }, { type: 'geo_mark', check: 0, claim: 0, mark: null },
   null, 5, 'next', [], {}, { type: 5 }, { type: 'bogus' }, { type: 'pick' }, { type: 'pick', option: null },
   { type: 'place', tile: '1' }, { type: 'place', tile: 1.5 }, { type: 'place', tile: -1 }, { type: 'place', tile: 99 }, { type: 'place' },
   { type: 'unplace', tile: null }, { type: 'unplace', tile: '0' }, { type: 'fill', cell: 3, value: '打篮球' }, { type: 'fill', cell: '0:0' },
@@ -371,6 +396,31 @@ function actionPool(s: ActivitySession): Raw[] {
       }
       out.push({ type: 'draw_undo' }, { type: 'draw_clear' });
       for (const c of scene ? drawChecklist(scene) : []) if (r() < 0.4) out.push({ type: 'draw_tick', item: c.id, on: r() < 0.7 });
+      break;
+    }
+    case 'geography': {
+      const geo = s.data.geo;
+      out.push({ type: 'geo_pick', mode: pick(['provinces', 'cities', 'facts', 'nope'] as const), scope: pick(['china', 'sichuan', 'beijing', 'hainan', 'taiwan', 'xianggang', 'nowhere']) });
+      const round = geo?.round;
+      if (round) {
+        const unnamed = round.required.filter((id) => !round.named.includes(id));
+        for (let i = 0; i < 3; i++) {
+          const p = geoPlace(unnamed.length ? pick(unnamed) : round.items[0]);
+          out.push({ type: 'geo_answer', text: pick([p?.hanzi ?? '广东', p?.answers[p.answers.length - 1] ?? '广东省', `${p?.hanzi ?? ''} 成都`, '不知道', 'abc', '广东广西湖南', '北京市，上海']) });
+        }
+        out.push({ type: 'geo_hint' }, { type: 'geo_hint', another: true }, { type: 'geo_hint', id: unnamed.length ? pick(unnamed) : 'x' }, { type: 'geo_hint', id: round.named[0] ?? 'beijing' });
+        for (const o of geoClueOptions(geo)) if (r() < 0.5) out.push({ type: 'geo_clue', key: o.key });
+        out.push({ type: 'geo_clue', key: 'nope' });
+      }
+      if (geo?.mode === 'facts') {
+        const facts = geoFactsOf(geo.scope);
+        out.push({
+          type: 'geo_check', text: pick(['省会是成都。', '在东北', '很好吃']),
+          claims: [{ claim: pick(['The capital', 'It is cold']), quote: 'q', verdict: pick(['accurate', 'inaccurate', 'unsure'] as const), correction: pick([null, 'Not so.']), fact_id: facts.length ? pick(facts).id : null }],
+        });
+        for (let i = 0; i < 3; i++) out.push({ type: 'geo_mark', check: Math.floor(r() * (geo.checks.length + 1)), claim: Math.floor(r() * 2), mark: pick(['accurate', 'inaccurate', null] as const) });
+      }
+      out.push({ type: 'geo_end' });
       break;
     }
     case 'twenty': {
@@ -594,6 +644,43 @@ function happy(s: ActivitySession): [string, Raw | ((cur: ActivitySession) => Ra
       steps.push([B, { type: 'draw_tick', item: ids[1], on: true }], [A, { type: 'draw_tick', item: ids[0], on: false }], [A, { type: 'draw_tick', item: ids[0], on: false }], [H, { type: 'next' }]);
       break;
     }
+    case 'geography': {
+      // A few rounds (the provinces, 海南's cities, 四川's basics), then Finish (the rounds are long).
+      if (s.round >= 3) {
+        steps.push([H, { type: 'finish' }]);
+        break;
+      }
+      if (s.phase === 'reveal') {
+        steps.push([H, { type: 'next' }]);
+        break;
+      }
+      const mode = (['provinces', 'cities', 'facts'] as const)[s.round % 3];
+      const scope = mode === 'provinces' ? 'china' : mode === 'cities' ? 'hainan' : 'sichuan';
+      steps.push([B, { type: 'geo_hint' }], [A, { type: 'geo_pick', mode, scope }], [B, { type: 'geo_pick', mode, scope }]);
+      if (mode === 'facts') {
+        steps.push([A, {
+          type: 'geo_check', text: '四川的省会是成都。四川在东北。',
+          claims: [
+            { claim: 'Its capital is Chengdu', quote: '省会是成都', verdict: 'accurate', correction: null, fact_id: 'sichuan.capital' },
+            { claim: 'It is in the northeast', quote: '在东北', verdict: 'inaccurate', correction: 'It is in the southwest.', fact_id: null },
+          ],
+        }]);
+        steps.push([A, { type: 'geo_mark', check: 0, claim: 1, mark: 'accurate' }], [B, { type: 'geo_mark', check: 0, claim: 1, mark: 'accurate' }], [B, { type: 'geo_mark', check: 0, claim: 0, mark: 'inaccurate' }], [B, { type: 'geo_mark', check: 0, claim: 0, mark: null }]);
+        steps.push([B, { type: 'geo_check', text: '成都是省会', claims: [{ claim: 'Chengdu is the capital', quote: '成都是省会', verdict: 'accurate', correction: null, fact_id: 'sichuan.capital' }] }]);
+        steps.push([B, { type: 'geo_end' }], [A, { type: 'geo_mark', check: 0, claim: 0, mark: 'accurate' }]);
+      } else {
+        steps.push([A, { type: 'geo_answer', text: mode === 'provinces' ? '北京 上海 广东省 成都' : '海口三亚 广州' }]);
+        steps.push([A, { type: 'geo_hint' }], [B, { type: 'geo_hint' }], [B, { type: 'geo_clue', key: 'char' }], [B, { type: 'geo_clue', key: 'char' }], [B, { type: 'geo_hint' }]);
+        steps.push([B, (c) => ({ type: 'geo_clue', key: geoClueOptions(c.data.geo ?? null).find((o) => o.kind === 'fact')?.key ?? 'pinyin' })]);
+        steps.push([B, { type: 'geo_clue', key: 'neighbours' }], [B, { type: 'geo_clue', key: 'kind' }], [B, { type: 'geo_clue', key: 'abbr' }], [B, { type: 'geo_clue', key: 'capital' }], [A, { type: 'geo_clue', key: 'pinyin' }]);
+        steps.push([A, (c) => ({ type: 'geo_answer', text: geoPlace(c.data.geo?.round?.hint?.id ?? '')?.hanzi ?? '广东' })]);
+        steps.push([B, { type: 'geo_hint', another: true }], [B, { type: 'geo_clue', key: 'english' }], [B, { type: 'geo_clue', key: 'initial' }], [B, { type: 'geo_hint', another: true }]);
+        steps.push([B, (c) => ({ type: 'geo_hint', id: c.data.geo?.round?.required.filter((id) => !c.data.geo!.round!.named.includes(id)).slice(-1)[0] ?? 'x' })]);
+        steps.push([A, { type: 'geo_end' }], [A, { type: 'geo_answer', text: '四川' }]);
+      }
+      steps.push([H, { type: 'next' }]);
+      break;
+    }
     case 'twenty': {
       // Replies (one taken back), a wrong typed guess, then: the right guess / a spoken one / give up — by round.
       const sec = twentySecretOf(s);
@@ -763,6 +850,10 @@ function snapshot(s: ActivitySession | null) {
     scenario_deal: s.spec.kind === 'scenario' && s.phase !== 'done' ? scenarioDealOf(s) : null,
     showme_left: s.spec.kind === 'showme' ? showMeSecondsLeft(s, s.updated_at + 30_000) : null,
     twenty_secret: s.spec.kind === 'twenty' && s.phase !== 'done' ? twentySecretOf(s)?.id ?? null : null,
+    geo_options: s.spec.kind === 'geography' ? geoClueOptions(s.data.geo ?? null) : null,
+    geo_hinted: s.spec.kind === 'geography' ? geoHintedPlace(s.data.geo ?? null) : null,
+    geo_tally: s.spec.kind === 'geography' && s.data.geo ? geoCallFactsTally(s.data.geo) : null,
+    geo_namer_view: s.spec.kind === 'geography' ? geoCallViewFor(s, X).data.geo ?? null : null,
   };
 }
 
@@ -790,9 +881,9 @@ for (const spec of ACTIVITY_CATALOGUE) {
       const act = (actor: string, action: Raw) => {
         clock += 700;
         // Numbers: time runs out — the happy path always, a random walk now and then (else it's refused early).
-        if (spec.kind === 'numbers' && (action as { type?: string }).type === 'numbers_end' && (mode === 'happy' || r() < 0.3)) clock += 61_000;
+        if (spec.kind === 'numbers' && (action as { type?: string } | null)?.type === 'numbers_end' && (mode === 'happy' || r() < 0.3)) clock += 61_000;
         // 👉 Show me: now and then the level's clock runs out before a mark (refused after the grace).
-        if (spec.kind === 'showme' && (action as { type?: string }).type === 'showme_mark' && mode === 'random' && r() < 0.06) clock += 125_000;
+        if (spec.kind === 'showme' && (action as { type?: string } | null)?.type === 'showme_mark' && mode === 'random' && r() < 0.06) clock += 125_000;
         const next = reduceActivity(s, action as never, actor, clock);
         steps.push({ actor, action, now: clock, session: next, view: snapshot(next) });
         if (next) s = next;
@@ -1527,5 +1618,48 @@ writeFileSync(
     runs,
     odd_runs: oddRuns,
     invalid: invalidOnly.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    geography: geographyVectors(),
   }),
 );
+
+/** 🗺️ China map in a call: the clue picker for every province and every city of a few provinces (with clues shown). */
+function geographyVectors() {
+  const clues: unknown[] = [];
+  const round = startGeoRound('provinces', 'china', 1);
+  for (const r of CHINA_MAP.regions) {
+    const geo = { mode: 'provinces' as const, scope: 'china', round: { ...round, hint: { id: r.id, level: 0 }, hinted: [r.id] }, clues: [], checks: [], last: null, started_at: 1 };
+    const opts = geoClueOptions(geo);
+    clues.push({ id: r.id, shown: [], options: opts, hinted: geoHintedPlace(geo) });
+    // With a character and the first fact shown.
+    const shown = [{ key: 'char', kind: 'char', text: opts[0]?.text ?? '' }, ...opts.filter((o) => o.kind === 'fact').slice(0, 1).map((o) => ({ key: o.key, kind: o.kind, text: o.text }))];
+    clues.push({ id: r.id, shown, options: geoClueOptions({ ...geo, clues: shown }) });
+  }
+  for (const scope of ['sichuan', 'beijing', 'xinjiang', 'hainan', 'guangxi', 'neimenggu']) {
+    const cr = startGeoRound('cities', scope, 1);
+    for (const id of cr.items) {
+      const geo = { mode: 'cities' as const, scope, round: { ...cr, hint: { id, level: 0 }, hinted: [id] }, clues: [], checks: [], last: null, started_at: 1 };
+      clues.push({ id, shown: [], options: geoClueOptions(geo), hinted: geoHintedPlace(geo) });
+    }
+  }
+  const lines = [
+    { round: 0, correct: true, answer: '34/34', variant: 'provinces:china' },
+    { round: 1, correct: false, answer: '3/19', variant: 'cities:sichuan' },
+    { round: 2, correct: true, answer: '4 accurate', variant: 'facts:sichuan' },
+    { round: 3, correct: false, variant: 'facts:xizang' },
+    { round: 4, correct: null, skipped: true },
+    { round: 5, correct: null, skipped: true, variant: 'cities:hainan' },
+    { round: 6, correct: false, variant: 'bogus:x' },
+  ].map((r) => ({ r, line: geographyRoundLine(r) }));
+  return {
+    spec: GEOGRAPHY_SPEC,
+    city_scopes: geoCallCityScopes().map((r) => r.id),
+    fact_scopes: geoCallFactScopes().map((r) => r.id),
+    picks: [['provinces', 'china'], ['provinces', 'sichuan'], ['cities', 'sichuan'], ['cities', 'xianggang'], ['cities', 'taiwan'], ['facts', 'taiwan'], ['facts', 'aomen'], ['nope', 'china'], ['cities', 5]]
+      .map(([mode, scope]) => ({ mode, scope, ok: isGeoCallPick(mode, scope) })),
+    titles: [['provinces', 'china'], ['cities', 'sichuan'], ['facts', 'xianggang'], ['cities', 'sichuan.chengdu']].map(([m, sc]) => ({ mode: m, scope: sc, title: geoCallTitle(m as never, sc) })),
+    blanks: [['广东的省会是广州。', ['广东', '广东省']], ['四川省和四川人', ['四川', '四川省']], ['延边朝鲜族自治州在吉林', ['延边', '延边州', '延边朝鲜族自治州']], ['', ['a']], ['abc', ['']]]
+      .map(([t, a]) => ({ text: t, answers: a, out: geoBlankName(t as string, a as string[]) })),
+    clues,
+    lines,
+  };
+}
