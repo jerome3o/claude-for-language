@@ -769,7 +769,8 @@ describe('CallRoom: 🗺️ China map (中国地图)', () => {
     await act(s, { type: 'geo_hint' });
     expect(t.sent.length).toBe(sentBefore);
     const firstStudentMsg = s.sent.length;
-    await act(t, { type: 'geo_hint' });
+    // She taps 广东 on her map (a 💡 picks at random — the next test).
+    await act(t, { type: 'geo_hint', id: 'guangdong' });
     await act(t, { type: 'geo_clue', key: 'char' });
     await act(t, { type: 'geo_clue', key: 'capital' });
     // A refused action resyncs the sender alone — through the same filter.
@@ -787,13 +788,17 @@ describe('CallRoom: 🗺️ China map (中国地图)', () => {
     const got = s.sent.slice(firstStudentMsg).flatMap((m) => {
       if (m.type !== 'activity' || !m.session) return strings(m);
       const g = m.session.data.geo;
-      // (Its round's place list — every province — is the map he already has; the only place an id may be.)
+      // Its round's place list (every province, fame order — the map he already has) is the only place an id may be;
+      // that the hinted place can't be worked out from it is the next test.
+      expect(g?.round?.items).toHaveLength(34);
       return strings({ ...m, session: { ...m.session, data: { ...m.session.data, geo: g ? { ...g, round: g.round ? { ...g.round, items: [], required: [] } : null } : g } } });
     });
     expect(got.length).toBeGreaterThan(0);
     for (const secret of ['广东', 'guangdong', 'Guǎngdōng', 'Guangdong', '简称：粤', 'Gu…', 'G…']) {
       expect(got.filter((x) => x.includes(secret))).toEqual([]);
     }
+    // No clue key names it either (facts are keyed by their place in the picker).
+    for (const c of sv.data.geo!.clues) expect(c.key).toMatch(/^(char|initial|pinyin|abbr|capital|fact:[0-3]|neighbours|english|kind)$/);
 
     // He names it; then gives up: the missed places show to both, and the round is his.
     await act(s, { type: 'geo_answer', text: '广东' });
@@ -837,5 +842,69 @@ describe('CallRoom: 🗺️ China map (中国地图)', () => {
     const rows = db.rows<{ user_id: string; kind: string; scope: string; payload_json: string }>('SELECT user_id, kind, scope, payload_json FROM geography_results');
     expect(rows).toEqual([{ user_id: STUDENT, kind: 'facts_recall', scope: 'sichuan', payload_json: expect.any(String) }]);
     expect(JSON.parse(rows[0].payload_json)).toMatchObject({ facts: ['sichuan.capital'], claims: 2, accurate: 2, inaccurate: 0 });
+  });
+
+  it('a 💡 / ↻ without a place: the ROOM picks one at random from the CSPRNG — not computable from the student’s view', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const targets = new Set<string>();
+    const views: string[] = [];
+    let firstUnnamed = '';
+    let pool: string[] = [];
+    // Seeds 0…4 → the five best-known unnamed places; the student's socket gets the same thing for each (bar the outline).
+    const spy = vi.spyOn(crypto, 'getRandomValues');
+    try {
+      for (let k = 0; k < 5; k++) {
+        spy.mockImplementation(<T extends ArrayBufferView | null>(buf: T): T => {
+          (buf as unknown as Uint32Array)[0] = k;
+          return buf;
+        });
+        const { join, say } = await openRoom('c1');
+        const t = join(TUTOR, 'ct');
+        const s = join(STUDENT, 'cs');
+        await say(s, { type: 'activity_start', activity_id: 'china-map' });
+        const started = s.of('activity').at(-1)!.session!;
+        const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+        await act(s, { type: 'geo_pick', mode: 'provinces', scope: 'china' });
+        await act(s, { type: 'geo_answer', text: '北京 上海' });
+        const r = s.of('activity').at(-1)!.session!.data.geo!.round!;
+        firstUnnamed = r.required.find((id) => !r.named.includes(id))!;
+        pool = r.required.filter((id) => !r.named.includes(id)).slice(0, 5);
+        await act(t, { type: 'geo_hint' });
+        targets.add(t.of('activity').at(-1)!.session!.data.geo!.round!.hint!.id);
+        const sv = s.of('activity').at(-1)!.session!;
+        expect(sv.data.geo!.spot).toBeTruthy();
+        views.push(JSON.stringify({ ...sv.data.geo, spot: null, started_at: 0 }));
+        db.raw.run('DELETE FROM geography_results');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect([...targets]).toEqual(pool);
+    expect(new Set(views).size).toBe(1);
+    expect(firstUnnamed).toBe('guangdong');
+
+    // The real CSPRNG: ↻ keeps landing on different places, never the one highlighted, always one of the best known.
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'china-map' });
+    const started = t.of('activity').at(-1)!.session!;
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(t, { type: 'geo_pick', mode: 'provinces', scope: 'china' });
+    await act(t, { type: 'geo_hint' });
+    const seen = new Set<string>();
+    let cur = t.of('activity').at(-1)!.session!.data.geo!.round!.hint!.id;
+    const best = t.of('activity').at(-1)!.session!.data.geo!.round!.required.slice(0, 6);
+    for (let i = 0; i < 30; i++) {
+      vi.setSystemTime(Date.now() + 1000); // the hint presses are throttled
+      await act(t, { type: 'geo_hint', another: true });
+      const next = t.of('activity').at(-1)!.session!.data.geo!.round!.hint!.id;
+      expect(next).not.toBe(cur);
+      expect(best).toContain(next);
+      seen.add(next);
+      cur = next;
+      expect(s.of('activity').at(-1)!.session!.data.geo!.round!.hint).toBeNull();
+    }
+    expect(seen.size).toBeGreaterThan(2);
   });
 });

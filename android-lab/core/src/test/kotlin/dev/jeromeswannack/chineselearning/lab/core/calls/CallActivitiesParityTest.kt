@@ -248,6 +248,16 @@ class CallActivitiesParityTest {
             val r = j.decodeFromJsonElement(ActivityRoundResult.serializer(), o["r"]!!)
             assertEquals(s(o["line"]), GeographyCall.roundLine(r), "line $o")
         }
+        // The namer's view in every phase, the round played or ended (and the guide's / a stranger's).
+        var views = 0
+        for (v in g["views"]!!.jsonArray) {
+            val o = v.jsonObject
+            val session = CallActivities.parseSession(o["session"]) ?: fail("views: session")
+            val want = o["view"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(GeoCallData.serializer(), it) }
+            assertEquals(want, GeographyCall.viewFor(session, s(o["who"])!!).data.geo, "view ${session.phase} ${o["who"]}")
+            views++
+        }
+        assertEquals(24, views)
     }
 
     @Test fun everyCatalogueRunMatches() {

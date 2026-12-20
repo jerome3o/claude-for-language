@@ -198,8 +198,9 @@ object GeographyCall {
             out += GeoClueOption("pinyin", "pinyin", "The pinyin", pinyin, shown("pinyin"))
         }
         fun factClues(facts: List<GeoFact>, answers: List<String>) {
-            for (f in facts.take(CLUE_FACTS_MAX)) {
-                val key = "fact:${f.id.substring(f.id.indexOf('.') + 1)}"
+            for ((i, f) in facts.take(CLUE_FACTS_MAX).withIndex()) {
+                // By its place in the picker, never the fact's id / topic (the namer gets the key; `food2` is only 四川's).
+                val key = "fact:$i"
                 out += GeoClueOption(key, "fact", "Fact · ${GeographyFacts.TOPIC_LABEL[f.topic] ?: f.topic}", blankName(f.zh, answers), shown(key))
             }
         }
@@ -241,15 +242,16 @@ object GeographyCall {
     // ------------------------------------------------------------------ secrecy
 
     /**
-     * `geoCallViewFor`: what a person's socket gets — the guide (b) the whole session; anyone else, while a map round is
-     * played, no hinted id (its outline as `spot`), only named places in `hinted`, the neighbours clue's unnamed places as
-     * outlines. The room does this (worker); the app only reads it — here for the parity test and the screenshots.
+     * `geoCallViewFor`: what a person's socket gets — the guide (b) the whole session; anyone else, until the map round
+     * has ended (in every phase), no hinted id (its outline as `spot`), only named places in `hinted`, the neighbours
+     * clue's unnamed places as outlines. The room does this (worker); the app only reads it — here for the parity test
+     * and the screenshots. (A 💡 / ↻ without a place is resolved to a random one by the room, never on a device.)
      */
     fun viewFor(s: ActivitySession, userId: String, map: ChinaMap = ChinaMapData.map): ActivitySession {
         if (s.spec.kind != ActivityKinds.GEOGRAPHY || s.roles.b == userId) return s
         val geo = s.data.geo ?: return s
         val round = geo.round ?: return s
-        if (s.phase != ActivityPhases.PLAY) return s
+        if (round.endedAt != null) return s
         val named = round.named.toSet()
         val clues = geo.clues.map { c ->
             val ids = c.ids ?: return@map c

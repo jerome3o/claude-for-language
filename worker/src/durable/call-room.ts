@@ -128,7 +128,7 @@ import { materialTarget, parseMaterialTarget, turnPage, type PresentedMaterial }
 import { advanceCallProcessing } from '../services/calls/processing';
 import { relationshipTutor, saveActivityResult } from '../services/calls/activities';
 import { recordGameBest } from '../services/calls/game-bests';
-import { findActivity, geoCallViewFor, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
+import { findActivity, geoCallResolveAction, geoCallViewFor, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
 import { recordCallGeoRound } from '../services/geography';
 import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import { buildDirectionsSpec } from '@shared/directions/spec';
@@ -208,6 +208,18 @@ const GUEST_RECHECK_MS = 2 * 60_000;
 /** 🔗 TURN credential fetches one guest seat may make (the page refreshes them every ~20 min; a 2 h link ≈ 6). */
 const GUEST_ICE_FETCHES = 12;
 const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english', 'geo_answer', 'geo_check', 'geo_clue', 'geo_hint']);
+
+/** A uniform whole number in [0, n) from the CSPRNG (rejection sampling: no modulo bias). */
+export function randomBelow(n: number): number {
+  if (!(n >= 1)) return 0;
+  const m = Math.floor(n);
+  const limit = Math.floor(0x1_0000_0000 / m) * m;
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < limit) return buf[0] % m;
+  }
+}
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;
@@ -1493,7 +1505,10 @@ export class CallRoom extends DurableObject<Env> {
         // Someone in the call who holds no role yet (the activity was started while they were away):
         // they take one now, so their first tap counts instead of being refused.
         const base = rolesOf(cur, a.userId).length === 0 ? (joinActivity(cur, a.userId, a.name, await this.tutor(), Date.now()) ?? cur) : cur;
-        const next = reduceActivity(base, msg.action, a.userId, Date.now());
+        // 🗺️ China map: a 💡 / ↻ that names no place gets the room's random pick (the CSPRNG) as its id — never a fixed
+        // "first unnamed", which the namer could work out from his own copy of the round.
+        const action = geoCallResolveAction(base, msg.action, randomBelow);
+        const next = reduceActivity(base, action, a.userId, Date.now());
         if (!next) {
           if (base !== cur) {
             await this.ctx.storage.put('activity', base);

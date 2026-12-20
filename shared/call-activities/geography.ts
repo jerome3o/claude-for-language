@@ -18,7 +18,10 @@
  * - SECRECY: the session the room holds has the hinted place's id and the clue texts; `geoCallViewFor` is what the
  *   NAMER's socket gets — the hinted place as an outline (`spot`), never its id or name, only the clues already shown,
  *   and only named places in `hinted` (worker/src/durable/call-room.ts `send`). The guide's device works out the name,
- *   the pinyin and the clue options itself (they are never in the session for anyone but her).
+ *   the pinyin and the clue options itself (they are never in the session for anyone but her). A 💡 / ↻ that names no
+ *   place is resolved by the ROOM to a random one of the best-known unnamed (`geoCallResolveAction`) — the namer has
+ *   the round's list, so a fixed "first unnamed" rule would give the answer away. Clue keys never name the place
+ *   (`fact:0`…`fact:3`, by position).
  *
  * Pure and parity-tested: the Lab app's `GeographyCall.kt` is a port (android-lab/parity/fixtures/call-activities.ts).
  */
@@ -49,7 +52,7 @@ export interface GeoSpot {
 
 /** A clue shown to both (a chip under the map). */
 export interface GeoClue {
-  /** 'char', 'initial', 'pinyin', 'abbr', 'capital', 'fact:<topic>[n]', 'neighbours', 'english', 'kind'. */
+  /** 'char', 'initial', 'pinyin', 'abbr', 'capital', 'fact:<n>' (its place in the picker, 0–3), 'neighbours', 'english', 'kind'. */
   key: string;
   kind: GeoClueKind;
   /** What the chip says (the place's own name blanked out). */
@@ -215,9 +218,10 @@ export function geoClueOptions(geo: GeoCallData | null, map: ChinaMap = CHINA_MA
     out.push({ key: 'pinyin', kind: 'pinyin', label: 'The pinyin', text: pinyin, shown: shown('pinyin') });
   };
   const factClues = (facts: readonly GeoFact[], answers: readonly string[]) => {
-    for (const f of facts.slice(0, GEO_CLUE_FACTS_MAX)) {
-      // The fact's id without its place (`sichuan.food2` → `fact:food2`): a key the namer gets must not name it.
-      const key = `fact:${f.id.slice(f.id.indexOf('.') + 1)}`;
+    for (const [i, f] of facts.slice(0, GEO_CLUE_FACTS_MAX).entries()) {
+      // Keyed by its place in the picker (`fact:0`…`fact:3`), never by the fact's id or topic: the namer gets the key,
+      // and a topic + number can name the place (`food2` exists only for 四川).
+      const key = `fact:${i}`;
       out.push({ key, kind: 'fact', label: `Fact · ${GEO_FACT_TOPIC_LABEL[f.topic]}`, text: geoBlankName(f.zh, answers), shown: shown(key) });
     }
   };
@@ -263,15 +267,21 @@ export function geoHintedPlace(geo: GeoCallData | null, map: ChinaMap = CHINA_MA
 // ------------------------------------------------------------------------------------------- secrecy
 
 /**
- * What a person's socket gets: the GUIDE (b) the whole session; anyone else, while a map round is played, no hinted id
- * (the hinted place's outline as `spot` instead), only the named places in `hinted`, the neighbours clue's unnamed
- * places as outlines. The clues in the session are only those already shown; their options are never in it.
+ * What a person's socket gets: the GUIDE (b) the whole session; anyone else, until the map round has ended (in every
+ * phase, not only `play`), no hinted id (the hinted place's outline as `spot` instead), only the named places in
+ * `hinted`, the neighbours clue's unnamed places as outlines. The clues in the session are only those already shown;
+ * their options are never in it. Once the round has ended (given up / all named) everyone sees it all.
+ *
+ * What the namer may still work out, and why it is fine: the round's place list (`items` / `required`, fame order —
+ * the map he already has) and so the pool the room picks a highlight from (`GEO_HINT_POOL`, picked at random by the
+ * room: `geoCallHintTarget`); and the outline itself, which matches the app's own bundled atlas (the solo game ships it)
+ * — as a student who knows his geography would. `hints` only counts presses.
  */
 export function geoCallViewFor(s: ActivitySession, userId: string, map: ChinaMap = CHINA_MAP): ActivitySession {
   if (s.spec.kind !== 'geography' || s.roles.b === userId) return s;
   const geo = s.data.geo;
   const round = geo?.round;
-  if (!geo || !round || s.phase !== 'play') return s;
+  if (!geo || !round || round.endedAt !== null) return s;
   const named = new Set(round.named);
   const clues = geo.clues.map((c): GeoClue => {
     if (!c.ids) return c;
@@ -286,6 +296,38 @@ export function geoCallViewFor(s: ActivitySession, userId: string, map: ChinaMap
     spot: round.hint ? geoSpotOf(round.hint.id, map) : null,
   };
   return { ...s, data: { ...s.data, geo: view } };
+}
+
+/** The room highlights one of this many best-known unnamed places, at random (`geoCallHintTarget`). */
+export const GEO_HINT_POOL = 5;
+
+/**
+ * The place the ROOM highlights for a 💡 / ↻ that names none (the guide's tap names one): one of the `GEO_HINT_POOL`
+ * best-known unnamed places (never the one highlighted now, for ↻), chosen with `randomBelow` — the room passes the
+ * CSPRNG (worker/src/durable/call-room.ts). Never "the first unnamed in `required`": the namer has that list, so a
+ * fixed rule would tell him the answer. Null = not a new pick (a 💡 while a place is highlighted shakes it again) or
+ * nothing left. Pure; only the room calls it (a device never picks — it sends the action), so it has no Kotlin port.
+ */
+export function geoCallHintTarget(round: GeoRound, another: boolean, randomBelow: (n: number) => number): string | null {
+  if (round.endedAt !== null) return null;
+  const cur = round.hint && !round.named.includes(round.hint.id) ? round.hint.id : null;
+  if (cur && !another) return null;
+  const pool = round.required.filter((id) => !round.named.includes(id) && id !== cur).slice(0, GEO_HINT_POOL);
+  if (pool.length === 0) return null;
+  const i = Math.floor(randomBelow(pool.length));
+  return pool[Math.min(pool.length - 1, Math.max(0, Number.isFinite(i) ? i : 0))];
+}
+
+/**
+ * The action the room reduces: a geography `geo_hint` without an id (the engine's own "no id") gets the room's random
+ * pick as its `id` (`geoCallHintTarget`), so the engine stays pure and deterministic. Anything else is unchanged.
+ */
+export function geoCallResolveAction(s: ActivitySession, action: ActivityAction, randomBelow: (n: number) => number): ActivityAction {
+  if (s.spec.kind !== 'geography' || s.phase !== 'play' || action?.type !== 'geo_hint' || typeof action.id === 'string') return action;
+  const round = s.data.geo?.round;
+  if (!round) return action;
+  const id = geoCallHintTarget(round, action.another === true, randomBelow);
+  return id ? { ...action, id } : action;
 }
 
 // ------------------------------------------------------------------------------------------- the round
@@ -355,7 +397,8 @@ function hintPlace(round: GeoRound, id: string): GeoRound | null {
  * The geography actions (after the engine's shared controls and `mayAct`):
  * - `geo_pick { mode, scope }` — either player, while `ready`: the round starts;
  * - `geo_answer { text }` — either player, a map round: names fill in; every needed one named ends the round;
- * - `geo_hint { another?, id? }` — the guide: highlight a place (the best known unnamed, the next one, or the one tapped);
+ * - `geo_hint { another?, id? }` — the guide: highlight a place (the one tapped, or — in a call — the room's random pick
+ *   among the best known unnamed, passed in as `id`); without an id while one is highlighted: shake it again;
  * - `geo_clue { key }` — the guide: one of `geoClueOptions` shown to both;
  * - `geo_check { text, claims }` — either player, facts: what he said and its check;
  * - `geo_mark { check, claim, mark }` — the guide, facts: right / wrong by hand (null takes it back);

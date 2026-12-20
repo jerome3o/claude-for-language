@@ -1497,8 +1497,9 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
 - **Each round starts with a pick** (`ready`; `geo_pick`, either player): 🗺️ Round 1 the provinces, 🏙️ Round 2 one
   province's cities (`geoCallCityScopes`), 💡 Round 3 one place's basics (`geoCallFactScopes`). 12 rounds a session.
 - **Map rounds** — one map for both; either types or says names (`geo_answer` → `answerGeoRound`; the feedback line shows
-  who said what). The guide's **💡 Highlight a place** (`geo_hint`: the best-known unnamed place, ↻ another, 〰️ shake it
-  again, or the one she taps on the map — `id`) highlights and shakes it on both screens, **never showing a character**
+  who said what). The guide's **💡 Highlight a place** (`geo_hint`: a random one of the 5 best-known unnamed places —
+  the ROOM picks it, see below — ↻ another (random again, never the current one), 〰️ shake it again, or the one she
+  taps on the map — `id`) highlights and shakes it on both screens, **never showing a character**
   (`hintGeoRound(…, { revealChar: false })`). For the highlighted place only she sees its name, pinyin and English and a
   **clue picker** (`geoClueOptions`): a character (one more each time, never the whole name), the pinyin's first letter,
   the whole pinyin, the 简称, the capital (省会 / 首府), up to 4 facts from Round 3 with the name blanked (＿＿), its
@@ -1508,12 +1509,33 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
   place is named (or she moves on). Named after a highlight = "after a hint". **I give up** (`geo_end`, either) shows the
   missed places on both maps and as a list; tap one to open the explorer.
 - **The secret stays with the guide** — the room holds the whole session but every socket gets `geoCallViewFor(session,
-  userId)` (`CallRoom.send` → `activityFor`): anyone but the guide gets, while a map round is played, no hinted id (the
-  place's outline / point as `spot` instead), only named places in `hinted`, the neighbours clue's unnamed places as
-  outlines, and only the clues already shown (the options are never in the session — the guide's device works them out).
-  Clue keys carry no place (`fact:food2`). Tested: `shared/call-activities/geography.test.ts`, the worker's
-  `call-room-activities.test.ts` (every string the student's socket receives), the E2E (the student page's WebSocket
-  frames).
+  userId)` (`CallRoom.send` → `activityFor`): anyone but the guide gets, until the map round has ended (in every phase,
+  not only `play`), no hinted id (the place's outline / point as `spot` instead), only named places in `hinted`, the
+  neighbours clue's unnamed places as outlines, and only the clues already shown (the options are never in the session —
+  the guide's device works them out). Hardened after a security review (Dec 2026):
+  - **The room picks the highlight, at random.** The namer's view has the round's list (`items` / `required`, fame
+    order) and what is named, so a fixed "first unnamed" rule told him the answer. A `geo_hint` without an id (💡, ↻) is
+    resolved by the room before the reduce — `geoCallResolveAction` → `geoCallHintTarget`: uniform among the
+    `GEO_HINT_POOL` (5) best-known unnamed places, never the current one for ↻, from the CSPRNG (`randomBelow`,
+    `crypto.getRandomValues`, rejection-sampled) — and passed to the engine as an explicit `id`, so the engine stays pure
+    and deterministic (parity). A 💡 while a place is highlighted only shakes it again. A device never picks (it sends
+    the action; the Lab has nothing to port). Solo play is unchanged. `hints` only counts presses.
+  - **His map carries no ids.** On the namer's in-call map (`ChinaMapView anonymous`) a place not named yet has no
+    `data-region` / `data-city` / `data-dot` (nor any title / label / test id with its id), so the highlight's outline
+    can't be looked up in DevTools; named places keep theirs. The guide's map and the solo game keep them all. The Lab's
+    canvas has one semantics node ("Map of China") and no per-place tags.
+  - **Clue keys carry no place**: a fact clue is keyed by its position in the picker (`fact:0`…`fact:3`), never its topic
+    + number (`fact:food2` existed only for 四川).
+  - **Accepted, not fixable**: the highlighted outline is the app's own bundled atlas (the solo game ships it), so a
+    determined student could match the shape geometrically — inherent to "here's a highlighted region on a map of
+    China, name it", the same as a student who knows his geography. Likewise he can see the 5-place pool the room picks
+    from. Also as designed: the basics' claims come from his device (like the solo game); a place's fact list is in the
+    app bundle; a student who starts the game alone holds both roles (so sees everything) until the tutor joins.
+  Tested: `shared/call-activities/geography.test.ts` ("secrecy": different seeds → different targets from an identical
+  namer view; ↻; fact keys; every phase), the worker's `call-room-activities.test.ts` (every string the student's socket
+  receives; seeded and real CSPRNG picks), the E2E (the student page's WebSocket frames, and no `data-region` /
+  `data-city` / `data-dot` on his page but the named places, nor the hinted id anywhere in his DOM), Lab
+  `GeographyCallSecrecyTest` + `GeographyCallTest` (no unnamed id in the student tile's semantics).
 - **The basics in a call** — he says what he knows; his device checks it (POST /api/geography/fact-check, as on the solo
   screen; E2E stand-in) and sends `geo_check { text, claims }` (cleaned by `cleanGeoFactCheck`; a listed fact counts once
   per round); both see the claims ✓ / ✗ + correction / ?; the guide sees the place's whole fact list and can mark a claim

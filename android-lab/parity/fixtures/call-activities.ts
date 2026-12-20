@@ -1661,5 +1661,27 @@ function geographyVectors() {
       .map(([t, a]) => ({ text: t, answers: a, out: geoBlankName(t as string, a as string[]) })),
     clues,
     lines,
+    views: geographyViews(),
   };
+}
+
+/** 🗺️ What the namer's socket gets in every phase, with the round played / ended (the filter isn't only for `play`). */
+function geographyViews() {
+  const step = (s: ActivitySession, actor: string, a: unknown) => reduceActivity(s, a as never, actor, s.updated_at + 1) ?? s;
+  let s = startActivity(GEOGRAPHY_SPEC, { sessionId: 'geo-views', starter: S, tutor: T, present: [T, S], names: NAMES, now: 1 });
+  s = step(s, S, { type: 'geo_pick', mode: 'provinces', scope: 'china' });
+  s = step(s, S, { type: 'geo_answer', text: '北京 上海 江苏' });
+  s = step(s, T, { type: 'geo_hint', id: 'zhejiang' });
+  s = step(s, T, { type: 'geo_clue', key: 'neighbours' });
+  s = step(s, T, { type: 'geo_clue', key: 'fact:0' });
+  const out: unknown[] = [];
+  for (const phase of ['ready', 'play', 'reveal', 'done'] as const) {
+    for (const ended of [false, true]) {
+      const g = s.data.geo!;
+      const round = ended ? { ...g.round!, endedAt: 9, hint: null } : g.round!;
+      const session = { ...s, phase, data: { ...s.data, geo: { ...g, round } } } as ActivitySession;
+      for (const who of [S, T, X]) out.push({ session, who, view: geoCallViewFor(session, who).data.geo ?? null });
+    }
+  }
+  return out;
 }
