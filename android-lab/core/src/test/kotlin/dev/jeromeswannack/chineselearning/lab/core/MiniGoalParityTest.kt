@@ -9,13 +9,14 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/** 🎯 Mini goals (shared/study/miniGoal.ts): the setting, progress, which rating reaches a milestone, the labels. */
+/** 🎯 Mini goals (shared/study/miniGoal.ts): the setting, progress, which rating reaches a milestone, the banner, cards finished for the day. */
 class MiniGoalParityTest {
     private fun fixture(): JsonObject {
         val dir = System.getProperty("parity.dir") ?: fail("parity.dir not set — run through Gradle")
@@ -72,11 +73,46 @@ class MiniGoalParityTest {
     }
 
     @Test
-    fun lines() {
-        for (r in fixture()["lines"]!!.jsonArray.map { it.jsonObject }) {
-            val chunk = r["chunk"]!!.jsonPrimitive.int
-            assertEquals(r["title"]!!.str, MiniGoal.title(chunk))
-            assertEquals(r["line"]!!.str, MiniGoal.line(r["reached"]!!.jsonPrimitive.int, chunk, r["left"]!!.jsonPrimitive.int))
+    fun banners() {
+        for (r in fixture()["banners"]!!.jsonArray.map { it.jsonObject }) {
+            val reached = r["reached"]!!.jsonPrimitive.int
+            val left = r["left"]!!.jsonPrimitive.int
+            assertEquals(r["banner"]!!.str, MiniGoal.banner(reached, left))
+            assertEquals(r["a11y"]!!.str, MiniGoal.bannerA11y(reached, left))
+        }
+    }
+
+    private fun day(o: JsonObject) = StudyDayInfo(o["key"]!!.str!!, o["startMs"]!!.jsonPrimitive.long, o["endMs"]!!.jsonPrimitive.long)
+    private val JsonElement.longOrNull: Long? get() = if (this is JsonNull) null else jsonPrimitive.long
+    private fun rated(o: JsonObject) = MiniGoal.Rated(o["id"]!!.str!!, o["card_id"]!!.str!!, o["reviewed_at_ms"]!!.jsonPrimitive.long, o["due_ms"]!!.longOrNull)
+
+    @Test
+    fun finishedForTheDay() {
+        val rows = fixture()["finished"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(rows.any { it["count"]!!.jsonPrimitive.int > 0 } && rows.any { it["count"]!!.jsonPrimitive.int == 0 })
+        for (r in rows) {
+            val name = r["name"]!!.str
+            val day = day(r["day"]!!.jsonObject)
+            val events = r["events"]!!.jsonArray.map { it.jsonObject }.map {
+                ReviewEventInput(it["id"]!!.str!!, it["card_id"]!!.str!!, it["rating"]!!.jsonPrimitive.int, it["reviewed_at"]!!.str!!, it["forget"]!!.jsonPrimitive.boolean)
+            }
+            val ratings = MiniGoal.ratingsFromHistory(events, day)
+            val want = r["ratings"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(want.map { rated(it) }, ratings, "$name ratings (${day.startMs})")
+            assertEquals(want.map { it["finishes"]!!.jsonPrimitive.boolean }, ratings.map { MiniGoal.finishes(it.reviewedAtMs, it.dueMs, day) }, "$name finishes")
+            assertEquals(r["count"]!!.jsonPrimitive.int, MiniGoal.finishedCount(ratings, day), "$name count")
+        }
+    }
+
+    @Test
+    fun session() {
+        val f = fixture()
+        val day = day(f["day"]!!.jsonObject)
+        var list = emptyList<MiniGoal.Rated>()
+        for (s in f["session"]!!.jsonArray.map { it.jsonObject }) {
+            list = if (s["op"]!!.str == "add") MiniGoal.withRating(list, rated(s["rating"]!!.jsonObject), day) else MiniGoal.withoutRating(list, s["id"]!!.str!!)
+            assertEquals(s["ids"]!!.jsonArray.map { it.str }, list.map { it.id }, "after $s")
+            assertEquals(s["count"]!!.jsonPrimitive.int, MiniGoal.finishedCount(list, day), "count after $s")
         }
     }
 }

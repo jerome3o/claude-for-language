@@ -33,6 +33,7 @@ import {
   getIntervalPreview,
 } from '../services/anki-scheduler';
 import { computeCardState, type ComputedCardState, type ReviewEvent } from '@shared/scheduler';
+import type { MiniGoalRating } from '@shared/study/miniGoal';
 import { recomputeCardFromEvents } from '../services/review-events';
 import {
   getDueReaders,
@@ -378,6 +379,14 @@ async function loadFreshInputs(
     console.warn('[useStudySession] reading the recent reviews for fresh words failed:', err);
   }
   return { marks, reviews };
+}
+
+/** What a rating led to (`rateCard`). */
+export interface RateOutcome {
+  /** Something comes next (a card, the story, a lesson); false = today's queue ran dry with this rating. */
+  more: boolean;
+  /** The rating with the card's derived due after it — the 🎯 mini goal's "finished for the day" (shared/study/miniGoal.ts). */
+  rating: MiniGoalRating;
 }
 
 export interface SessionStats {
@@ -903,9 +912,10 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
   });
 
   // Rate the current card and transition to next
-  const rateCard = useCallback(async (rating: Rating, timeSpentMs: number, userAnswer?: string, recordingBlob?: Blob): Promise<boolean | null> => {
-    // Resolves true when something comes next (a card, the story, a lesson), false when today's queue ran dry with
-    // this rating (the session-end celebration's moment — the 🎯 mini goal stays quiet), null when nothing was rated.
+  const rateCard = useCallback(async (rating: Rating, timeSpentMs: number, userAnswer?: string, recordingBlob?: Blob): Promise<RateOutcome | null> => {
+    // Resolves `more` = true when something comes next (a card, the story, a lesson), false when today's queue ran dry
+    // with this rating (the session-end celebration's moment — the 🎯 mini goal stays quiet), and the rating with the
+    // card's derived due after it (the mini goal's "finished for the day"); null when nothing was rated.
     const currentCard = currentCardState.card;
     const currentNote = currentCardState.note;
     const currentDeck = currentCardState.deck;
@@ -974,6 +984,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     // (the same computeCardState every device and the server use).
     const reviewedAt = new Date().toISOString();
     const result = await replayWithRating(cardId, { id: reviewId, card_id: cardId, rating, reviewed_at: reviewedAt });
+    const rated: MiniGoalRating = { id: reviewId, card_id: cardId, reviewed_at_ms: Date.parse(reviewedAt), due_ms: result.due_timestamp };
 
     // Build the new queue. "Don't show a word's other card types on the same day" (holds.ts):
     // the word's NEW / REVIEW siblings wait until tomorrow — not for a ⚡ bumped word.
@@ -1040,7 +1051,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
         recordingBlob,
         reviewedAt,
       }));
-      return true;
+      return { more: true, rating: rated };
     }
 
     // Nothing in the queues — fall back to delayed learning cards in
@@ -1075,14 +1086,14 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     const delayed = await findDelayedLearningCard();
     if (delayed && await presentCard(delayed, updates)) {
       trackWrite(persistReviewEvent(reviewId, cardId, rating, reviewedAt, timeSpentMs, userAnswer, recordingBlob));
-      return true;
+      return { more: true, rating: rated };
     }
 
     // No delayed learning cards - session is truly done
     console.log('[useStudySession] No cards available - session complete');
     presentNothing(updates);
     trackWrite(persistReviewEvent(reviewId, cardId, rating, reviewedAt, timeSpentMs, userAnswer, recordingBlob));
-    return false;
+    return { more: false, rating: rated };
   }, [currentCardState, queue, readerQueue, grammarLesson, recentNoteIds, sessionStats, reviewMutation, presentCard, presentSelection, presentNothing, trackWrite, persistReviewEvent, findDelayedLearningCard]);
 
   // Finish the current reader (Finish, or listened to the end) and move on. A
@@ -1163,9 +1174,10 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
   // Undo the last rating (single-level, like Anki). Deletes the review event
   // locally and queues its deletion on the server, restores the card's
   // previous scheduling state, and brings the card back as the current card.
-  const undoLastReview = useCallback(async () => {
+  // Resolves the undone review's id (the 🎯 mini goal takes it back off), null when there was nothing to undo.
+  const undoLastReview = useCallback(async (): Promise<string | null> => {
     const snap = undoSnapshotRef.current;
-    if (!snap) return;
+    if (!snap) return null;
     undoSnapshotRef.current = null;
     setCanUndo(false);
 
@@ -1221,6 +1233,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     }
     setCardVersion(v => v + 1);
     setCurrentCardState({ card: snap.card, note: snap.note, deck: snap.deck });
+    return snap.eventId;
   }, [setCanUndo]);
 
   // Derive counts directly from the in-memory queues so the header updates in

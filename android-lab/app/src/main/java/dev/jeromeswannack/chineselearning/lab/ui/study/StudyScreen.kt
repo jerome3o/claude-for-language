@@ -211,9 +211,9 @@ class StudyActions(
     val onReaderFinished: (timeSpentMs: Long, how: String) -> Unit = { _, _ -> },
     /** Lab "today split": Continue on the "Flashcards done" pause. (Later = [onClose].) */
     val onContinueExtras: () -> Unit = {},
-    /** 🎯 "Keep going" on a mini goal's card (core MiniGoal): the next card. */
-    val onMiniGoalKeepGoing: () -> Unit = {},
-    /** 🎯 "Take a break" on a mini goal's card: leave Study (the count carries on). */
+    /** 🎯 A mini goal's banner faded by itself (core MiniGoal; [MINI_GOAL_BANNER_MS]). */
+    val onMiniGoalFaded: () -> Unit = {},
+    /** 🎯 "Take a break" on a mini goal's banner: leave Study (the count carries on). */
     val onMiniGoalBreak: () -> Unit = {},
     // ---- the homework pass on the study card (PassCardUi) ----
     /**
@@ -427,7 +427,7 @@ fun StudyRoute(
             readerEnv = { id -> dev.jeromeswannack.chineselearning.lab.ui.readers.rememberReaderEnv(app, id) }, // Package B
             onReaderFinished = vm::finishReader, // Package B
             onContinueExtras = vm::continueToExtras, // Lab today split
-            onMiniGoalKeepGoing = vm::miniGoalKeepGoing,
+            onMiniGoalFaded = vm::miniGoalFaded,
             onMiniGoalBreak = { vm.miniGoalBreak(); onExit() },
             onPassAnswer = { right, answered, suggested, hard ->
                 vm.passAnswered(right)
@@ -474,16 +474,13 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
             else StudyTopBar(ui, actions, pendingReviews, onCountsCopied = { countsCopy = it; copyTick++ }, onClose = onClose, onMiniGoalTap = { miniGoalTip = if (miniGoalTip > 0) 0 else miniGoalTip + 1 })
             ui.practice?.let { p -> if (ui.phase is StudyPhase.Showing) PracticeBanner(p.counts) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                // 🎯 A mini goal's card stands in for the next card (which isn't composed — no auto-play under it).
-                val stage: Any = ui.miniGoalMoment?.takeIf { ui.phase is StudyPhase.Showing && pass == null } ?: ui.phase
                 AnimatedContent(
-                    targetState = stage,
-                    contentKey = { p -> when (p) { is MiniGoalMoment -> "mini-goal-${p.seq}"; is StudyPhase.Showing -> p.view.presentation; is StudyPhase.Reader -> "reader-${p.reader.key}"; is StudyPhase.Extras -> "extras"; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading"; else -> "other" } },
+                    targetState = ui.phase,
+                    contentKey = { p -> when (p) { is StudyPhase.Showing -> p.view.presentation; is StudyPhase.Reader -> "reader-${p.reader.key}"; is StudyPhase.Extras -> "extras"; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading"; else -> "other" } },
                     transitionSpec = { cardTransition(ui.lastRating) },
                     label = "card",
                 ) { phase ->
                     when (phase) {
-                        is MiniGoalMoment -> MiniGoalBreakView(phase, actions.onMiniGoalKeepGoing, actions.onMiniGoalBreak)
                         StudyPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Lab.colors.accent) }
                         is StudyPhase.Showing -> CardStage(phase.view, ui, playingKey, actions, cardStart ?: phase.view.start, autoplay, pass = pass, practisePreview = sentencePractisePreview)
                         is StudyPhase.Reader -> dev.jeromeswannack.chineselearning.lab.ui.readers.StudyReaderView(phase.reader, actions.readerEnv(phase.reader.reader.id), actions.onReaderFinished, readerTake) // Package B
@@ -496,6 +493,22 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
         }
         AnimatedVisibility(miniGoalTip > 0 && ui.miniGoal != null && pass == null, Modifier.align(Alignment.TopCenter).padding(top = 64.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
             ui.miniGoal?.let { MiniGoalTipChip(it) }
+        }
+        // 🎯 A milestone: the next card is already up and usable; this rides over the top bar and fades by itself.
+        val miniGoalMoment = ui.miniGoalMoment?.takeIf { pass == null }
+        LaunchedEffect(miniGoalMoment?.seq) {
+            if (miniGoalMoment != null) { kotlinx.coroutines.delay(MINI_GOAL_BANNER_MS); actions.onMiniGoalFaded() }
+        }
+        var lastMoment by remember { mutableStateOf<MiniGoalMoment?>(null) }
+        if (miniGoalMoment != null) lastMoment = miniGoalMoment
+        val reduceMotion = rememberReduceMotion()
+        AnimatedVisibility(
+            miniGoalMoment != null,
+            Modifier.align(Alignment.TopCenter).padding(top = 4.dp, start = 12.dp, end = 12.dp),
+            enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.92f),
+            exit = fadeOut(androidx.compose.animation.core.tween(300)),
+        ) {
+            lastMoment?.let { MiniGoalBanner(it, ui.counts.total, actions.onMiniGoalBreak, reduceMotion = reduceMotion) }
         }
         AnimatedVisibility(countsCopy != null, Modifier.align(Alignment.TopCenter).padding(top = 58.dp), enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
             countsCopy?.let { CountsCopiedChip(it, onShare = { QueueCountsShare.share(context, ui.counts); countsCopy = null }) }

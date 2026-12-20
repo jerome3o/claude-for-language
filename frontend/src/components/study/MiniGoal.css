@@ -55,72 +55,74 @@
   pointer-events: none;
 }
 
-/* The milestone card, in place of the next card. */
-.mini-goal-break {
-  flex: 1;
+/* The milestone banner: over the top bar, never over the card's prompt or its answer / rating buttons. The layer is
+   tap-through; only the pill takes taps (its "Take a break"). */
+.mini-goal-banner-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 0.375rem);
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  padding: 0 0.75rem;
+  pointer-events: none;
+}
+.mini-goal-banner {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  min-height: 100dvh;
-  box-sizing: border-box;
-}
-.mini-goal-break-card {
-  width: 100%;
-  max-width: 420px;
-  padding: 1.5rem 1.25rem 1.25rem;
-  border-radius: 1.25rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-  text-align: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.25rem 0.375rem 0.25rem 1rem;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.94);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  pointer-events: auto;
   animation: mini-goal-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  transition: opacity 0.3s ease-out;
 }
-.mini-goal-break-icon {
-  position: relative;
-  display: inline-block;
-  font-size: 3.5rem;
-  line-height: 1;
+.mini-goal-banner.is-fading {
+  opacity: 0;
 }
-.mini-goal-break-emoji {
-  display: inline-block;
-  animation: mini-goal-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+.mini-goal-banner-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
-.mini-goal-break-title {
-  margin: 0.75rem 0 0.25rem;
-  font-size: 1.5rem;
-}
-.mini-goal-break-line {
-  margin: 0;
+.mini-goal-banner-text {
   font-size: 1rem;
-  font-weight: 600;
-  color: var(--color-text);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.mini-goal-break-hint {
-  margin: 0.5rem 0 0;
+.mini-goal-banner-break {
+  flex: none;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
   font-size: 0.875rem;
-  color: var(--color-text-light);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.mini-goal-break-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-  margin-top: 1.25rem;
-}
-.mini-goal-break-actions .btn {
-  min-height: 48px;
+.mini-goal-banner-break:active {
+  background: rgba(255, 255, 255, 0.24);
 }
 @keyframes mini-goal-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
   to { opacity: 1; transform: none; }
 }
-@keyframes mini-goal-pop {
-  0% { transform: scale(0.4); }
-  70% { transform: scale(1.12); }
-  100% { transform: scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .mini-goal-break-card,
-  .mini-goal-break-emoji { animation: none; }
+  .mini-goal-banner { animation: none; transition: none; }
   .mini-goal-bar-fill { transition: none; }
 }

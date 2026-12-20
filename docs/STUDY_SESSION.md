@@ -194,43 +194,63 @@ rating doesn't count twice). The mark lives in localStorage / SharedPreferences.
 ### Mini goals (🎯 every 20 cards)
 
 Jerome (Dec 2026): he does a few cards, gets distracted, switches to something else. He wants a small goal ("every 20
-cards some confetti") so he can tell he has done a chunk of work, take five, do something else and come back — the most
-done per bout of attention.
+cards some confetti") so he can tell he has done a chunk of work — the most done per bout of attention. Then (Dec 2026):
+"it shouldn't need a click-through to keep going … confetti, and then move on if you keep doing cards" and "it should be
+20 cards that I've finished for the day".
 
 - **The setting**: Settings → Study → **🎯 Mini goal** — every **10 / 20 / 30** cards, or **Off**; **20 by default**. Per
   account: `users.mini_goal` (migration 0196, NULL = 20, 0 = Off), `PUT /api/profile/mini-goal { mini_goal }`, on
   `/api/auth/me` and `/api/sync/changes`, cached on the device (web `services/miniGoal.ts` localStorage, Lab
   `Prefs.miniGoal` → `data/study/MiniGoalStore.kt`, saved through the Outbox) so it works offline. Web
   `components/settings/MiniGoalSetting.tsx`, Lab `ui/settings/MiniGoalSettings.kt`.
-- **What counts**: the study day's reviews on this device — every review event since the study day began (the 4 am
-  rollover, `shared/study/studyDay.ts`), read when the session's queue loads (web `getTodayReviewSummary`, Lab
-  `reviewSummarySince`), then **+1 per rating, −1 per Undo**. So leaving and coming back carries on: 13 done, away, back
-  → the next milestone is still 20, never 33. Reviews synced from another device count once they are on this one. A
-  card shown again after **Again is rated again, so it counts again** (each rating is a review event — that is the work
-  done). Only the regular session counts and shows it (never the homework pass or the tutor-notes practice), though
-  their review events, if any, are part of the day's count.
+- **What counts: cards FINISHED for the day** — distinct cards, each once. A rating finishes its card when the
+  scheduler's derived state right after it leaves the card no longer due today: due after the queue's own "due today"
+  cutoff at that moment (`studyCutoffMs`: the study day's end — the 4 am rollover, `shared/study/studyDay.ts` — or an
+  hour on if later). So Good / Easy that sends it to tomorrow or later counts; **Again / Hard whose short step brings it
+  back later today doesn't**, until the card finally leaves today's queue (a new card: Good → 10 min, not yet; Good again
+  → a day, finished; Easy → days, finished at once). A card rated again after it was finished never counts twice; **Undo
+  of the finishing rating takes it back off**. The due after each rating is the replay every device runs
+  (`computeCardDues` in `shared/scheduler/compute-state.ts`, the same replay as `computeCardState`; Lab
+  `CardScheduler.computeCardDues`) — never a guess from the rating.
+- **Rebuilt, not kept**: when the session's queue loads, today's ratings are rebuilt from the device's review events of
+  the study day — every card rated today replayed from its whole history + live forgets (web `getMiniGoalRatingsToday`
+  in `db/database.ts`, Lab `Repository.miniGoalRatings`); refused events (`synced = -1`) never count. Then the session
+  adds each rating with its card's due after it (web `rateCard` resolves it, Lab `recordReview`'s recomputed card) and
+  Undo removes it (`miniGoalWithRating` / `miniGoalWithoutRating`). So leaving and coming back, a reload, offline, and
+  another device's synced reviews all agree: 13 finished, away, back → the next milestone is still 20. A session that
+  runs past the rollover starts the new day from zero. Only the regular session counts and shows it (never the
+  homework pass or the tutor-notes practice), though their review events are part of the day's.
 - **Milestones** are the multiples of the chunk (20, 40, 60 …): a rating that takes the count to one or past it reaches
   it. Each is celebrated **once a study day** (a `{day, reached}` mark: web localStorage, Lab `StudyDayStore`), so Undo
-  then the same rating doesn't celebrate 20 twice. Pure rules: `shared/study/miniGoal.ts` (`miniGoalProgress`,
-  `miniGoalReached`, the labels), Lab core `MiniGoal.kt`, parity-tested (`parity/fixtures/mini-goal.ts`).
+  then the same rating doesn't celebrate 20 twice. Pure rules: `shared/study/miniGoal.ts` (`miniGoalFinishes`,
+  `miniGoalFinishedCount`, `miniGoalRatingsFromHistory`, `miniGoalProgress`, `miniGoalReached`, the banner), Lab core
+  `MiniGoal.kt`, parity-tested (`parity/fixtures/mini-goal.ts`: Again then Good, steps that stay today, a card rated
+  again, a lapse, a forget, Undo, both sides of the rollover, UTC and UTC+8).
 - **In the session**: web — a 3 px amber bar along the bottom edge of the top bar fills toward the next milestone; it
   takes no room from the counts, a tap shows "Mini goal · 7 / 20" for a moment, and it reads "Mini goal: 7 of 20 cards"
   aloud (`components/study/MiniGoal.tsx` `MiniGoalBar`). Lab — the top bar already has a session progress bar, so a
   small ring sits at its end; a tap on that row shows the same chip (`ui/study/MiniGoalUi.kt`). No 🎯 on the chip: the
   Hard mode chip beside it already wears one.
-- **The milestone moment**: the rating's next card is dealt but waits — in its place a brief card: a small confetti burst
-  (not the session-end rain), the success chime + haptic (web `studyFeel('success')`, which follows "Haptics and sounds
-  on right answers"; Lab MILESTONE sound + `haptics.success()`), **"🎯 20 done"**, **"2 chunks today · 47 left today"**,
-  **Keep going** (primary: the card, its clock starting then) and **Take a break** (leaves Study like ✕ — back to Home
-  or wherever Study was opened from; the card and the count are there when he comes back). The card isn't composed
-  under it, so nothing auto-plays meanwhile. Reduce motion: no confetti, no pop. Nothing touches the network.
+- **The milestone moment never stops him**: the next card is up at once and behaves exactly as without a milestone
+  (its clock, its audio autoplay). A small banner rides over the top bar — never over the card's prompt or its answer /
+  rating buttons: a confetti burst (not the session-end rain), the success chime + haptic (web `studyFeel('success')`,
+  which follows "Haptics and sounds on right answers"; Lab MILESTONE sound + `haptics.success()`), **"🎯 20 done · 47
+  left today"** (left today = the session's own counts, as in the top bar and on Home) and a small **Take a break** link
+  (leaves Study like ✕ — the card and the count are there when he comes back). Only the pill takes taps (web: the layer
+  around it is `pointer-events: none`; Lab: only the link is clickable, the pill lets taps through to the top bar). It
+  **fades by itself after ~3.5 s** (`MINI_GOAL_BANNER_MS`), or goes at once when he rates the next card (or Undo).
+  Reduce motion: no confetti, no entrance animation. Nothing touches the network. Web `MiniGoalBanner` (rendered by
+  `StudyPage` beside the card), Lab `MiniGoalBanner` (an overlay in `StudyScreen`, which runs its clock).
 - **No double celebration**: when the rating that reaches a milestone also empties today's queue (web: `rateCard`
-  resolves `false`; Lab: the phase after it is Done or "Flashcards done"), the milestone is marked but its card isn't
-  shown — the session-end celebration wins.
-- **Analytics**: `study.mini_goal { chunk, n_today, action: keep_going | break }` (break also when Study is left while
-  the card is up), `settings.mini_goal { chunk }`.
+  resolves `more: false`; Lab: the phase after it is Done or "Flashcards done"), the milestone is marked but no banner
+  shows — the session-end celebration wins.
+- **Analytics**: `study.mini_goal { chunk, n_today, action: faded | rated | break }` when the banner goes (faded by
+  itself; rated = he rated the next card or pressed Undo; break = Take a break, or Study left while it was up),
+  `settings.mini_goal { chunk }`.
 - Tests: `shared/study/miniGoal.test.ts`, `components/settings/MiniGoalSetting.test.tsx`, Lab `MiniGoalParityTest`,
-  `MiniGoalSessionTest`, `MiniGoalScreenTest`; E2E `e2e/tests/study-mini-goal.spec.ts`.
+  `MiniGoalSessionTest`, `MiniGoalScreenTest` (Roborazzi `study-mini-goal-01…04`); E2E
+  `e2e/tests/study-mini-goal.spec.ts` (Again doesn't count; the 10th finished card: the banner, the next card's
+  controls take taps at once, rating hides it; the 20th fades by itself; leaving and coming back carries on).
 - Not done: Home doesn't show "Next mini goal: 7 / 20" (the study card there stays as it was).
 
 ### Back on Home

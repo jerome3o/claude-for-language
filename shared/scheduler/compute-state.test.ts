@@ -20,6 +20,7 @@ import {
   type ComputedCardState,
   DEFAULT_DECK_SETTINGS,
   computeCardTimeline,
+  computeCardDues,
   withForgetEvents,
   isForgetEvent,
   lastForgetAt,
@@ -741,5 +742,32 @@ describe('forget events ("Forget this card")', () => {
     expect(lastForgetAt([forget, { ...forget, forgotten_at: '2026-01-02T00:00:00.000Z' }])).toBe(forget.forgotten_at);
     expect(reviewsSinceForget(history, null)).toHaveLength(4);
     expect(reviewsSinceForget(history, '2026-01-03T10:00:00.000Z').map(e => e.id)).toEqual(['d']);
+  });
+});
+
+describe('computeCardDues', () => {
+  const ev = (id: string, rating: 0 | 1 | 2 | 3, at: string): ReviewEvent => ({ id, card_id: 'c', rating, reviewed_at: at });
+  const history = [
+    ev('a', 0, '2026-12-19T10:00:00.000Z'),
+    ev('b', 2, '2026-12-19T10:02:00.000Z'),
+    ev('c', 2, '2026-12-21T10:05:00.000Z'),
+    ev('d', 1, '2026-12-25T09:00:00.000Z'),
+  ];
+
+  it('the due after every event is the state computeCardState gives at that point', () => {
+    const dues = computeCardDues(history);
+    expect(dues.map((d) => d.id)).toEqual(['a', 'b', 'c', 'd']);
+    history.forEach((_, i) => {
+      expect(dues[i].due_ms).toBe(computeCardState(history.slice(0, i + 1)).due_timestamp);
+    });
+    expect(computeCardDues([])).toEqual([]);
+  });
+
+  it('a forget gives null and restarts the replay', () => {
+    const merged = withForgetEvents(history, [{ id: 'f', card_id: 'c', forgotten_at: '2026-12-22T00:00:00.000Z' }]);
+    const dues = computeCardDues(merged);
+    expect(dues.map((d) => d.id)).toEqual(['a', 'b', 'c', 'f', 'd']);
+    expect(dues[3].due_ms).toBeNull();
+    expect(dues[4].due_ms).toBe(computeCardState(merged).due_timestamp);
   });
 });

@@ -30,12 +30,14 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * 🎯 Mini goals on the study screen (core MiniGoal; docs/STUDY_SESSION.md "Mini goals"): the ring at the end of the top
- * bar's progress row (a tap shows "Mini goal · 7 / 20"), the milestone's card in place of the next card (Keep going / Take a
- * break), nothing when Off, and the setting. Writes app/screenshots/study-mini-goal-*.png.
+ * bar's progress row (a tap shows "Mini goal · 7 / 20"), the milestone's banner over the top bar while the next card is
+ * up and usable (Take a break; it fades by itself), nothing when Off, and the setting. Writes
+ * app/screenshots/study-mini-goal-*.png.
  */
 class MiniGoalScreenTest : LabScreenshotTest() {
-    private val keepGoing = mutableListOf<Unit>()
+    private val faded = mutableListOf<Unit>()
     private val breaks = mutableListOf<Unit>()
+    private val reveals = mutableListOf<Unit>()
 
     @Before fun grantMic() {
         shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -50,7 +52,7 @@ class MiniGoalScreenTest : LabScreenshotTest() {
     }
 
     private fun show(ui: StudyUi, settleMs: Long = 1_500) {
-        val actions = StudyActions(onMiniGoalKeepGoing = { keepGoing += Unit }, onMiniGoalBreak = { breaks += Unit })
+        val actions = StudyActions(onMiniGoalFaded = { faded += Unit }, onMiniGoalBreak = { breaks += Unit }, onReveal = { reveals += Unit })
         compose.setContent { LabTheme { StudyScreen(ui, playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(settleMs)
     }
@@ -68,25 +70,34 @@ class MiniGoalScreenTest : LabScreenshotTest() {
         compose.onNodeWithTag(MINI_GOAL_TIP_TAG).assertDoesNotExist()
     }
 
-    @Test fun aMilestoneShowsItsCardInsteadOfTheNextCardAndKeepGoingContinues() {
+    @Test fun aMilestoneRaisesTheBannerOverTheNextCard_whichStaysUsable_andItFadesByItself() {
         // Captured mid-burst (the confetti lasts under a second).
-        show(ui(MiniGoal.progress(40, 20), MiniGoalMoment(reached = 40, chunk = 20, leftToday = 47, seq = 1)), settleMs = 350)
-        compose.onNodeWithTag(MINI_GOAL_BREAK_TAG).assertIsDisplayed()
-        compose.onNodeWithText("🎯 20 done").assertIsDisplayed()
-        compose.onNodeWithText("2 chunks today · 47 left today").assertIsDisplayed()
-        // The next card waits (not composed: nothing auto-plays under the card).
-        compose.onNodeWithText("Show answer").assertDoesNotExist()
-        compose.onRoot().captureRoboImage("screenshots/study-mini-goal-03-milestone.png")
-        compose.onNodeWithTag(MINI_GOAL_KEEP_GOING_TAG).performClick()
-        assertEquals(1, keepGoing.size)
+        show(ui(MiniGoal.progress(40, 20), MiniGoalMoment(reached = 40, chunk = 20, seq = 1)), settleMs = 350)
+        compose.onNodeWithTag(MINI_GOAL_BANNER_TAG).assertIsDisplayed()
+        compose.onNodeWithText("🎯 40 done · ${Samples.counts.total} left today").assertIsDisplayed()
+        // The next card is up under it: its prompt and its button are there and take the tap — nothing to tap through.
+        compose.onNodeWithText(Samples.note.hanzi).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("screenshots/study-mini-goal-03-banner.png")
+        compose.onNodeWithText("Show answer").assertIsDisplayed().performClick()
+        assertEquals(1, reveals.size)
+        assertEquals(0, faded.size)
         compose.onNodeWithTag(MINI_GOAL_TAKE_BREAK_TAG).performClick()
         assertEquals(1, breaks.size)
+        // Left alone it fades by itself.
+        compose.mainClock.advanceTimeBy(MINI_GOAL_BANNER_MS + 200)
+        assertEquals(1, faded.size)
+    }
+
+    @Test fun reduceMotion_theBannerWithoutConfetti() {
+        compose.setContent { LabTheme { MiniGoalBanner(MiniGoalMoment(20, 20, 1), leftToday = 47, onBreak = {}, reduceMotion = true) } }
+        compose.onNodeWithText("🎯 20 done · 47 left today").assertIsDisplayed()
+        compose.onNodeWithTag(MINI_GOAL_BANNER_TAG).assertContentDescriptionEquals("Mini goal reached: 20 cards finished today. 47 left today.")
     }
 
     @Test fun offShowsNothing() {
         show(ui(null))
         compose.onNodeWithTag(MINI_GOAL_RING_TAG).assertDoesNotExist()
-        compose.onNodeWithTag(MINI_GOAL_BREAK_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(MINI_GOAL_BANNER_TAG).assertDoesNotExist()
         compose.onNodeWithText("Show answer").assertIsDisplayed()
     }
 

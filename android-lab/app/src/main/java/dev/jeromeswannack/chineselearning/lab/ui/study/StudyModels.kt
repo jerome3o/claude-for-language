@@ -178,9 +178,9 @@ data class StudyUi(
     val toast: String? = null,
     /** The toast is "Card reset to New." — a tap on it undoes the forget (the only way back). */
     val forgetUndoable: Boolean = false,
-    /** 🎯 Today's mini goal (core MiniGoal): the top bar's ring; null = Off, not counted yet, or not the regular session. */
+    /** 🎯 Today's mini goal (core MiniGoal, cards finished for the day): the top bar's ring; null = Off, not counted yet, or not the regular session. */
     val miniGoal: dev.jeromeswannack.chineselearning.lab.core.MiniGoal.Progress? = null,
-    /** 🎯 A milestone just reached: its card stands in for the next card until Keep going / Take a break. */
+    /** 🎯 A milestone just reached: a banner over the top bar while the next card is up — until it fades, he rates, or Take a break. */
     val miniGoalMoment: MiniGoalMoment? = null,
 ) {
     /** The top-bar count the item on screen belongs to (QueueCountsHeader `activeQueue`). */
