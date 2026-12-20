@@ -160,7 +160,11 @@ The same game inside a video call with the tutor: activity kind `geography` (`sh
 VIDEO_CALLS.md "In-call activities → China map"). Either of them picks the round (provinces, a province's cities, a place's
 basics); names either of them types or says fill in on both maps; the tutor highlights a place (no character — she prompts
 him) and picks clues only she sees the options of (a character, pinyin, 简称, capital, facts with the name blanked,
-neighbours, English); the room never sends the hinted place's name or an unshown clue to his socket. A finished round is
+neighbours, English); the room never sends the hinted place's name or an unshown clue to his socket, picks a 💡 / ↻
+highlight at random among the 5 best-known unnamed places (a fixed "first unnamed" would give it away — he has the
+round's list), and his map carries no place ids until a place is named. Accepted: the highlighted outline is this app's
+own bundled atlas, so the shape itself could be matched against it — the same as a student who knows his geography
+(details: docs/VIDEO_CALLS.md "The secret stays with the guide"). A finished round is
 written to his own `geography_results` (`via: 'call'`), so it counts for mastery and unlocks like a solo round. The map
 data's `neighbours` (each region's bordering regions, from shared outline vertices in `build-china-map.ts`, 澳门 ↔ 广东
 added by hand) feeds the neighbours clue.

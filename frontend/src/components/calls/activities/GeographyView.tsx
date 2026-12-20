@@ -7,7 +7,8 @@
  *   The GUIDE (the tutor) highlights a place (💡, ↻ another, or a tap on the map) — it shakes on both screens, no
  *   character shown — and sees its name and pinyin with a clue picker; a clue she picks shows on both screens as a chip
  *   until the place is named. The NAMER only ever gets the place's outline and the clues shown (the room filters his
- *   socket: `geoCallViewFor`). "I give up" shows the missed ones to both; tap a place then to look it up.
+ *   socket: `geoCallViewFor`), and his map carries no id for a place not named yet (`anonymous`). "I give up" shows
+ *   the missed ones to both; tap a place then to look it up.
  * - The basics: he says what he knows; his device checks it (POST /api/geography/fact-check, as on the solo screen) and
  *   the claims show to both; the guide sees the place's fact list and can mark a claim right / wrong by hand.
  *
@@ -195,6 +196,7 @@ function MapRound({ session: s, can, geo, guide, send, act }: RoundProps) {
         shakeKey={round.hints}
         near={nearClue?.ids}
         nearSpots={guide ? undefined : nearClue?.spots}
+        anonymous={!guide && !reveal}
         onPlaceTap={onTap}
         testId="geo-call-map"
       />

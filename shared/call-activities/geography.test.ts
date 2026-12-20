@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   GEOGRAPHY_SPEC,
   GEO_BLANK,
+  GEO_HINT_POOL,
   activitySummary,
   findActivity,
   gameCategoryOf,
+  geoCallHintTarget,
+  geoCallResolveAction,
   geoCallViewFor,
   geoClueOptions,
   geoHintedPlace,
@@ -19,6 +22,11 @@ import {
 } from './index';
 import { inPersonGames } from '../in-person';
 import { CHINA_MAP } from '../geography/data';
+import { GEO_FACT_TOPIC_LABEL } from '../geography/facts';
+import { startGeoRound } from '../geography/round';
+
+/** A uniform pick from the CSPRNG (what the room passes). */
+const cryptoBelow = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 
 const T = 'tutor-1';
 const S = 'student-1';
@@ -218,5 +226,112 @@ describe('🗺️ China map in a call', () => {
       expect(f.text).toContain(GEO_BLANK);
     }
     expect(geoClueOptions(s.data.geo!).find((o) => o.key === 'kind')!.text).toBe('四川的省会');
+  });
+
+  describe('secrecy (the security review)', () => {
+    /** The namer's view without the outline of the place (what can't tell two targets apart by itself). */
+    const blind = (v: ActivitySession) => ({ ...v, data: { ...v.data, geo: { ...v.data.geo!, spot: null } } });
+    const played = () => act(act(start(), S, { type: 'geo_pick', mode: 'provinces', scope: 'china' }), S, { type: 'geo_answer', text: '北京上海' });
+
+    it('the room’s 💡 is a random one of the best known unnamed — the namer’s view can’t tell which', () => {
+      const s = played();
+      const round = s.data.geo!.round!;
+      const firstUnnamed = round.required.find((id) => !round.named.includes(id))!;
+      const pool = round.required.filter((id) => !round.named.includes(id)).slice(0, GEO_HINT_POOL);
+      expect(pool).toEqual(['guangdong', 'xianggang', 'sichuan', 'zhejiang', 'jiangsu']);
+      const before = geoCallViewFor(s, S);
+      const targets: string[] = [];
+      const views: unknown[] = [];
+      for (let k = 0; k < GEO_HINT_POOL; k++) {
+        const a = geoCallResolveAction(s, { type: 'geo_hint' }, () => k);
+        expect(a).toEqual({ type: 'geo_hint', id: pool[k] });
+        const n = act(s, T, a);
+        targets.push(n.data.geo!.round!.hint!.id);
+        views.push(blind(geoCallViewFor(n, S)));
+      }
+      // Five seeds, five places — and the namer got the same thing every time (bar the outline).
+      expect(new Set(targets).size).toBe(GEO_HINT_POOL);
+      for (const v of views) expect(v).toEqual(views[0]);
+      // His view before the hint has the round's list; "the first unnamed" is right only for one seed in five.
+      expect(before.data.geo!.round!.required).toEqual(round.required);
+      expect(targets.filter((t) => t === firstUnnamed)).toHaveLength(1);
+      // With the CSPRNG, many presses land on several places, every one in the pool.
+      const seen = new Set<string>();
+      for (let i = 0; i < 60; i++) seen.add(geoCallHintTarget(round, false, cryptoBelow)!);
+      expect(seen.size).toBeGreaterThan(2);
+      for (const id of seen) expect(pool).toContain(id);
+    });
+
+    it('↻ Another place: random among the others, never the one highlighted now; 💡 again only shakes', () => {
+      let s = act(played(), T, { type: 'geo_hint', id: 'sichuan' });
+      const round = s.data.geo!.round!;
+      // 💡 while one is highlighted: no new pick (the engine shakes it again).
+      expect(geoCallHintTarget(round, false, () => 0)).toBeNull();
+      expect(geoCallResolveAction(s, { type: 'geo_hint' }, () => 0)).toEqual({ type: 'geo_hint' });
+      const shaken = act(s, T, { type: 'geo_hint' });
+      expect(shaken.data.geo!.round!.hint!.id).toBe('sichuan');
+      const others = round.required.filter((id) => !round.named.includes(id) && id !== 'sichuan').slice(0, GEO_HINT_POOL);
+      const got = new Set<string>();
+      for (let k = 0; k < 5; k++) {
+        const a = geoCallResolveAction(s, { type: 'geo_hint', another: true }, () => k);
+        expect((a as { id?: string }).id).not.toBe('sichuan');
+        got.add((a as { id: string }).id);
+      }
+      expect(got.size).toBe(5);
+      expect([...got]).toEqual(others);
+      for (let i = 0; i < 40; i++) expect(geoCallHintTarget(round, true, cryptoBelow)).not.toBe('sichuan');
+      s = act(s, T, geoCallResolveAction(s, { type: 'geo_hint', another: true }, () => 2));
+      expect(s.data.geo!.round!.hint!.id).not.toBe('sichuan');
+      // A tapped place, an ended round, a facts round, another game: left alone.
+      expect(geoCallResolveAction(s, { type: 'geo_hint', id: 'xinjiang' }, () => 0)).toEqual({ type: 'geo_hint', id: 'xinjiang' });
+      const ended = act(s, S, { type: 'geo_end' });
+      expect(geoCallResolveAction(ended, { type: 'geo_hint' }, () => 0)).toEqual({ type: 'geo_hint' });
+      expect(geoCallHintTarget({ ...round, endedAt: 5 }, false, () => 0)).toBeNull();
+      const facts = act(start(), S, { type: 'geo_pick', mode: 'facts', scope: 'sichuan' });
+      expect(geoCallResolveAction(facts, { type: 'geo_hint' }, () => 0)).toEqual({ type: 'geo_hint' });
+      // Nothing left to pick: no id (the engine then refuses it).
+      const all = { ...round, named: round.required.slice(), hint: null };
+      expect(geoCallHintTarget(all, false, () => 0)).toBeNull();
+      // A silly random number never picks outside the pool.
+      expect(geoCallHintTarget(round, true, () => 99)).toBe(geoCallHintTarget(round, true, () => 4));
+      expect(geoCallHintTarget(round, true, () => Number.NaN)).toBe(geoCallHintTarget(round, true, () => 0));
+    });
+
+    it('clue keys never name the place: facts are keyed by their place in the picker', () => {
+      const topics = Object.keys(GEO_FACT_TOPIC_LABEL);
+      const check = (id: string, kind: 'provinces' | 'cities', scope: string) => {
+        const round = { ...startGeoRound(kind, scope, 1), hint: { id, level: 0 }, hinted: [id] };
+        const opts = geoClueOptions({ mode: kind, scope, round, clues: [], checks: [], last: null, started_at: 1 });
+        const facts = opts.filter((o) => o.kind === 'fact');
+        expect(facts.map((o) => o.key)).toEqual(facts.map((_, i) => `fact:${i}`));
+        for (const o of opts) {
+          expect(o.key).not.toContain(id.split('.').pop()!);
+          for (const t of topics) expect(o.key.includes(t) && o.key !== t).toBe(false);
+          expect(o.key).not.toMatch(/\d.*\d/);
+        }
+        return facts.length;
+      };
+      let n = 0;
+      for (const r of CHINA_MAP.regions) n += check(r.id, 'provinces', 'china');
+      for (const scope of ['sichuan', 'guangdong', 'shaanxi', 'xinjiang']) for (const c of CHINA_MAP.regions.find((r) => r.id === scope)!.cities) n += check(c.id, 'cities', scope);
+      expect(n).toBeGreaterThan(50);
+    });
+
+    it('the namer’s view hides the highlight in every phase until the round has ended', () => {
+      let s = act(played(), T, { type: 'geo_hint', id: 'zhejiang' });
+      s = act(s, T, { type: 'geo_clue', key: 'neighbours' });
+      for (const phase of ['ready', 'play', 'reveal', 'done'] as const) {
+        const odd = { ...s, phase };
+        const v = geoCallViewFor(odd, S).data.geo!;
+        expect(v.round!.hint).toBeNull();
+        expect(v.spot?.path).toBe(CHINA_MAP.regions.find((r) => r.id === 'zhejiang')!.path);
+        expect(v.clues[0].ids).toEqual(['shanghai']);
+        expect(strings(v.clues).some((x) => x.includes('zhejiang') || x.includes('jiangxi') || x.includes('anhui'))).toBe(false);
+        expect(geoCallViewFor(odd, T)).toBe(odd);
+        // Ended: everyone sees it all.
+        const over = { ...odd, data: { geo: { ...odd.data.geo!, round: { ...odd.data.geo!.round!, endedAt: 9 } } } };
+        expect(geoCallViewFor(over, S)).toBe(over);
+      }
+    });
   });
 });

@@ -42,6 +42,12 @@ export interface ChinaMapViewProps {
   /** In a call, the "neighbours" clue: places to outline (named ones by id; `nearSpots` the others, as outlines). */
   near?: string[];
   nearSpots?: GeoSpot[];
+  /**
+   * 🗺️ In a call, the NAMER's map: a place with no mark (not named yet) is drawn with no id anywhere in the DOM
+   * (no data-region / data-city / data-dot) — else the highlighted outline (`spot`, byte-identical path data) could be
+   * looked up in DevTools. Named places keep theirs. The guide's map and the solo game don't set it.
+   */
+  anonymous?: boolean;
 }
 
 type View = { x: number; y: number; w: number; h: number };
@@ -95,7 +101,9 @@ function clampView(v: View, base: View): View {
   return { x: Math.min(maxX, Math.max(minX, v.x)), y: Math.min(maxY, Math.max(minY, v.y)), w, h };
 }
 
-export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap, spot, near, nearSpots }: ChinaMapViewProps) {
+export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap, spot, near, nearSpots, anonymous = false }: ChinaMapViewProps) {
+  /** A place's id for the DOM, or nothing (the namer's map: only named places carry one). */
+  const domId = (id: string): string | undefined => (anonymous && !marks[id] ? undefined : id);
   const region = focus ? CHINA_MAP.regions.find((r) => r.id === focus) ?? null : null;
   const base = useMemo(() => focusView(region), [region]);
   const [view, setView] = useState<View>(base);
@@ -243,7 +251,7 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
               key={hintId === r.id ? `${r.id}-${shakeKey}` : r.id}
               d={r.path}
               className={regionClass(r)}
-              data-region={r.id}
+              data-region={domId(r.id)}
               data-mark={marks[r.id] ?? 'none'}
               data-hint={hintId === r.id ? 'true' : undefined}
               onClick={onPlaceTap && !focus ? tap(r.id) : undefined}
@@ -260,7 +268,7 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
             r={7 * unit}
             className={`geo-dot ${marks[r.id] ? `is-${marks[r.id]}` : ''} ${hintId === r.id ? 'is-hint' : ''}`}
             strokeWidth={1.4 * unit}
-            data-dot={r.id}
+            data-dot={domId(r.id)}
             onClick={onPlaceTap ? tap(r.id) : undefined}
             style={onPlaceTap ? { cursor: 'pointer', pointerEvents: 'all' } : undefined}
           />
@@ -313,7 +321,7 @@ export function ChinaMapView({ focus, marks, labels, hintId, shakeKey = 0, class
               r={(hint ? 7 : m ? 5.5 : 4.5) * unit}
               strokeWidth={1.4 * unit}
               className={`geo-city ${m ? `is-${m}` : ''} ${hint ? 'is-hint' : ''} ${c.bonus ? 'is-bonus' : ''}`}
-              data-city={c.id}
+              data-city={domId(c.id)}
               data-mark={m ?? 'none'}
               onClick={onPlaceTap ? tap(c.id) : undefined}
               style={onPlaceTap ? { cursor: 'pointer' } : undefined}

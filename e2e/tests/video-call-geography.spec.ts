@@ -4,8 +4,9 @@ import { pickGame } from './fixtures/games-menu';
 
 /**
  * 🗺️ China map in a call (中国地图) — docs/VIDEO_CALLS.md "In-call activities → China map". Two people in one call:
- * the student starts it and picks Round 1; names he types fill in on both screens; the tutor highlights a place — she
- * sees its name and the clue picker, he sees only the highlighted outline (and his socket never receives the name); the
+ * the student starts it and picks Round 1; names he types fill in on both screens; the tutor highlights a place (the
+ * room picks it at random; ↻ another; a tap) — she sees its name and the clue picker, he sees only the highlighted
+ * outline (his socket never receives the name, and his map's DOM carries no id of a place not named yet); the
  * clues she picks show as chips on both screens until it is named; "I give up" shows the missed places to both. Then the
  * basics: what he says is checked and shows to both; the tutor marks a claim by hand.
  */
@@ -91,14 +92,43 @@ test('china map in a call: names fill in for both; the tutor’s hint and clues;
   // The student can't hint.
   await expect(sp.getByTestId('geo-call-hint')).toHaveCount(0);
 
-  // The tutor highlights a place: she sees 广东 and the picker; he sees the outline only.
+  // The tutor highlights a place (💡): the ROOM picks one of the five best-known unnamed at random — she sees its name
+  // and the picker; he sees the outline only, and nothing in his DOM carries its id (only named places carry one).
+  const POOL: Record<string, string> = { 广东: 'guangdong', 香港: 'xianggang', 四川: 'sichuan', 浙江: 'zhejiang', 江苏: 'jiangsu' };
+  const secretName = async () => (await tp.getByTestId('geo-call-secret').locator('.gc-secret-name').textContent())?.trim() ?? '';
+  /** The ids on the student's page: which elements carry one, and whether a given id is anywhere in the DOM. */
+  const studentIds = () => sp.evaluate(() => ({
+    tagged: [...document.querySelectorAll('[data-region],[data-city],[data-dot]')].map((e) => e.getAttribute('data-region') ?? e.getAttribute('data-city') ?? e.getAttribute('data-dot')).sort(),
+    html: document.documentElement.outerHTML,
+  }));
   const framesBefore = studentFrames.length;
   await tp.getByTestId('geo-call-hint').click();
-  await expect(tp.getByTestId('geo-call-secret')).toContainText('广东', { timeout: 10000 });
-  await expect(tp.getByTestId('geo-call-secret')).toContainText('Guǎngdōng');
+  await expect(tp.getByTestId('geo-call-secret')).toBeVisible({ timeout: 10000 });
+  const first = await secretName();
+  expect(Object.keys(POOL)).toContain(first);
   await expect(sp.getByTestId('geo-call-map-spot')).toBeVisible({ timeout: 10000 });
   await expect(sp.getByTestId('geo-call-look')).toBeVisible();
   await expect(sp.getByTestId('geo-call-guide')).toHaveCount(0);
+  let dom = await studentIds();
+  expect(dom.tagged).toEqual(['beijing', 'shanghai']);
+  expect(dom.html).not.toContain(POOL[first]);
+  // ↻ Another place: a different one (again the room's pick), still nothing on his page names it.
+  await tp.getByTestId('geo-call-another').click();
+  await expect.poll(secretName, { timeout: 10000 }).not.toBe(first);
+  const second = await secretName();
+  expect(Object.keys(POOL)).toContain(second);
+  await expect(sp.getByTestId('geo-call-map-spot')).toBeVisible();
+  dom = await studentIds();
+  expect(dom.tagged).toEqual(['beijing', 'shanghai']);
+  expect(dom.html).not.toContain(POOL[second]);
+  // She taps 广东 on her map (her map keeps the ids; a tap names the place).
+  if (second !== '广东') await tp.locator('[data-region="guangdong"]').dispatchEvent('click');
+  await expect(tp.getByTestId('geo-call-secret')).toContainText('广东', { timeout: 10000 });
+  await expect(tp.getByTestId('geo-call-secret')).toContainText('Guǎngdōng');
+  await expect(sp.getByTestId('geo-call-map-spot')).toBeVisible({ timeout: 10000 });
+  dom = await studentIds();
+  expect(dom.tagged).toEqual(['beijing', 'shanghai']);
+  expect(dom.html).not.toContain('guangdong');
 
   // Clues she picks show on both screens.
   await tp.getByTestId('geo-call-clue-char').click();
@@ -110,10 +140,13 @@ test('china map in a call: names fill in for both; the tutor’s hint and clues;
   await expect(sp.getByTestId('activity-tile')).not.toContainText('广东');
   await expect(sp.getByTestId('activity-tile')).not.toContainText('粤');
   // His socket never received the name, its pinyin, or a clue not shown.
-  // (The round's place list — every province, the map he already has — is the only place a place's id appears.)
+  // (The round's place list — every province, the map he already has — is the only place a place's id appears; the
+  // room's random pick is why it can't tell him which.)
   const sent = studentFrames.slice(framesBefore).join('\n').replace(/"(items|required)":\[[^\]]*\]/g, '');
   expect(sent).toContain('省会：广州');
-  for (const secret of ['广东', 'guangdong', 'Guǎngdōng', 'Guangdong', '简称：粤']) expect(sent).not.toContain(secret);
+  for (const secret of ['广东', 'guangdong', 'Guǎngdōng', 'Guangdong', '简称：粤', POOL[first], POOL[second]]) expect(sent).not.toContain(secret);
+  // No clue key names the place (a fact is keyed by its place in the picker).
+  expect(sent).not.toMatch(/"key":"fact:[a-z]/);
 
   // He names it: the clues go, it counts "after a hint".
   await say(sp, 'geo-call-input', '广东');

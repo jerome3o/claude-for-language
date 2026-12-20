@@ -4,16 +4,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivityAction
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
 import dev.jeromeswannack.chineselearning.lab.core.calls.GeographyCall
+import dev.jeromeswannack.chineselearning.lab.core.geography.ChinaMapData
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.serialization.json.Json
@@ -66,6 +69,23 @@ class GeographyCallTest : LabScreenshotTest() {
         assertEquals(0, compose.onAllNodesWithText("Fújiàn", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Give a clue", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNodeWithText("福＿", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Security review: nothing in the student's tile (test tags, descriptions, texts) carries the id of a place not named yet. */
+    @Test
+    fun theStudentsTileCarriesNoIdOfAnUnnamedPlace() {
+        val view = GeographyCall.viewFor(hinted, s)
+        compose.setContent { LabTheme { Column(Modifier.verticalScroll(rememberScrollState())) { GeographyBody(view, s, "a", ActivityActions(), wide = false) } } }
+        compose.waitForIdle()
+        fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { all(it) }
+        val said = all(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()).flatMap { node -> node.config.map { (k, v) -> "${k.name}=$v" } }
+        assertTrue(said.isNotEmpty())
+        val named = hinted.data.geo!!.round!!.named.toSet()
+        for (r in ChinaMapData.map.regions) {
+            if (r.id in named) continue
+            val token = Regex("(^|[^a-z])${r.id}([^a-z]|$)")
+            assertEquals(emptyList(), said.filter { token.containsMatchIn(it) }, r.id)
+        }
     }
 
     private val facts: ActivitySession by lazy {
