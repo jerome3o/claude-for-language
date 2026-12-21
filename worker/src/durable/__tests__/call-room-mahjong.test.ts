@@ -3,7 +3,7 @@ import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
 import type { ActivitySession } from '@shared/call-activities';
-import { botAction, buildTiles, seatsToAct, shuffle, sortTiles, type MahjongAction, type MahjongGame, type MahjongView, type Tile } from '@shared/mahjong';
+import { botAction, buildTiles, mahjongDice, mahjongWall, seatsToAct, shuffle, sortTiles, tableEvents, type MahjongAction, type MahjongGame, type MahjongTableEvent, type MahjongView, type Tile } from '@shared/mahjong';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -144,6 +144,33 @@ function expectNoLeak(ws: FakeWs, game: MahjongGame | null, mine: number[]) {
   }
 }
 
+/**
+ * The drawn table (shared/mahjong/table.ts) is built from the views alone: the two people get the very same wall,
+ * dice and events from what each received — so it can tell neither of them anything the other's view would not.
+ */
+function expectSameTable(a: FakeWs, b: FakeWs, game: MahjongGame) {
+  const views = (ws: FakeWs) => ws.of('mahjong').map((m) => m.view).filter((v): v is MahjongView => !!v && v.id === game.id && v.hand_no === game.hand_no);
+  const va = views(a);
+  const vb = views(b);
+  const byV = new Map(vb.map((v) => [v.v, v]));
+  let compared = 0;
+  for (const v of va) {
+    const w = byV.get(v.v);
+    if (!w) continue;
+    expect(mahjongWall(v)).toEqual(mahjongWall(w));
+    compared++;
+  }
+  expect(compared).toBeGreaterThan(10);
+  // The dice are the game's public id's, never the seed's.
+  expect(mahjongWall(va[0]).dice).toEqual(mahjongDice(game.id, game.hand_no));
+  const events = (vs: MahjongView[]) => {
+    const out: MahjongTableEvent[] = [];
+    vs.reduce<MahjongView | null>((prev, v) => (out.push(...tableEvents(prev, v)), v), null);
+    return out;
+  };
+  expect(events(va)).toEqual(events(vb));
+}
+
 async function started(seats: 2 | 4 = 4, rules: Record<string, unknown> = { preset: 'northeast' }) {
   const r = await openRoom('c1');
   const t = r.join(TUTOR, 'ct');
@@ -251,6 +278,7 @@ describe('CallRoom: 🀄 mahjong', () => {
         const mineT = seats === 4 ? [1, 3] : [1];
         expectNoLeak(s, game(), mineS);
         expectNoLeak(t, game(), mineT);
+        expectSameTable(s, t, game());
         // Next hand: either person deals it; the views go back to hidden.
         vi.setSystemTime((clock += 1000));
         await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'next_hand', game_id: game().id, hand: 1 } });

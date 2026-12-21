@@ -105,6 +105,30 @@ test('solo practice on a phone, offline: rules sheet, a whole hand against a bot
   await page.mouse.up();
   await expect(page.getByTestId('mj-tile-name')).toContainText(/[一二三四五六七八九东南西北红发白][万筒条风中财板]?/);
 
+  // A real table: the wall stands round four sides, as many tiles as the engine says are left; the dice lie in the
+  // middle; the bot's hand stands as backs on the far side.
+  await expect(page.getByTestId('mj-felt')).toBeVisible();
+  const left = Number((await page.getByTestId('mj-wall').innerText()).replace(/\D/g, ''));
+  await expect(page.getByTestId('mj-wall-tiles').locator('[data-tile="back"]')).toHaveCount(left);
+  await expect(page.getByTestId('mj-die')).toHaveCount(2);
+  await expect(page.getByTestId('mj-hand-row-1').locator('[data-tile="back"]')).toHaveCount(13);
+  // Things to say on my turn (played offline: the text stays, no sound).
+  await expect(page.locator('[data-testid="mj-phrase"][data-phrase="my_turn"]')).toBeVisible();
+  await expect(page.getByTestId('mj-phrases')).toContainText('轮到我了');
+  // Throw a tile: it lands in my river, I "say" it in a bubble, the bot's hand gets its draw.
+  const throwIt = page.getByTestId('mj-drawn-tile');
+  const thrown = await throwIt.getAttribute('data-tile');
+  await throwIt.click();
+  await expect(page.locator('[data-testid="mj-phrase"][data-phrase="discard"]')).toBeVisible();
+  await throwIt.click();
+  // (The instant bot may have claimed it straight into its meld.)
+  await expect(page.locator(`[data-testid="mj-river-0"] [data-tile="${thrown}"], [data-testid="mj-melds-1"] [data-tile="${thrown}"]`)).not.toHaveCount(0);
+  await expect(page.getByTestId('mj-last')).toContainText('！');
+  // 🔊 reads moves aloud in solo by default; it turns off.
+  await expect(page.getByTestId('mj-announce')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('mj-announce').click();
+  await expect(page.getByTestId('mj-announce')).toHaveAttribute('aria-pressed', 'false');
+
   await playOut(page);
   const over = page.getByTestId('mj-over');
   await expect(over).toBeVisible();
@@ -160,8 +184,18 @@ test('in a call: either person sets up the lobby, the room deals, each sees only
   await expect(sp.getByTestId('mj-me')).toHaveAttribute('data-seat', '0');
   await expect(sp.locator('[data-testid="mj-hand-tile"], [data-testid="mj-drawn-tile"]')).toHaveCount(14);
   // Hidden information on her screen: his seats are backs only — no face of his.
-  await expect(tp.getByTestId('mj-seat-0').locator('.mj-backs [data-tile="back"]')).toHaveCount(14);
-  await expect(tp.getByTestId('mj-seat-0').locator('.mj-backs [data-tile]:not([data-tile="back"])')).toHaveCount(0);
+  await expect(tp.getByTestId('mj-hand-row-0').locator('[data-tile="back"]')).toHaveCount(14);
+  await expect(tp.getByTestId('mj-hand-row-0').locator('[data-tile]:not([data-tile="back"])')).toHaveCount(0);
+  await expect(tp.getByTestId('mj-count-0')).toContainText('14');
+  // The same wall and dice on both screens (built from what each can see).
+  for (const attr of ['data-dice', 'data-wall']) {
+    expect(await tp.getByTestId('mj-felt').getAttribute(attr)).toBe(await sp.getByTestId('mj-felt').getAttribute(attr));
+  }
+  // His other hand (西, across from his 东) is face up on his screen; her hands are backs.
+  await expect(sp.getByTestId('mj-hand-row-2').locator('[data-tile="back"]')).toHaveCount(0);
+  await expect(sp.getByTestId('mj-hand-row-1').locator('[data-tile]:not([data-tile="back"])')).toHaveCount(0);
+  // 🔊 is off by default in a call.
+  await expect(sp.getByTestId('mj-announce')).toHaveAttribute('aria-pressed', 'false');
   await expect(tp.getByTestId('mj-waiting')).toContainText('Jerome');
 
   // He throws his drawn tile; it lands in his river on her screen.
@@ -170,6 +204,8 @@ test('in a call: either person sets up the lobby, the room deals, each sees only
   await drawn.click();
   await drawn.click();
   await expect(tp.getByTestId('mj-river-0').locator(`[data-tile="${tile}"]`)).toHaveCount(1, { timeout: 10000 });
+  // …and he says it: "Jerome: 五条！" on her screen.
+  await expect(tp.getByTestId('mj-last')).toContainText('Jerome:', { timeout: 10000 });
   // Either a claim prompt or the next turn reaches her (her 南 hand is next).
   await expect(tp.getByTestId('mj-claim').or(tp.getByTestId('mj-turn-actions'))).toBeVisible({ timeout: 10000 });
 

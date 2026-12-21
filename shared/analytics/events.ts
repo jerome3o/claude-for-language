@@ -258,6 +258,8 @@ export const ANALYTICS_EVENTS = {
   'mahjong.start': e('calls', '🀄 Mahjong: a game was dealt (mode = 2 | 4 seats; preset = the rule set it started from; in_call = in a lesson vs solo practice against bots).', ['mode', 'preset', 'in_call']),
   'mahjong.hand_end': e('calls', '🀄 Mahjong: a hand ended, from this player\'s side (result = win | lose | draw; fan = the winning hand\'s 番 / points, 0 for a draw; seats; in_call).', ['result', 'fan', 'seats', 'in_call']),
   'mahjong.tile_name': e('calls', '🀄 Mahjong: held a tile to hear its name (in_call).', ['in_call']),
+  'mahjong.phrase_play': e('calls', '🀄 Mahjong: played a phrase from the "things to say" strip (phrase = its fixed id, e.g. my_turn | pung | discard; in_call).', ['phrase', 'in_call']),
+  'mahjong.announce_toggle': e('calls', '🀄 Mahjong: turned reading moves aloud (🔊) on or off (on; in_call).', ['on', 'in_call']),
   'in_person.share': e('calls', '🤝 In-person games: the host showed / sent the guest link (method = qr | copy | share | new_link).', ['method']),
   'in_person.end': e('calls', '🤝 In-person games: the host ended a game (activity_kind; rounds = rounds played; stars = best play 0–3; recorded = a recording was kept; minutes = from start to end).', ['activity_kind', 'rounds', 'stars', 'recorded', 'minutes']),
   'in_person.audio_play': e('calls', '🤝 In-person games: played back a game’s recording (where = result | history).', ['where']),

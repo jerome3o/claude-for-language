@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.robolectric.annotation.Config
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -144,6 +149,91 @@ class MahjongScreenshots : LabScreenshotTest() {
         val op = sent.single()
         assertEquals("\"act\"", op["op"].toString())
         assertEquals("0", op["seat"].toString())
+    }
+
+    /** Bots play on from [from] until [stop]; returns every state on the way. */
+    private fun onFrom(from: MahjongGame, stop: (MahjongGame) -> Boolean): MahjongGame {
+        var g = from
+        var guard = 0
+        while (!stop(g) && guard++ < 600) {
+            val seat = MahjongEngine.seatsToAct(g).firstOrNull() ?: break
+            g = MahjongEngine.apply(g, seat, MahjongBot.action(g, seat)!!, 0) ?: break
+        }
+        return g
+    }
+
+    @Test fun midGameMeldsAndABubble() {
+        // A table with melds on it; then the other seat throws — its tile slides to the river and it says it.
+        var found: Pair<MahjongGame, MahjongGame>? = null
+        for (i in 0 until 40) {
+            val g = played(2, "lab-meld-$i", stop = { (it.seat[0].melds.size + it.seat[1].melds.size) >= 2 && it.phase == "play" && it.turn == 1 && it.seat[1].drawn != null })
+            if (g.phase != "play" || g.turn != 1) continue
+            val next = MahjongEngine.apply(g, 1, MahjongBot.action(g, 1)!!, 0) ?: continue
+            if (next.seat[1].discards.size > g.seat[1].discards.size) { found = g to next; break }
+        }
+        val (before, after) = assertNotNull(found)
+        var view by mutableStateOf(MahjongViews.viewFor(before, listOf(0)))
+        compose.setContent { LabTheme { MahjongTable(view, names2, { _, _ -> }, {}, {}, inCall = true) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        view = MahjongViews.viewFor(after, listOf(0))
+        compose.mainClock.advanceTimeBy(700)
+        compose.onRoot().captureRoboImage("screenshots/lab-mahjong-10-mid-game-bubble.png")
+        compose.onNodeWithTag("mj-felt").assertIsDisplayed()
+        compose.onNodeWithTag("mj-bubble").assertExists()
+        compose.onNodeWithTag("mj-last").assertTextContains("王老师:", substring = true)
+    }
+
+    @Test fun theWinningHandLaysDown() {
+        var found: Pair<MahjongGame, MahjongGame>? = null
+        for (i in 0 until 20) {
+            val g = played(2, "lab-lay-$i", stop = { it.phase == "over" })
+            if (g.result?.wins?.isNotEmpty() != true) continue
+            // The state just before: replay to one step short.
+            var prev = MahjongEngine.newGame("g-lab-lay-$i", "lab-lay-$i", rules(2), 2)!!
+            var guard = 0
+            while (guard++ < 600) {
+                val seat = MahjongEngine.seatsToAct(prev).firstOrNull() ?: break
+                val n = MahjongEngine.apply(prev, seat, MahjongBot.action(prev, seat)!!, 0) ?: break
+                if (n.phase == "over") { found = prev to n; break }
+                prev = n
+            }
+            if (found != null) break
+        }
+        val (before, after) = assertNotNull(found)
+        var view by mutableStateOf(MahjongViews.viewFor(before, listOf(0)))
+        compose.setContent { LabTheme { MahjongTable(view, names2, { _, _ -> }, {}, {}, inCall = false) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        view = MahjongViews.viewFor(after, listOf(0))
+        // The hands lie down on the table first; the score sheet comes up after.
+        compose.mainClock.advanceTimeBy(1_300)
+        compose.onRoot().captureRoboImage("screenshots/lab-mahjong-11-lay-down.png")
+        compose.onNodeWithTag("mj-show-score").assertExists()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("mj-over").assertExists()
+        compose.onNodeWithTag("mj-peek").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag("mj-over").assertDoesNotExist()
+    }
+
+    @Test fun phraseStripSaysWhatToSay() {
+        val g = played(2, "lab-phr", stop = { it.phase == "play" && it.turn == 0 && it.seat[0].drawn != null && it.seat[0].discards.size >= 3 })
+        val events = mutableListOf<Pair<String, Map<String, Any?>>>()
+        shoot("lab-mahjong-12-phrases") { MahjongTable(MahjongViews.viewFor(g, listOf(0)), names2, { _, _ -> }, {}, {}, inCall = true, track = { e, p -> events += e to p }) }
+        compose.onNodeWithTag("mj-phrases").assertExists()
+        compose.onNodeWithTag("mj-phrase-my_turn").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals("mahjong.phrase_play", events.last().first)
+        assertEquals("my_turn", events.last().second["phrase"])
+        // 🔊 is off by default in a call; turning it on is tracked.
+        compose.onNodeWithTag("mj-announce").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals("mahjong.announce_toggle" to mapOf<String, Any?>("on" to true, "in_call" to true), events.last())
+    }
+
+    @Config(qualifiers = LabScreenshotTest.UNFOLDED)
+    @Test fun fourSeatsUnfolded() {
+        val g = played(4, "lab-4u", stop = { it.seat[0].discards.size >= 6 && it.phase == "play" && (it.turn == 0 || it.turn == 2) })
+        shoot("lab-mahjong-13-four-seats-unfolded") { MahjongTable(MahjongViews.viewFor(g, listOf(0, 2)), names4, { _, _ -> }, {}, {}, inCall = true) }
     }
 
     @Test fun lobbyDark() = shoot("lab-mahjong-09-lobby-dark", dark = true) {
