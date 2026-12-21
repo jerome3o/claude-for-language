@@ -23,7 +23,9 @@ those rules."
 9. [In a call](#in-a-call)
 10. [Solo practice](#solo-practice)
 11. [The screens](#the-screens)
-12. [Sources](#sources)
+12. [The table](#the-table)
+13. [Things to say](#things-to-say)
+14. [Sources](#sources)
 
 ## Regional rules — the research
 
@@ -228,6 +230,9 @@ during / at the end of a hand (`hand_deltas`); every seat keeps a running `score
 | `game.ts` | the state machine |
 | `view.ts` | `viewFor` (hidden information) and `digestMahjong` (parity) |
 | `bot.ts` | `botAction`, `runBots` |
+| `table.ts` | the physical table from a view alone: `mahjongDice`, `mahjongWall` (stacks per side, the break, the live end and the back), `riverSlots` (rows of 6), `tableEvents` (what happened between two views) — "The table" |
+| `geometry.ts` | `tableGeometry`: where every tile lies on the drawn 1000 × 1000 table (both apps draw exactly these) |
+| `phrases.ts` | the phrase strip (`suggestedPhrases`), the announcements (`announcement`), every text read aloud (`mahjongSpokenTexts`) — "Things to say" |
 
 **State** (`MahjongGame`, plain JSON): the live wall (draws from the front; kong / flower replacements and the 宝 from
 the back), per seat the concealed hand, the drawn tile, melds, river (+ which discards were claimed), flowers, 听, the
@@ -354,7 +359,9 @@ bot seats until a human must act. It is "reasonable", not strong.
   an old session, an early tick, changing rules mid-game, another game / hand / a future or missing version), the
   claim-window parity (the discarder gets the same messages whether or not the other could claim, closed by the
   alarm with no client tick), a late and a stale answer refused, two rooms with the same seed dealing different walls,
-  a solo-dealt game dropped when the other joins, `start` splitting roles first, rejoin / leave / close.
+  a solo-dealt game dropped when the other joins, `start` splitting roles first, rejoin / leave / close — and
+  `expectSameTable`: the drawn table (wall, dice, events) each person builds from what they received is identical, and
+  the dice are the public game id's.
 
 ## Solo practice
 
@@ -371,15 +378,18 @@ Web `frontend/src/components/mahjong/` (`MahjongTile` SVG, `MahjongTable`, `Mahj
 `MahjongActivity`; lazy-loaded inside the activity tile's own `TileErrorBoundary`), `pages/MahjongPage.tsx`; Lab
 `ui/mahjong/` (`MahjongTileView` Canvas, `MahjongTable`, `MahjongLobby` + `RulesSheet`, `MahjongActivityBody`, `MahjongNav`).
 
-- **Tile art is our own** (no Unicode mahjong glyphs, no other game's artwork): ivory face with a depth edge; 万 = the
+- **Tile art is our own** (no Unicode mahjong glyphs, no other game's artwork): ivory face with a depth edge over a
+  blue back (so backs stand out on the green felt); 万 = the
   number in Chinese over a red 万; 筒 = rings laid out by count (blue / green / red, 一筒 a big red ring); 条 = bamboo sticks
   with a joint (一条 a single stalk with a leaf and a red bud — not a bird); 东南西北 dark ink, 中 red, 发 green, 白 an empty
-  blue frame; flowers = the character + a small five-petal blossom; backs green with an inner line.
-- **Folded phone (412 px)**: the hand is 44 px tiles that wrap to two rows (14 tiles: 8 + 6), every tile a ≥ 44 px button;
-  the drawn tile sits apart at the end. Tap once to lift, again (or 打 dǎ) to throw; 听 tīng checkbox when that throw makes
-  the hand ready (报听 tables). Other seats are panels (name, wind, 庄, count, 听, 缺, score, melds, river); in 4 seats your
-  other hand is a panel too, face up, and **tabs** switch between "Your 东 hand / Your 西 hand" — the table switches to the
-  hand that must act ("⇄ Your 西 hand now", ● on the tab).
+  blue frame; flowers = the character + a small five-petal blossom; backs blue with an inner line.
+- **Folded phone (412 px)**: the table is a square felt table (see "The table") with my hand as the **rack** along its
+  bottom edge: 44 px tiles that wrap to two rows (14 tiles: 8 + 6), every tile a ≥ 44 px button; the drawn tile sits
+  apart at the end (it rises into the rack when drawn). Tap once to lift, again (or 打 dǎ) to throw; 听 tīng checkbox when
+  that throw makes the hand ready (报听 tables). Each seat's name, 庄, count, 听, 缺 and score sit in a corner of the table;
+  in 4 seats your other hand is face up across the table, and **tabs** switch between "Your 东 hand / Your 西 hand" — the
+  table turns so the active hand is at the bottom, and switches to the hand that must act ("⇄ Your 西 hand now", ● on
+  the tab). The tutor on a desktop sees the same table larger (up to 720 px).
 - **Chinese-learning touches**: buttons 吃 chī / 碰 pèng / 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ / 下一局 xià yì jú; the
   centre line says what happened ("王老师 打 五条 wǔ tiáo", "Jerome 碰 pèng!"); the claim prompt names the tile in Chinese,
   pinyin and English; **hold any tile** (~0.45 s) for its name (一万 · yí wàn · One of Characters, also 一饼 / 幺鸡);
@@ -387,12 +397,75 @@ Web `frontend/src/components/mahjong/` (`MahjongTile` SVG, `MahjongTable`, `Mahj
   its 番, the total (and the cap), and each seat's payment; a draw is 流局 liújú.
 - **Dark mode**: the table is felt green in both themes (darker in dark mode); the rules sheet follows the app theme.
 - **Analytics** (no text): `mahjong.start { mode, preset, in_call }`, `mahjong.hand_end { result: win | lose | draw,
-  fan, seats, in_call }`, `mahjong.tile_name { in_call }` (+ `call.activity_start` with `activity_kind: mahjong`).
+  fan, seats, in_call }`, `mahjong.tile_name { in_call }`, `mahjong.phrase_play { phrase (its fixed id), in_call }`,
+  `mahjong.announce_toggle { on, in_call }` (+ `call.activity_start` with `activity_kind: mahjong`).
 - **Tests**: web E2E `e2e/tests/mahjong.spec.ts` (solo on a phone, offline: rules sheet, a whole hand to the win screen,
   the next hand, tile size, hold for the name; in a call: two browsers set up the lobby together, the room deals, two-hand
-  tabs, her screen shows only backs for his seats, his discard reaches her, close); Lab Roborazzi `lab-mahjong-01…09`
-  (`MahjongScreenshots`: lobby, rules sheet, 2 seats, 4 seats, claim prompt, win screen, solo, the in-call tile, dark —
-  plus tap twice to throw, hold for the name, the in-call op), `MahjongCallTest`.
+  tabs, her screen shows only backs for his seats, his discard reaches her, close); Lab Roborazzi `lab-mahjong-01…13`
+  (`MahjongScreenshots`: lobby, rules sheet, 2 seats, 4 seats, claim prompt, win screen, solo, the in-call tile, dark,
+  mid-game with melds and a bubble, the win lay-down, the phrase strip, unfolded — plus tap twice to throw, hold for the
+  name, the in-call op), `MahjongCallTest`; the table's model `shared/mahjong/table.test.ts` (+ `MahjongTableParityTest`).
+
+## The table
+
+Jerome (Dec 2026): "Make the board way cooler and illustrative, so it represents a real board. Not a physics simulation,
+but it looks like a real table, and it keeps track of which tiles are in which locations."
+
+- **One model, both apps**: `shared/mahjong/table.ts` + `geometry.ts` (Lab `MahjongTableKit`, `MahjongGeometry`,
+  parity-tested by `parity/fixtures/mahjong-table.ts` → `MahjongTableParityTest`: 12 whole games, every step's wall,
+  events, phrases and announcements, and the full geometry every 9th step). Web `MahjongFelt.tsx` draws it as ONE SVG
+  (a `<use>` per tile of symbols defined once); Lab `MahjongFelt.kt` paints it on one Canvas (`MahjongTileArt.kt`, the
+  same art the rack tiles use, characters measured once).
+- **The table, from the edge in** (seen from above, me at the bottom; 2 seats: the other across): a wooden rim and green
+  felt; each player's hand **standing on its side** (backs; my other hand in 4 seats face up), the **melds at their right**
+  (the claimed tile lies sideways on the side it came from: 上家 first, 对家 in the middle, 下家 last; a hidden kong's
+  ends face down), **flowers** in a little row nearer the wall; the **wall two high** round all four sides (also with
+  2 seats, as at a real table); the **river** in rows of 6 facing the middle, oldest first, the newest glowing, a claimed
+  discard gone into the claimer's meld; the **dice** and the seat-wind discs (the turn's in gold, the dealer's ringed red)
+  in the middle; the 宝 (Harbin) set aside by the back of the wall, face up only to a ready seat of mine. Tap any face-up
+  tile on the table for its name.
+- **The wall is physical** and **positional data comes only from public information**: the dice are `hash32(id:hand:dice)`
+  of the game's PUBLIC id (in a call a random UUID independent of the wall, which comes from the CSPRNG; in solo the id is
+  a separate random UUID from the seed). The wall's set size comes from the rules (`tileCount`), the stacks per side
+  as even as it goes (136 → 17 a side, 144 → 18, 108 → 14 / 13, 112 → 14, 64 → 8). Count counter-clockwise from the dealer
+  (the dealer is 1) to the side the dice total names, then that many stacks in from that wall's right end: the live wall
+  starts there and is drawn clockwise; replacements (a flower's, a kong's) and the 宝 come off the other end. How much is
+  gone from each end is worked out from the view: the back lost one tile per flower, per kong and for the 宝, the front
+  the rest of `total − wall_count`. So the wall shrinks tile by tile exactly as the engine's count says (tested at every
+  step of every preset). **Nothing new is sent**: the view is unchanged; the table is a pure function of it, so two people
+  build the very same wall, dice and events (`table.test.ts`, and `expectSameTable` in the call-room test), and a model
+  built from a view with every hidden field blanked is the same. (A 宝 swapped for a new one, 换宝, takes a tile off the
+  back that the view only shows as a smaller count — the table puts it at the live end; cosmetic.)
+- **What just happened** (`tableEvents(prev, next)`): from the public parts of two views, in order — discards (with 听),
+  claims (a new meld, or a pung turned kong), flowers, a draw (from the back after a kong / flower), 听, wins, a drawn
+  game; a new game or hand is a `deal`. A draw never names a tile.
+- **Smooth, not physics**: each event flies a tile from where it was (the previous view's geometry) to where it is now —
+  wall → hand on a draw (mine rises into the rack), hand → river on a discard, river → meld on 吃 / 碰 / 杠, hand → flower
+  row; the dice roll at the deal; at the end every hand **lies down face up** (staggered) and the score sheet comes up
+  1.6 s later (看牌 kàn pái peeks at the table again, 看分 kàn fēn back to the score). `prefers-reduced-motion` (web) /
+  "remove animations" (Lab) turns every animation off.
+
+## Things to say
+
+- **The phrase strip** under the rack (`suggestedPhrases(view, mySeat, selectedTile)`): what a player would say right
+  now, each with 汉字, pinyin, English and ▶ — **said out loud to the tutor; nothing is sent** (calls have no "say it"
+  channel). Situations: the deal (掷骰子, 我坐庄 / 你坐庄), my turn (轮到我了, 我摸牌, 让我想想, 打五条 for the tile I've
+  lifted, 自摸！ when I can, 杠！, 我听牌了 when that throw makes me ready), their turn (轮到你了, 该你了, 快点儿！, 好牌！),
+  a claim window of mine (only what I may do: 胡了！ 杠！ 碰！ 吃！, then 过), after my own discard (你要吗？), 缺一门 (我缺万 …),
+  the end (我赢了！ / 恭喜！ 你运气真好 差一点儿, 几番？, 流局了, 再来一局). Only my own view decides — never a word about
+  another hand's options. Pinyin follows the card standard (tone marks, 一 / 不 changes: 再来一局 zài lái yì jú, 打一万
+  dǎ yí wàn), checked against `applyYiBuToneChanges` in `table.test.ts`.
+- **Announcements**: every discard and claim is said in a **speech bubble from that seat** ("五条！ wǔ tiáo!", "碰！",
+  "听！五条", "暗杠！", "补花", "自摸！", "胡了！") and on the centre line ("王老师: 五条！ wǔ tiáo!"). Bots in solo "say" their
+  moves the same way. Derived from the views each person already gets (no message, no timing tell).
+- **🔊 Read moves aloud** (top bar): off by default in a call, on in solo; remembered per device and mode (web
+  localStorage `mahjong-announce-v1-call|solo`, Lab prefs `lab-mahjong`). It reads other seats' moves (and any win), not
+  my own. Audio is the **practice TTS** (`POST /api/practice/tts`: through `callProviderTTS`, the limiter and the `tts`
+  cost-guard group, made once and kept in R2 by text) and cached on the device (web `getTTSWithCache`, Lab
+  `MahjongVoice` files). While 🔊 is on and online, the table keeps every text it may say on the device
+  (`mahjongSpokenTexts`: the phrases, the calls, every tile's name, 打 + name, 听！+ name — ~130 short clips per rule set,
+  stopping at the first refusal), so announcements work offline in solo. Offline with nothing kept: no sound, the text is
+  on screen ("No sound offline — just say it!").
 
 ## Sources
 

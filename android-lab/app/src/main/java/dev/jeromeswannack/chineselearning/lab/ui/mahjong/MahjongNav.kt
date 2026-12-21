@@ -59,6 +59,11 @@ val MAHJONG_BOTS = listOf("小明", "小红", "小刚")
 
 /** Holds the solo game; plays the bots one move at a time with a short pause. */
 class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Long = 650) : ViewModel() {
+    /** Plays phrases and reads moves aloud (null without the app: tests stay silent). */
+    val voice: MahjongVoice? = app?.let { MahjongVoice.of(it) }
+
+    fun track(event: String, props: Map<String, Any?>) = app?.analytics?.track(event, props)
+
     var state by mutableStateOf(MahjongSolo())
         private set
 
@@ -156,6 +161,7 @@ fun MahjongSoloScreen(vm: MahjongSoloViewModel, onBack: () -> Unit) {
                 MahjongTable(
                     view, names, act = vm::act, nextHand = { vm.act(MAHJONG_ME, MahjongAction("next_hand")) }, toLobby = vm::toLobby,
                     inCall = false, note = botSeat?.takeIf { g.phase == "play" }?.let { "${names[it]} is thinking…" }, onTileName = { vm.tileName() },
+                    voice = vm.voice, track = { e, p -> vm.track(e, p) },
                 )
             }
         }
