@@ -1,6 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.ui.calls
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +72,10 @@ data class LessonBoardActions(
     val onCopy: (String) -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onTick: () -> Unit = {},
+    /** 🖼 A board picture (private: loaded with the session). */
+    val loadImage: suspend (String) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
+    /** 🔗 Open a card's link. */
+    val onOpenLink: (String) -> Unit = {},
 )
 
 /** "Lesson board · 7 pages" (one page: "1 page"). */
@@ -134,8 +142,11 @@ fun LessonBoardScreen(
                     }
                     val scroll = remember(page.id) { androidx.compose.foundation.ScrollState(0) }
                     Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        if (page.text.isBlank()) Text("This page is empty.", color = BoardPaper.Muted, fontSize = 17.sp)
-                        else SelectionContainer { Text(page.text, color = BoardPaper.Ink, fontSize = 21.sp, lineHeight = 33.sp) }
+                        Column {
+                            if (page.text.isBlank()) Text("This page is empty.", color = BoardPaper.Muted, fontSize = 17.sp)
+                            else SelectionContainer { Text(page.text, color = BoardPaper.Ink, fontSize = 21.sp, lineHeight = 33.sp) }
+                            LessonBoardItems(page, actions)
+                        }
                     }
                 }
                 val strip = rememberLazyListState()
@@ -174,4 +185,37 @@ fun lessonBoardPageCount(app: LabApp, relId: String): Int {
     val flow = remember(relId) { app.cache.observe<List<BoardPageDto>>(BoardPagesStore.key(relId)) }
     val pages by flow.collectAsState(null)
     return pages?.size ?: 0
+}
+
+
+/** 🖼 The page's pictures and link cards, read-only, below its text (web LessonBoardPage "lb-items"). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun LessonBoardItems(page: dev.jeromeswannack.chineselearning.lab.data.api.BoardPageDto, actions: LessonBoardActions) {
+    val items = remember(page.id, page.items) {
+        dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.shownItems(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.parseItems(page.items))
+    }
+    if (items.isEmpty()) return
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(top = 14.dp).testTag("lesson-board-items"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (it in items) when (it) {
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Image -> {
+                val bmp by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, it.key) { value = actions.loadImage(it.key) }
+                Box(Modifier.size(width = 200.dp, height = (200 * it.h / it.w).coerceIn(40.0, 300.0).dp).clip(RoundedCornerShape(8.dp)).background(BoardPaper.Surround).border(1.dp, BoardPaper.Border, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    val b = bmp
+                    if (b != null) androidx.compose.foundation.Image(b, contentDescription = "A picture from the board", contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Text("🖼", color = BoardPaper.Muted)
+                }
+            }
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link -> Column(
+                Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(8.dp)).background(BoardPaper.Surround).border(1.dp, BoardPaper.Border, RoundedCornerShape(8.dp))
+                    .clickable { actions.onOpenLink(it.url) }.padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(it.site.orEmpty(), color = BoardPaper.Muted, fontSize = 12.sp)
+                Text(it.title ?: it.url, color = BoardPaper.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2)
+            }
+        }
+    }
 }

@@ -191,6 +191,10 @@ data class CallActions(
     val onTextChanged: (text: String, start: Int, end: Int, composition: androidx.compose.ui.text.TextRange?) -> Unit = { _, _, _, _ -> },
     val onTextSelected: (Int, Int) -> Unit = { _, _ -> },
     val onTextBlurred: () -> Unit = {},
+    /** The board field gained / lost focus (🔗 the unfurl rule's caret). */
+    val onTextFocus: (Boolean) -> Unit = {},
+    /** 🖼 Pictures and link cards on the board (null: none — screenshots of an older board). */
+    val boardItems: BoardItemActions? = null,
     /** Word-by-word meaning of a selection on the board (online). */
     val explain: (suspend (String) -> String?)? = null,
     /** Tab-complete: pinyin + meaning for Chinese just typed (POST /api/calls/:id/gloss, BoardGlossFetcher); null = off. */
@@ -761,6 +765,9 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                         explain = actions.explain, gloss = actions.gloss, localGloss = actions.localGloss, onGlossLookup = actions.onGlossLookup, glossOn = info.boardGlossOn, onGlossOn = actions.onBoardGlossOn,
                         previewSuggestion = info.boardGlossPreview,
                         topInset = LocalTextInsetTop.current,
+                        items = s.boardItems,
+                        itemActions = actions.boardItems,
+                        onFocus = actions.onTextFocus,
                     )
                     // Board pages (an older room has none): the strip, where they are, following.
                     if (s.pages.current != null) BoardPagesStrip(

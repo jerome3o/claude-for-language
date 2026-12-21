@@ -129,6 +129,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   // Board pages (the relationship's, and a solo call's own) and the call ↔ page links.
   { label: 'call_board_pages', sql: `DELETE FROM call_board_pages WHERE call_id IN ${CALLS} OR page_id IN (SELECT id FROM board_pages WHERE owner_id = ?1 OR relationship_id IN ${REL})` },
   { label: 'board_pages', sql: `DELETE FROM board_pages WHERE owner_id = ?1 OR relationship_id IN ${REL}` },
+  // 🖼 Pictures on those boards (migration 0198; their R2 files are listed below).
+  { label: 'board_images', sql: `DELETE FROM board_images WHERE owner_id = ?1 OR uploaded_by = ?1 OR relationship_id IN ${REL}` },
   // 🔗 Guest links of their calls (migration 0194) and the guests' names.
   { label: 'call_guests', sql: `DELETE FROM call_guests WHERE call_id IN ${CALLS} OR link_id IN (SELECT id FROM call_guest_links WHERE host_id = ?1)` },
   { label: 'call_guest_links', sql: `DELETE FROM call_guest_links WHERE call_id IN ${CALLS} OR host_id = ?1` },
@@ -405,6 +407,8 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT json_extract(attachment, '$.key') AS k FROM messages WHERE id IN ${MESSAGES} AND attachment IS NOT NULL`,
     `SELECT audio_key AS k FROM call_recording_pieces WHERE id IN ${PIECES}`,
     `SELECT r2_key AS k FROM call_recording_chunks WHERE piece_id IN ${PIECES}`,
+    // 🖼 Pictures on the user's boards (board-images/…).
+    `SELECT key AS k FROM board_images WHERE owner_id = ?1 OR uploaded_by = ?1 OR relationship_id IN ${REL}`,
     `SELECT r2_key AS k FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)`,
     `SELECT audio_key AS k FROM audio_lessons WHERE user_id = ?1`,
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,

@@ -24,10 +24,34 @@
  * Esc dismisses; on a touch screen a "⇥ pīnyīn - meaning" chip under the caret
  * accepts on tap. After English it is " - 中文 - pīnyīn" the same way. Only the
  * typist sees it; accepted text is ordinary board text.
+ *
+ * 🖼 Pictures and link cards (BoardItems.tsx, shared/calls/boardItems.ts): paste a picture (Ctrl/Cmd+V, a
+ * long-press Paste), drop one, or pick one with 🖼 — it is made small on the device, uploaded and placed
+ * under the text for both. A link typed or pasted on a line of its own (or the only link in a sentence)
+ * gets a preview card the room fetches once; ✕ dismisses it for both. With the caret in a link, the strip
+ * under the board offers "Open".
  */
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { charToCodeUnitIndex, codeUnitToCharIndex, glossChipLabel, type CharId } from '@shared/calls';
+import {
+  charToCodeUnitIndex,
+  codeUnitToCharIndex,
+  CARD_GAP_LINES,
+  MAX_PAGE_LINKS,
+  cardGapAt,
+  cardGapToClose,
+  freshUnfurlLinks,
+  glossChipLabel,
+  safeCardUrl,
+  itemsBottom,
+  linkAt,
+  linksIn,
+  placedImageSize,
+  type BoardImageItem,
+  type CharId,
+} from '@shared/calls';
+import { BoardItemsBack, BoardItemsFront } from './BoardItems';
+import { imageFiles, prepareBoardImage, sendBoardImage, uploadProblem, type PreparedImage } from '../../services/calls/boardImages';
 import { COMPOSE_IDLE_MS, type RemoteCaret, type TextBoardSession } from '../../services/calls/textBoard';
 import { boardGlossEnabled, fetchBoardGloss, localBoardGloss, setBoardGlossEnabled } from '../../services/calls/boardGloss';
 import { preloadSegmenter } from '../../services/chineseSegmenter';
@@ -52,7 +76,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 /** The mirror's content: the text in segments, other people's selections tinted, their carets as flags. */
-function MirrorContent({ text, decorations, hovered }: { text: string; decorations: Decoration[]; hovered: string | null }) {
+function MirrorContent({ text, decorations, hovered, anchors = [] }: { text: string; decorations: Decoration[]; hovered: string | null; anchors?: { id: string; index: number }[] }) {
   const chars = Array.from(text);
   const points = new Set<number>([0, chars.length]);
   for (const d of decorations) {
@@ -60,6 +84,7 @@ function MirrorContent({ text, decorations, hovered }: { text: string; decoratio
     points.add(d.end);
     points.add(d.head);
   }
+  for (const a of anchors) points.add(Math.min(Math.max(0, a.index), chars.length));
   const cuts = [...points].filter((p) => p >= 0 && p <= chars.length).sort((a, b) => a - b);
   const out: JSX.Element[] = [];
   for (let k = 0; k < cuts.length; k++) {
@@ -78,6 +103,10 @@ function MirrorContent({ text, decorations, hovered }: { text: string; decoratio
           </span>,
         );
       }
+    }
+    // 🖼 Where a picture / card hangs from (an empty span: measured, never seen; no line break opportunity).
+    for (const a of anchors) {
+      if (Math.min(Math.max(0, a.index), chars.length) === at) out.push(<span key={`a-${a.id}`} className="tb-anchor" data-anchor={a.id} />);
     }
     if (k === cuts.length - 1) break;
     const seg = chars.slice(at, cuts[k + 1]).join('');
@@ -178,6 +207,13 @@ export function GhostLayer({
   );
 }
 
+/** A link typed this burst gets its card asked for after this pause. */
+const UNFURL_AFTER_MS = 900;
+/** A link pasted counts as finished for this long (it may sit at the very end of the text). */
+const PASTED_LINK_MS = 15_000;
+
+const newItemId = () => `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
 export function TextBoard({
   session,
   placeholder,
@@ -225,6 +261,38 @@ export function TextBoard({
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The other person whose caret dot (or name) the pointer is on: their name lights up below. */
   const [hovered, setHovered] = useState<string | null>(null);
+
+  // ---- 🖼 pictures and link cards ----
+  const backInnerRef = useRef<HTMLDivElement>(null);
+  const frontInnerRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [paperWidth, setPaperWidth] = useState(0);
+  const [selectedItem, setSelectedItem] = useState<string | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, { x: number; y: number; w: number; h: number }>>({});
+  const [dragOver, setDragOver] = useState(false);
+  const [caretLink, setCaretLink] = useState<string | null>(null);
+  const extraBottom = useRef(0);
+  const prepared = useRef(new Map<string, PreparedImage>());
+  const pastedLinks = useRef(new Map<string, number>());
+  const unfurlBase = useRef<string | null>(null);
+  const unfurlTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestedCards = useRef(new Set<string>());
+  // 🖼 Pictures upload to the call; links are unfurled — members in a call only (not a guest, not a group class).
+  const canPlace = !!gloss?.callId && !guest;
+  const setOverride = useCallback((id: string, r: { x: number; y: number; w: number; h: number } | null) => {
+    setOverrides((cur) => {
+      if (!r) {
+        if (!(id in cur)) return cur;
+        const { [id]: _gone, ...rest } = cur;
+        return rest;
+      }
+      return { ...cur, [id]: r };
+    });
+  }, []);
+
+  /** 🖼 Each anchored item's line bottom (board px from the paper's top), measured on the mirror's anchor spans. */
+  const [anchorBottoms, setAnchorBottoms] = useState<Record<string, number>>({});
+  const topOf = (it: { id: string; anchor?: unknown }) => (it.anchor ? anchorBottoms[it.id] ?? 0 : 0);
 
   /** Remember my selection as anchors (stable while the other person edits). */
   const captureSelection = useCallback(() => {
@@ -297,7 +365,11 @@ export function TextBoard({
     const unsub = session.subscribe((reason) => {
       const ta = taRef.current;
       // Another page: start at its top, with no selection carried over.
+      // A page just opened: the next unfurl check compares against its text (links already on a page are
+      // never unfurled by typing elsewhere).
+      if (reason === 'load') unfurlBase.current = null;
       if (ta && reason === 'load' && shownPage.current !== session.page) {
+        setSelectedItem(null);
         shownPage.current = session.page;
         ta.value = session.text;
         ta.scrollTop = 0;
@@ -331,11 +403,200 @@ export function TextBoard({
   useEffect(() => () => {
     if (sendTimer.current) clearTimeout(sendTimer.current);
     if (idleTimer.current) clearTimeout(idleTimer.current);
+    if (unfurlTimer.current) clearTimeout(unfurlTimer.current);
   }, []);
+
+  /**
+   * After my edit: once I pause, the links my burst of typing brought (shared/calls/boardItems.ts
+   * `freshUnfurlLinks`: the only link on its line, finished or pasted) are asked for, each placed under its line.
+   */
+  const noteEditForUnfurl = (before: string) => {
+    if (!canPlace) return;
+    if (unfurlBase.current === null) unfurlBase.current = before;
+    if (unfurlTimer.current) clearTimeout(unfurlTimer.current);
+    unfurlTimer.current = setTimeout(() => {
+      unfurlTimer.current = null;
+      const base = unfurlBase.current ?? '';
+      unfurlBase.current = null;
+      const ta = taRef.current;
+      if (!ta || session.isComposing) return;
+      const now = Date.now();
+      for (const [u, at] of pastedLinks.current) if (now - at > PASTED_LINK_MS) pastedLinks.current.delete(u);
+      const text = session.text;
+      const focused = document.activeElement === ta;
+      const caret = focused ? ta.selectionEnd : undefined;
+      const pasted = new Set(pastedLinks.current.keys());
+      const fresh = freshUnfurlLinks(base, text, pasted, caret);
+      // A link on the caret's line waits for the writer to move on: keep the base so a caret move asks again.
+      if (freshUnfurlLinks(base, text, pasted).length > fresh.length) unfurlBase.current = base;
+      const linkCount = session.items.filter((it) => it.kind === 'link').length;
+      const wanted = fresh
+        .filter((l) => safeCardUrl(l.url) && !session.items.some((it) => it.kind === 'link' && it.url === l.url))
+        .filter((l) => !requestedCards.current.has(`${session.page}\n${l.url}`))
+        .slice(0, Math.max(0, MAX_PAGE_LINKS - linkCount));
+      if (wanted.length === 0) return;
+      // Open a gap of blank lines under each link's line for its card (last first, so earlier indexes hold).
+      let next = text;
+      let caretAt = caret ?? -1;
+      for (const l of [...wanted].sort((a, b) => b.end - a.end)) {
+        const at = cardGapAt(next, l.end);
+        next = next.slice(0, at) + '\n'.repeat(CARD_GAP_LINES) + next.slice(at);
+        if (caretAt > at) caretAt += CARD_GAP_LINES;
+      }
+      applyText(next, caretAt);
+      for (const l of wanted) {
+        requestedCards.current.add(`${session.page}\n${l.url}`);
+        const end = codeUnitToCharIndex(session.text, l.end);
+        session.requestLink(l.url, 16, 4, session.anchorAt(end));
+      }
+    }, UNFURL_AFTER_MS);
+  };
+
+  /** Replace the board's text from code (a card's gap opened / closed): one ordinary edit, my caret kept. */
+  const applyText = (next: string, caretCodeUnits: number) => {
+    const ta = taRef.current;
+    if (!ta || session.isComposing || next === ta.value) return;
+    const focused = document.activeElement === ta;
+    const scroll = ta.scrollTop;
+    ta.value = next;
+    const c = caretCodeUnits >= 0 ? Math.min(caretCodeUnits, next.length) : -1;
+    if (focused && c >= 0) ta.setSelectionRange(c, c);
+    ta.scrollTop = scroll;
+    session.localEdit(next, c >= 0 ? codeUnitToCharIndex(next, c) : undefined);
+    if (focused) captureSelection();
+  };
+
+  /** A card dismissed (or one with nothing to show) closes its gap where the lines are still blank. */
+  const closeGap = (item: { anchor?: [number, string] | null }) => {
+    const ta = taRef.current;
+    if (!ta || !item.anchor || session.isComposing) return;
+    const text = session.text;
+    const end = charToCodeUnitIndex(text, session.indexOf(item.anchor));
+    const r = cardGapToClose(text, end);
+    if (r.to <= r.from) return;
+    const caret = document.activeElement === ta ? ta.selectionEnd : -1;
+    const next = text.slice(0, r.from) + text.slice(r.to);
+    applyText(next, caret > r.from ? Math.max(r.from, caret - (r.to - r.from)) : caret);
+  };
+
+  // A card I asked for came back: with a preview, count it (analytics only — ids / enums, never the link);
+  // with nothing to show, close the gap I opened for it.
+  const settledCards = useRef(new Set<string>());
+  useEffect(() => {
+    for (const it of session.items) {
+      if (it.kind !== 'link' || (it.status !== 'ready' && it.status !== 'none') || settledCards.current.has(it.id)) continue;
+      settledCards.current.add(it.id);
+      if (!gloss || it.by !== gloss.userId) continue;
+      if (it.status === 'ready') track('call.board_unfurl', { action: 'shown' });
+      else closeGap(it);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.items]);
+
+  /** Upload one picture and place it (at `at`, board px; else under my caret / at the top of what is on screen). */
+  const placeImage = async (file: Blob, via: 'paste' | 'drop' | 'button', at?: { x: number; y: number }, retryId?: string) => {
+    const callId = gloss?.callId;
+    if (!canPlace || !callId) return;
+    const ta = taRef.current;
+    const page = session.page;
+    const id = retryId ?? newItemId();
+    // Under my caret's line (anchored to it, so it travels with that line), else at the top of what's on screen.
+    const focusedAnchor = !at && ta && document.activeElement === ta ? session.anchorAt(codeUnitToCharIndex(ta.value, ta.selectionEnd)) : undefined;
+    const anchor = focusedAnchor === undefined ? null : focusedAnchor;
+    let y = at?.y ?? (focusedAnchor !== undefined ? 8 : ta ? ta.scrollTop + 16 : 16);
+    let x = at?.x ?? 16;
+    // Never exactly on top of another picture: step down-right until the spot is free.
+    const taken = () => [...session.items, ...session.pending].some((o) => o.id !== id && Math.abs(o.x - x) < 12 && Math.abs(o.y - y) < 12);
+    const isRetry = session.pending.some((p) => p.id === id);
+    for (let k = 0; k < 12 && !isRetry && taken(); k++) {
+      x += 28;
+      y += 28;
+    }
+    let image = prepared.current.get(id);
+    try {
+      if (!image) {
+        session.addPending({ id, page, anchor, x, y, w: 240, h: 160, preview: null, status: 'uploading' });
+        image = await prepareBoardImage(file);
+        prepared.current.set(id, image);
+      }
+      const size = placedImageSize(image.width, image.height, paperWidth || 400);
+      const existing = session.pending.find((p) => p.id === id);
+      if (existing) y = existing.y;
+      session.addPending({ id, page, anchor: existing?.anchor ?? anchor, x: existing?.x ?? x, y, w: size.w, h: size.h, preview: existing?.preview ?? URL.createObjectURL(image.blob), status: 'uploading' });
+      const stored = await sendBoardImage(callId, image);
+      const p = session.pending.find((q) => q.id === id);
+      const item: BoardImageItem = { kind: 'image', id, by: gloss?.userId ?? '', key: stored.key, anchor: p?.anchor ?? anchor, x: p?.x ?? x, y: p?.y ?? y, w: size.w, h: size.h };
+      // Still on that page: placed for both. (Flipped away meanwhile: it goes on the page it was added to.)
+      if (session.page === page) session.putImage(item);
+      else session.putImageOn(page, item);
+      prepared.current.delete(id);
+      session.removePending(id);
+      track('call.board_image', { action: 'added', via });
+    } catch (err) {
+      session.updatePending(id, { status: 'failed', error: uploadProblem(err) });
+      track('call.board_image', { action: 'failed', via });
+    }
+  };
+  const retryRef = useRef(new Map<string, { file: Blob; via: 'paste' | 'drop' | 'button' }>());
+  const startImage = (file: Blob, via: 'paste' | 'drop' | 'button', at?: { x: number; y: number }) => {
+    const id = newItemId();
+    retryRef.current.set(id, { file, via });
+    void placeImage(file, via, at, id);
+  };
+
+  /** The item layers follow the textarea's scroll. */
+  const syncItemScroll = (top: number) => {
+    const t = `translateY(${-top}px)`;
+    if (backInnerRef.current) backInnerRef.current.style.transform = t;
+    if (frontInnerRef.current) frontInnerRef.current.style.transform = t;
+  };
 
   useLayoutEffect(() => {
     if (mirrorRef.current && taRef.current) mirrorRef.current.scrollTop = taRef.current.scrollTop;
     if (ghostLayerRef.current && taRef.current) ghostLayerRef.current.scrollTop = taRef.current.scrollTop;
+    if (taRef.current) syncItemScroll(taRef.current.scrollTop);
+  });
+
+  // Where each anchored item's line ends, from the mirror's anchor spans (after every render; set only when it moved).
+  useLayoutEffect(() => {
+    const mirror = mirrorRef.current;
+    if (!mirror) return;
+    const next: Record<string, number> = {};
+    mirror.querySelectorAll<HTMLElement>('.tb-anchor').forEach((el) => {
+      if (el.dataset.anchor) next[el.dataset.anchor] = el.offsetTop + el.offsetHeight;
+    });
+    setAnchorBottoms((cur) => {
+      const keys = Object.keys(next);
+      return keys.length === Object.keys(cur).length && keys.every((k) => Math.abs(cur[k] - next[k]) < 0.5) ? cur : next;
+    });
+  });
+
+  // The paper's width (items wider than it are shown scaled down).
+  useLayoutEffect(() => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    const measure = () => setPaperWidth(paper.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(paper);
+    return () => ro.disconnect();
+  }, []);
+
+  // The paper scrolls at least as far as its lowest picture / card (extra room under the text when needed).
+  const bottom = itemsBottom(session.items, topOf);
+  const pendingBottom = session.pending.filter((p) => p.page === session.page).reduce((b, p) => Math.max(b, topOf(p) + p.y + p.h), 0);
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    const paper = paperRef.current;
+    if (!ta || !paper) return;
+    const need = Math.max(bottom, pendingBottom);
+    const textHeight = ta.scrollHeight - extraBottom.current;
+    const extra = Math.max(0, Math.ceil(need + 24 - textHeight));
+    if (extra !== extraBottom.current) {
+      extraBottom.current = extra;
+      paper.style.setProperty('--tb-extra-bottom', `${extra}px`);
+    }
   });
 
   // The touch chip sits just under the caret's line (above it near the bottom), inside the board.
@@ -406,9 +667,26 @@ export function TextBoard({
   );
 
   const caretOf = (ta: HTMLTextAreaElement) => codeUnitToCharIndex(ta.value, ta.selectionEnd);
+
+  // 🖼 Anchored items: where their characters are in the text on screen, and the items placed for the layers.
+  const pagePending = session.pending.filter((p) => p.page === session.page);
+  const anchorList = [...session.items, ...pagePending]
+    .filter((it): it is typeof it & { anchor: [number, string] } => !!it.anchor)
+    .map((it) => ({ id: it.id, index: session.indexOf(it.anchor) }));
+  const viewItems = session.items.map((it) => ({ ...it, y: topOf(it) + it.y }));
+  const viewPending = pagePending.map((p) => ({ ...p, y: topOf(p) + p.y }));
+  const relY = (id: string, yAbs: number) => {
+    const it = session.items.find((x) => x.id === id);
+    return it ? yAbs - topOf(it) : yAbs;
+  };
   const onCaret = () => {
     captureSelection();
     suggest.poke();
+    const ta = taRef.current;
+    const at = ta && ta.selectionStart === ta.selectionEnd && document.activeElement === ta ? linkAt(ta.value, ta.selectionEnd) : null;
+    setCaretLink((cur) => (cur === at ? cur : at));
+    // A link waiting for me to leave its line: moving the caret may be that.
+    if (unfurlBase.current !== null && !unfurlTimer.current) noteEditForUnfurl(unfurlBase.current);
   };
   const ghostCut = suggestion && taRef.current ? charToCodeUnitIndex(taRef.current.value, suggestion.end) : 0;
   const ghostBefore = suggestion && taRef.current ? taRef.current.value.slice(0, ghostCut) : '';
@@ -416,9 +694,38 @@ export function TextBoard({
 
   return (
     <div className="tb">
-      <div className="tb-paper" ref={paperRef} onPointerMove={onPointerMove} onPointerLeave={() => setHovered(null)}>
+      <div
+        className={`tb-paper${dragOver ? ' is-drop' : ''}`}
+        ref={paperRef}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setHovered(null)}
+        onDragOver={(e) => {
+          if (!canPlace || !Array.from(e.dataTransfer.types).includes('Files')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          if (!dragOver) setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          setDragOver(false);
+          const files = imageFiles(e.dataTransfer.files);
+          if (!canPlace || files.length === 0) return;
+          e.preventDefault();
+          const p = paperRef.current!.getBoundingClientRect();
+          const top = taRef.current?.scrollTop ?? 0;
+          files.forEach((f, i) => startImage(f, 'drop', { x: Math.max(0, e.clientX - p.left - 40 + i * 24), y: Math.max(0, e.clientY - p.top + top - 30 + i * 24) }));
+        }}
+      >
+        <BoardItemsBack
+          items={viewItems}
+          pending={viewPending}
+          paperWidth={paperWidth || 400}
+          overrides={overrides}
+          guest={guest}
+          innerRef={backInnerRef}
+        />
         <div className="tb-mirror" ref={mirrorRef} aria-hidden="true" lang="zh">
-          <MirrorContent text={text} decorations={decorations} hovered={hovered} />
+          <MirrorContent text={text} decorations={decorations} hovered={hovered} anchors={anchorList} />
         </div>
         <textarea
           ref={taRef}
@@ -447,7 +754,9 @@ export function TextBoard({
               if (imeOpen.current) return;
               endCompositionNow();
             }
+            const before = session.text;
             session.localEdit(ta.value, caretOf(ta));
+            noteEditForUnfurl(before);
             onCaret();
           }}
           onCompositionStart={(e) => {
@@ -469,7 +778,9 @@ export function TextBoard({
             imeOpen.current = false;
             if (idleTimer.current) clearTimeout(idleTimer.current);
             idleTimer.current = null;
+            const before = session.text;
             session.setComposing(false, ta.value, caretOf(ta));
+            noteEditForUnfurl(before);
             captureSelection(); // my caret, after my composed text…
             session.flushHeld(); // …then the other person's edits that waited (the caret stays put)
             suggest.poke(); // …and the pause that may bring a suggestion starts now
@@ -498,11 +809,61 @@ export function TextBoard({
             endCompositionNow(); // a composing span left open must not hold the other person's edits back
             session.clearSelection();
             suggest.clear();
+            setCaretLink(null);
+            if (unfurlBase.current !== null && !unfurlTimer.current) noteEditForUnfurl(unfurlBase.current);
           }}
           onScroll={(e) => {
             if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
             if (ghostLayerRef.current) ghostLayerRef.current.scrollTop = e.currentTarget.scrollTop;
+            syncItemScroll(e.currentTarget.scrollTop);
           }}
+          onPaste={(e) => {
+            const files = imageFiles(e.clipboardData?.files);
+            if (canPlace && files.length > 0) {
+              e.preventDefault();
+              files.forEach((f, i) => startImage(f, 'paste', i === 0 ? undefined : { x: 16 + i * 24, y: (taRef.current?.scrollTop ?? 0) + 16 + i * 24 }));
+              return;
+            }
+            // A pasted link counts as finished even at the very end of the text (it gets its card).
+            const text = e.clipboardData?.getData('text/plain') ?? '';
+            for (const l of linksIn(`${text} `)) pastedLinks.current.set(l.url, Date.now());
+          }}
+        />
+        <BoardItemsFront
+          items={viewItems}
+          pending={viewPending}
+          paperWidth={paperWidth || 400}
+          editable={canPlace}
+          selected={selectedItem}
+          onSelect={setSelectedItem}
+          overrides={overrides}
+          setOverride={setOverride}
+          onPut={(item, how, final) => {
+            session.putImage({ ...item, y: relY(item.id, item.y) });
+            if (final) track('call.board_image', { action: how, via: 'board' });
+          }}
+          onMove={(id, x, y) => session.moveItem(id, x, relY(id, y))}
+          onDelete={(id) => {
+            session.deleteItem(id);
+            track('call.board_image', { action: 'deleted', via: 'board' });
+          }}
+          onDismiss={(id) => {
+            const card = session.items.find((x) => x.id === id);
+            session.dismissLink(id);
+            if (card) closeGap(card);
+            track('call.board_unfurl', { action: 'dismissed' });
+          }}
+          onOpenLink={() => track('call.board_unfurl', { action: 'opened' })}
+          onRetry={(id) => {
+            const r = retryRef.current.get(id);
+            if (r) void placeImage(r.file, r.via, undefined, id);
+          }}
+          onRemovePending={(id) => {
+            retryRef.current.delete(id);
+            prepared.current.delete(id);
+            session.removePending(id);
+          }}
+          innerRef={frontInnerRef}
         />
         {notice && (
           <div className="bp-notice" role="status" data-testid="board-page-notice">
@@ -531,8 +892,43 @@ export function TextBoard({
         )}
       </div>
       {selected && <SelectionHelper text={selected} guest={guest} />}
-      {(session.remoteCarets.length > 0 || gloss) && (
+      {!selected && caretLink && (
+        <div className="tb-helper tb-link-helper" data-testid="text-board-link-helper">
+          <span className="tb-helper-link">🔗 {caretLink.replace(/^https?:\/\//, '').slice(0, 60)}</span>
+          <a className="tb-helper-btn" href={caretLink} target="_blank" rel="noopener noreferrer" onMouseDown={(e) => e.preventDefault()}>
+            Open ↗
+          </a>
+        </div>
+      )}
+      {(session.remoteCarets.length > 0 || gloss || canPlace) && (
         <div className="tb-people">
+          {canPlace && (
+            <>
+              <button
+                type="button"
+                className="tb-menu-btn tb-image-btn"
+                aria-label="Add a picture"
+                title="Add a picture (or paste / drop one on the board)"
+                data-testid="board-add-image"
+                onClick={() => fileRef.current?.click()}
+              >
+                🖼
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                data-testid="board-image-input"
+                onChange={(e) => {
+                  const files = imageFiles(e.currentTarget.files);
+                  e.currentTarget.value = '';
+                  files.forEach((f, i) => startImage(f, 'button', i === 0 ? undefined : { x: 16 + i * 24, y: (taRef.current?.scrollTop ?? 0) + 16 + i * 24 }));
+                }}
+              />
+            </>
+          )}
           {session.remoteCarets.map((c) => (
             <span
               key={c.clientId}

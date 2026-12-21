@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -207,6 +210,14 @@ fun TextBoardPanel(
      * `layoutRects(…).textInsetTop`, round 4), so it never covers the first lines.
      */
     topInset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 🖼 The page's pictures and link cards (web BoardItems.tsx). */
+    items: BoardItemsUi = BoardItemsUi(),
+    /** What they can do here (null: shown, never changed — a read-only board). */
+    itemActions: BoardItemActions? = null,
+    /** The field gained (true) / lost focus — the unfurl rule's caret only counts while it has it. */
+    onFocus: (Boolean) -> Unit = {},
+    /** Screenshots: this picture already selected (its frame, handles and ✕). */
+    previewSelected: String? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(board.text, TextRange(if (previewSuggestion != null) board.text.length else 0))) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -374,9 +385,59 @@ fun TextBoardPanel(
     }
     val selected = value.text.substring(value.selection.min.coerceAtMost(value.text.length), value.selection.max.coerceAtMost(value.text.length))
     val showHelper = selected.isNotEmpty() && selected.length <= 60 && HAN.containsMatchIn(selected)
+    // 🔗 The caret in a link: "Open" under the board (a link in the text is never a live link while typing).
+    val caretLink = if (focused && value.selection.collapsed) remember(value.text, value.selection.end) {
+        dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.linkAt(value.text, value.selection.end)
+    } else null
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    // 🖼 Pictures and cards: placed in dp from the field's top-left; anchored ones under their character's line.
+    var selectedItem by remember { mutableStateOf(previewSelected) }
+    var overrides by remember { mutableStateOf<Map<String, dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.Rect>>(emptyMap()) }
+    val lastSent = remember { HashMap<String, Long>() }
+    LaunchedEffect(board.page) { selectedItem = previewSelected; overrides = emptyMap() }
+    val dpPerPx = 1f / density.density
+    val paperWidthDp = (fieldWidth * dpPerPx).toDouble().takeIf { it > 0 } ?: 400.0
+    fun topOf(id: String): Double {
+        val l = layout ?: return 0.0
+        val idx = items.anchors[id] ?: return 0.0
+        val cu = CallTextDoc.charToCodeUnitIndex(value.text, fieldIndex(idx)).coerceIn(0, value.text.length)
+        val line = l.getLineForOffset(cu)
+        return ((l.getLineBottom(line) + with(density) { padY.toPx() }) * dpPerPx).toDouble()
+    }
+    val bi = dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems
+    val placed = bi.shownItems(items.items).map { it ->
+        val top = if (it.anchor != null) topOf(it.id) else 0.0
+        val base = overrides[it.id] ?: when (it) {
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Image -> dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.Rect(it.x, top + it.y, it.w, it.h)
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link -> dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.Rect(it.x, top + it.y, it.w, bi.LINK_CARD_H)
+        }
+        PlacedItem(it, bi.fitItemRect(base.x, base.y, base.w, base.h, paperWidthDp, 14.0))
+    }
+    val pendingPlaced = items.pending.map { p ->
+        val top = if (p.anchor != null) topOf(p.id) else 0.0
+        p to bi.fitItemRect(p.x, top + p.y, p.w, p.h, paperWidthDp, 14.0)
+    }
+    fun onItemDrag(id: String, rect: dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.Rect?, final: Boolean) {
+        val acts = itemActions ?: return
+        val item = items.items.firstOrNull { it.id == id } ?: return
+        overrides = if (final || rect == null) overrides - id else overrides + (id to rect)
+        if (rect == null) return
+        val now = System.currentTimeMillis()
+        if (!final && now - (lastSent[id] ?: 0L) < 120) return
+        lastSent[id] = now
+        val top = if (item.anchor != null) topOf(id) else 0.0
+        when (item) {
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Image ->
+                acts.onPut(item.copy(x = rect.x, y = rect.y - top, w = rect.w, h = rect.h), if (rect.w != item.w || rect.h != item.h) "resized" else "moved", final)
+            is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link -> acts.onMove(id, rect.x, rect.y - top)
+        }
+    }
 
     Column(modifier.background(BoardPaper.Paper)) {
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = topInset).testTag("board-text-area").verticalScroll(remember(board.page) { androidx.compose.foundation.ScrollState(0) }).onSizeChanged { fieldWidth = it.width }) {
+            // 🖼 Under the text: the pictures and cards (the writing always reads on top); the paper scrolls far enough for them.
+            Spacer(Modifier.height(placedBottom(placed, pendingPlaced)))
+            BoardItemsBack(placed, pendingPlaced, itemActions)
             val tapSlop = with(density) { 16.dp.toPx() }
             BasicTextField(
                 value = value,
@@ -408,7 +469,9 @@ fun TextBoardPanel(
                             if (hit != null) highlighted = hit.clientId
                         }
                     }
-                    .onFocusChanged { focused = it.isFocused; if (!it.isFocused) onBlur() }
+                    // A tap on the text lets go of a selected picture.
+                    .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (previewSelected == null) selectedItem = null } }
+                    .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused); if (!it.isFocused) onBlur() }
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown || suggestion == null || value.composition != null) false
                         else when (e.key) {
@@ -457,6 +520,11 @@ fun TextBoardPanel(
                     }
                 },
             )
+            // 🖼 Over the text: only the small controls (grips, the selected picture's frame and handles, ✕ / ↗).
+            BoardItemsFront(
+                placed, pendingPlaced, paperWidthDp, editable = itemActions?.editable == true, selected = selectedItem, onSelect = { selectedItem = it },
+                dpPerPx = dpPerPx, onDrag = ::onItemDrag, actions = itemActions ?: BoardItemActions(), openUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            )
             // The chip under the caret's line: a tap types the offer in (the keyboard stays up).
             val s = suggestion
             val l = layout
@@ -483,10 +551,36 @@ fun TextBoardPanel(
             }
         }
         if (showHelper) SelectionHelper(selected, pinyinOf, explain)
-        if (board.remote.isNotEmpty() || gloss != null) Row(
+        if (!showHelper && caretLink != null) Row(
+            Modifier.fillMaxWidth().background(BoardPaper.HelperBg).drawBehind { drawLine(BoardPaper.Border, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(horizontal = 12.dp, vertical = 6.dp).testTag("text-board-link-helper"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("🔗 " + caretLink.removePrefix("https://").removePrefix("http://"), color = Color(0xFF1D4ED8), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                "Open ↗", color = BoardPaper.HelperText, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(BoardPaper.Paper).border(1.dp, BoardPaper.Border, RoundedCornerShape(999.dp))
+                    .bouncyClickable { itemActions?.onOpenLink?.invoke(caretLink); runCatching { uriHandler.openUri(caretLink) } }.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+        if (board.remote.isNotEmpty() || gloss != null || itemActions?.editable == true) Row(
             Modifier.fillMaxWidth().drawBehind { drawLine(BoardPaper.Border, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 🖼 Add a picture (the photo picker), 📋 paste one when the clipboard holds a picture.
+            if (itemActions?.editable == true) {
+                Text(
+                    "🖼", fontSize = 18.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).bouncyClickable { itemActions.onAddPicture() }.heightIn(min = 40.dp).padding(horizontal = 8.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Add a picture" }.testTag("board-add-image"),
+                )
+                itemActions.onPastePicture?.let { paste ->
+                    Text(
+                        "📋 Paste picture", color = BoardPaper.HelperText, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, BoardPaper.Border, RoundedCornerShape(999.dp)).bouncyClickable { paste() }
+                            .heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 8.dp).testTag("board-paste-image"),
+                    )
+                }
+            }
             // The people (their chips share the room left of the hints switch; a long compose preview ellipsizes).
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 board.remote.forEach { c ->

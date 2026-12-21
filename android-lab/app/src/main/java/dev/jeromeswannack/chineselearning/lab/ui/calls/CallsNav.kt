@@ -103,6 +103,8 @@ private fun LessonBoardRoute(nav: LabNav, relId: String) {
                 nav.app.haptics.tick()
             },
             onRefresh = { vm.pages.refresh() },
+            loadImage = { key -> dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.load(nav.app.repo.api, nav.app.cacheDir, key) },
+            onOpenLink = { url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
             onTick = { nav.app.haptics.tick() },
         ),
     )

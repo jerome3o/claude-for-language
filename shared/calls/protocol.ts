@@ -15,6 +15,7 @@ import type { MahjongOp } from '../mahjong/call';
 import type { MahjongView } from '../mahjong/view';
 import type { CallDiagEvent } from './connection';
 import type { BoardPageMeta } from './pages';
+import type { BoardPageItem } from './boardItems';
 import type { ShowView, ShownState } from './follow';
 import type { SharedView, StageView, ViewMode } from './view';
 import type { CallTimer, CallTimerAction } from './timer';
@@ -97,6 +98,15 @@ export type ClientMessage =
   | { type: 'page_delete'; page: string }
   /** "Bring <name> here": move the other person to this page. */
   | { type: 'page_summon'; page: string }
+  /**
+   * Pictures and link cards on a page (./boardItems.ts): add / move / resize a picture (`item` = a
+   * BoardImageItem with a key from POST /api/calls/:id/board-images), or move a card (`item` = { id, x, y }).
+   */
+  | { type: 'page_item'; page: string; item: unknown }
+  | { type: 'page_item_delete'; page: string; id: string }
+  /** Ask the room to unfurl a link that is on the page (the room fetches its preview once). */
+  | { type: 'board_link'; page: string; url: string; x: number; y: number; anchor?: [number, string] | null }
+  | { type: 'board_link_dismiss'; page: string; id: string }
   /** Connection events for the call's diagnostics log (shared/calls/connection.ts). */
   | { type: 'diag'; events: CallDiagEvent[] }
   /** Drawing on the other person's shared screen (relayed, never stored). */
@@ -196,6 +206,8 @@ export type ServerMessage =
       page?: string;
       /** Which page each other client is looking at. */
       page_views?: Record<string, string>;
+      /** The opening page's pictures and link cards (./boardItems.ts; absent from an older room). */
+      page_items?: BoardPageItem[];
       /**
        * Secret for `POST /api/calls/:id/leave` { client_id, token } — the page's
        * sendBeacon on pagehide, which can't carry the session header.
@@ -229,7 +241,9 @@ export type ServerMessage =
   /** The page list changed (new / renamed / duplicated / deleted / moved). */
   | { type: 'pages'; pages: BoardPageMeta[] }
   /** The page I asked for (page_open, or one I just made): its document and the carets on it. */
-  | { type: 'page_doc'; page: string; text: TextDocSnapshot; text_cursors: TextCursor[] }
+  | { type: 'page_doc'; page: string; text: TextDocSnapshot; text_cursors: TextCursor[]; items?: BoardPageItem[] }
+  /** A page's pictures and link cards changed (the whole list; to the people on that page). */
+  | { type: 'page_items'; page: string; items: BoardPageItem[] }
   /** Someone now looks at `page`. */
   | { type: 'page_view'; client_id: string; page: string }
   /** A page's thumbnail text changed (sent at most every few hundred ms). */

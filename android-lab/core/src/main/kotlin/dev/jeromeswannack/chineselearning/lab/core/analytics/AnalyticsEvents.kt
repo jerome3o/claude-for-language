@@ -171,6 +171,8 @@ object AnalyticsEvents {
         ev("call.board", "calls", listOf("tile")),
         ev("call.board_page", "calls", listOf("action")),
         ev("call.board_gloss", "calls", listOf("direction", "via", "source")),
+        ev("call.board_image", "calls", listOf("action", "via")),
+        ev("call.board_unfurl", "calls", listOf("action")),
         ev("call.board_gloss_lookup", "calls", listOf("direction", "outcome", "status", "ms", "shown")),
         ev("call.screen_share", "calls", listOf("on", "sound")),
         ev("call.annotate", "calls", listOf("target")),

@@ -316,6 +316,8 @@ data class BoardPageDto(
     val call_id: String? = null,
     /** Only on `GET /api/me/board-pages` (null: a solo test call's page). */
     val relationship_id: String? = null,
+    /** 🖼 The page's pictures and link cards (core BoardItems.parseItems; absent from an older server). */
+    val items: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable

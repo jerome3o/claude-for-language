@@ -100,6 +100,12 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
             device = "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}; Lab app",
             speak = { text -> speaker.speak(text) },
             playClip = { key, text -> app.audio.play(key, text, app.online.value) },
+            // 🖼 Pictures for the board: uploaded (the server sniffs and checks them), kept on the phone for showing.
+            uploadBoardImage = { img ->
+                val st = dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.upload(app.repo.api, app.cacheDir, callId, img)
+                Triple(st.key, st.width, st.height)
+            },
+            boardWidthDp = { app.resources.configuration.screenWidthDp.toDouble() - 32 },
             layout = layout,
             viewModes = PrefsCallLayoutStore(app.getSharedPreferences("lab-calls", Context.MODE_PRIVATE)),
             chime = { kind -> chimes.play(kind) },
@@ -318,6 +324,37 @@ fun CallRoute(nav: LabNav, id: String) {
     val chineseOnly by vm.englishCheck.chineseOnly.collectAsStateWithLifecycle()
     val englishState by vm.englishCheck.state.collectAsStateWithLifecycle()
     val roundVerdicts by vm.englishCheck.verdicts.collectAsStateWithLifecycle()
+    // 🖼 The board's picture button: the photo picker; 📋 a picture on the clipboard (Android lets a foreground app read it).
+    val pickBoardPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.controller.boardAddPicture({ dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.prepare(context, uri) }, "button")
+    }
+    val clipboard = remember(context) { context.getSystemService(android.content.ClipboardManager::class.java) }
+    var clipHasImage by remember { mutableStateOf(false) }
+    DisposableEffect(clipboard, resumes) {
+        fun check() { clipHasImage = runCatching { clipboard?.primaryClipDescription?.let { d -> (0 until d.mimeTypeCount).any { d.getMimeType(it).startsWith("image/") } } == true }.getOrDefault(false) }
+        check()
+        val l = android.content.ClipboardManager.OnPrimaryClipChangedListener { check() }
+        clipboard?.addPrimaryClipChangedListener(l)
+        onDispose { clipboard?.removePrimaryClipChangedListener(l) }
+    }
+    val boardItemActions = remember(vm, clipHasImage) {
+        BoardItemActions(
+            onPut = vm.controller::boardPutImage,
+            onMove = vm.controller::boardMoveItem,
+            onDelete = vm.controller::boardDeleteItem,
+            onDismiss = vm.controller::boardDismissLink,
+            onOpenLink = { vm.controller.boardOpenedLink() },
+            onRetry = vm.controller::boardRetryPicture,
+            onRemovePending = vm.controller::boardRemovePending,
+            onAddPicture = { pickBoardPicture.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPastePicture = if (!clipHasImage) null else ({
+                val uri = runCatching { clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri }.getOrNull()
+                if (uri != null) vm.controller.boardAddPicture({ dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.prepare(context, uri) }, "paste")
+            }),
+            loadImage = { key -> dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.load(nav.app.repo.api, nav.app.cacheDir, key) },
+            loadCardImage = { url -> dev.jeromeswannack.chineselearning.lab.data.chat.ChatLinkPreviews(nav.app).image(url, 300) },
+        )
+    }
     val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.controller.startScreenShare(r.data!!)
     }
@@ -459,6 +496,8 @@ fun CallRoute(nav: LabNav, id: String) {
             },
             onTextSelected = vm.controller::textSelected,
             onTextBlurred = vm.controller::textBlurred,
+            onTextFocus = vm.controller::textFocused,
+            boardItems = boardItemActions,
             explain = { hanzi ->
                 nav.app.repo.api.explainSentenceText(dev.jeromeswannack.chineselearning.lab.data.api.ExplainTextBody(hanzi)).words
                     .joinToString(" · ") { "${it.hanzi} ${it.gloss}" }.ifBlank { null }

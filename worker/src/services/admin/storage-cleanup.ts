@@ -27,7 +27,8 @@
  *      wrong) unless `force: true`.
  *
  * Only content the app generates itself (TTS clips, generated pictures) is
- * collectable. What a person made — recordings, photos, files, calls, debug
+ * collectable — and `board-images/`, whose every live object has a `board_images` row (an object without one
+ * is an upload whose insert failed: junk). What a person made — recordings, photos, files, calls, debug
  * reports — is never collected here; the delete path that owns each of those
  * (account deletion, note deletion, debug-report retention…) removes it.
  */
@@ -144,6 +145,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     referencedBy: ['call_recording_pieces.audio_key', 'call_recording_chunks.r2_key'],
     collectable: false,
     protectedReason: PERSON_MADE,
+  },
+  {
+    prefix: 'board-images/',
+    what: '🖼 Pictures put on a call\'s board page (`board-images/<r-relationship | u-user>/<id>.<ext>`), private to the board\'s people',
+    writtenBy: 'services/calls/board-images.ts storeBoardImage',
+    referencedBy: ['board_images.key'],
+    // Every placed or uploading picture has a row; an object without one (an upload whose insert failed half-way) is junk.
+    collectable: true,
   },
   {
     prefix: 'materials/',
@@ -326,6 +335,7 @@ export const REFERENCE_SOURCES: ReferenceSource[] = [
   { source: 'picture_hunts.image_key', sql: 'SELECT image_key AS v FROM picture_hunts WHERE image_key IS NOT NULL' },
   { source: 'users.picture_key', sql: 'SELECT picture_key AS v FROM users WHERE picture_key IS NOT NULL' },
   { source: 'materials.original_key', sql: 'SELECT original_key AS v FROM materials WHERE original_key IS NOT NULL' },
+  { source: 'board_images.key', sql: 'SELECT key AS v FROM board_images' },
   { source: 'material_pages.image_key', sql: 'SELECT image_key AS v FROM material_pages WHERE image_key IS NOT NULL' },
   { source: 'feature_requests.screenshot_url', sql: 'SELECT screenshot_url AS v FROM feature_requests WHERE screenshot_url IS NOT NULL' },
   { source: 'feature_requests.screenshot_key', sql: 'SELECT screenshot_key AS v FROM feature_requests WHERE screenshot_key IS NOT NULL' },

@@ -1,3 +1,4 @@
+import { sweepBoardImages } from './services/calls/board-images';
 import { Hono } from 'hono';
 import oneChatRoutes, { mountMergedConversations } from './routes/one-chat';
 import coachRoutes from './routes/coach';
@@ -6124,6 +6125,15 @@ export default {
         if (swept.calls) console.log(JSON.stringify({ type: 'cron', job: 'call_processing_sweep', ...swept }));
       } catch (err) {
         console.error('[cron] call processing sweep failed:', err);
+      }
+      // 🖼 Board pictures nothing shows any more (docs/VIDEO_CALLS.md "Pictures and link cards on the board"): once a day.
+      if (event.cron === '17 3 * * *') {
+        try {
+          const swept = await sweepBoardImages(env, event.scheduledTime || Date.now());
+          if (swept.removed) console.log(JSON.stringify({ type: 'cron', job: 'board_images_sweep', ...swept }));
+        } catch (err) {
+          console.error('[cron] board images sweep failed:', err);
+        }
       }
       // Audio backfill (docs/AUDIO.md): nightly at London midnight, kept alive hourly.
       const audio = await runAudioCron(env, event.cron, new Date(event.scheduledTime || Date.now()));

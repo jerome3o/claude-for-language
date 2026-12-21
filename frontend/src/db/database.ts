@@ -745,6 +745,8 @@ export interface LocalBoardPage {
   created_at: number;
   updated_at: number;
   call_id: string | null;
+  /** 🖼 Its pictures and link cards (not indexed; shared/calls/boardItems.ts). */
+  items?: import('@shared/calls').BoardPageItem[];
 }
 
 export class ChineseLearningDB extends Dexie {

@@ -162,7 +162,7 @@ export const GUEST_BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
 ]);
 
 /** Page-scoped messages: a guest gets them only for a page it may see. */
-const PAGE_MESSAGES: ReadonlySet<string> = new Set(['page_doc', 'page_view', 'page_preview', 'page_summon', 'text', 'text_cursor']);
+const PAGE_MESSAGES: ReadonlySet<string> = new Set(['page_doc', 'page_view', 'page_preview', 'page_summon', 'page_items', 'text', 'text_cursor']);
 
 /**
  * May this server message reach a guest? `visible` = the board pages it may see. Drawing messages

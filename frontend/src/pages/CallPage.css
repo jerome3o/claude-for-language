@@ -544,7 +544,8 @@
   inset: 0;
   margin: 0;
   /* --text-inset-top: room for the faces box floating in a top corner over the board (layoutRects). */
-  padding: calc(0.9rem + var(--text-inset-top, 0px)) 1rem 2rem;
+  /* --tb-extra-bottom: room under the text for a picture / card placed lower than the writing (BoardItems.tsx). */
+  padding: calc(0.9rem + var(--text-inset-top, 0px)) 1rem calc(2rem + var(--tb-extra-bottom, 0px));
   border: 0;
   box-sizing: border-box;
   font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
@@ -704,6 +705,92 @@
 .tb-menu-item input { width: 18px; height: 18px; margin-top: 0.1rem; }
 .tb-menu-item small { display: block; color: #6b7280; font-size: 0.78rem; margin-top: 0.15rem; }
 .tb-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+
+/* ---------- 🖼 pictures and link cards on a board page (components/calls/BoardItems.tsx) */
+/* Under the text (the writing always reads on top), scrolling with it; only small controls sit over it. */
+.tbi-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.tbi-front { z-index: 1; }
+.tbi-inner { position: absolute; left: 0; top: 0; width: 100%; height: 0; will-change: transform; }
+.tbi-item { position: absolute; box-sizing: border-box; border-radius: 6px; overflow: hidden; user-select: none; }
+.tbi-image { background: #f3f4f6; box-shadow: 0 1px 3px rgba(17, 24, 39, 0.12); }
+.tbi-image img, .tbi-pending img { display: block; width: 100%; height: 100%; object-fit: fill; -webkit-user-drag: none; }
+.tbi-image-missing { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: #6b7280; font-size: 0.85rem; }
+.tbi-card {
+  display: flex;
+  gap: 0.6rem;
+  /* A card is exactly the gap of blank lines opened for it (CARD_GAP_LINES ≈ LINK_CARD_H). */
+  height: 92px;
+  overflow: hidden;
+  padding: 0.5rem;
+  border: 1px solid #e5e7eb;
+  background: #f8fafc;
+  color: #111827;
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.08);
+}
+.tbi-card.is-loading { color: #6b7280; }
+.tbi-card-img { flex: none; width: 76px; height: 76px; border-radius: 4px; object-fit: cover; background: #e5e7eb; }
+.tbi-card-body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.tbi-card-site { color: #6b7280; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbi-card-title, .tbi-card-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tbi-card-desc { -webkit-line-clamp: 1; }
+.tbi-card-title { font-weight: 600; font-size: 0.92rem; line-height: 1.3; }
+.tbi-card-desc { color: #4b5563; font-size: 0.8rem; line-height: 1.3; }
+.tbi-pending { border: 2px dashed #93c5fd; background: rgba(239, 246, 255, 0.85); display: flex; align-items: center; justify-content: center; }
+.tbi-pending img { position: absolute; inset: 0; opacity: 0.45; }
+.tbi-pending.is-failed { border-color: #fca5a5; background: rgba(254, 242, 242, 0.9); }
+.tbi-pending-text { position: relative; padding: 0.25rem 0.5rem; border-radius: 6px; background: rgba(255, 255, 255, 0.92); color: #1f2937; font-size: 0.85rem; text-align: center; max-width: 90%; }
+.tbi-pending.is-failed .tbi-pending-text { color: #991b1b; }
+.tbi-controls { position: absolute; pointer-events: none; }
+.tbi-grip, .tbi-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: #fff;
+  color: #374151;
+  font-size: 0.95rem;
+  line-height: 1;
+  text-decoration: none;
+  box-shadow: 0 1px 4px rgba(17, 24, 39, 0.18);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tbi-btn.is-text { width: auto; padding: 0 0.7rem; font-size: 0.85rem; font-weight: 600; }
+.tbi-grip { position: absolute; top: 6px; left: 6px; cursor: grab; touch-action: none; opacity: 0.7; transition: opacity 120ms; }
+.tbi-grip:hover, .tbi-grip:focus-visible, .tbi-grip.is-on { opacity: 1; }
+.tbi-grip.is-on { background: #2563eb; border-color: #2563eb; color: #fff; }
+.tbi-card-actions { position: absolute; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+.tbi-card-actions.is-right { top: 0; left: calc(100% + 6px); }
+.tbi-card-actions.is-left { top: 0; right: calc(100% + 6px); }
+.tbi-card-actions.is-inside { top: 6px; right: 6px; flex-direction: row; }
+.tbi-grip.is-inline { position: static; }
+.tbi-frame { position: absolute; inset: 0; outline: 2px solid #2563eb; outline-offset: 1px; border-radius: 6px; pointer-events: auto; cursor: move; touch-action: none; }
+.tbi-handle { position: absolute; width: 16px; height: 16px; border: 2px solid #2563eb; border-radius: 4px; background: #fff; box-sizing: border-box; touch-action: none; }
+/* A bigger invisible target than the drawn square (fingers). */
+.tbi-handle::after { content: ''; position: absolute; inset: -12px; }
+.tbi-handle.is-nw { left: -9px; top: -9px; cursor: nwse-resize; }
+.tbi-handle.is-se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+.tbi-handle.is-ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.tbi-handle.is-sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.tbi-toolbar { position: absolute; top: 6px; right: 14px; display: flex; gap: 6px; }
+.tb-paper.is-drop { outline: 3px dashed #60a5fa; outline-offset: -6px; }
+.tb-link-helper { gap: 0.5rem 0.75rem; }
+.tb-helper-link { color: #1d4ed8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+a.tb-helper-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.tb-image-btn { font-size: 1rem; }
+@media (pointer: coarse) {
+  .tbi-grip, .tbi-btn { width: 40px; height: 40px; }
+  .tbi-handle { width: 22px; height: 22px; }
+  .tbi-handle.is-nw, .tbi-handle.is-sw { left: -12px; }
+  .tbi-handle.is-ne, .tbi-handle.is-se { right: -12px; }
+  .tbi-handle.is-nw, .tbi-handle.is-ne { top: -12px; }
+  .tbi-handle.is-sw, .tbi-handle.is-se { bottom: -12px; }
+}
 
 /* ---------- drawing on a shared screen (components/calls/AnnotationLayer.tsx) */
 .annot-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }

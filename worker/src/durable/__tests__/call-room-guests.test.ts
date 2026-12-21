@@ -39,6 +39,7 @@ vi.mock('../../services/calls/pages', () => ({
     return { id: `new-page-${pageSeq}`, title: null, preview: '', chars: 0, created_at: Date.now(), updated_at: Date.now(), call_id: p.callId ?? null, last_used_at: Date.now() };
   }),
   loadPageDoc: vi.fn(async () => null),
+  loadPageItems: vi.fn(async () => []),
   savePages: vi.fn(async () => {}),
   linkCallPages: vi.fn(async () => {}),
 }));

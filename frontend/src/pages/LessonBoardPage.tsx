@@ -10,7 +10,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { pagePreview } from '@shared/calls';
+import { pagePreview, safeCardUrl, shownItems } from '@shared/calls';
+import { getAudioUrl, mediaFetchInit } from '../api/client';
+
+/**
+ * Open a board picture in a new tab WITHOUT the media token in the address (it reads all of my private media
+ * for 3 days): fetched here (session / token stay in this page), shown from a blob: URL.
+ */
+function openBoardPicture(key: string) {
+  const win = window.open('', '_blank');
+  fetch(getAudioUrl(key), mediaFetchInit(key))
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((b) => {
+      const url = URL.createObjectURL(b);
+      if (win) win.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    })
+    .catch(() => win?.close());
+}
 import { cachedBoardPages, refreshRelationshipBoardPages } from '../services/boardPages';
 import { BoardPageStrip } from '../components/calls/BoardPageStrip';
 import '../components/calls/BoardPages.css';
@@ -108,6 +125,22 @@ export function LessonBoardPage() {
               </div>
             ) : (
               <p className="lb-blank">This page is empty.</p>
+            )}
+            {current.items && shownItems(current.items).length > 0 && (
+              <div className="lb-items" data-testid="lesson-board-items">
+                {shownItems(current.items).map((it) =>
+                  it.kind === 'image' ? (
+                    <button key={it.id} type="button" className="lb-item-image" aria-label="Open the picture" onClick={() => openBoardPicture(it.key)}>
+                      <img src={getAudioUrl(it.key)} alt="A picture from the board" loading="lazy" />
+                    </button>
+                  ) : safeCardUrl(it.url) ? (
+                    <a key={it.id} className="lb-item-link" href={it.url} target="_blank" rel="noopener noreferrer">
+                      <span className="lb-item-site">{it.site ?? ''}</span>
+                      <span className="lb-item-title">{it.title ?? it.url}</span>
+                    </a>
+                  ) : null,
+                )}
+              </div>
             )}
             <p className="lb-note">Pages are written during video calls — you both see every page here.</p>
           </article>

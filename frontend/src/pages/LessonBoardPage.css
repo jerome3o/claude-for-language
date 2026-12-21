@@ -44,3 +44,11 @@
   .lb-paper { padding: 1.4rem 1.6rem 1.1rem; }
   .lb-text { font-size: 1.3rem; }
 }
+
+/* 🖼 The page's pictures and link cards (read-only, below its text). */
+.lb-items { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1rem 0; }
+.lb-item-image { display: block; padding: 0; cursor: zoom-in; width: min(100%, 220px); border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #f3f4f6; }
+.lb-item-image img { display: block; width: 100%; height: auto; }
+.lb-item-link { display: flex; flex-direction: column; gap: 0.15rem; width: min(100%, 320px); padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 8px; background: #f8fafc; color: #111827; text-decoration: none; }
+.lb-item-site { color: #6b7280; font-size: 0.8rem; }
+.lb-item-title { font-weight: 600; font-size: 0.95rem; }

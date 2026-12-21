@@ -23,6 +23,7 @@ function toLocal(p: BoardPageItem): LocalBoardPage {
     created_at: p.created_at,
     updated_at: p.updated_at,
     call_id: p.call_id,
+    items: p.items ?? [],
   };
 }
 

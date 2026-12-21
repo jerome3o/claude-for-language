@@ -153,6 +153,15 @@ export function uploadChunk(callId: string, pieceId: string, idx: number, blob: 
   });
 }
 
+/** 🖼 A picture for a board page (already downscaled on the device; the server sniffs and checks it). */
+export function uploadBoardImage(callId: string, blob: Blob): Promise<{ key: string; width: number; height: number }> {
+  return request(`/calls/${callId}/board-images`, {
+    method: 'POST',
+    body: blob,
+    headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+  });
+}
+
 export function closePiece(callId: string, pieceId: string, body: { chunk_count: number; duration_ms: number }): Promise<unknown> {
   return request(`/calls/${callId}/pieces/${pieceId}/close`, { method: 'POST', body: JSON.stringify(body) });
 }
@@ -183,6 +192,8 @@ export interface BoardPageItem {
   updated_at: number;
   call_id: string | null;
   relationship_id: string | null;
+  /** 🖼 The pictures and link cards on the page (shared/calls/boardItems.ts; absent from an older server). */
+  items?: import('@shared/calls').BoardPageItem[];
 }
 
 export interface CallBoardPage {

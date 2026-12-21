@@ -584,7 +584,10 @@ export function useCall(callId: string, myUserId: string) {
         textRef.current?.setPages(msg.pages);
         return;
       case 'page_doc':
-        textRef.current?.pageDoc(msg.page, msg.text, msg.text_cursors);
+        textRef.current?.pageDoc(msg.page, msg.text, msg.text_cursors, msg.items);
+        return;
+      case 'page_items':
+        textRef.current?.setItems(msg.page, msg.items);
         return;
       case 'page_view':
         textRef.current?.pageView(msg.client_id, msg.page);

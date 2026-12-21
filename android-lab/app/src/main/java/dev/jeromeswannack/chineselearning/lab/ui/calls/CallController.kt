@@ -103,6 +103,33 @@ data class TextBoardUi(
     val compIndex: Int? = null,
 )
 
+/** 🖼 A picture being uploaded from this phone (shown on my board only until the room has it; web PendingBoardImage). */
+data class PendingBoardImage(
+    val id: String,
+    val page: String?,
+    val anchor: dev.jeromeswannack.chineselearning.lab.core.calls.CharId?,
+    val x: Double,
+    val y: Double,
+    val w: Double,
+    val h: Double,
+    val failed: Boolean = false,
+    val error: String? = null,
+)
+
+/**
+ * 🖼 The pictures and link cards on the page on my board (core BoardItems), my uploads in progress, and where each
+ * anchored item's character is in the board's text ([anchors]: item id → character index).
+ */
+data class BoardItemsUi(
+    val page: String? = null,
+    val items: List<dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem> = emptyList(),
+    val pending: List<PendingBoardImage> = emptyList(),
+    val anchors: Map<String, Int> = emptyMap(),
+)
+
+/** 🖼 A picture prepared on the phone (downscaled, re-encoded) for the board. */
+class PreparedBoardImage(val bytes: ByteArray, val mime: String, val width: Int, val height: Int)
+
 /**
  * The mic muted when I last left a call, remembered per device (web DevicePrefs micOff): a rejoin
  * comes back muted. The camera is never remembered — it always starts ON (round 5, core CallDevices:
@@ -188,6 +215,8 @@ data class CallState(
     val liveStrokes: Map<String, LiveStroke> = emptyMap(),
     val chat: List<CallChatMessage> = emptyList(),
     val textBoard: TextBoardUi = TextBoardUi(),
+    /** 🖼 Pictures and link cards on the page on my board. */
+    val boardItems: BoardItemsUi = BoardItemsUi(),
     /** Board pages: the strip, where the other person is, following (core BoardPages). */
     val pages: BoardPagesState = BoardPagesState(),
     val boardNotice: BoardNotice? = null,
@@ -392,6 +421,10 @@ class CallDeps(
     val goalListener: dev.jeromeswannack.chineselearning.lab.data.calls.GoalListening? = null,
     /** 🎯 The model check of a heard structure (`POST /api/calls/:id/goals/check`): true / false, null = no answer (count the words). */
     val checkGoal: suspend (dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals.Goal, String) -> Boolean? = { _, _ -> null },
+    /** 🖼 `POST /api/calls/:id/board-images` → the stored key and size; throws with a sentence for the placeholder. Null = no pictures. */
+    val uploadBoardImage: (suspend (PreparedBoardImage) -> Triple<String, Int, Int>)? = null,
+    /** The board's width in dp (a new picture's size fits it). */
+    val boardWidthDp: () -> Double = { 400.0 },
 )
 
 /**
@@ -880,6 +913,8 @@ class CallController(
                 val step = BoardPages.welcome(_state.value.pages, msg.pages, msg.page, msg.pageViews, rejoin, msg.peers.firstOrNull()?.clientId)
                 if (step.loadWelcomeText) text().load(msg.text, msg.textCursors, msg.page, resendOthers = true)
                 else { endCompose(); text().resendAll() }
+                msg.page?.let { p -> msg.pageItems?.let { itemsCache[p] = it } }
+                if (step.loadWelcomeText) unfurlBase = null
                 applyPages(step)
                 publishText("load", rewrite = true)
                 room?.send(CallProtocol.state(mediaState))
@@ -928,8 +963,14 @@ class CallController(
                 val b = text()
                 if (b.page != msg.page) endCompose() // a composition on the old page is dropped with it
                 b.load(msg.text, msg.textCursors, msg.page, resendOthers = false)
+                msg.items?.let { itemsCache[msg.page] = it }
+                unfurlBase = null
                 _state.update { it.copy(pages = BoardPages.docLoaded(it.pages, msg.page)) }
                 publishText("load", rewrite = true)
+            }
+            is ServerMessage.PageItems -> {
+                itemsCache[msg.page] = msg.items
+                if (msg.page == textBoard?.page) { itemsSettled(msg.items); publishItems() }
             }
             is ServerMessage.PageView -> {
                 // Their caret leaves my board with them.
@@ -1789,8 +1830,229 @@ class CallController(
         val b = textBoard ?: return
         if (rewrite) textRewrite++
         _state.update {
-            it.copy(textBoard = TextBoardUi(b.text, b.version, b.remoteCarets, b.mySelection(), change, b.page, textRewrite, b.field(), b.compositionIndex()))
+            it.copy(textBoard = TextBoardUi(b.text, b.version, b.remoteCarets, b.mySelection(), change, b.page, textRewrite, b.field(), b.compositionIndex()), boardItems = itemsUi())
         }
+    }
+
+    // ------------------------------------------------------------ 🖼 pictures and link cards (core BoardItems)
+
+    private val itemsCache = mutableMapOf<String, List<dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem>>()
+    private var pendingImages = listOf<PendingBoardImage>()
+    private val preparedImages = mutableMapOf<String, PreparedBoardImage>()
+
+    private fun itemsUi(): BoardItemsUi {
+        val b = textBoard ?: return BoardItemsUi()
+        val page = b.page
+        val items = page?.let { itemsCache[it] }.orEmpty()
+        val pending = pendingImages.filter { it.page == page }
+        val anchors = buildMap {
+            for (it in items) it.anchor?.let { a -> put(it.id, b.indexOf(a)) }
+            for (p in pending) p.anchor?.let { a -> put(p.id, b.indexOf(a)) }
+        }
+        return BoardItemsUi(page, items, pending, anchors)
+    }
+
+    private fun publishItems() = _state.update { it.copy(boardItems = itemsUi()) }
+
+    private fun currentItems() = textBoard?.page?.let { itemsCache[it] }.orEmpty()
+
+    private fun setLocalItems(items: List<dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem>) {
+        val page = textBoard?.page ?: return
+        itemsCache[page] = items
+        publishItems()
+    }
+
+    /** Place / move / resize a picture ([final]: the drag ended — counted). */
+    fun boardPutImage(item: dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Image, how: String, final: Boolean) {
+        val page = textBoard?.page ?: return
+        setLocalItems(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.upsertImage(currentItems(), item))
+        room?.send(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.putImageMessage(page, item))
+        if (final) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_image", mapOf("action" to how, "via" to "board"))
+    }
+
+    fun boardMoveItem(id: String, x: Double, y: Double) {
+        val page = textBoard?.page ?: return
+        setLocalItems(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.moveItem(currentItems(), id, x, y))
+        room?.send(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.moveMessage(page, id, x, y))
+    }
+
+    fun boardDeleteItem(id: String) {
+        val page = textBoard?.page ?: return
+        setLocalItems(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.deleteItem(currentItems(), id))
+        room?.send(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.deleteMessage(page, id))
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_image", mapOf("action" to "deleted", "via" to "board"))
+    }
+
+    /** ✕ on a card: gone for both; the link stays text; the gap I (or they) opened closes where still blank. */
+    fun boardDismissLink(id: String) {
+        val page = textBoard?.page ?: return
+        val card = currentItems().firstOrNull { it.id == id }
+        setLocalItems(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.dismissLink(currentItems(), id))
+        room?.send(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.dismissMessage(page, id))
+        card?.let { closeCardGap(it) }
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_unfurl", mapOf("action" to "dismissed"))
+    }
+
+    fun boardOpenedLink() = dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_unfurl", mapOf("action" to "opened"))
+
+    private val settledCards = HashSet<String>()
+
+    /** A card I asked for came back: counted when it has a preview; its gap closed when there's nothing to show. */
+    private fun itemsSettled(items: List<dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem>) {
+        val me = deps.userId()
+        for (it in items) {
+            if (it !is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link) continue
+            if (it.status != dev.jeromeswannack.chineselearning.lab.core.calls.LinkStatus.READY && it.status != dev.jeromeswannack.chineselearning.lab.core.calls.LinkStatus.NONE) continue
+            if (!settledCards.add(it.id) || it.by != me) continue
+            if (it.status == dev.jeromeswannack.chineselearning.lab.core.calls.LinkStatus.READY) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_unfurl", mapOf("action" to "shown"))
+            else closeCardGap(it)
+        }
+    }
+
+    /** Replace the board's text from code (a card's gap): one ordinary edit; the field is rewritten, my caret kept. */
+    private fun applyBoardText(next: String, caret: Int?) {
+        val b = textBoard ?: return
+        if (b.composing || next == b.text) return
+        b.localEdit(next, caret)
+        caret?.let { b.select(it, it) }
+        fieldText = next
+        caret?.let { fieldEnd = it }
+        publishText("remote", rewrite = true)
+    }
+
+    private fun closeCardGap(item: dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem) {
+        val b = textBoard ?: return
+        val anchor = item.anchor ?: return
+        val t = b.text
+        val end = dev.jeromeswannack.chineselearning.lab.core.calls.CallTextDoc.charToCodeUnitIndex(t, b.indexOf(anchor))
+        val caret = if (boardFocused) b.mySelection().second else null
+        val r = dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.closeGap(t, end, caret) ?: return
+        applyBoardText(r.first, r.second)
+    }
+
+    /** Is the board field focused (the unfurl rule's caret counts only then). */
+    private var boardFocused = false
+    /** The board's text before my burst of typing (the unfurl rule compares against it); null = no burst. */
+    private var unfurlBase: String? = null
+    private var unfurlJob: Job? = null
+    private val pastedLinks = mutableMapOf<String, Long>()
+    private val requestedCards = HashSet<String>()
+
+    /** After my edit: once I pause, ask for the cards of the links my typing brought (web noteEditForUnfurl). */
+    private fun noteEditForUnfurl(before: String) {
+        if (deps.uploadBoardImage == null) return // pictures + cards: members in a call with the API
+        if (unfurlBase == null) unfurlBase = before
+        unfurlJob?.cancel()
+        unfurlJob = scope.launch {
+            delay(UNFURL_AFTER_MS)
+            unfurlJob = null
+            runUnfurlCheck()
+        }
+    }
+
+    private fun runUnfurlCheck() {
+        val b = textBoard ?: return
+        val base = unfurlBase ?: return
+        unfurlBase = null
+        if (b.composing) { unfurlBase = base; return }
+        val page = b.page ?: return
+        val t = b.text
+        val n = now()
+        pastedLinks.entries.removeAll { n - it.value > PASTED_LINK_MS }
+        val caret = if (boardFocused) b.mySelection().second else null
+        val bi = dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems
+        val fresh = bi.freshUnfurlLinks(base, t, pastedLinks.keys, caret)
+        if (bi.freshUnfurlLinks(base, t, pastedLinks.keys).size > fresh.size) unfurlBase = base
+        val items = currentItems()
+        val linkCount = items.count { it is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link }
+        val wanted = fresh
+            .filter { l -> bi.safeCardUrl(l.url) != null && items.none { it is dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Link && it.url == l.url } }
+            .filter { "$page\n${it.url}" !in requestedCards }
+            .take(maxOf(0, bi.MAX_PAGE_LINKS - linkCount))
+        if (wanted.isEmpty()) return
+        val (next, nextCaret) = bi.openGaps(t, wanted.map { it.end }, caret)
+        applyBoardText(next, nextCaret)
+        for (l in wanted) {
+            requestedCards += "$page\n${l.url}"
+            val bb = textBoard ?: return
+            val anchor = bb.anchorAt(dev.jeromeswannack.chineselearning.lab.core.calls.CallTextDoc.codeUnitToCharIndex(bb.text, l.end))
+            room?.send(bi.linkMessage(page, l.url, 16.0, 4.0, anchor))
+        }
+    }
+
+    /** Text pasted into the board: its links count as finished (they get their card even at the very end). */
+    fun boardPasted(text: String) {
+        val n = now()
+        for (l in dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.linksIn("$text ")) pastedLinks[l.url] = n
+    }
+
+    private var pictureSeq = 0
+
+    /** 🖼 Add a picture (prepared on the phone): a placeholder under my caret's line, uploaded, then placed for both. */
+    fun boardAddPicture(prepare: suspend () -> PreparedBoardImage, via: String) {
+        val upload = deps.uploadBoardImage ?: return
+        val b = textBoard ?: return
+        val page = b.page
+        val id = "i${now().toString(36)}${(pictureSeq++).toString(36)}${CallConnection.newInstanceId().take(4)}"
+        val anchor = if (boardFocused) b.anchorAt(dev.jeromeswannack.chineselearning.lab.core.calls.CallTextDoc.codeUnitToCharIndex(b.text, b.mySelection().second)) else null
+        var x = 16.0
+        var y = if (anchor != null || boardFocused) 8.0 else 16.0
+        // Never exactly on top of another picture.
+        repeat(12) {
+            val taken = (currentItems().map { it.x to it.y } + pendingImages.map { it.x to it.y }).any { (ox, oy) -> Math.abs(ox - x) < 12 && Math.abs(oy - y) < 12 }
+            if (taken) { x += 28; y += 28 }
+        }
+        pendingImages = pendingImages + PendingBoardImage(id, page, anchor, x, y, 240.0, 160.0)
+        publishItems()
+        uploadPicture(id, prepare, via, upload)
+    }
+
+    private fun uploadPicture(id: String, prepare: suspend () -> PreparedBoardImage, via: String, upload: suspend (PreparedBoardImage) -> Triple<String, Int, Int>) {
+        retryPictures[id] = prepare to via
+        scope.launch {
+            try {
+                val img = preparedImages[id] ?: prepare().also { preparedImages[id] = it }
+                val (w, h) = dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.placedImageSize(img.width.toDouble(), img.height.toDouble(), deps.boardWidthDp())
+                pendingImages = pendingImages.map { if (it.id == id) it.copy(w = w, h = h, failed = false, error = null) else it }
+                publishItems()
+                val (key, _, _) = upload(img)
+                val p = pendingImages.firstOrNull { it.id == id } ?: return@launch
+                val item = dev.jeromeswannack.chineselearning.lab.core.calls.BoardPageItem.Image(id, deps.userId(), key, p.anchor, p.x, p.y, w, h)
+                val page = p.page
+                if (page != null) {
+                    itemsCache[page] = dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.upsertImage(itemsCache[page].orEmpty(), item)
+                    room?.send(dev.jeromeswannack.chineselearning.lab.core.calls.BoardItems.putImageMessage(page, item))
+                }
+                pendingImages = pendingImages.filterNot { it.id == id }
+                preparedImages.remove(id)
+                retryPictures.remove(id)
+                publishItems()
+                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_image", mapOf("action" to "added", "via" to via))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pendingImages = pendingImages.map { if (it.id == id) it.copy(failed = true, error = e.message?.takeIf { m -> m.isNotBlank() } ?: "Couldn't upload it — check the connection and Retry") else it }
+                publishItems()
+                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.board_image", mapOf("action" to "failed", "via" to via))
+            }
+        }
+    }
+
+    private val retryPictures = mutableMapOf<String, Pair<suspend () -> PreparedBoardImage, String>>()
+
+    fun boardRetryPicture(id: String) {
+        val upload = deps.uploadBoardImage ?: return
+        val (prepare, via) = retryPictures[id] ?: return
+        pendingImages = pendingImages.map { if (it.id == id) it.copy(failed = false, error = null) else it }
+        publishItems()
+        uploadPicture(id, prepare, via, upload)
+    }
+
+    fun boardRemovePending(id: String) {
+        pendingImages = pendingImages.filterNot { it.id == id }
+        preparedImages.remove(id)
+        retryPictures.remove(id)
+        publishItems()
     }
 
     // IME composition preview (≤ ~12 messages a second, the latest wins).
@@ -1840,6 +2102,7 @@ class CallController(
      */
     fun textChanged(text: String, start: Int, end: Int, composing: Boolean, compose: String? = null, compStart: Int = -1, compEnd: Int = -1) {
         val b = text()
+        boardFocused = true
         fieldText = text; fieldEnd = end
         if (composing) {
             endedWith = null
@@ -1857,7 +2120,9 @@ class CallController(
         idleJob?.cancel(); idleJob = null
         if (b.composing) {
             endCompose()
+            val before = b.text
             b.setComposing(false, text, end)
+            noteEditForUnfurl(before)
             b.select(start, end) // the cursor message without `compose` ends the preview on their side
             b.flushHeld()
             publishText(if (b.text == text) "local" else "remote", rewrite = b.text != text)
@@ -1867,7 +2132,8 @@ class CallController(
         endedWith = null
         // The field reporting the composition I already ended (blur) — the board was rewritten since: not an edit.
         if (stale != null && text == stale) { publishText("local"); return }
-        if (text != b.text) b.localEdit(text, end)
+        val before = b.text
+        if (text != b.text) { b.localEdit(text, end); noteEditForUnfurl(before) }
         b.select(start, end)
         publishText("local")
     }
@@ -1895,7 +2161,16 @@ class CallController(
     }
 
     fun textSelected(start: Int, end: Int) {
+        boardFocused = true
         textBoard?.let { if (!it.composing) it.select(start, end) }
+        // A link waiting for me to leave its line: moving the caret may be that.
+        if (unfurlBase != null && unfurlJob == null) unfurlBase?.let { noteEditForUnfurl(it) }
+    }
+
+    /** The board field gained / lost focus (the unfurl rule's caret counts only while it has it). */
+    fun textFocused(on: Boolean) {
+        boardFocused = on
+        if (!on && unfurlBase != null && unfurlJob == null) unfurlBase?.let { noteEditForUnfurl(it) }
     }
 
     /** The board lost focus: a composing span left open must not hold the other person's edits back — what was composed counts as typed. */
@@ -1913,6 +2188,7 @@ class CallController(
             publishText("remote", rewrite = true)
         }
         b.clearSelection()
+        textFocused(false)
     }
 
     // ------------------------------------------------------------ board pages
@@ -2003,6 +2279,10 @@ class CallController(
         const val STATS_EVERY_MS = 5_000L
         /** ≤ ~12 composition previews a second. */
         const val COMPOSE_MIN_GAP_MS = 84L
+        /** 🔗 After my typing pauses this long, the links it brought get their cards (web UNFURL_AFTER_MS). */
+        const val UNFURL_AFTER_MS = 900L
+        /** A pasted link counts as finished for this long (web PASTED_LINK_MS). */
+        const val PASTED_LINK_MS = 15_000L
         /** A room `error` this soon after a page action is shown as a notice. */
         const val PAGE_ERROR_WINDOW_MS = 5_000L
         /** "Minghui joined" / "… left" stays this long (web: 4.5 s). */
