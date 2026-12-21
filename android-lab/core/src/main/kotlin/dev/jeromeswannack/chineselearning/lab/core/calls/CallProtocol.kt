@@ -46,6 +46,8 @@ object CallProtocol {
             pages = (o["pages"] as? JsonArray)?.mapNotNull { CallPages.parseMeta(it) }.orEmpty(),
             page = o.str("page"),
             pageViews = (o["page_views"] as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { k to it } }?.toMap().orEmpty(),
+            // 🖼 The opening page's pictures and link cards (core BoardItems; null from an older room).
+            pageItems = o["page_items"]?.let { BoardItems.parseItems(it) },
             material = Materials.sanitizePresented(o["material"]),
             materialAnnots = (o["material_annots"] as? JsonObject)?.let { ma ->
                 val t = ma.str("target") ?: return@let null
@@ -70,8 +72,9 @@ object CallProtocol {
         "text_cursor" -> parseCursor(o)?.let { ServerMessage.TextCursorMsg(it, o.str("page")) }
         "pages" -> ServerMessage.Pages((o["pages"] as? JsonArray ?: return null).mapNotNull { CallPages.parseMeta(it) })
         "page_doc" -> o.str("page")?.let { page ->
-            ServerMessage.PageDoc(page, CallTextDoc.parseSnapshot(o["text"]), (o["text_cursors"] as? JsonArray)?.mapNotNull { parseCursor(it) }.orEmpty())
+            ServerMessage.PageDoc(page, CallTextDoc.parseSnapshot(o["text"]), (o["text_cursors"] as? JsonArray)?.mapNotNull { parseCursor(it) }.orEmpty(), o["items"]?.let { BoardItems.parseItems(it) })
         }
+        "page_items" -> o.str("page")?.let { ServerMessage.PageItems(it, BoardItems.parseItems(o["items"])) }
         "page_view" -> { val c = o.str("client_id"); val p = o.str("page"); if (c != null && p != null) ServerMessage.PageView(c, p) else null }
         "page_preview" -> o.str("page")?.let { ServerMessage.PagePreview(it, o.str("preview").orEmpty(), (o.long("chars") ?: 0).toInt(), o.long("updated_at") ?: 0) }
         "page_deleted" -> { val p = o.str("page"); val f = o.str("fallback"); if (p != null && f != null) ServerMessage.PageDeleted(p, f, o.str("by").orEmpty()) else null }
@@ -287,6 +290,8 @@ sealed interface ServerMessage {
         val page: String? = null,
         /** Which page each other client looks at. */
         val pageViews: Map<String, String> = emptyMap(),
+        /** 🖼 The opening page's pictures and link cards (null from an older room). */
+        val pageItems: List<BoardPageItem>? = null,
         /** A lesson material being presented (round 4 PR 5), and its current page's kept drawings / text. */
         val material: PresentedMaterial? = null,
         val materialAnnots: MaterialAnnots? = null,
@@ -312,7 +317,9 @@ sealed interface ServerMessage {
     data class TextCursorMsg(val cursor: TextCursor, val page: String? = null) : ServerMessage
     data class Pages(val pages: List<BoardPageMeta>) : ServerMessage
     /** The page I asked for (or just made): its document and the carets on it. */
-    data class PageDoc(val page: String, val text: List<TextRun>?, val textCursors: List<TextCursor>) : ServerMessage
+    data class PageDoc(val page: String, val text: List<TextRun>?, val textCursors: List<TextCursor>, val items: List<BoardPageItem>? = null) : ServerMessage
+    /** 🖼 A page's pictures and link cards changed (its whole list). */
+    data class PageItems(val page: String, val items: List<BoardPageItem>) : ServerMessage
     data class PageView(val clientId: String, val page: String) : ServerMessage
     /** A page's thumbnail text changed. */
     data class PagePreview(val page: String, val preview: String, val chars: Int, val updatedAt: Long) : ServerMessage

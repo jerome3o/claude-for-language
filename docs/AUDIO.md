@@ -888,7 +888,7 @@ page (nothing in the reader moves on); leaving the reader (or the session moving
 | Access | Prefixes | Served |
 |---|---|---|
 | public | `generated/` (TTS clips), `reader-images/`, `lesson-images/`, `note-images/` (generated pictures), `avatars/` (profile photos, shown on the /join page) | to anyone, `Cache-Control: public, max-age=31536000` |
-| private | `recordings/` (study takes, recorded note pronunciations, old chat voice `recordings/messages/`, lesson answers `recordings/lessons/`), `calls/`, `note-uploads/` (uploaded card photos), `lesson-notes/`, `feedback/` (in-app feedback screenshots: their author + admins, docs/FEEDBACK.md) | with a credential, to someone allowed (below); `private, max-age=3600`, `Referrer-Policy: no-referrer` |
+| private | `recordings/` (study takes, recorded note pronunciations, old chat voice `recordings/messages/`, lesson answers `recordings/lessons/`), `calls/`, `note-uploads/` (uploaded card photos), `lesson-notes/`, `feedback/` (in-app feedback screenshots: their author + admins, docs/FEEDBACK.md), `board-images/` (🖼 pictures on a call's board page: both people of the ACTIVE relationship, or a solo board's owner — `board_images` row, services/calls/board-images.ts; never a guest; docs/VIDEO_CALLS.md "Pictures and link cards on the board") | with a credential, to someone allowed (below); `private, max-age=3600`, `Referrer-Policy: no-referrer` |
 | none | everything else — `chat-media/`, `audio-lessons/`, `tutor-recordings/`, `materials/`, `picture-hunts/`, `screenshots/`, `debug/`, `podcast-episodes/`, `tts-cache/`, `voice-samples/`, unknown prefixes | 404 — each has its own authenticated route (or nothing fetches it by key) |
 
 Every response goes through `applyStoredFileHeaders` (`nosniff`, `CSP: sandbox`, anything not
@@ -952,7 +952,7 @@ part follows. CLAUDE.md keeps only the cross-cutting rules and points here.
 - **Every response that streams an R2 object goes through `applyStoredFileHeaders`** (`worker/src/services/stored-file-headers.ts`): `nosniff`, `CSP: sandbox`, and `Content-Disposition: attachment` for anything that isn't audio / video / a raster picture (HTML / SVG never inline). Uploads store a type sniffed from the bytes, never the uploader's (`sniffOriginalType`, `lessonNoteFileType`, `screenshotImageType`). CORS echoes only the apps' own origins (`services/cors-origins.ts`, `CORS_EXTRA_ORIGINS` for more).
 - **`GET /api/audio/<key>` is an allowlist** (`shared/media/access.ts`, `routes/media.ts`, docs/AUDIO.md
   "Private media"): generated clips / pictures + avatars are public; person-made media (`recordings/`,
-  `calls/`, `note-uploads/`, `lesson-notes/`, `feedback/` — feedback screenshots: author + admins) needs a credential — a signed link `?exp=&sig=` (the API
+  `calls/`, `note-uploads/`, `lesson-notes/`, `feedback/` — feedback screenshots: author + admins, `board-images/` — board pictures: the board's two people) needs a credential — a signed link `?exp=&sig=` (the API
   signs `audio_url`s it returns; `POST /api/media/sign` for the MCP tools, 24 h), the web's media token
   `?mt=` (`GET /api/media/token`, `api/mediaToken.ts`, used by `getAudioUrl`), or the Lab's
   `Authorization: Bearer` (`Api.mediaHeaders`) — and the right person (`services/media-access.ts`: owner,

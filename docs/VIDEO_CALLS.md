@@ -347,6 +347,73 @@ API (`worker/src/routes/board-pages.ts`, read-only, either person of an ACTIVE r
 `GET /api/relationships/:relId/board-pages`, `GET /api/me/board-pages`, `GET /api/calls/:id/board-pages`
 (members of the call).
 
+## 🖼 Pictures and link cards on the board (Dec 2026)
+
+The board pages (above) also hold **pictures** and **link previews** ("I want the canvas to paste and resize
+images, and unfurl links sometimes — but dismissable"). Rules: `shared/calls/boardItems.ts` (unit-tested; the
+Lab's `core/…/calls/BoardItems.kt` is parity-tested, `parity/fixtures/calls-board-items.ts`); web
+`components/calls/BoardItems.tsx` + `TextBoard.tsx`, `services/calls/boardImages.ts`; Lab `ui/calls/BoardItemsLayer.kt`,
+`TextBoardPanel.kt`, `CallController.kt`, `data/calls/BoardImages.kt`. Only the TEXT board's pages carry them; the
+Draw tab (per call, not paged) does not.
+
+- **Z-order** (both apps): paper → pictures / cards → the writing. Text is always on top, so a picture never hides
+  what was written and typing over one works as usual. Only small controls sit over the text: a **⠿ grip** on each
+  picture selects it — then a blue frame to drag, **four corner handles** (aspect ratio kept; Shift = free on the
+  web) and **✕** to delete. Tap anywhere else / Esc lets go (Delete removes a selected picture on a keyboard).
+- **Where items sit**: in "board px" (the text's own px / dp), **anchored to a character of the text** (its CRDT
+  id): `y` is measured from the bottom of that character's line, so an item travels with its line (a line typed
+  above pushes it down; a line that wraps differently on a phone doesn't strand it beside other text). Without an
+  anchor (dropped at a point, or added while the board wasn't focused) `y` is from the paper's top. An item wider
+  than the paper is shown scaled down to fit (`fitItemRect`). The paper scrolls far enough for its lowest item.
+- **Adding a picture** — web: paste (Ctrl/Cmd+V, a long-press Paste), drag-and-drop, or **🖼** in the strip under
+  the board (the file / photo picker; the main way on a phone). Lab: **🖼** (the photo picker) and **📋 Paste picture**
+  when the clipboard holds one. It goes under my caret's line (anchored), else at the top of what's on screen,
+  never exactly on top of another. The device makes it small first — ≤ 1600 px on the long side, re-encoded as
+  JPEG (PNG when it has transparency; no EXIF / location survives) — and shows a placeholder ("Uploading…") on my
+  board only; a failure says why on the placeholder ("You're offline — tap Retry once you're back online", too
+  big, not a picture, the call ended) with **Retry** and ✕, never a spinner forever (45 s limit on the web).
+- **Upload** `POST /api/calls/:id/board-images` (raw bytes; `worker/src/services/calls/board-images.ts`): a member
+  of the call (the route is behind the session middleware — a guest has none), a **live** call, ≤ 5 MB (the
+  Content-Length is checked before reading), the **type sniffed from the bytes** — JPEG, PNG or WebP only (SVG,
+  HTML, GIF, anything else → 415; the client's Content-Type is ignored), 1 … 8192 px a side, JPEG metadata
+  stripped, ≤ 80 pictures a call. Stored in R2 `board-images/<r-relationship | u-user>/<random>.<ext>` with the
+  sniffed type + a `board_images` row (migration 0198). **Private media** (`shared/media/access.ts`): served by
+  `GET /api/audio/<key>` through `applyStoredFileHeaders` (nosniff, sandbox CSP) only with a credential, and only
+  to either person of the ACTIVE relationship (or a solo board's owner) — `canReadBoardImage`. A guest sees a grey
+  "🖼 Picture" box. Kept out of the service worker's cache like every private prefix.
+- **Room ops** (members only; `worker/src/durable/call-room.ts`): `page_item` (a picture: only a key in THIS board's
+  folder, `isBoardImageKey(key, segment)`, numbers clamped by `clampItemRect`; moving a card: position only — a
+  client can never rewrite a card), `page_item_delete` (a card is dismissed, not deleted), `board_link`,
+  `board_link_dismiss`. Never a data URI. The room answers each change with the page's whole list (`page_items`,
+  ≤ 60 items) to the people on that page; `page_doc` and `welcome` (`page_items`) carry it too. Items are kept in
+  the room's storage (`pitems:<page>`), written back to `board_pages.items_json` with the page, copied by
+  Duplicate, and shown read-only on the **Lesson board** outside a call (web and Lab) under the page's text.
+- **Link cards — the "sometimes" rule** (`findUnfurlLinks` / `freshUnfurlLinks`): per line of text, a link gets a
+  card only when it is the **only link on that line** (a bare link, or one link in a sentence; a line with two or
+  more gets none), it is **finished** (something follows it — a space, a new line, punctuation, a Chinese
+  character — or it was just pasted), and **the writer has left its line** (Enter, another line, leaving the
+  board), so a link still being typed is never fetched half-written. Only the device whose typing **brought** the
+  link asks (links already on a page are never unfurled by someone typing elsewhere), one card per URL per page,
+  ≤ 20 cards a page. Asking opens a **gap of 3 blank lines** under the link's line for the card (an ordinary edit
+  through the CRDT, my caret kept), so later writing never runs under the card; the card (≈ 92 px, exactly the
+  gap) is anchored to the link's last character.
+- **The preview is fetched once, by the room** (`fetchLinkPreview`, the chat's link-preview service), only for a
+  URL that **is in the page's text** (no fetching arbitrary URLs through the room), ≤ 60 fetches a call, and kept on
+  the item — the other device never fetches it. SSRF rules (`safePreviewUrl`, tightened Dec 2026): http(s) on the
+  default ports only, no credentials, no IP literal in a private / loopback / link-local / CGNAT / reserved range,
+  no IPv6 literal, no single-label or internal-only name (`localhost`, a trailing-dot `localhost.`, `.local`,
+  `.internal`, `.lan`, `.home.arpa` …), every redirect hop checked (manual redirects, ≤ 5), ≤ 512 KB read, HTML
+  only (or a picture), 5 s. A Worker's fetch can't reach a private network anyway, so DNS rebinding is out of scope.
+  The card's picture must be **https** and pass the same check; it loads straight from its site
+  (`referrerPolicy="no-referrer"`; the CSP already allows https images, as for chat previews). Card text is plain
+  text (controls / bidi marks stripped, length-capped). E2E: a fixed stand-in card (`e2eLinkPreview`), never the web.
+- **✕ dismisses a card for both**: it stays on the page as `dismissed` (nothing drawn, never unfurled again there),
+  the link stays plain text, and the dismissing device closes the gap where its lines are still blank (a link
+  whose page had nothing to show closes its gap the same way). With the caret in a link, the strip under the
+  board offers **Open ↗** (a link in the text isn't a live anchor while typing); a card's **↗** opens it in a new tab.
+- Analytics: `call.board_image` (action = added | failed | moved | resized | deleted; via = paste | drop | button |
+  board), `call.board_unfurl` (action = shown | dismissed | opened) — never the link or the picture.
+
 ## Joining when the camera or microphone won't open
 
 Joining never depends on the devices: without a camera you join with audio, without a microphone

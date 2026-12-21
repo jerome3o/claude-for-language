@@ -267,6 +267,9 @@ class CallTextBoard(userId: String, private val send: (String) -> Boolean, rando
         return CallTextDoc.charToCodeUnitIndex(t, indexOf(myAnchor)) to CallTextDoc.charToCodeUnitIndex(t, indexOf(myHead))
     }
 
+    /** The character before [charIndex] in the text on screen (what a picture / card hangs under), null at the start. */
+    fun anchorAt(charIndex: Int): CharId? = view.anchorAt(charIndex)
+
     /** Port of indexOf: character index of an anchor in the text on screen (the view). */
     fun indexOf(anchor: CharId?): Int {
         if (!composing && view.length == doc.length) return doc.indexOfAnchor(anchor)
