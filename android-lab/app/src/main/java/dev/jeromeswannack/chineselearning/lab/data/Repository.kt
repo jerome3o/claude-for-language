@@ -90,6 +90,8 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     /** Feature platform: JSON cache, outbox, per-feature sync steps (data/platform/). */
     val platform = LabPlatform(db, api, context.filesDir)
     private val audioDir = File(context.filesDir, "audio").apply { mkdirs() }
+    /** 🖼 Board pictures shown in calls (private to the account: cleared on every sign-out and account switch). */
+    private val cacheDir: File = context.cacheDir
     private val syncMutex = Mutex()
     /** Review upload/download: pushEvents only waits for the events step, not a whole sync. */
     private val eventsMutex = Mutex()
@@ -698,6 +700,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
      */
     suspend fun signOut() = withContext(Dispatchers.IO) {
         beforeSignOut.forEach { hook -> runCatching { hook() } }
+        runCatching { dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.clear(cacheDir) }
         // Last thing while the token is still known: revoke this session on the server
         // (POST /api/auth/logout with the Bearer token; best effort, a few seconds at most).
         if (prefs.sessionToken != null) api.revokeSession()
@@ -728,6 +731,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     /** A DIFFERENT account signs in (after the warning when something hadn't uploaded): nothing of the previous one stays. */
     suspend fun clearForNewAccount() = withContext(Dispatchers.IO) {
         stopAudioPrefetch()
+        runCatching { dev.jeromeswannack.chineselearning.lab.data.calls.BoardImages.clear(cacheDir) }
         db.clearAllTables()
         prefs.clearEverything()
         runLog.clear()

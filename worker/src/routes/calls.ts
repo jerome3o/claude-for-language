@@ -64,6 +64,7 @@ import { cachedGloss, glossBoardText, glossEnglishText, glossInFlight, glossOnce
 import { glossReadingSources } from '../services/calls/gloss-sources';
 import { glossDirectionOf, glossStoreKey, type GlossDirection, BOARD_IMAGE_MAX_BYTES } from '@shared/calls';
 import { boardImageErrorStatus, storeBoardImage } from '../services/calls/board-images';
+import { readBodyCapped } from '../services/image-bytes';
 
 const calls = new Hono<{ Bindings: Env }>();
 
@@ -345,7 +346,10 @@ calls.post('/calls/:id/board-images', async (c) => {
     // Refuse a huge body before reading it.
     const declared = Number(c.req.header('Content-Length') ?? '0');
     if (Number.isFinite(declared) && declared > BOARD_IMAGE_MAX_BYTES) return c.json({ error: 'That picture is too big (5 MB at most)' }, 413);
-    const stored = await storeBoardImage(c.env, call, user.id, await c.req.arrayBuffer());
+    // A chunked body has no Content-Length: read it through a cap (never more than 5 MB + 1 byte held).
+    const body = await readBodyCapped(c.req.raw.body, BOARD_IMAGE_MAX_BYTES);
+    if (!body) return c.json({ error: 'That picture is too big (5 MB at most)' }, 413);
+    const stored = await storeBoardImage(c.env, call, user.id, body);
     return c.json({ key: stored.key, width: stored.width, height: stored.height }, 201);
   } catch (error) {
     const known = boardImageErrorStatus(error);

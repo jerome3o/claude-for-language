@@ -373,10 +373,14 @@ Draw tab (per call, not paged) does not.
   board only; a failure says why on the placeholder ("You're offline — tap Retry once you're back online", too
   big, not a picture, the call ended) with **Retry** and ✕, never a spinner forever (45 s limit on the web).
 - **Upload** `POST /api/calls/:id/board-images` (raw bytes; `worker/src/services/calls/board-images.ts`): a member
-  of the call (the route is behind the session middleware — a guest has none), a **live** call, ≤ 5 MB (the
-  Content-Length is checked before reading), the **type sniffed from the bytes** — JPEG, PNG or WebP only (SVG,
-  HTML, GIF, anything else → 415; the client's Content-Type is ignored), 1 … 8192 px a side, JPEG metadata
-  stripped, ≤ 80 pictures a call. Stored in R2 `board-images/<r-relationship | u-user>/<random>.<ext>` with the
+  of the call (the route is behind the session middleware — a guest has none), a **live** call of an **active**
+  relationship, ≤ 5 MB (the Content-Length is checked first, and the body is read through a capped reader, so a
+  chunked body is cut off at 5 MB + 1 byte → 413), the **type sniffed from the bytes** — JPEG, PNG or WebP only
+  (SVG, HTML, GIF, anything else → 415; the client's Content-Type is ignored), 1 … 8192 px a side, metadata
+  stripped (JPEG APPn / COM, PNG `eXIf` / `tEXt` / `iTXt` / `zTXt` / `tIME`, WebP `EXIF` / `XMP `), ≤ 80 pictures a
+  call and, per uploader, ≤ 200 pictures / 200 MB in any 24 h (a solo call isn't reused, so a per-call cap alone
+  is no cap) → 429 "You've added a lot of pictures today". The caps are checked again inside a conditional
+  INSERT (parallel uploads can't race past them); a refused or failed insert deletes the R2 object just written. Stored in R2 `board-images/<r-relationship | u-user>/<random>.<ext>` with the
   sniffed type + a `board_images` row (migration 0198). **Private media** (`shared/media/access.ts`): served by
   `GET /api/audio/<key>` through `applyStoredFileHeaders` (nosniff, sandbox CSP) only with a credential, and only
   to either person of the ACTIVE relationship (or a solo board's owner) — `canReadBoardImage`. A guest sees a grey
@@ -387,14 +391,26 @@ Draw tab (per call, not paged) does not.
   `board_link_dismiss`. Never a data URI. The room answers each change with the page's whole list (`page_items`,
   ≤ 60 items) to the people on that page; `page_doc` and `welcome` (`page_items`) carry it too. Items are kept in
   the room's storage (`pitems:<page>`), written back to `board_pages.items_json` with the page, copied by
-  Duplicate, and shown read-only on the **Lesson board** outside a call (web and Lab) under the page's text.
+  Duplicate, and shown read-only on the **Lesson board** outside a call (web and Lab) under the page's text
+  (opening one there fetches it and shows a `blob:` URL — the media token never goes in an address). A page whose
+  items couldn't be read from D1 is neither cached as empty nor written back (that used to wipe its pictures).
+  A guest's copy of the list has no `by` (members' user ids).
+- **Deleting really deletes**: a picture deleted from the board, or on a deleted page, is removed — R2 object and
+  `board_images` row — as soon as no page of that board still shows it (Duplicate shares keys, so the room checks
+  its own pages and the board's other pages in D1 first; `releaseBoardImages`). The daily cron (`17 3 * * *`,
+  `sweepBoardImages`) removes rows older than a day that no live page shows and whose call isn't live (an upload
+  never placed, a room that couldn't release). An R2 object under `board-images/` with no row at all is
+  collectable by the storage clean-up. Lab: board pictures cached on the phone are cleared on every sign-out and
+  account switch.
 - **Link cards — the "sometimes" rule** (`findUnfurlLinks` / `freshUnfurlLinks`): per line of text, a link gets a
   card only when it is the **only link on that line** (a bare link, or one link in a sentence; a line with two or
-  more gets none), it is **finished** (something follows it — a space, a new line, punctuation, a Chinese
+  more gets none), it **doesn't look like a one-time or secret link** (`looksSecretLink`: a query key such as
+  token / code / key / sig / signature / auth / otp / magic / invite / reset / confirm / unsubscribe, or a path
+  segment / query value of ≥ 24 random-looking characters — those stay plain links, never fetched), it is **finished** (something follows it — a space, a new line, punctuation, a Chinese
   character — or it was just pasted), and **the writer has left its line** (Enter, another line, leaving the
   board), so a link still being typed is never fetched half-written. Only the device whose typing **brought** the
   link asks (links already on a page are never unfurled by someone typing elsewhere), one card per URL per page,
-  ≤ 20 cards a page. Asking opens a **gap of 3 blank lines** under the link's line for the card (an ordinary edit
+  ≤ 20 cards a page (the room counts its ≤ 60 fetches a call with no await between the check and the count). Asking opens a **gap of 3 blank lines** under the link's line for the card (an ordinary edit
   through the CRDT, my caret kept), so later writing never runs under the card; the card (≈ 92 px, exactly the
   gap) is anchored to the link's last character.
 - **The preview is fetched once, by the room** (`fetchLinkPreview`, the chat's link-preview service), only for a

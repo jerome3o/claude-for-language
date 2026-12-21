@@ -121,6 +121,12 @@ object BoardImages {
     }
 
     private fun dir(cacheDir: File) = File(cacheDir, "board-images").also { it.mkdirs() }
+
+    /** Sign-out / another account: this account's board pictures leave the phone (disk and memory). */
+    fun clear(cacheDir: File) {
+        memory.evictAll()
+        File(cacheDir, "board-images").deleteRecursively()
+    }
     private fun fileName(key: String) = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     /** A board picture: memory, else the cache folder, else downloaded with the session; null when it can't be had. */

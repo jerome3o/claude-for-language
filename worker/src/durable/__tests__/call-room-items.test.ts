@@ -76,10 +76,13 @@ interface Room {
   webSocketMessage(ws: unknown, raw: string): Promise<void>;
 }
 
-async function openRoom(callId: string) {
+const r2Deleted: string[] = [];
+const bucket = { delete: async (k: string) => { r2Deleted.push(k); } };
+
+async function openRoom(callId: string, dbOverride?: unknown) {
   const ctx = fakeCtx();
   ctx.store.set('callId', callId);
-  const room = new CallRoom(ctx as never, { DB: db, E2E_TEST_MODE: 'true' } as never) as unknown as Room;
+  const room = new CallRoom(ctx as never, { DB: dbOverride ?? db, E2E_TEST_MODE: 'true', AUDIO_BUCKET: bucket } as never) as unknown as Room;
   await room.loadPages();
   const join = (userId: string, clientId: string) => {
     const ws = new FakeWs({ clientId, userId, name: userId, picture: null, state: { mic: true, cam: true, screen: false, recording: false }, instance: clientId });
@@ -116,6 +119,7 @@ afterEach(() => {
 
 const KEY = `board-images/${boardImageSegment('rel-1', TUTOR)}/abcdef1234567890.jpg`;
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => { for (let i = 0; i < 5; i++) await flush(); };
 
 describe('call room — pictures and link cards', () => {
   it('a picture is placed, moved, resized and deleted for both; only this board’s keys; numbers clamped', async () => {
@@ -215,5 +219,105 @@ describe('call room — pictures and link cards', () => {
     await say(guest, { type: 'page_item', page, item: { kind: 'image', id: 'img1', key: KEY, x: 0, y: 0, w: 100, h: 100 } });
     await say(guest, { type: 'board_link', page, url: 'https://www.example.com/tea', x: 0, y: 0 });
     expect(tutor.of('page_items')).toHaveLength(0);
+  });
+
+  it('a deleted picture is removed (R2 + row) once no page of the board shows it — a duplicated page keeps it', async () => {
+    newCall('call-1', 'rel-1');
+    exec("INSERT INTO board_images (key, relationship_id, owner_id, uploaded_by, call_id, content_type, bytes, created_at) VALUES (?, 'rel-1', ?, ?, 'call-1', 'image/jpeg', 10, 1)", KEY, TUTOR, TUTOR);
+    r2Deleted.length = 0;
+    const { join, say } = await openRoom('call-1');
+    const page1 = pageRows()[0].id;
+    const tutor = join(TUTOR, 'c-tutor');
+    await say(tutor, { type: 'page_item', page: page1, item: { kind: 'image', id: 'img1', key: KEY, x: 1, y: 2, w: 100, h: 80 } });
+    await say(tutor, { type: 'page_duplicate', page: page1 });
+    const page2 = tutor.of('page_doc').at(-1)!.page;
+    expect(tutor.of('page_doc').at(-1)!.items?.[0]).toMatchObject({ key: KEY });
+    // Deleted from the copy: page 1 still shows it.
+    await say(tutor, { type: 'page_item_delete', page: page2, id: 'img1' });
+    await settle();
+    expect(r2Deleted).toEqual([]);
+    expect(db.rows('SELECT key FROM board_images')).toHaveLength(1);
+    // Deleted from page 1 too: gone.
+    await say(tutor, { type: 'page_open', page: page1 });
+    await say(tutor, { type: 'page_item_delete', page: page1, id: 'img1' });
+    await settle();
+    expect(r2Deleted).toEqual([KEY]);
+    expect(db.rows('SELECT key FROM board_images')).toHaveLength(0);
+  });
+
+  it('deleting a page releases its pictures', async () => {
+    newCall('call-1', 'rel-1');
+    exec("INSERT INTO board_images (key, relationship_id, owner_id, uploaded_by, call_id, content_type, bytes, created_at) VALUES (?, 'rel-1', ?, ?, 'call-1', 'image/jpeg', 10, 1)", KEY, TUTOR, TUTOR);
+    r2Deleted.length = 0;
+    const { join, say } = await openRoom('call-1');
+    const page1 = pageRows()[0].id;
+    const tutor = join(TUTOR, 'c-tutor');
+    await say(tutor, { type: 'page_new' });
+    const page2 = tutor.of('page_doc').at(-1)!.page;
+    await say(tutor, { type: 'page_item', page: page2, item: { kind: 'image', id: 'img1', key: KEY, x: 1, y: 2, w: 100, h: 80 } });
+    await say(tutor, { type: 'page_delete', page: page2 });
+    await settle();
+    expect(r2Deleted).toEqual([KEY]);
+    expect(page1).toBeTruthy();
+  });
+
+  it('a page whose items could not be read is never written back as empty (D1 error)', async () => {
+    newCall('call-0', 'rel-1');
+    const first = await openRoom('call-0');
+    const page = pageRows()[0].id;
+    const t0 = first.join(TUTOR, 'c-t0');
+    await first.say(t0, { type: 'page_item', page, item: { kind: 'image', id: 'img1', key: KEY, x: 1, y: 2, w: 100, h: 80 } });
+    await first.room.persistNow();
+    await first.room.snapshot();
+    exec("UPDATE calls SET status = 'ended' WHERE id = 'call-0'");
+    // A new call the same day continues the page; reading its items fails.
+    newCall('call-1', 'rel-1');
+    const failing = new Proxy(db, {
+      get(target, prop, recv) {
+        if (prop === 'prepare') return (sql: string) => {
+          if (/SELECT items_json FROM board_pages/.test(sql)) throw new Error('D1 down');
+          return target.prepare(sql);
+        };
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const { room, join, say } = await openRoom('call-1', failing);
+    const tutor = join(TUTOR, 'c-tutor');
+    const doc = new TextDoc(`${TUTOR}:abc`);
+    await say(tutor, { type: 'text', page, ops: typeOps(doc, '你好') });
+    await say(tutor, { type: 'page_item', page, item: { kind: 'image', id: 'img2', key: KEY, x: 1, y: 2, w: 100, h: 80 } });
+    expect(tutor.of('page_items')).toHaveLength(0);
+    await room.persistNow();
+    await room.snapshot();
+    const stored = db.rows<{ items_json: string | null }>('SELECT items_json FROM board_pages WHERE id = ?', [page])[0];
+    expect(JSON.parse(stored.items_json!).map((i: { id: string }) => i.id)).toEqual(['img1']);
+  });
+
+  it('the unfurl cap holds against messages in flight; secret links are never fetched', async () => {
+    newCall('call-1', 'rel-1');
+    const { join, say, ctx } = await openRoom('call-1');
+    const page = pageRows()[0].id;
+    const tutor = join(TUTOR, 'c-tutor');
+    const doc = new TextDoc(`${TUTOR}:abc`);
+    await say(tutor, { type: 'text', page, ops: typeOps(doc, 'https://a.com/one \nhttps://b.com/two \nhttps://c.com/x?token=abc \n') });
+    await say(tutor, { type: 'board_link', page, url: 'https://c.com/x?token=abc', x: 0, y: 0 });
+    expect(tutor.of('page_items')).toHaveLength(0);
+    ctx.store.set('unfurls', 59);
+    await Promise.all([
+      say(tutor, { type: 'board_link', page, url: 'https://a.com/one', x: 0, y: 0 }),
+      say(tutor, { type: 'board_link', page, url: 'https://b.com/two', x: 0, y: 0 }),
+    ]);
+    await settle();
+    expect(tutor.of('page_items').at(-1)!.items).toHaveLength(1);
+  });
+
+  it('a guest never sees who placed a picture', async () => {
+    newCall('call-1', 'rel-1');
+    const { room } = await openRoom('call-1');
+    (room as unknown as { callIdKnown: string }).callIdKnown = 'call-1';
+    const msg = { type: 'page_items', page: pageRows()[0].id, items: [{ kind: 'image', id: 'i', by: TUTOR, key: KEY, anchor: null, x: 0, y: 0, w: 40, h: 40 }] };
+    const out = (room as unknown as { forGuest(m: unknown): { items: { by: string }[] } | null }).forGuest(msg);
+    expect(out?.items[0].by).toBe('');
   });
 });

@@ -11,7 +11,23 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { pagePreview, safeCardUrl, shownItems } from '@shared/calls';
-import { getAudioUrl } from '../api/client';
+import { getAudioUrl, mediaFetchInit } from '../api/client';
+
+/**
+ * Open a board picture in a new tab WITHOUT the media token in the address (it reads all of my private media
+ * for 3 days): fetched here (session / token stay in this page), shown from a blob: URL.
+ */
+function openBoardPicture(key: string) {
+  const win = window.open('', '_blank');
+  fetch(getAudioUrl(key), mediaFetchInit(key))
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((b) => {
+      const url = URL.createObjectURL(b);
+      if (win) win.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    })
+    .catch(() => win?.close());
+}
 import { cachedBoardPages, refreshRelationshipBoardPages } from '../services/boardPages';
 import { BoardPageStrip } from '../components/calls/BoardPageStrip';
 import '../components/calls/BoardPages.css';
@@ -114,9 +130,9 @@ export function LessonBoardPage() {
               <div className="lb-items" data-testid="lesson-board-items">
                 {shownItems(current.items).map((it) =>
                   it.kind === 'image' ? (
-                    <a key={it.id} className="lb-item-image" href={getAudioUrl(it.key)} target="_blank" rel="noopener noreferrer">
+                    <button key={it.id} type="button" className="lb-item-image" aria-label="Open the picture" onClick={() => openBoardPicture(it.key)}>
                       <img src={getAudioUrl(it.key)} alt="A picture from the board" loading="lazy" />
-                    </a>
+                    </button>
                   ) : safeCardUrl(it.url) ? (
                     <a key={it.id} className="lb-item-link" href={it.url} target="_blank" rel="noopener noreferrer">
                       <span className="lb-item-site">{it.site ?? ''}</span>

@@ -62,6 +62,7 @@ class CallsBoardItemsParityTest {
             val caret = o["caret"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.int
             assertEquals(unfurls(o["out"]!!), BoardItems.freshUnfurlLinks(o["before"].strOrNull()!!, o["after"].strOrNull()!!, emptySet(), caret), "fresh $i")
         }
+        for (c in arr("secrets")) assertEquals(c.jsonObject["out"]!!.jsonPrimitive.boolean, BoardItems.looksSecretLink(c.jsonObject["in"].strOrNull()!!), "secret $c")
         for (c in arr("trims")) assertEquals(c.jsonObject["out"].strOrNull(), BoardItems.trimLinkEnd(c.jsonObject["in"].strOrNull()!!))
         for (c in arr("cleans")) assertEquals(c.jsonObject["out"].strOrNull(), BoardItems.cleanCardText(c.jsonObject["in"].strOrNull(), 80), "clean $c")
     }

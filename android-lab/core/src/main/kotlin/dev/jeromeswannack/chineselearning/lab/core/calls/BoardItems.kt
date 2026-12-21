@@ -231,6 +231,60 @@ object BoardItems {
         return out
     }
 
+    private val SECRET_KEY_PARTS = setOf("token", "code", "key", "sig", "signature", "auth", "otp", "magic", "invite", "reset", "confirm", "unsubscribe")
+    private val TOKEN_CHARS = Regex("^[A-Za-z0-9_-]+$")
+    private val SLUG_WORD = Regex("^[a-z]+$")
+    private val SHORT_NUM = Regex("^[0-9]{1,4}$")
+
+    private fun randomLooking(v: String): Boolean {
+        if (v.length < 24 || !TOKEN_CHARS.matches(v)) return false
+        val words = v.split(Regex("[-_]"))
+        if (words.size >= 3 && words.all { SLUG_WORD.matches(it) || SHORT_NUM.matches(it) }) return false
+        val digits = v.count { it in '0'..'9' }
+        val letters = v.count { it in 'a'..'z' || it in 'A'..'Z' }
+        return digits >= 4 && letters >= 4
+    }
+
+    /** JS decodeURIComponent: the raw string when it isn't valid percent-encoded UTF-8. */
+    private fun safeDecode(s: String): String {
+        if (!s.contains('%')) return s
+        val out = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '%') {
+                if (i + 2 >= s.length) return s
+                val b = s.substring(i + 1, i + 3).toIntOrNull(16) ?: return s
+                out.write(b)
+                i += 3
+            } else {
+                out.write(ch.toString().toByteArray(Charsets.UTF_8))
+                i++
+            }
+        }
+        val dec = Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        return runCatching { dec.decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString() }.getOrDefault(s)
+    }
+
+    private val SPLIT_URL = Regex("^https?://[^/?#]*([^?#]*)(?:\\?([^#]*))?", RegexOption.IGNORE_CASE)
+
+    /** Port of looksSecretLink(): a one-time / secret link is never unfurled automatically. */
+    fun looksSecretLink(url: String): Boolean {
+        val m = SPLIT_URL.find(url) ?: return false
+        val path = m.groupValues[1]
+        val query = m.groupValues[2]
+        for (seg in path.split("/")) if (randomLooking(safeDecode(seg))) return true
+        for (pair in query.split("&")) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            val k = safeDecode(if (eq < 0) pair else pair.substring(0, eq)).lowercase()
+            val v = if (eq < 0) "" else safeDecode(pair.substring(eq + 1))
+            if (k.split(Regex("[^a-z0-9]+")).any { it in SECRET_KEY_PARTS }) return true
+            if (randomLooking(v)) return true
+        }
+        return false
+    }
+
     fun findUnfurlLinks(text: String, pasted: Set<String> = emptySet(), caret: Int? = null): List<UnfurlLink> {
         val out = mutableListOf<UnfurlLink>()
         val all = linksIn(text)
@@ -247,7 +301,7 @@ object BoardItems {
             if (onLine.size == 1) {
                 val only = onLine[0]
                 val onCaretLine = caret != null && caret >= lineStart && caret <= lineEnd
-                val ok = !onCaretLine && (only.url in pasted || only.finished)
+                val ok = !onCaretLine && (only.url in pasted || only.finished) && !looksSecretLink(only.url)
                 if (ok && only.url.length <= MAX_UNFURL_URL) out += UnfurlLink(only.url, only.start, only.end, line)
             }
             lineStart = lineEnd + 1

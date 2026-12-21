@@ -33,7 +33,7 @@
  *
  * The unfurl rule ("sometimes", `findUnfurlLinks` / `freshUnfurlLinks`): per line of text, a link is
  * unfurled only when it is the ONLY link on that line (a bare link, or one link in a sentence; a line
- * with two or more links gets no card) and it is finished — something follows it (a space, a new
+ * with two or more links gets no card), it doesn't look like a one-time / secret link (`looksSecretLink`), and it is finished — something follows it (a space, a new
  * line, punctuation) or it was just pasted. Only the device whose edit brought the link asks, and
  * only for links its edit introduced, so old links on a page are never unfurled by someone typing
  * elsewhere. At most MAX_PAGE_LINKS cards per page; one per URL per page.
@@ -432,6 +432,50 @@ export function linksIn(text: string): { url: string; start: number; end: number
   return out;
 }
 
+/** Query keys (or a part of one: `access_token`, `X-Amz-Signature`) that mark a one-time / secret link. */
+const SECRET_KEY_PARTS = new Set(['token', 'code', 'key', 'sig', 'signature', 'auth', 'otp', 'magic', 'invite', 'reset', 'confirm', 'unsubscribe']);
+
+/** A path segment / query value that looks like a random secret (≥ 24 token characters, letters AND digits, not a word slug). */
+function randomLooking(v: string): boolean {
+  if (v.length < 24 || !/^[A-Za-z0-9_-]+$/.test(v)) return false;
+  const words = v.split(/[-_]/);
+  if (words.length >= 3 && words.every((w) => /^[a-z]+$/.test(w) || /^\d{1,4}$/.test(w))) return false; // an article slug
+  const digits = (v.match(/[0-9]/g) ?? []).length;
+  const letters = (v.match(/[A-Za-z]/g) ?? []).length;
+  return digits >= 4 && letters >= 4;
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/**
+ * Does `url` look like a one-time or secret link (a sign-in / reset / invite / unsubscribe link, a signed
+ * URL)? Those are never unfurled automatically — fetching one could use it up or reveal it — and stay plain
+ * links: a query key such as token / code / key / sig / auth / otp / magic / invite / reset / confirm /
+ * unsubscribe, or a query value / path segment that looks random (`randomLooking`).
+ */
+export function looksSecretLink(url: string): boolean {
+  const m = /^https?:\/\/[^/?#]*([^?#]*)(?:\?([^#]*))?/i.exec(url);
+  if (!m) return false;
+  const path = m[1] ?? '';
+  const query = m[2] ?? '';
+  for (const seg of path.split('/')) if (randomLooking(safeDecode(seg))) return true;
+  for (const pair of query.split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    const k = safeDecode(eq < 0 ? pair : pair.slice(0, eq)).toLowerCase();
+    const v = eq < 0 ? '' : safeDecode(pair.slice(eq + 1));
+    if (k.split(/[^a-z0-9]+/).some((part) => SECRET_KEY_PARTS.has(part))) return true;
+    if (randomLooking(v)) return true;
+  }
+  return false;
+}
+
 /**
  * The links of `text` that get a card: per line, the line's only link, when finished (or in `pasted`,
  * links just pasted), ≤ MAX_UNFURL_URL long. With `caret` (code units), a link on the caret's line is
@@ -455,7 +499,7 @@ export function findUnfurlLinks(text: string, pasted: ReadonlySet<string> = new 
     if (onLine.length === 1) {
       const only = onLine[0];
       const onCaretLine = caret !== undefined && caret >= lineStart && caret <= lineEnd;
-      const ok = !onCaretLine && (pasted.has(only.url) || only.finished);
+      const ok = !onCaretLine && (pasted.has(only.url) || only.finished) && !looksSecretLink(only.url);
       if (ok && only.url.length <= MAX_UNFURL_URL) out.push({ url: only.url, start: only.start, end: only.end, line });
     }
     lineStart = lineEnd + 1;

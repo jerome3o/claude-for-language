@@ -19,6 +19,7 @@ import {
   isBoardImageKey,
   itemsBottom,
   linkAt,
+  looksSecretLink,
   moveItem,
   placedImageSize,
   resizeFromCorner,
@@ -221,6 +222,28 @@ describe('the unfurl rule', () => {
     expect(freshUnfurlLinks('', 'https://b.com/y \nhttps://b.com/y \n')).toHaveLength(1);
     // Typing elsewhere never unfurls old links.
     expect(freshUnfurlLinks('https://a.com/x \n你', 'https://a.com/x \n你好')).toEqual([]);
+  });
+
+  it('one-time / secret links are never unfurled (they stay plain links)', () => {
+    for (const u of [
+      'https://app.example.com/login?token=abc',
+      'https://a.com/x?access_token=1',
+      'https://s3.example.com/f.jpg?X-Amz-Signature=deadbeef',
+      'https://a.com/reset?code=12',
+      'https://a.com/x?Unsubscribe=1',
+      'https://a.com/invite/9f8e7d6c5b4a39281706f5e4d3c2b1a0',
+      'https://a.com/x?id=Zk3Qp9Lm2Xv8Rt4Wn6Ys1Hb7',
+      'https://a.com/magic?otp=1',
+    ]) expect(looksSecretLink(u), u).toBe(true);
+    for (const u of [
+      'https://en.wikipedia.org/wiki/Chinese_tea',
+      'https://www.bilibili.com/video/BV1xx411c7mD',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://blog.example.com/how-to-order-tea-in-beijing-2024',
+      'https://a.com/search?q=keyword&page=2',
+      'https://a.com/x?monkey=1',
+    ]) expect(looksSecretLink(u), u).toBe(false);
+    expect(findUnfurlLinks('https://app.example.com/login?token=abc \n')).toEqual([]);
   });
 
   it('the link under the caret', () => {

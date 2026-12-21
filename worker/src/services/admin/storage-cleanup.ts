@@ -27,7 +27,8 @@
  *      wrong) unless `force: true`.
  *
  * Only content the app generates itself (TTS clips, generated pictures) is
- * collectable. What a person made — recordings, photos, files, calls, debug
+ * collectable — and `board-images/`, whose every live object has a `board_images` row (an object without one
+ * is an upload whose insert failed: junk). What a person made — recordings, photos, files, calls, debug
  * reports — is never collected here; the delete path that owns each of those
  * (account deletion, note deletion, debug-report retention…) removes it.
  */
@@ -150,8 +151,8 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     what: '🖼 Pictures put on a call\'s board page (`board-images/<r-relationship | u-user>/<id>.<ext>`), private to the board\'s people',
     writtenBy: 'services/calls/board-images.ts storeBoardImage',
     referencedBy: ['board_images.key'],
-    collectable: false,
-    protectedReason: PERSON_MADE + ' (removed by account deletion)',
+    // Every placed or uploading picture has a row; an object without one (an upload whose insert failed half-way) is junk.
+    collectable: true,
   },
   {
     prefix: 'materials/',

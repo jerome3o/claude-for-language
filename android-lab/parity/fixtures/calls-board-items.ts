@@ -14,6 +14,7 @@ import {
   freshUnfurlLinks,
   linkAt,
   linksIn,
+  looksSecretLink,
   placedImageSize,
   resizeFromCorner,
   sanitizePageItems,
@@ -79,6 +80,8 @@ for (let i = 0; i < 150; i++) {
   fresh.push({ before, after, caret, out: freshUnfurlLinks(before, after, new Set(), caret ?? undefined) });
 }
 
+const secrets = tokens.filter((t) => t.startsWith('http')).concat(['https://a.com/x?Unsubscribe=1', 'https://a.com/reset?code=12', 'https://a.com/x?monkey=1', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'])
+  .map((u) => ({ in: u, out: looksSecretLink(u) }));
 const trims = ['https://a.com/x.', 'https://a.com/x),', 'https://a.com/(x)', 'https://a.com/x]]', 'https://a.com/[x]', 'https://a.com/x!?"', 'https://a.com/x_~'].map((u) => ({ in: u, out: trimLinkEnd(u) }));
 
 const nums = [-50, 0, 0.04, 7.25, 12.345, 33.3, 100, 199.95, 320, 415.5, 800, 1600, 2999, 50000];
@@ -120,4 +123,4 @@ const rawLists: unknown[] = [
 const lists = rawLists.map((raw) => ({ raw, out: sanitizePageItems(raw) }));
 const cleans = ['', '  ', 'a\u0000b', ' x \n y ', '\u200bzero', 'x'.repeat(205), '😀'.repeat(81), '\u3000full\u3000'].map((t) => ({ in: t, out: cleanCardText(t, 80) }));
 
-writeFileSync(join(OUT, 'calls-board-items.json'), JSON.stringify({ unfurl, fresh, trims, fits, placed, resizes, lists, cleans }));
+writeFileSync(join(OUT, 'calls-board-items.json'), JSON.stringify({ unfurl, fresh, secrets, trims, fits, placed, resizes, lists, cleans }));

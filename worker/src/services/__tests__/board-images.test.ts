@@ -11,7 +11,10 @@ import { serveAudio } from '../../routes/media';
 import { canAccessMedia } from '../media-access';
 import { createMediaToken } from '../media-signing';
 import { mediaAccessOf } from '@shared/media/access';
-import { BOARD_IMAGE_MAX_BYTES, boardImageSegment, guestUserId, isBoardImageKey } from '@shared/calls';
+import { BOARD_IMAGE_MAX_BYTES, MAX_CALL_IMAGES, boardImageSegment, guestUserId, isBoardImageKey } from '@shared/calls';
+import { BOARD_IMAGES_PER_DAY, sweepBoardImages } from '../calls/board-images';
+import { stripPngMetadata, stripWebpMetadata } from '../image-bytes';
+import { runStorageCleanup } from '../admin/storage-cleanup';
 import type { Env, User } from '../../types';
 
 const STUDENT = 'u-student';
@@ -32,6 +35,9 @@ function memoryBucket() {
     put: async (key: string, value: Uint8Array, opts?: { httpMetadata?: { contentType?: string } }) => {
       store.set(key, { bytes: new Uint8Array(value), type: opts?.httpMetadata?.contentType });
       return {};
+    },
+    delete: async (key: string) => {
+      store.delete(key);
     },
     get: async (key: string) => {
       const o = store.get(key);
@@ -67,7 +73,7 @@ async function seed(): Promise<SqliteD1> {
   return db;
 }
 
-function appFor(db: SqliteD1, userId: string | null, bucket: R2Bucket) {
+function appFor(db: SqliteD1 | D1Database, userId: string | null, bucket: R2Bucket) {
   const env = { DB: db, AUDIO_BUCKET: bucket, SESSION_SECRET: SECRET } as unknown as Env;
   const app = new Hono<{ Bindings: Env }>();
   app.get('/api/audio/*', serveAudio);
@@ -191,5 +197,163 @@ describe('who may read a board picture', () => {
     expect(res.headers.get('Content-Type')).toBe('image/png');
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Content-Security-Policy')).toContain('sandbox');
+  });
+});
+
+
+function seedImageRows(db: SqliteD1, n: number, opts: { callId?: string; by?: string; bytes?: number; createdAt?: number; tag?: string } = {}) {
+  for (let i = 0; i < n; i++) {
+    exec(db, 'INSERT INTO board_images (key, relationship_id, owner_id, uploaded_by, call_id, content_type, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      `board-images/r-rel-1/${opts.tag ?? 'seed'}${String(i).padStart(8, '0')}.jpg`, 'rel-1', opts.by ?? STUDENT, opts.by ?? STUDENT, opts.callId ?? 'call-old', 'image/jpeg', opts.bytes ?? 10, opts.createdAt ?? Date.now());
+  }
+}
+
+describe('board picture upload: caps and clean-up (security review)', () => {
+  let db: SqliteD1;
+  let mem: ReturnType<typeof memoryBucket>;
+  beforeEach(async () => {
+    db = await seed();
+    mem = memoryBucket();
+  });
+
+  it('a per-uploader daily cap on count and bytes, whatever the call', async () => {
+    seedImageRows(db, BOARD_IMAGES_PER_DAY);
+    const res = await appFor(db, STUDENT, mem.bucket).upload('call-1', png());
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { error: string }).error).toMatch(/a lot of pictures today/);
+    // …the other person still can; yesterday's pictures don't count.
+    expect((await appFor(db, TUTOR, mem.bucket).upload('call-1', png())).status).toBe(201);
+    exec(db, 'UPDATE board_images SET created_at = ?', Date.now() - 2 * 24 * 3600_000);
+    expect((await appFor(db, STUDENT, mem.bucket).upload('call-1', png())).status).toBe(201);
+    // Bytes: 200 MB already today.
+    seedImageRows(db, 1, { bytes: 200 * 1024 * 1024, tag: 'big' });
+    expect((await appFor(db, STUDENT, mem.bucket).upload('call-1', png())).status).toBe(429);
+  });
+
+  it('the per-call cap is checked inside the INSERT (race-safe), and a refused insert leaves no R2 object', async () => {
+    seedImageRows(db, MAX_CALL_IMAGES, { callId: 'call-1', by: TUTOR, createdAt: 1 });
+    // A D1 that misreports the quick pre-check (as two parallel uploads would both see room).
+    const racing = new Proxy(db, {
+      get(target, prop, recv) {
+        if (prop === 'prepare') return (sql: string) => (/^SELECT COUNT\(\*\) AS n FROM board_images WHERE call_id/.test(sql)
+          ? { bind: () => ({ first: async () => ({ n: 0 }) }) }
+          : target.prepare(sql));
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const res = await appFor(racing as unknown as D1Database, STUDENT, mem.bucket).upload('call-1', png());
+    expect(res.status).toBe(429);
+    expect(mem.store.size).toBe(0);
+  });
+
+  it('an insert that fails deletes the object it had just written', async () => {
+    const broken = new Proxy(db, {
+      get(target, prop, recv) {
+        if (prop === 'prepare') return (sql: string) => {
+          if (/INSERT INTO board_images/.test(sql)) throw new Error('D1 down');
+          return target.prepare(sql);
+        };
+        const v = Reflect.get(target, prop, recv);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    expect((await appFor(broken as unknown as D1Database, STUDENT, mem.bucket).upload('call-1', png())).status).toBe(500);
+    expect(mem.store.size).toBe(0);
+  });
+
+  it('a relationship no longer active: no upload', async () => {
+    exec(db, "UPDATE tutor_relationships SET status = 'removed' WHERE id = 'rel-1'");
+    expect((await appFor(db, STUDENT, mem.bucket).upload('call-1', png())).status).toBe(404);
+  });
+
+  it('a chunked body (no Content-Length) over 5 MB is cut off at the cap: 413', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    chunk.set(png(10, 10));
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(ctrl) {
+        if (sent >= 8) return ctrl.close();
+        sent++;
+        ctrl.enqueue(chunk);
+      },
+    });
+    const { app, env } = appFor(db, STUDENT, mem.bucket);
+    const res = await app.request('/api/calls/call-1/board-images', { method: 'POST', body: stream, headers: { 'Content-Type': 'image/png' }, duplex: 'half' } as RequestInit, env);
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThanOrEqual(7);
+    expect(mem.store.size).toBe(0);
+  });
+
+  it('PNG and WebP lose their metadata chunks; pixels are untouched', () => {
+    const chunk = (type: string, data: number[]) => {
+      const len = data.length;
+      return [(len >>> 24) & 255, (len >>> 16) & 255, (len >>> 8) & 255, len & 255, ...[...type].map((c) => c.charCodeAt(0)), ...data, 1, 2, 3, 4];
+    };
+    const ihdr = chunk('IHDR', [0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+    const idat = chunk('IDAT', [9, 9, 9]);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...ihdr, ...chunk('eXIf', [7, 7]), ...chunk('tEXt', [65, 0, 66]), ...chunk('iTXt', [88]), ...chunk('zTXt', [1]), ...idat, ...chunk('IEND', [])]);
+    const out = stripPngMetadata(pngBytes);
+    const text = String.fromCharCode(...out);
+    for (const t of ['eXIf', 'tEXt', 'iTXt', 'zTXt']) expect(text).not.toContain(t);
+    expect(text).toContain('IHDR');
+    expect(text).toContain('IDAT');
+    expect(text).toContain('IEND');
+    expect(out.length).toBe(8 + ihdr.length + idat.length + 12);
+
+    const riffChunk = (fourcc: string, data: number[]) => [...[...fourcc].map((c) => c.charCodeAt(0)), data.length & 255, (data.length >>> 8) & 255, 0, 0, ...data, ...(data.length & 1 ? [0] : [])];
+    const vp8x = riffChunk('VP8X', [0x0c | 0x10, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+    const vp8 = riffChunk('VP8 ', [1, 2, 3, 4]);
+    const body = [...vp8x, ...riffChunk('EXIF', [5, 5, 5]), ...riffChunk('XMP ', [6, 6]), ...vp8];
+    const size = 4 + body.length;
+    const webp = new Uint8Array([82, 73, 70, 70, size & 255, (size >>> 8) & 255, 0, 0, 87, 69, 66, 80, ...body]);
+    const w = stripWebpMetadata(webp);
+    const wt = String.fromCharCode(...w);
+    expect(wt).not.toContain('EXIF');
+    expect(wt).not.toContain('XMP ');
+    expect(w[20] & 0x0c).toBe(0); // the VP8X flags no longer announce them
+    expect(w[20] & 0x10).toBe(0x10); // other flags kept
+    expect(w[4] | (w[5] << 8)).toBe(w.length - 8);
+    // Not a PNG / WebP: unchanged.
+    expect(stripPngMetadata(new Uint8Array([1, 2, 3]))).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it('the daily sweep removes pictures no live page shows; young ones, shown ones and a live call’s stay', async () => {
+    const day = 24 * 3600_000;
+    const now = Date.now();
+    const old = now - 2 * day;
+    const row = (key: string, callId: string, createdAt: number) =>
+      exec(db, "INSERT INTO board_images (key, relationship_id, owner_id, uploaded_by, call_id, content_type, bytes, created_at) VALUES (?, 'rel-1', ?, ?, ?, 'image/jpeg', 10, ?)", key, STUDENT, STUDENT, callId, createdAt);
+    const k = (n: string) => `board-images/r-rel-1/${n.padEnd(12, 'x')}.jpg`;
+    for (const n of ['orphan', 'shown', 'young', 'deletedpg']) mem.store.set(k(n), { bytes: new Uint8Array(1), type: 'image/jpeg' });
+    row(k('orphan'), 'call-old', old);
+    row(k('shown'), 'call-old', old);
+    row(k('young'), 'call-old', now - 1000);
+    row(k('livecall'), 'call-1', old);
+    row(k('deletedpg'), 'call-old', old);
+    const items = (key: string) => JSON.stringify([{ kind: 'image', id: 'i1', by: STUDENT, key, x: 0, y: 0, w: 40, h: 40 }]);
+    exec(db, "INSERT INTO board_pages (id, relationship_id, owner_id, position, text, created_at, updated_at, last_used_at, items_json) VALUES ('bp1', 'rel-1', ?, 1, '', 1, 1, 1, ?)", STUDENT, items(k('shown')));
+    exec(db, "INSERT INTO board_pages (id, relationship_id, owner_id, position, text, created_at, updated_at, last_used_at, items_json, deleted_at) VALUES ('bp2', 'rel-1', ?, 2, '', 1, 1, 1, ?, 5)", STUDENT, items(k('deletedpg')));
+    const env = { DB: db, AUDIO_BUCKET: mem.bucket } as unknown as Env;
+    const r = await sweepBoardImages(env, now);
+    expect(r.removed).toBe(2);
+    const left = db.rows<{ key: string }>('SELECT key FROM board_images ORDER BY key').map((x) => x.key);
+    expect(left).toEqual([k('livecall'), k('shown'), k('young')].sort());
+    expect(mem.store.has(k('orphan'))).toBe(false);
+    expect(mem.store.has(k('deletedpg'))).toBe(false);
+    expect(mem.store.has(k('shown'))).toBe(true);
+  });
+
+  it('the storage clean-up collects a board picture with no row (an upload that never got one)', async () => {
+    const OLD = new Date('2026-01-01T00:00:00Z');
+    const objs = ['keep1aaaaaaaa', 'keep2aaaaaaaa', 'orphanaaaaaa'].map((n) => ({ key: `board-images/r-rel-1/${n}.jpg`, size: 10, uploaded: OLD }));
+    for (const o of objs.slice(0, 2)) exec(db, "INSERT INTO board_images (key, relationship_id, owner_id, uploaded_by, call_id, content_type, bytes, created_at) VALUES (?, 'rel-1', ?, ?, 'call-old', 'image/jpeg', 10, 1)", o.key, STUDENT, STUDENT);
+    const deleted: string[] = [];
+    const bucket = {
+      list: async () => ({ objects: objs, truncated: false }),
+      delete: async (keys: string | string[]) => { for (const key of Array.isArray(keys) ? keys : [keys]) deleted.push(key); },
+    } as unknown as R2Bucket;
+    await runStorageCleanup({ DB: db, AUDIO_BUCKET: bucket }, { apply: true, now: new Date('2026-12-01T00:00:00Z') });
+    expect(deleted).toEqual(['board-images/r-rel-1/orphanaaaaaa.jpg']);
   });
 });
