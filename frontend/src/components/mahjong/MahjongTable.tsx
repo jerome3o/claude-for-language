@@ -407,7 +407,9 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
       </div>
       {nameNote && <div className="mj-name-note" role="status" data-testid="mj-tile-name">{nameNote}</div>}
       {switched && <div className="mj-switch-note" role="status" data-testid="mj-switch-note">⇄ {switched}</div>}
+      <div className="mj-layout">
       <MahjongFelt view={v} viewer={active} names={names} batch={batch} onTileName={hold} bubbles={bubbles} />
+      <div className="mj-side">
       <div className="mj-center" data-testid="mj-center">
         <div className="mj-last" data-testid="mj-last">{lastText}</div>
         {note && <div className="mj-note">{note}</div>}
@@ -470,6 +472,8 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
         </div>
       )}
       <PhraseStrip phrases={phrases} inCall={inCall} />
+      </div>
+      </div>
       {claimSeats.map((s) => <ClaimPrompt key={s} v={v} seat={s} names={names} act={act} now={now} />)}
       {v.phase === 'over' && !showOver && (
         <div className="mj-over-soon">

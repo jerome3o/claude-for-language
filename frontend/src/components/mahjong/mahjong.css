@@ -20,8 +20,16 @@
 }
 
 .mj { scroll-margin-top: 4.5rem; position: relative; display: flex; flex-direction: column; gap: 0.4rem; min-height: 100%; padding: 0.5rem; background: radial-gradient(circle at 50% 40%, var(--mj-felt-2), #0b241a); border-radius: 12px; font-size: 0.95rem; }
-.mj > .mj-me, .mj > .mj-phrases, .mj > .mj-center { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
-.mj > .mj-me { margin-top: -0.4rem; }
+.mj { container-type: inline-size; }
+.mj-layout, .mj-side { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.mj-side > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.mj-side > .mj-me { margin-top: -0.4rem; }
+/* A wide tile (the tutor on a desktop): the table on the left as large as the height allows, the rack beside it. */
+@container (min-width: 900px) {
+  .mj-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); align-items: start; gap: 0.75rem; }
+  .mj-side { position: sticky; top: 0; }
+  .mj-side > .mj-me { margin-top: 0; border-radius: 14px; }
+}
 .mj small { font-size: 0.72em; opacity: 0.85; font-weight: 400; }
 
 .mj-tile { position: relative; display: inline-flex; flex: none; padding: 0; margin: 0; border: 0; background: none; line-height: 0; transition: transform 0.12s ease; touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
@@ -54,7 +62,7 @@ button.mj-tile { cursor: pointer; }
 .mj-meld { display: inline-flex; gap: 1px; }
 
 /* the table: a square felt table with a wooden rim, drawn as one SVG (MahjongFelt) */
-.mj-felt { position: relative; width: 100%; max-width: min(720px, 100%); aspect-ratio: 1 / 1; margin: 0 auto; container-type: inline-size; }
+.mj-felt { position: relative; width: 100%; max-width: min(720px, 100%, max(320px, calc(100dvh - 330px))); aspect-ratio: 1 / 1; margin: 0 auto; container-type: inline-size; }
 .mj-felt-svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35)); user-select: none; -webkit-user-select: none; }
 .mj-felt-svg .mj-ttile { cursor: pointer; }
 .mj-flight { will-change: transform; }

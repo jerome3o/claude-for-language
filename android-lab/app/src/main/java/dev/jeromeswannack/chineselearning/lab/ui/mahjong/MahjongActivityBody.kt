@@ -9,6 +9,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import dev.jeromeswannack.chineselearning.lab.LabApp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,6 +38,8 @@ fun MahjongActivityBody(
     now: () -> Long,
 ) {
     val pub = s.data.mahjong ?: MahjongCall.lobby()
+    val ctx = LocalContext.current
+    val voice = remember(ctx) { (ctx.applicationContext as? LabApp)?.let { MahjongVoice.of(it) } }
     val myRoles = CallActivities.rolesOf(s, me)
     val names = MahjongCall.seatRoles(pub.seats).map { role ->
         if (role in myRoles && myRoles.size == 1) "You"
@@ -74,5 +79,7 @@ fun MahjongActivityBody(
         inCall = true, now = now,
         onDeadline = { send(MahjongCall.tickOp()) },
         onTileName = { track("mahjong.tile_name", mapOf("in_call" to true)) },
+        voice = voice,
+        track = track,
     )
 }

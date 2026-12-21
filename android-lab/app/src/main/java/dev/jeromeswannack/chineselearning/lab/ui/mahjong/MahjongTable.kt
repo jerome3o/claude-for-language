@@ -41,8 +41,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongAction
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongAnnouncement
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPhrase
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPhrases
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongTableKit
+import dev.jeromeswannack.chineselearning.lab.ui.study.rememberReduceMotion
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongRulesKit
-import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongSeatView
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongTiles
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongView
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.Meld
@@ -51,8 +59,9 @@ import dev.jeromeswannack.chineselearning.lab.core.mahjong.WinRecord
 import kotlinx.coroutines.delay
 
 /**
- * 🀄 The table — port of the web's `components/mahjong/MahjongTable.tsx`: one player's [MahjongView] (their own tiles
- * + the table). Buttons show only for what the view offers (turn options / my claim options), so the screen and the
+ * 🀄 The table — port of the web's `components/mahjong/MahjongTable.tsx`: one player's [MahjongView] drawn as a real
+ * table ([MahjongFelt]) with their own hand as the rack along its bottom edge, every move said in a bubble (🔊 reads
+ * it aloud) and a strip of things to say. Buttons show only for what the view offers (turn options / my claim options), so the screen and the
  * engine agree. 吃 chī / 碰 pèng / 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ on the buttons; hold a tile for its name;
  * the win screen names the hand and each scoring item in Chinese + pinyin + English.
  */
@@ -98,56 +107,12 @@ private fun Melds(melds: List<Meld>, w: Int) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun River(s: MahjongSeatView, w: Int, lastHere: Boolean, tag: String) {
-    FlowRow(Modifier.testTag(tag), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        s.discards.forEachIndexed { i, t -> MahjongTileView(t, w.dp, dim = i in s.taken, highlight = lastHere && i == s.discards.size - 1) }
-    }
-}
-
-@Composable
-private fun SeatHead(v: MahjongView, seat: Int, name: String) {
-    val s = v.seat[seat]
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.size(24.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) { Text(windOf(v, seat), color = Color(0xFF12352A), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-        Text(name + if (v.dealer == seat) " 庄" else "", color = InkLight, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-        Text(if (s.won) "胡了" else "${s.handCount} 张", color = MutedLight, fontSize = 13.sp)
-        if (s.ready) Text("听", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.background(TileRed, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp))
-        s.voidSuit?.let { Text("缺" + when (it) { "m" -> "万"; "p" -> "筒"; else -> "条" }, color = InkLight, fontSize = 12.sp) }
-        Spacer(Modifier.weight(1f))
-        Text((if (s.score > 0) "+" else "") + s.score, color = if (s.score < 0) Color(0xFFFFB3A7) else Color(0xFF8FF0B8), fontWeight = FontWeight.Bold)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SeatPanel(v: MahjongView, seat: Int, name: String, own: Boolean, onHold: (String) -> Unit) {
-    val s = v.seat[seat]
-    val turn = v.turn == seat && v.phase == "play"
-    val lastHere = v.last?.seat == seat && (v.last?.type == "discard" || v.last?.type == "ready")
-    Column(
-        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).then(if (turn) Modifier.border(2.dp, Gold, RoundedCornerShape(10.dp)) else Modifier).padding(6.dp).testTag("mj-seat-$seat"),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        SeatHead(v, seat, name)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            val hand = s.hand
-            if (own && hand != null) MahjongTiles.sortTiles(hand).forEach { t -> MahjongTileView(t, 20.dp, onHold = { onHold(t) }) }
-            else (hand ?: List(minOf(s.handCount, 14)) { null }).forEach { t -> MahjongTileView(t, 12.dp) }
-        }
-        Melds(s.melds, 20)
-        if (s.flowers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) { s.flowers.forEach { t -> MahjongTileView(t, 16.dp, onHold = { onHold(t) }) } }
-        River(s, 20, lastHere, "mj-river-$seat")
-    }
-}
-
 private fun handName(w: WinRecord): ScoreItem =
     w.score.items.filter { it.fan > 0 && it.id != "dealer" && it.id != "flower" }.maxByOrNull { it.fan } ?: w.score.items.first()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WinScreen(v: MahjongView, names: List<String>, nextHand: () -> Unit, toLobby: (() -> Unit)?, inCall: Boolean) {
+private fun WinScreen(v: MahjongView, names: List<String>, nextHand: () -> Unit, toLobby: (() -> Unit)?, inCall: Boolean, onPeek: () -> Unit) {
     val r = v.result ?: return
     val unit = if (v.rules.scoring == "guobiao") "分" else "番"
     Column(
@@ -182,6 +147,9 @@ private fun WinScreen(v: MahjongView, names: List<String>, nextHand: () -> Unit,
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MjButton("下一局", "xià yì jú · Next hand", "primary", tag = "mj-next-hand", onClick = nextHand)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MjButton("看牌", "kàn pái · the table", tag = "mj-peek", onClick = onPeek)
             if (toLobby != null) MjButton(if (inCall) "Change rules" else "New game", tag = "mj-to-lobby", onClick = toLobby)
         }
     }
@@ -226,7 +194,37 @@ private fun ClaimPrompt(v: MahjongView, seat: Int, names: List<String>, act: (In
     }
 }
 
-/** The table. [onDeadline]: a claim window's time ran out on [now]'s clock (in a call the room is asked to close it). */
+/** Things to say now — the strip under the table (said out loud to the other player; nothing is sent). */
+@Composable
+private fun PhraseStrip(phrases: List<MahjongPhrase>, onPlay: (MahjongPhrase) -> Unit, quiet: String?) {
+    if (phrases.isEmpty()) return
+    Column(Modifier.fillMaxWidth().background(Color(0x38000000), RoundedCornerShape(12.dp)).padding(8.dp).testTag("mj-phrases"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("说", color = InkLight, fontWeight = FontWeight.Bold)
+            Text("shuō · say it out loud", color = MutedLight, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            quiet?.let { Text(it, color = Gold, fontSize = 12.sp) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (ph in phrases) Row(
+                Modifier.heightIn(min = 48.dp).background(Color(0xFFFFFAF0), RoundedCornerShape(12.dp)).clickable { onPlay(ph) }.padding(horizontal = 10.dp, vertical = 4.dp).testTag("mj-phrase-${ph.id}"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column {
+                    Text(ph.zh, color = TileInk, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                    Text(ph.pinyin, color = Color(0xFFB07400), fontSize = 12.sp)
+                    Text(ph.en, color = Color(0xFF5A5A70), fontSize = 11.sp)
+                }
+                Box(Modifier.size(28.dp).background(TileGreen, CircleShape), contentAlignment = Alignment.Center) { Text("▶", color = Color.White, fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
+/**
+ * The table. [onDeadline]: a claim window's time ran out on [now]'s clock (in a call the room is asked to close it).
+ * [voice]: plays phrases and reads moves aloud (null in tests: silent). [track]: analytics.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MahjongTable(
@@ -240,6 +238,8 @@ fun MahjongTable(
     onDeadline: (() -> Unit)? = null,
     note: String? = null,
     onTileName: () -> Unit = {},
+    voice: MahjongVoice? = null,
+    track: (String, Map<String, Any?>) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val me = v.me
@@ -250,7 +250,39 @@ fun MahjongTable(
     var ready by remember { mutableStateOf(false) }
     var nameNote by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableLongStateOf(0L) }
+    var announce by remember { mutableStateOf(voice?.announce(inCall) ?: !inCall) }
+    var batch by remember { mutableStateOf<FeltBatch?>(null) }
+    var prevView by remember { mutableStateOf<MahjongView?>(null) }
+    var bubbles by remember { mutableStateOf<List<FeltBubble>>(emptyList()) }
+    var bubbleKey by remember { mutableIntStateOf(0) }
+    var said by remember { mutableStateOf<MahjongAnnouncement?>(null) }
+    var showOver by remember { mutableStateOf(v.phase == "over") }
+    var peek by remember { mutableStateOf(false) }
+    var quiet by remember { mutableStateOf<String?>(null) }
+    val reduce = rememberReduceMotion()
 
+    LaunchedEffect(announce, v.rules) { if (announce) voice?.prefetch(v.rules) }
+    // What happened since the last view: tiles fly (the felt), each seat says its move (a bubble; 🔊 reads it).
+    LaunchedEffect(v) {
+        val prev = prevView
+        prevView = v
+        val events = MahjongTableKit.events(prev, v)
+        if (events.isEmpty()) return@LaunchedEffect
+        batch = FeltBatch((batch?.n ?: 0) + 1, events, prev)
+        val says = events.mapNotNull { MahjongPhrases.announcement(it) }
+        if (says.isEmpty()) return@LaunchedEffect
+        said = says.last()
+        val kept = bubbles.filter { b -> says.none { it.seat == b.seat } }
+        bubbles = (kept + says.map { FeltBubble(it.seat, it.zh, it.pinyin, ++bubbleKey) }).takeLast(4)
+        val aloud = says.filter { it.seat !in me || it.zh.contains("胡") || it.zh.contains("自摸") }
+        if (announce && aloud.isNotEmpty()) voice?.say(aloud.last().say)
+    }
+    LaunchedEffect(bubbles) { if (bubbles.isNotEmpty()) { delay(2600); bubbles = bubbles.drop(1) } }
+    LaunchedEffect(v.phase, v.handNo) {
+        if (v.phase != "over") { showOver = false; peek = false; return@LaunchedEffect }
+        if (!reduce) delay(1600)
+        showOver = true
+    }
     LaunchedEffect(v.toAct, v.v) {
         if (firstToAct != null && firstToAct != active && firstToAct in me) {
             active = firstToAct
@@ -262,6 +294,7 @@ fun MahjongTable(
     }
     LaunchedEffect(switched) { if (switched != null) { delay(2500); switched = null } }
     LaunchedEffect(nameNote) { if (nameNote != null) { delay(2600); nameNote = null } }
+    LaunchedEffect(quiet) { if (quiet != null) { delay(2200); quiet = null } }
     // The countdown, and a nudge when the pause or the time is up (the room's own clock decides; solo: the device's).
     val deadline = v.claim?.deadline ?: 0L
     val until = v.claim?.until ?: 0L
@@ -282,21 +315,11 @@ fun MahjongTable(
 
     val seat = v.seat.getOrNull(active)
     val turnHere = v.turnOptions?.takeIf { it.seat == active }
-    val others = if (v.seats == 2) listOf((active + 1) % 2) else listOf((active + 2) % 4, (active + 3) % 4, (active + 1) % 4)
-    val lastText = v.last?.let { l ->
-        val who = names.getOrElse(l.seat) { "" }
-        when (l.type) {
-            "discard" -> l.tile?.let { "$who 打 ${say(it)}" }
-            "ready" -> "$who 听 tīng!" + (l.tile?.let { " · 打 ${say(it)}" } ?: "")
-            "pung" -> "$who 碰 pèng!"
-            "chow" -> "$who 吃 chī!"
-            "kong" -> "$who 杠 gàng!"
-            "win" -> "$who 胡 hú!"
-            "deal" -> "Hand ${v.handNo} · ${names.getOrElse(v.dealer) { "" }} ${if (names.getOrElse(v.dealer) { "" } == "You") "deal" else "deals"} (庄 zhuāng)"
-            "draw_game" -> "流局 liújú"
-            else -> null
-        }
-    } ?: if (v.phase == "play" && v.turn in me) "Your turn — 打 dǎ a tile" else ""
+    val lastText = said?.takeIf { v.last?.type != "deal" }?.let { "${names.getOrElse(it.seat) { "" }}: ${it.zh} ${it.pinyin}" } ?: when (v.last?.type) {
+        "deal" -> "Hand ${v.handNo} · ${names.getOrElse(v.dealer) { "" }} ${if (names.getOrElse(v.dealer) { "" } == "You") "deal" else "deals"} (庄 zhuāng)"
+        "draw_game" -> "流局 liújú"
+        else -> if (v.phase == "play" && v.turn in me) "Your turn — 打 dǎ a tile" else ""
+    }
     val claimSeats = v.claim?.mine?.map { it.seat } ?: emptyList()
     val voidSeats = if (v.phase == "void") v.toAct.filter { it in me } else emptyList()
     val waiting = when {
@@ -307,10 +330,12 @@ fun MahjongTable(
     }
     // Read every 250 ms while a claim window counts down (recomposes the countdown bar).
     val nowMs = if (tick >= 0L) now() else 0L
+    val sel = selected?.takeIf { it.first == active }?.second
+    val phrases = remember(v, active, sel) { MahjongPhrases.suggested(v, active, sel) }
 
-    Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(Felt, FeltDark)), RoundedCornerShape(12.dp)).testTag("mj-table")) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(FeltDark, Color(0xFF0B241A))), RoundedCornerShape(12.dp)).testTag("mj-table")) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(MahjongRulesKit.PRESET_NAMES[v.rules.preset]?.zh ?: "麻将", color = InkLight, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("${WIND.getOrElse(v.roundWind - 27) { "东" }}风圈 · 第${v.handNo}局", color = MutedLight, fontSize = 13.sp)
                 Text("牌墙 ${v.wallCount}", color = MutedLight, fontSize = 13.sp, modifier = Modifier.testTag("mj-wall"))
@@ -318,16 +343,27 @@ fun MahjongTable(
                     Text("宝 ", color = Gold, fontWeight = FontWeight.Bold)
                     v.bao?.let { MahjongTileView(it, 14.dp) } ?: Text("?", color = Gold)
                 }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.heightIn(min = 40.dp).background(if (announce) Color.White else Color.Transparent, RoundedCornerShape(20.dp)).border(1.dp, InkLight.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
+                        .clickable {
+                            announce = !announce
+                            voice?.setAnnounce(inCall, announce)
+                            track("mahjong.announce_toggle", mapOf("on" to announce, "in_call" to inCall))
+                        }.padding(horizontal = 10.dp).testTag("mj-announce").semantics { contentDescription = if (announce) "Moves read aloud: on" else "Moves read aloud: off" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(if (announce) "🔊" else "🔈", fontSize = 16.sp) }
             }
-            for (o in others) SeatPanel(v, o, names.getOrElse(o) { "" }, o in me, hold)
-            Column(Modifier.fillMaxWidth().background(Color(0x2E000000), RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            MahjongFelt(v, active, names, batch, bubbles, onTileName = hold, reduceMotion = reduce)
+            Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).background(Color(0x2E000000), RoundedCornerShape(10.dp)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(lastText, color = InkLight, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("mj-last"))
                 note?.let { Text(it, color = MutedLight, fontSize = 13.sp) }
                 waiting?.let { Text(it, color = MutedLight, fontSize = 13.sp, modifier = Modifier.testTag("mj-waiting")) }
                 if (v.phase != "over" && v.wins.isNotEmpty()) Text(v.wins.joinToString("  ") { "${names[it.seat]} 胡了 · ${handName(it).zh}" } + " — 血战, play on!", color = Gold, fontSize = 13.sp)
             }
             if (seat != null) Column(
-                Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(12.dp)).then(if (v.turn == active && v.phase == "play") Modifier.border(2.dp, Gold, RoundedCornerShape(12.dp)) else Modifier).padding(8.dp).testTag("mj-me"),
+                Modifier.fillMaxWidth().widthIn(max = 720.dp).background(Brush.verticalGradient(listOf(Color(0xFF6B4220), Color(0xFF4E2F15))), RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                    .then(if (v.turn == active && v.phase == "play") Modifier.border(2.dp, Gold, RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)) else Modifier).padding(8.dp).testTag("mj-me"),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (me.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -340,14 +376,9 @@ fun MahjongTable(
                         ) { Text("Your ${windOf(v, s)} hand" + if (s in v.toAct) " ●" else "", color = if (on) Color(0xFF12352A) else InkLight, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
                     }
                 }
-                River(seat, 22, v.last?.seat == active && (v.last?.type == "discard" || v.last?.type == "ready"), "mj-river-$active")
-                SeatHead(v, active, names.getOrElse(active) { "" })
-                Melds(seat.melds, 28)
-                if (seat.flowers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) { seat.flowers.forEach { t -> MahjongTileView(t, 24.dp, onHold = { hold(t) }) } }
                 val hand = seat.hand ?: emptyList()
                 val drawn = seat.drawn?.takeIf { turnHere != null && it in hand }
                 val rest = if (drawn != null) hand.toMutableList().also { it.remove(drawn) } else hand
-                val sel = selected?.takeIf { it.first == active }?.second
                 fun can(t: String) = turnHere != null && t in turnHere.discards
                 fun tap(t: String) {
                     val th = turnHere ?: return
@@ -357,7 +388,7 @@ fun MahjongTable(
                         selected = null
                     } else selected = active to t
                 }
-                FlowRow(Modifier.padding(top = 10.dp).testTag("mj-hand"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(Modifier.fillMaxWidth().background(Color(0x2E000000), RoundedCornerShape(10.dp)).padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp).testTag("mj-hand"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     var marked = false
                     rest.forEach { t ->
                         val isSel = sel == t && !marked
@@ -383,7 +414,14 @@ fun MahjongTable(
                     }
                 }
             }
+            Box(Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
+                PhraseStrip(phrases, onPlay = { ph ->
+                    track("mahjong.phrase_play", mapOf("phrase" to ph.id, "in_call" to inCall))
+                    if (voice == null) quiet = "No sound here — just say it!" else voice.say(ph.zh) { ok -> if (!ok) quiet = "No sound offline — just say it!" }
+                }, quiet = quiet)
+            }
             for (s in claimSeats) ClaimPrompt(v, s, names, act) { nowMs }
+            if (v.phase == "over" && (!showOver || peek)) MjButton("看分", "kàn fēn · the score", "primary", tag = "mj-show-score") { showOver = true; peek = false }
             Spacer(Modifier.heightIn(min = 16.dp))
         }
         nameNote?.let {
@@ -394,6 +432,6 @@ fun MahjongTable(
             Text("⇄ $it", color = Color(0xFF3B2A00), fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).background(Gold, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("mj-switch-note"))
         }
-        if (v.phase == "over") WinScreen(v, names, nextHand, toLobby, inCall)
+        if (v.phase == "over" && showOver && !peek) WinScreen(v, names, nextHand, toLobby, inCall, onPeek = { peek = true })
     }
 }

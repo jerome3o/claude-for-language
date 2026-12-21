@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Whole games played by the bot: a few seconds alone, longer on a busy CI runner.
+vi.setConfig({ testTimeout: 60_000 });
 import { applyMahjong, newGame, seatsToAct, tickMahjong } from './game';
 import { botAction } from './bot';
 import { normalizeRules, PRESET_ORDER, tileCount, type MahjongPresetId } from './rules';
