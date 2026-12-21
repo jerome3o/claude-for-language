@@ -12,6 +12,12 @@ const RED = '#c0392b';
 const GREEN = '#1d7a4a';
 const BLUE = '#1f4e9c';
 const SERIF = "'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif";
+/** The coloured back bonded to the ivory (blue, so it stands out on the green felt). */
+export const TILE_BACK = '#2a5d9f';
+export const TILE_BACK_EDGE = '#1c4170';
+export const TILE_BACK_LINE = '#8fb4e6';
+export const TILE_IVORY = '#fbf8ef';
+export const TILE_IVORY_EDGE = '#cbbf9f';
 
 /** Ring centres per count (筒), in the 60 × 80 tile; radius per count. */
 const DOTS: Record<number, [number, number][]> = {
@@ -97,7 +103,8 @@ function Blossom({ x, y, c }: { x: number; y: number; c: string }) {
   );
 }
 
-function Face({ tile }: { tile: Tile }) {
+/** A tile's face art in the 60 × 80 box (the table reuses it as SVG symbols). */
+export function Face({ tile }: { tile: Tile }) {
   const s = tile[0];
   const n = rank(tile);
   if (s === 'm') {
@@ -187,9 +194,10 @@ export const MahjongTile = memo(function MahjongTile({ tile, size = 44, selected
   const faceUp = !!tile;
   const svg = (
     <svg viewBox="0 0 60 80" width={sideways ? h : w} height={sideways ? w : h} aria-hidden="true" style={sideways ? { transform: 'rotate(-90deg)' } : undefined} className="mj-tile-svg">
-      <rect x={1} y={3} width={58} height={76} rx={7} fill={faceUp ? '#cbbf9f' : '#174f3a'} />
-      <rect x={1} y={1} width={58} height={73} rx={7} fill={faceUp ? '#fbf8ef' : '#1f7a57'} stroke={selected ? '#e0a100' : highlight ? '#4f46e5' : 'rgba(0,0,0,0.18)'} strokeWidth={selected || highlight ? 3 : 1} />
-      {faceUp ? <Face tile={tile} /> : <rect x={8} y={8} width={44} height={59} rx={4} fill="none" stroke="#7fc8a5" strokeWidth={1.5} />}
+      {faceUp && <rect x={1} y={5} width={58} height={74} rx={7} fill={TILE_BACK} />}
+      <rect x={1} y={3} width={58} height={74} rx={7} fill={faceUp ? TILE_IVORY_EDGE : TILE_BACK_EDGE} />
+      <rect x={1} y={1} width={58} height={72} rx={7} fill={faceUp ? TILE_IVORY : TILE_BACK} stroke={selected ? '#e0a100' : highlight ? '#4f46e5' : 'rgba(0,0,0,0.18)'} strokeWidth={selected || highlight ? 3 : 1} />
+      {faceUp ? <Face tile={tile} /> : <rect x={8} y={8} width={44} height={57} rx={4} fill="none" stroke={TILE_BACK_LINE} strokeWidth={1.5} />}
     </svg>
   );
   const cls = `mj-tile${selected ? ' selected' : ''}${dim ? ' dim' : ''}${highlight ? ' highlight' : ''}${onTap || onHold ? ' tappable' : ''}`;

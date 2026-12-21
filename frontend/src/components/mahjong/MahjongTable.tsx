@@ -3,16 +3,22 @@
  * (the room's per-person view) and in solo practice (the device's own game). The view decides what can be done:
  * buttons only show for what the engine offered (turn_options / claim.mine), so the screen and the engine agree.
  *
- * Chinese-learning touches: 吃 chī / 碰 pèng / 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ on the buttons, hold any tile
- * for its name (一万 yí wàn …), the win screen names the hand and each scoring item in Chinese + pinyin + English.
+ * The table is drawn as a real one (`MahjongFelt`: the wall, the rivers, every hand and meld where it lies, tiles
+ * sliding as they move); my own hand is the rack along its bottom edge. Chinese-learning touches: 吃 chī / 碰 pèng /
+ * 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ on the buttons, hold any tile for its name (一万 yí wàn …), every
+ * discard and claim said in a speech bubble from that seat (🔊 reads it aloud), a strip of things to say now, and
+ * the win screen names the hand and each scoring item in Chinese + pinyin + English.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PRESET_NAMES,
+  announcement,
   sortTiles,
+  suggestedPhrases,
+  tableEvents,
   tileName,
   type MahjongAction,
-  type MahjongSeatView,
+  type MahjongPhrase,
   type MahjongView,
   type Meld,
   type ScoreItem,
@@ -21,11 +27,12 @@ import {
   type WinRecord,
 } from '@shared/mahjong';
 import { MahjongTile } from './MahjongTile';
+import { MahjongFelt, prefersReducedMotion, type FeltBatch } from './MahjongFelt';
+import { prefetchMahjongVoice, readAnnounce, sayMahjong, writeAnnounce } from './mahjongVoice';
 import { track } from '../../services/analytics';
 import './mahjong.css';
 
 const WIND = ['东', '南', '西', '北'];
-const WIND_PY = ['dōng', 'nán', 'xī', 'běi'];
 
 export interface MahjongTableProps {
   view: MahjongView;
@@ -53,12 +60,6 @@ function sayTile(t: Tile): string {
   return `${n.zh} ${n.pinyin}`;
 }
 
-/** The order the other seats sit round me: right (下家), across (对家), left (上家). */
-function around(v: MahjongView, me: number): { right: number | null; across: number | null; left: number | null } {
-  if (v.seats === 2) return { right: null, across: (me + 1) % 2, left: null };
-  return { right: (me + 1) % 4, across: (me + 2) % 4, left: (me + 3) % 4 };
-}
-
 function MeldRow({ melds, size, testId }: { melds: Meld[]; size: number; testId?: string }) {
   if (melds.length === 0) return null;
   return (
@@ -70,46 +71,6 @@ function MeldRow({ melds, size, testId }: { melds: Meld[]; size: number; testId?
             : m.tiles.map((t, j) => <MahjongTile key={j} tile={t} size={size} />)}
         </span>
       ))}
-    </div>
-  );
-}
-
-function River({ seat, size, lastSeat, lastTile, testId }: { seat: MahjongSeatView; size: number; lastSeat: boolean; lastTile: boolean; testId?: string }) {
-  return (
-    <div className="mj-river" data-testid={testId}>
-      {seat.discards.map((t, i) => (
-        <MahjongTile key={i} tile={t} size={size} dim={seat.taken.includes(i)} highlight={lastSeat && lastTile && i === seat.discards.length - 1} />
-      ))}
-    </div>
-  );
-}
-
-function SeatPanel({ v, seat, name, own, onHold, small = 20 }: { v: MahjongView; seat: number; name: string; own: boolean; onHold: (t: Tile) => void; small?: number }) {
-  const s = v.seat[seat];
-  const turn = v.turn === seat && (v.phase === 'play' || v.phase === 'void');
-  const lastHere = v.last?.seat === seat && (v.last.type === 'discard' || v.last.type === 'ready');
-  return (
-    <div className={`mj-seat${turn ? ' turn' : ''}${s.won ? ' won' : ''}${own ? ' own' : ''}`} data-testid={`mj-seat-${seat}`} data-turn={turn}>
-      <div className="mj-seat-head">
-        <span className="mj-wind" title={`${WIND_PY[s.wind - 27]} — ${['East', 'South', 'West', 'North'][s.wind - 27]}`}>{WIND[s.wind - 27]}</span>
-        <span className="mj-seat-name">{name}{v.dealer === seat ? <span className="mj-dealer" title="庄家 zhuāngjiā — the dealer"> 庄</span> : null}</span>
-        <span className="mj-seat-count" data-testid={`mj-count-${seat}`}>{s.won ? '胡了' : `${s.hand_count} 张`}</span>
-        {s.ready && <span className="mj-ready" title="听 tīng — declared ready">听</span>}
-        {s.void_suit && <span className="mj-void" title="缺一门 — the suit dropped">缺{s.void_suit === 'm' ? '万' : s.void_suit === 'p' ? '筒' : '条'}</span>}
-        <span className={`mj-score${s.score < 0 ? ' neg' : ''}`}>{s.score > 0 ? '+' : ''}{s.score}</span>
-      </div>
-      {own && s.hand ? (
-        <div className="mj-own-other">
-          {sortTiles(s.hand).map((t, i) => <MahjongTile key={i} tile={t} size={small} onHold={() => onHold(t)} />)}
-        </div>
-      ) : (
-        <div className="mj-backs" aria-label={`${s.hand_count} tiles`}>
-          {(s.hand ?? Array.from({ length: Math.min(s.hand_count, 14) }, () => null)).map((t, i) => <MahjongTile key={i} tile={t} size={Math.max(10, small - 8)} />)}
-        </div>
-      )}
-      <MeldRow melds={s.melds} size={small} testId={`mj-melds-${seat}`} />
-      {s.flowers.length > 0 && <div className="mj-flowers">{s.flowers.map((t, i) => <MahjongTile key={i} tile={t} size={small - 4} onHold={() => onHold(t)} />)}</div>}
-      <River seat={s} size={small} lastSeat={lastHere} lastTile testId={`mj-river-${seat}`} />
     </div>
   );
 }
@@ -131,7 +92,7 @@ function handName(w: WinRecord): ScoreItem {
   return scored.sort((a, b) => b.fan - a.fan)[0] ?? w.score.items[0];
 }
 
-function WinScreen({ v, names, nextHand, toLobby, inCall }: { v: MahjongView; names: string[]; nextHand: () => void; toLobby?: () => void; inCall: boolean }) {
+function WinScreen({ v, names, nextHand, toLobby, inCall, onPeek }: { v: MahjongView; names: string[]; nextHand: () => void; toLobby?: () => void; inCall: boolean; onPeek: () => void }) {
   const r = v.result;
   if (!r) return null;
   const unit = v.rules.scoring === 'guobiao' ? '分' : '番';
@@ -172,6 +133,7 @@ function WinScreen({ v, names, nextHand, toLobby, inCall }: { v: MahjongView; na
       </div>
       <div className="mj-over-actions">
         <button type="button" className="mj-btn primary" onClick={nextHand} data-testid="mj-next-hand">下一局 <small>xià yì jú · Next hand</small></button>
+        <button type="button" className="mj-btn" onClick={onPeek} data-testid="mj-peek">看牌 <small>kàn pái · the table</small></button>
         {toLobby && <button type="button" className="mj-btn" onClick={toLobby} data-testid="mj-to-lobby">{inCall ? 'Change rules' : 'New game'}</button>}
       </div>
     </div>
@@ -214,6 +176,55 @@ function ClaimPrompt({ v, seat, names, act, now }: { v: MahjongView; seat: numbe
   );
 }
 
+/** Things to say now: the strip under the table (said out loud to the other player; nothing is sent). */
+function PhraseStrip({ phrases, inCall }: { phrases: MahjongPhrase[]; inCall: boolean }) {
+  const [quiet, setQuiet] = useState<string | null>(null);
+  useEffect(() => {
+    if (!quiet) return;
+    const t = window.setTimeout(() => setQuiet(null), 2200);
+    return () => window.clearTimeout(t);
+  }, [quiet]);
+  if (phrases.length === 0) return null;
+  return (
+    <div className="mj-phrases" data-testid="mj-phrases" aria-label="Things to say">
+      <div className="mj-phrases-head">
+        <span>说 <small>shuō · say it out loud</small></span>
+        {quiet && <span className="mj-phrases-quiet" role="status">{quiet}</span>}
+      </div>
+      <div className="mj-phrases-row">
+        {phrases.map((ph) => (
+          <button
+            key={`${ph.id}-${ph.zh}`}
+            type="button"
+            className="mj-phrase"
+            data-testid="mj-phrase"
+            data-phrase={ph.id}
+            onClick={() => {
+              track('mahjong.phrase_play', { phrase: ph.id, in_call: inCall });
+              void sayMahjong(ph.zh).then((ok) => {
+                if (!ok) setQuiet('No sound offline — just say it!');
+              });
+            }}
+            aria-label={`${ph.zh} ${ph.pinyin} — ${ph.en}. Play it.`}
+          >
+            <span className="mj-phrase-zh">{ph.zh}</span>
+            <span className="mj-phrase-py">{ph.pinyin}</span>
+            <span className="mj-phrase-en">{ph.en}</span>
+            <span className="mj-phrase-play" aria-hidden="true">▶</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface Bubble {
+  seat: number;
+  zh: string;
+  pinyin: string;
+  key: number;
+}
+
 export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDeadline, inCall, note }: MahjongTableProps) {
   const me = v.me;
   const firstToAct = v.to_act.find((s) => me.includes(s));
@@ -224,9 +235,60 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   const [nameNote, setNameNote] = useState<string | null>(null);
   const [, force] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  // The hand is over: bring the win screen into view (it covers the table).
+  const [announce, setAnnounce] = useState(() => readAnnounce(inCall));
+  const announceRef = useRef(announce);
+  announceRef.current = announce;
+  const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  const [said, setSaid] = useState<{ seat: number; zh: string; pinyin: string } | null>(null);
+  const [batch, setBatch] = useState<FeltBatch | null>(null);
+  const prevView = useRef<MahjongView | null>(null);
+  const bubbleKey = useRef(0);
+  const [showOver, setShowOver] = useState(v.phase === 'over');
+  const [peek, setPeek] = useState(false);
+
+  // The clips the table may say, kept on the device while online (so 🔊 and ▶ work offline later).
   useEffect(() => {
-    if (v.phase === 'over') rootRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    if (announce) prefetchMahjongVoice(v.rules);
+  }, [announce, v.rules.preset, v.rules.suits, v.rules.flowers, v.rules.dragons, v.rules.winds]);
+
+  // What happened since the last view: tiles fly (the felt), each seat says its move (a bubble; 🔊 reads it).
+  useEffect(() => {
+    const prev = prevView.current;
+    prevView.current = v;
+    const events = tableEvents(prev, v);
+    if (events.length === 0) return;
+    setBatch((b) => ({ n: (b?.n ?? 0) + 1, events, prev }));
+    const said = events.map(announcement).filter((a): a is NonNullable<typeof a> => !!a);
+    if (said.length === 0) return;
+    const last = said[said.length - 1];
+    setSaid({ seat: last.seat, zh: last.zh, pinyin: last.pinyin });
+    setBubbles((cur) => {
+      const next = cur.filter((b) => !said.some((a) => a.seat === b.seat));
+      for (const a of said) next.push({ seat: a.seat, zh: a.zh, pinyin: a.pinyin, key: ++bubbleKey.current });
+      return next.slice(-4);
+    });
+    // Read aloud only what someone else did (my own move I just said myself).
+    const voice = said.filter((a) => !me.includes(a.seat) || a.zh.includes('胡') || a.zh.includes('自摸'));
+    if (announceRef.current && voice.length) void sayMahjong(voice[voice.length - 1].say);
+  }, [v]);
+  useEffect(() => {
+    if (bubbles.length === 0) return;
+    const t = window.setTimeout(() => setBubbles((cur) => cur.slice(1)), 2600);
+    return () => window.clearTimeout(t);
+  }, [bubbles]);
+
+  // The hand is over: the hands lie down on the table, then the score sheet comes up.
+  useEffect(() => {
+    if (v.phase !== 'over') {
+      setShowOver(false);
+      setPeek(false);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setShowOver(true);
+      rootRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    }, prefersReducedMotion() ? 0 : 1600);
+    return () => window.clearTimeout(t);
   }, [v.phase, v.hand_no]);
 
   // 4 seats: show the hand that must act now (cleanly, with a word about it).
@@ -279,7 +341,6 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   };
 
   const seat = v.seat[active];
-  const pos = around(v, active);
   const turnHere = v.turn_options && v.turn_options.seat === active ? v.turn_options : null;
   const hand = seat?.hand ?? [];
   // The drawn tile sits apart at the right end.
@@ -315,22 +376,23 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
           ? 'Waiting for everyone to drop a suit…'
           : null;
   const lastText = (() => {
+    if (said && v.last && v.last.type !== 'deal') return `${names[said.seat] ?? ''}: ${said.zh} ${said.pinyin}`;
     const l = v.last;
     if (!l) return '';
-    const who = names[l.seat] ?? '';
     switch (l.type) {
-      case 'discard': return l.tile ? `${who} 打 ${sayTile(l.tile)}` : '';
-      case 'ready': return l.tile ? `${who} 听 tīng! · 打 ${sayTile(l.tile)}` : `${who} 听 tīng!`;
-      case 'pung': return `${who} 碰 pèng!`;
-      case 'chow': return `${who} 吃 chī!`;
-      case 'kong': return `${who} 杠 gàng!`;
-      case 'win': return `${who} 胡 hú!`;
       case 'deal': return `Hand ${v.hand_no} · ${names[v.dealer]} ${names[v.dealer] === 'You' ? 'deal' : 'deals'} (庄 zhuāng)`;
       case 'draw_game': return '流局 liújú';
       default: return '';
     }
   })() || (v.phase === 'play' && me.includes(v.turn) ? 'Your turn — 打 dǎ a tile' : '');
   const midWins = v.phase !== 'over' && v.wins.length > 0;
+  const phrases = useMemo(() => suggestedPhrases(v, active, sel), [v, active, sel]);
+  const toggleAnnounce = () => {
+    const on = !announce;
+    setAnnounce(on);
+    writeAnnounce(inCall, on);
+    track('mahjong.announce_toggle', { on, in_call: inCall });
+  };
 
   return (
     <div ref={rootRef} className={`mj mj-seats-${v.seats}`} data-testid="mj-table" data-phase={v.phase} data-active={active} data-v={v.v}>
@@ -339,21 +401,20 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
         <span className="mj-round">{WIND[v.round_wind - 27]}风圈 · 第{v.hand_no}局</span>
         <span className="mj-wall" data-testid="mj-wall">牌墙 {v.wall_count}</span>
         {v.bao_set && <span className="mj-bao" data-testid="mj-bao">{v.bao ? <>宝 <MahjongTile tile={v.bao} size={16} /></> : '宝 ?'}</span>}
+        <button type="button" className={`mj-announce${announce ? ' on' : ''}`} onClick={toggleAnnounce} aria-pressed={announce} data-testid="mj-announce" title="Read every move aloud">
+          {announce ? '🔊' : '🔈'} <small>{announce ? 'Moves read aloud' : 'Read moves aloud'}</small>
+        </button>
       </div>
       {nameNote && <div className="mj-name-note" role="status" data-testid="mj-tile-name">{nameNote}</div>}
       {switched && <div className="mj-switch-note" role="status" data-testid="mj-switch-note">⇄ {switched}</div>}
-      <div className="mj-board">
-        {pos.across !== null && <div className="mj-across"><SeatPanel v={v} seat={pos.across} name={names[pos.across]} own={me.includes(pos.across)} onHold={hold} /></div>}
-        {pos.left !== null && <div className="mj-left"><SeatPanel v={v} seat={pos.left} name={names[pos.left]} own={me.includes(pos.left)} onHold={hold} small={16} /></div>}
-        <div className="mj-center" data-testid="mj-center">
-          <div className="mj-last" data-testid="mj-last">{lastText}</div>
-          {note && <div className="mj-note">{note}</div>}
-          {waiting && <div className="mj-waiting" data-testid="mj-waiting">{waiting}</div>}
-          {midWins && (
-            <div className="mj-midwins">{v.wins.map((w, i) => <span key={i}>{names[w.seat]} 胡了 · {handName(w).zh} · +{w.deltas[w.seat]}</span>)} <em>血战 — play on!</em></div>
-          )}
-        </div>
-        {pos.right !== null && <div className="mj-right"><SeatPanel v={v} seat={pos.right} name={names[pos.right]} own={me.includes(pos.right)} onHold={hold} small={16} /></div>}
+      <MahjongFelt view={v} viewer={active} names={names} batch={batch} onTileName={hold} bubbles={bubbles} />
+      <div className="mj-center" data-testid="mj-center">
+        <div className="mj-last" data-testid="mj-last">{lastText}</div>
+        {note && <div className="mj-note">{note}</div>}
+        {waiting && <div className="mj-waiting" data-testid="mj-waiting">{waiting}</div>}
+        {midWins && (
+          <div className="mj-midwins">{v.wins.map((w, i) => <span key={i}>{names[w.seat]} 胡了 · {handName(w).zh} · +{w.deltas[w.seat]}</span>)} <em>血战 — play on!</em></div>
+        )}
       </div>
 
       {seat && (
@@ -370,22 +431,12 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
               })}
             </div>
           )}
-          <River seat={seat} size={22} lastSeat={v.last?.seat === active && (v.last.type === 'discard' || v.last.type === 'ready')} lastTile testId={`mj-river-${active}`} />
-          <div className="mj-me-head">
-            <span className="mj-wind">{windOf(v, active)}</span>
-            <span className="mj-seat-name">{names[active]}{v.dealer === active ? <span className="mj-dealer"> 庄</span> : null}</span>
-            {seat.ready && <span className="mj-ready">听</span>}
-            {seat.void_suit && <span className="mj-void">缺{seat.void_suit === 'm' ? '万' : seat.void_suit === 'p' ? '筒' : '条'}</span>}
-            <span className={`mj-score${seat.score < 0 ? ' neg' : ''}`}>{seat.score > 0 ? '+' : ''}{seat.score}</span>
-          </div>
-          <MeldRow melds={seat.melds} size={28} testId={`mj-my-melds-${active}`} />
-          {seat.flowers.length > 0 && <div className="mj-flowers">{seat.flowers.map((t, i) => <MahjongTile key={i} tile={t} size={24} onHold={() => hold(t)} />)}</div>}
           <div className="mj-hand" data-testid="mj-hand" aria-label="Your tiles">
             {shown.rest.map((t, i) => (
               <MahjongTile key={`${t}-${i}`} tile={t} size={44} selected={sel === t && shown.rest.indexOf(t) === i} dim={!!turnHere && !canDiscard(t)} onTap={() => tap(t)} onHold={() => hold(t)} testId="mj-hand-tile" label={`${tileName(t).zh} ${tileName(t).pinyin}`} />
             ))}
             {shown.drawn && (
-              <span className="mj-drawn">
+              <span className="mj-drawn" key={`drawn-${v.v}`}>
                 <MahjongTile tile={shown.drawn} size={44} selected={sel === shown.drawn && !shown.rest.includes(shown.drawn)} highlight onTap={() => tap(shown.drawn!)} onHold={() => hold(shown.drawn!)} testId="mj-drawn-tile" label={`${tileName(shown.drawn).zh} ${tileName(shown.drawn).pinyin} (drawn)`} />
               </span>
             )}
@@ -418,8 +469,19 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
           )}
         </div>
       )}
+      <PhraseStrip phrases={phrases} inCall={inCall} />
       {claimSeats.map((s) => <ClaimPrompt key={s} v={v} seat={s} names={names} act={act} now={now} />)}
-      {v.phase === 'over' && <WinScreen v={v} names={names} nextHand={nextHand} toLobby={toLobby} inCall={inCall} />}
+      {v.phase === 'over' && !showOver && (
+        <div className="mj-over-soon">
+          <button type="button" className="mj-btn primary" onClick={() => setShowOver(true)} data-testid="mj-show-score">看分 <small>kàn fēn · the score</small></button>
+        </div>
+      )}
+      {v.phase === 'over' && showOver && peek && (
+        <div className="mj-over-soon">
+          <button type="button" className="mj-btn primary" onClick={() => setPeek(false)} data-testid="mj-show-score">看分 <small>kàn fēn · back to the score</small></button>
+        </div>
+      )}
+      {v.phase === 'over' && showOver && !peek && <WinScreen v={v} names={names} nextHand={nextHand} toLobby={toLobby} inCall={inCall} onPeek={() => setPeek(true)} />}
     </div>
   );
 }
