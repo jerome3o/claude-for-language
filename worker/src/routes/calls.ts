@@ -18,6 +18,8 @@
  *   POST   /calls/:id/pieces/:pieceId/close           { chunk_count, duration_ms }
  *   POST   /calls/:id/process                         "Process now": close stale pieces, retry failures, redo the report
  *   POST   /calls/:id/flashcards                      { deck_id? (or a source deck ref "source:practice") | deck_name?, words: [...] } → notes made from the report
+ *   POST   /calls/:id/board-images                    raw picture bytes (JPEG / PNG / WebP, ≤ 5 MB; type sniffed) → { key, width, height } —
+ *                                                     🖼 a picture for a board page (services/calls/board-images.ts; members, live call, never a guest)
  *   POST   /calls/:id/gloss                           { text, direction?: zh|en } → zh { pinyin, english } / en { chinese, pinyin } — the text board's tab-complete (cached)
  *   POST   /calls/:id/goals/check                     { name, line?, meaning?, fixed, sentence } → { ok, reason, cached } — 🎯 is the structure really
  *                                                     used in this sentence? (services/calls/goals.ts; cost guard `ai`)
@@ -60,7 +62,8 @@ import type { CallReport, CallReportWord } from '../services/calls/report';
 import { StructuredCallError } from '../services/structured-call';
 import { cachedGloss, glossBoardText, glossEnglishText, glossInFlight, glossOnce, glossRetryAfterSeconds, rememberGloss, takeGlossToken, validBoardGlossText } from '../services/calls/gloss';
 import { glossReadingSources } from '../services/calls/gloss-sources';
-import { glossDirectionOf, glossStoreKey, type GlossDirection } from '@shared/calls';
+import { glossDirectionOf, glossStoreKey, type GlossDirection, BOARD_IMAGE_MAX_BYTES } from '@shared/calls';
+import { boardImageErrorStatus, storeBoardImage } from '../services/calls/board-images';
 
 const calls = new Hono<{ Bindings: Env }>();
 
@@ -332,6 +335,23 @@ calls.post('/calls/:id/pieces/:pieceId/close', async (c) => {
     return c.json({ ok: true, status: piece.status });
   } catch (error) {
     return errorResponse(c, error, 'Failed to close the recording');
+  }
+});
+
+calls.post('/calls/:id/board-images', async (c) => {
+  try {
+    const user = c.get('user');
+    const call = await requireCall(c.env.DB, c.req.param('id'), user.id);
+    // Refuse a huge body before reading it.
+    const declared = Number(c.req.header('Content-Length') ?? '0');
+    if (Number.isFinite(declared) && declared > BOARD_IMAGE_MAX_BYTES) return c.json({ error: 'That picture is too big (5 MB at most)' }, 413);
+    const stored = await storeBoardImage(c.env, call, user.id, await c.req.arrayBuffer());
+    return c.json({ key: stored.key, width: stored.width, height: stored.height }, 201);
+  } catch (error) {
+    const known = boardImageErrorStatus(error);
+    if (known) return c.json({ error: known.message }, known.status as 400);
+    console.error('[calls] board image upload failed:', error);
+    return c.json({ error: 'Couldn’t save the picture' }, 500);
   }
 });
 

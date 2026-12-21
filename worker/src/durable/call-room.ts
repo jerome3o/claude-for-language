@@ -116,8 +116,24 @@ import {
   type GuestEntry,
   type GuestStatus,
   sanitizeLiveStroke,
+  MAX_CALL_UNFURLS,
+  MAX_UNFURL_URL,
+  addLinkItem,
+  boardImageSegment,
+  deleteItem,
+  dismissLink,
+  fillLinkItem,
+  moveItem,
+  safeCardUrl,
+  sanitizeAnchor,
+  sanitizeImageItem,
+  sanitizeItemId,
+  upsertImage,
+  type BoardPageItem,
 } from '@shared/calls';
+import { e2eLinkPreview, fetchLinkPreview, safePreviewUrl } from '../services/link-preview';
 import { admitGuest, closeGuestSeat } from '../services/calls/guest-links';
+import { loadPageItems } from '../services/calls/pages';
 import { initCallGoals, saveCallGoals } from '../services/calls/goals';
 import { initLessonPlan, saveLessonPlan } from '../services/calls/lesson-plan';
 import { markCallEnded, saveRoomSnapshot } from '../services/calls/store';
@@ -233,6 +249,9 @@ export class CallRoom extends DurableObject<Env> {
   private links: Record<string, PageLink> = {};
   /** Loaded page documents. */
   private docs = new Map<string, TextDoc>();
+  /** 🖼 Loaded pages' pictures + link cards (shared/calls/boardItems.ts), and those changed since the last storage write. */
+  private items = new Map<string, BoardPageItem[]>();
+  private dirtyItems = new Set<string>();
   /** Documents changed since the last storage write / since the last D1 write. */
   private dirtyDocs = new Set<string>();
   private d1Dirty = new Set<string>();
@@ -344,6 +363,44 @@ export class CallRoom extends DurableObject<Env> {
     return doc;
   }
 
+  /** A page's pictures + link cards: in memory, else the room's storage, else D1. */
+  private async getItems(pageId: string): Promise<BoardPageItem[]> {
+    const loaded = this.items.get(pageId);
+    if (loaded) return loaded;
+    let items = await this.ctx.storage.get<BoardPageItem[]>(`pitems:${pageId}`);
+    if (!items && this.scope) items = await loadPageItems(this.env.DB, this.scope, pageId).catch(() => []);
+    const list = items ?? [];
+    this.items.set(pageId, list);
+    return list;
+  }
+
+  /** A page's items changed: kept (with the next storage write, and in D1 when the call ends) and sent to everyone on that page. */
+  private setItems(pageId: string, items: BoardPageItem[]): void {
+    this.items.set(pageId, items);
+    this.dirtyItems.add(pageId);
+    this.link(pageId, true);
+    this.markDirty('pages');
+    for (const x of this.sockets()) if (this.viewOf(x.a) === pageId) this.send(x.ws, { type: 'page_items', page: pageId, items });
+  }
+
+  /**
+   * 🔗 The room fetches a link card's preview ONCE (shared/calls/boardItems.ts) and keeps it on the item, so
+   * neither device fetches it. The fetch is link-preview's (public http(s) only, every redirect checked,
+   * 512 KB, 5 s); the card's picture must be https and pass the same check. E2E: a fixed stand-in.
+   */
+  private async unfurl(pageId: string, id: string, url: string): Promise<void> {
+    let preview: Awaited<ReturnType<typeof fetchLinkPreview>> = null;
+    try {
+      preview = this.env.E2E_TEST_MODE === 'true' ? e2eLinkPreview(url) : await fetchLinkPreview(url);
+    } catch (err) {
+      console.error('[call-room] unfurl failed:', err);
+    }
+    if (!this.hasPage(pageId)) return;
+    const image = preview?.image && safePreviewUrl(preview.image) ? preview.image : null;
+    const change = fillLinkItem(await this.getItems(pageId), id, preview ? { ...preview, image } : null);
+    if (change.changed) this.setItems(pageId, change.items);
+  }
+
   private link(pageId: string, edited: boolean): void {
     const cur = this.links[pageId];
     if (cur && (cur.edited || !edited)) return;
@@ -351,8 +408,8 @@ export class CallRoom extends DurableObject<Env> {
     this.markDirty('pages');
   }
 
-  private pageDoc(ws: WebSocket, pageId: string, doc: TextDoc): void {
-    this.send(ws, { type: 'page_doc', page: pageId, text: doc.snapshot(), text_cursors: this.cursorsExcept(ws, pageId) });
+  private pageDoc(ws: WebSocket, pageId: string, doc: TextDoc, items: BoardPageItem[]): void {
+    this.send(ws, { type: 'page_doc', page: pageId, text: doc.snapshot(), text_cursors: this.cursorsExcept(ws, pageId), items });
   }
 
   /** Move a socket onto a page: its document, and everyone else is told where it is. */
@@ -361,7 +418,7 @@ export class CallRoom extends DurableObject<Env> {
     a.sel = null;
     ws.serializeAttachment(a);
     this.link(pageId, false);
-    this.pageDoc(ws, pageId, await this.getDoc(pageId));
+    this.pageDoc(ws, pageId, await this.getDoc(pageId), await this.getItems(pageId));
     this.broadcast({ type: 'page_view', client_id: a.clientId, page: pageId }, ws);
   }
 
@@ -673,6 +730,13 @@ export class CallRoom extends DurableObject<Env> {
         previews.push(meta);
       }
     }
+    for (const id of this.dirtyItems) {
+      const items = this.items.get(id);
+      if (!items) continue;
+      entries[`pitems:${id}`] = items;
+      this.d1Dirty.add(id);
+    }
+    this.dirtyItems.clear();
     if (this.dirtyDocs.size || this.dirty.has('pages')) entries.pageState = this.pageState();
     this.dirtyDocs.clear();
     this.dirty.clear();
@@ -696,9 +760,12 @@ export class CallRoom extends DurableObject<Env> {
     if (scope) {
       const writes: PageWrite[] = [];
       for (const id of this.d1Dirty) {
-        const doc = this.docs.get(id);
         const meta = pages.find((p) => p.id === id);
-        if (doc && meta) writes.push({ id, doc: doc.snapshot(), updated_at: meta.updated_at, last_used_at: meta.last_used_at });
+        if (!meta) continue;
+        // From the room's storage when this instance hasn't loaded it (a woken room): nothing written is lost.
+        const doc = await this.getDoc(id);
+        const items = await this.getItems(id);
+        writes.push({ id, doc: doc.snapshot(), items, updated_at: meta.updated_at, last_used_at: meta.last_used_at });
       }
       await savePages(this.env.DB, scope, writes);
       this.d1Dirty.clear();
@@ -959,6 +1026,7 @@ export class CallRoom extends DurableObject<Env> {
       activity,
       pages: this.pageMetas(),
       page: this.opening,
+      page_items: await this.getItems(this.opening),
       page_views: Object.fromEntries(others.map(({ a }) => [a.clientId, this.viewOf(a)])),
       leave_token: attachment.leaveToken,
       tutor_id: await this.tutor(),
@@ -1353,6 +1421,7 @@ export class CallRoom extends DurableObject<Env> {
         let at = pages.length;
         let doc: TextDocSnapshot | null = null;
         let title: string | null = null;
+        let items: BoardPageItem[] = [];
         if (msg.type === 'page_duplicate') {
           const src = sanitizePageId(msg.page);
           if (!this.hasPage(src)) return;
@@ -1360,10 +1429,13 @@ export class CallRoom extends DurableObject<Env> {
           const srcMeta = pages[at - 1];
           doc = snapshotFromText((await this.getDoc(src)).text(), `copy:${crypto.randomUUID().slice(0, 8)}`);
           title = srcMeta.title ? sanitizePageTitle(`${srcMeta.title} (copy)`) : null;
+          // The copy keeps the pictures and cards (same keys: the same board, so the same people may see them).
+          items = (await this.getItems(src)).map((it) => ({ ...it }));
         }
-        const page = await insertPage(this.env.DB, scope, { position: at + 1, title, doc, callId });
+        const page = await insertPage(this.env.DB, scope, { position: at + 1, title, doc, items, callId });
         pages.splice(at, 0, page);
         this.docs.set(page.id, new TextDoc('room', doc));
+        this.items.set(page.id, items);
         if (at < pages.length - 1) await savePages(this.env.DB, this.scope, this.renumber());
         this.markDirty('pages');
         this.broadcast({ type: 'pages', pages: this.pageMetas() });
@@ -1397,6 +1469,8 @@ export class CallRoom extends DurableObject<Env> {
         await savePages(this.env.DB, this.scope, [{ id: pageId, deleted_at: Date.now() }]);
         this.docs.delete(pageId);
         this.dirtyDocs.delete(pageId);
+        this.items.delete(pageId);
+        this.dirtyItems.delete(pageId);
         this.d1Dirty.delete(pageId);
         if (this.opening === pageId) this.opening = fallback;
         for (const x of this.sockets()) {
@@ -1409,6 +1483,51 @@ export class CallRoom extends DurableObject<Env> {
         this.markDirty('pages');
         this.broadcast({ type: 'pages', pages: this.pageMetas() });
         this.broadcast({ type: 'page_deleted', page: pageId, fallback, by: a.name });
+        return;
+      }
+      case 'page_item':
+      case 'page_item_delete':
+      case 'board_link_dismiss': {
+        // 🖼 Pictures and link cards (shared/calls/boardItems.ts). Members only (a guest can't send these anyway).
+        if (a.guest) return;
+        await this.loadPages();
+        const pageId = sanitizePageId(msg.page);
+        if (!this.hasPage(pageId) || !this.scope) return;
+        const items = await this.getItems(pageId);
+        let change;
+        if (msg.type === 'page_item_delete') change = deleteItem(items, msg.id);
+        else if (msg.type === 'board_link_dismiss') change = dismissLink(items, msg.id);
+        else {
+          const raw = msg.item as { kind?: unknown } | null;
+          if (raw && typeof raw === 'object' && raw.kind === 'image') {
+            const item = sanitizeImageItem(raw, a.userId, boardImageSegment(this.scope.relationshipId, this.scope.userId));
+            if (!item) return;
+            change = upsertImage(items, item);
+          } else change = moveItem(items, raw);
+        }
+        if (change.error) this.send(ws, { type: 'error', message: change.error });
+        if (change.changed) this.setItems(pageId, change.items);
+        return;
+      }
+      case 'board_link': {
+        // A link typed / pasted on the page: one card per URL per page, fetched once by the room. Only a link that IS on
+        // the page (no fetching of arbitrary URLs through the room), at most MAX_CALL_UNFURLS fetches a call.
+        if (a.guest) return;
+        await this.loadPages();
+        const pageId = sanitizePageId(msg.page);
+        const url = typeof msg.url === 'string' ? msg.url : '';
+        if (!this.hasPage(pageId) || !url || url.length > MAX_UNFURL_URL || !safeCardUrl(url) || !safePreviewUrl(url)) return;
+        if (!(await this.getDoc(pageId)).text().includes(url)) return;
+        const used = (await this.ctx.storage.get<number>('unfurls')) ?? 0;
+        if (used >= MAX_CALL_UNFURLS) return;
+        const id = `l${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        const x = Number(msg.x);
+        const y = Number(msg.y);
+        const change = addLinkItem(await this.getItems(pageId), { id, by: a.userId, url, x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, anchor: sanitizeAnchor(msg.anchor) });
+        if (!change.changed || !sanitizeItemId(id)) return;
+        await this.ctx.storage.put('unfurls', used + 1, { allowUnconfirmed: true });
+        this.setItems(pageId, change.items);
+        void this.unfurl(pageId, id, url);
         return;
       }
       case 'page_summon': {
@@ -2319,7 +2438,7 @@ export class CallRoom extends DurableObject<Env> {
       peers: others.map(({ a: o }) => this.peerOf(o)),
       board: this.board!,
       chat: this.chat!,
-      ...(page ? { text: (await this.getDoc(page)).snapshot(), text_cursors: this.cursorsExcept(ws, page), page } : {}),
+      ...(page ? { text: (await this.getDoc(page)).snapshot(), text_cursors: this.cursorsExcept(ws, page), page, page_items: await this.getItems(page) } : {}),
       annot_persist: await this.annotPersist(),
       ...(kept ? { annots: kept } : {}),
       activity: null,

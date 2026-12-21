@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fetchLinkPreview, parseLinkPreview, safePreviewUrl } from '../link-preview';
+import { e2eLinkPreview, fetchLinkPreview, parseLinkPreview, safePreviewUrl } from '../link-preview';
 
 describe('link previews', () => {
   it('refuses URLs that must not be fetched', () => {
@@ -82,5 +82,35 @@ describe('link previews', () => {
       ? new Response('Not Found', { status: 404 })
       : new Response('<title>Some video - YouTube</title>', { headers: { 'Content-Type': 'text/html' } })) as unknown as typeof fetch;
     expect(await fetchLinkPreview('https://youtu.be/abcdEFGhijk', fallback)).toMatchObject({ title: 'Some video - YouTube' });
+  });
+});
+
+describe('link previews: SSRF edge cases (Dec 2026)', () => {
+  it('a trailing dot, internal-only names and reserved ranges are refused', () => {
+    for (const u of [
+      'http://localhost./', 'http://LOCALHOST/', 'http://printer.local./', 'http://metadata.google.internal/', 'http://nas.lan/',
+      'http://router.home.arpa/', 'http://2130706433/', 'http://0x7f.1/', 'http://127.1/', 'http://0177.0.0.1/', 'http://127.0.0.1./',
+      'http://[::ffff:127.0.0.1]/', 'http://198.18.0.1/', 'http://192.0.0.1/', 'http://100.100.100.100/', 'http://0.0.0.0/', 'http://255.255.255.255/',
+      'javascript:alert(1)', 'data:text/html,hi', 'file:///etc/passwd', 'https://a.com:4443/',
+    ]) {
+      expect(safePreviewUrl(u), u).toBeNull();
+    }
+    expect(safePreviewUrl('https://www.bilibili.com/video/x')?.hostname).toBe('www.bilibili.com');
+  });
+
+  it('a redirect to a trailing-dot localhost is never followed', async () => {
+    const seen: string[] = [];
+    const f = vi.fn(async (u: string) => {
+      seen.push(u);
+      return new Response(null, { status: 301, headers: { Location: 'http://localhost./admin' } });
+    }) as unknown as typeof fetch;
+    expect(await fetchLinkPreview('https://x.com/a', f)).toBeNull();
+    expect(seen).toEqual(['https://x.com/a']);
+  });
+
+  it('the E2E stand-in never fetches and answers only safe URLs', () => {
+    expect(e2eLinkPreview('https://www.example.com/tea')).toMatchObject({ title: 'Preview of example.com', site_name: 'example.com', image: null });
+    expect(e2eLinkPreview('https://example.com/no-preview')).toBeNull();
+    expect(e2eLinkPreview('http://127.0.0.1/')).toBeNull();
   });
 });

@@ -21,8 +21,15 @@
 import {
   TextDoc,
   TextView,
+  deleteItem,
+  dismissLink,
+  moveItem,
   pageLabel,
   presenceColor,
+  sanitizePageItems,
+  upsertImage,
+  type BoardImageItem,
+  type BoardPageItem,
   type BoardPageMeta,
   type CharId,
   type TextCursor,
@@ -50,7 +57,11 @@ type Sender = (
     | { type: 'page_duplicate'; page: string }
     | { type: 'page_rename'; page: string; title: string | null }
     | { type: 'page_delete'; page: string }
-    | { type: 'page_summon'; page: string },
+    | { type: 'page_summon'; page: string }
+    | { type: 'page_item'; page: string; item: unknown }
+    | { type: 'page_item_delete'; page: string; id: string }
+    | { type: 'board_link'; page: string; url: string; x: number; y: number; anchor?: CharId | null }
+    | { type: 'board_link_dismiss'; page: string; id: string },
 ) => boolean;
 
 /** An op with the page it was typed on ('' = a room without pages). */
@@ -63,7 +74,26 @@ interface PageOp {
  * 'held' = the other person's edits went into the document during my open
  * composition; the textarea catches up when it ends (or goes idle).
  */
-export type BoardEvent = 'local' | 'remote' | 'held' | 'cursor' | 'load' | 'pages';
+export type BoardEvent = 'local' | 'remote' | 'held' | 'cursor' | 'load' | 'pages' | 'items';
+
+/**
+ * 🖼 A picture being uploaded from this device (shown on my board only until the room has it):
+ * `failed` keeps it with the reason and a Retry until I remove it.
+ */
+export interface PendingBoardImage {
+  id: string;
+  page: string;
+  /** The text character it hangs under (see BoardImageItem.anchor). */
+  anchor?: [number, string] | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** A local preview (object URL) while it uploads. */
+  preview: string | null;
+  status: 'uploading' | 'failed';
+  error?: string;
+}
 
 /** A composition with no update for this long, while the other person's edits wait, is ended (Gboard's lingering span). */
 export const COMPOSE_IDLE_MS = 1500;
@@ -106,6 +136,12 @@ export class TextBoardSession {
   private cursors = new Map<string, RemoteCaret>();
   private listeners = new Set<(reason: BoardEvent) => void>();
   version = 0;
+  /** 🖼 The pictures and link cards on the page on screen (shared/calls/boardItems.ts) — the room's list. */
+  items: BoardPageItem[] = [];
+  /** Items of pages seen in this call (shown at once when flipping back). */
+  private itemsCache = new Map<string, BoardPageItem[]>();
+  /** Pictures uploading / failed on this device. */
+  pending: PendingBoardImage[] = [];
 
   constructor(userId: string, private send: Sender) {
     this.site = `${userId}:${Math.random().toString(36).slice(2, 8)}`;
@@ -153,8 +189,12 @@ export class TextBoardSession {
    * confirmed) are replayed on top and sent again — they're idempotent; those
    * typed on other pages go out again tagged with their page.
    */
-  load(snapshot: TextDocSnapshot | undefined, cursors: TextCursor[] | undefined, page = this.page) {
+  load(snapshot: TextDocSnapshot | undefined, cursors: TextCursor[] | undefined, page = this.page, items?: BoardPageItem[]) {
     this.page = page;
+    if (items !== undefined) {
+      this.items = sanitizePageItems(items);
+      if (page) this.itemsCache.set(page, this.items);
+    } else this.items = (page && this.itemsCache.get(page)) || [];
     this.awaitingPage = false;
     this.composing = false;
     this.doc = new TextDoc(this.site, snapshot ?? null);
@@ -176,7 +216,7 @@ export class TextBoardSession {
    * The room's welcome. First join: the opening page. A rejoin while I was on
    * another page that still exists: stay there (ask the room for it).
    */
-  welcome(msg: { text?: TextDocSnapshot; text_cursors?: TextCursor[]; pages?: BoardPageMeta[]; page?: string; page_views?: Record<string, string> }) {
+  welcome(msg: { text?: TextDocSnapshot; text_cursors?: TextCursor[]; pages?: BoardPageMeta[]; page?: string; page_views?: Record<string, string>; page_items?: BoardPageItem[] }) {
     this.pages = msg.pages ?? [];
     this.views = new Map(Object.entries(msg.page_views ?? {}));
     const stay = this.page && msg.page && this.page !== msg.page && this.pages.some((p) => p.id === this.page);
@@ -192,7 +232,7 @@ export class TextBoardSession {
       this.emit('pages');
       return;
     }
-    this.load(msg.text, msg.text_cursors, msg.page ?? '');
+    this.load(msg.text, msg.text_cursors, msg.page ?? '', msg.page_items ?? []);
   }
 
   private push(ops: PageOp[]) {
@@ -232,6 +272,7 @@ export class TextBoardSession {
     this.composing = false;
     const cached = this.docCache.get(pageId);
     this.setDoc(cached ?? new TextDoc(this.site));
+    this.items = this.itemsCache.get(pageId) ?? [];
     // A page seen before shows at once (and stays editable: the room's copy merges in);
     // a new one waits for the room's copy.
     this.awaitingPage = !cached;
@@ -307,20 +348,110 @@ export class TextBoardSession {
   }
 
   /** Room: the page I asked for. A late answer for a page I have already left is only remembered. */
-  pageDoc(page: string, snapshot: TextDocSnapshot, cursors: TextCursor[]) {
+  pageDoc(page: string, snapshot: TextDocSnapshot, cursors: TextCursor[], items?: BoardPageItem[]) {
     // The page I just made (new / duplicate): the room opens it for me.
     if (this.expectingNewPage && page !== this.page) {
       this.expectingNewPage = false;
       if (this.page) this.docCache.set(this.page, this.doc);
       this.cursors.clear();
-      this.load(snapshot, cursors, page);
+      this.load(snapshot, cursors, page, items ?? []);
       return;
     }
     if (page !== this.page) {
       this.docCache.set(page, new TextDoc(this.site, snapshot));
+      if (items) this.itemsCache.set(page, sanitizePageItems(items));
       return;
     }
-    this.load(snapshot, cursors, page);
+    this.load(snapshot, cursors, page, items ?? []);
+  }
+
+  // ---- 🖼 Pictures and link cards (shared/calls/boardItems.ts) ----
+
+  /** Room: a page's items changed (its whole list). */
+  setItems(page: string, items: BoardPageItem[]) {
+    const clean = sanitizePageItems(items);
+    this.itemsCache.set(page, clean);
+    if (page !== this.page) return;
+    this.items = clean;
+    this.emit('items');
+  }
+
+  /** Place / move / resize a picture: on my board at once, the room's list follows. */
+  putImage(item: BoardImageItem) {
+    if (!this.page) return;
+    const r = upsertImage(this.items, item);
+    if (r.changed) {
+      this.items = r.items;
+      this.itemsCache.set(this.page, r.items);
+      this.emit('items');
+    }
+    this.send({ type: 'page_item', page: this.page, item });
+  }
+
+  /** A picture whose upload finished after I turned to another page: it goes on the page it was added to. */
+  putImageOn(page: string, item: BoardImageItem) {
+    const cached = this.itemsCache.get(page);
+    if (cached) this.itemsCache.set(page, upsertImage(cached, item).items);
+    this.send({ type: 'page_item', page, item });
+  }
+
+  /** Move a picture or a card. */
+  moveItem(id: string, x: number, y: number) {
+    if (!this.page) return;
+    const r = moveItem(this.items, { id, x, y });
+    if (r.changed) {
+      this.items = r.items;
+      this.itemsCache.set(this.page, r.items);
+      this.emit('items');
+    }
+    this.send({ type: 'page_item', page: this.page, item: { id, x, y } });
+  }
+
+  /** Delete a picture (a card is dismissed). */
+  deleteItem(id: string) {
+    if (!this.page) return;
+    const r = deleteItem(this.items, id);
+    if (r.changed) {
+      this.items = r.items;
+      this.itemsCache.set(this.page, r.items);
+      this.emit('items');
+    }
+    this.send({ type: 'page_item_delete', page: this.page, id });
+  }
+
+  /** ✕ on a link card: gone for both; the link stays plain text and is not unfurled again. */
+  dismissLink(id: string) {
+    if (!this.page) return;
+    const r = dismissLink(this.items, id);
+    if (r.changed) {
+      this.items = r.items;
+      this.itemsCache.set(this.page, r.items);
+      this.emit('items');
+    }
+    this.send({ type: 'board_link_dismiss', page: this.page, id });
+  }
+
+  /** Ask the room for a link's card (it checks the link is on the page and fetches it once). */
+  requestLink(url: string, x: number, y: number, anchor: CharId | null = null) {
+    if (!this.page || this.items.some((it) => it.kind === 'link' && it.url === url)) return;
+    this.send({ type: 'board_link', page: this.page, url, x, y, anchor });
+  }
+
+  addPending(p: PendingBoardImage) {
+    this.pending = [...this.pending.filter((x) => x.id !== p.id), p];
+    this.emit('items');
+  }
+
+  updatePending(id: string, patch: Partial<PendingBoardImage>) {
+    this.pending = this.pending.map((x) => (x.id === id ? { ...x, ...patch } : x));
+    this.emit('items');
+  }
+
+  removePending(id: string) {
+    const gone = this.pending.find((x) => x.id === id);
+    if (gone?.preview) URL.revokeObjectURL(gone.preview);
+    this.pending = this.pending.filter((x) => x.id !== id);
+    this.emit('items');
   }
 
   /** Room: someone now looks at `page`. */

@@ -12,7 +12,7 @@
  */
 
 import { generateId } from '../cards';
-import { pagePreview, sanitizeTextSnapshot, snapshotText, type BoardPageMeta, type TextDocSnapshot } from '@shared/calls';
+import { pagePreview, sanitizePageItems, sanitizeTextSnapshot, snapshotText, type BoardPageItem, type BoardPageMeta, type TextDocSnapshot } from '@shared/calls';
 
 export interface PageScope {
   relationshipId: string | null;
@@ -33,6 +33,28 @@ export interface BoardPageRow {
   updated_at: number;
   last_used_at: number;
   deleted_at: number | null;
+  /** 🖼 Pictures + link cards (shared/calls/boardItems.ts; migration 0198). */
+  items_json?: string | null;
+}
+
+/** A page's items from its stored JSON (re-checked; a bad value is no items). */
+export function parsePageItems(json: string | null | undefined): BoardPageItem[] {
+  if (!json) return [];
+  try {
+    return sanitizePageItems(JSON.parse(json));
+  } catch {
+    return [];
+  }
+}
+
+/** One page's pictures and link cards (empty: none, or a page of another scope). */
+export async function loadPageItems(db: D1Database, scope: PageScope, pageId: string): Promise<BoardPageItem[]> {
+  const w = scopeWhere(scope);
+  const row = await db
+    .prepare(`SELECT items_json FROM board_pages WHERE id = ? AND ${w.sql}`)
+    .bind(pageId, ...w.params)
+    .first<{ items_json: string | null }>();
+  return parsePageItems(row?.items_json);
 }
 
 /** The page as a room keeps it (meta + when it was last used), without its document. */
@@ -92,7 +114,7 @@ export async function loadPageDoc(db: D1Database, scope: PageScope, pageId: stri
 export async function insertPage(
   db: D1Database,
   scope: PageScope,
-  page: { id?: string; position: number; title?: string | null; doc?: TextDocSnapshot | null; callId?: string | null; now?: number },
+  page: { id?: string; position: number; title?: string | null; doc?: TextDocSnapshot | null; items?: BoardPageItem[]; callId?: string | null; now?: number },
 ): Promise<RoomPage> {
   const id = page.id ?? generateId();
   const now = page.now ?? Date.now();
@@ -100,10 +122,10 @@ export async function insertPage(
   const text = snapshotText(doc);
   await db
     .prepare(
-      `INSERT INTO board_pages (id, relationship_id, owner_id, position, title, doc_json, text, created_in_call_id, created_at, updated_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO board_pages (id, relationship_id, owner_id, position, title, doc_json, text, created_in_call_id, created_at, updated_at, last_used_at, items_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, scope.relationshipId, scope.userId, page.position, page.title ?? null, JSON.stringify(doc), text, page.callId ?? null, now, now, now)
+    .bind(id, scope.relationshipId, scope.userId, page.position, page.title ?? null, JSON.stringify(doc), text, page.callId ?? null, now, now, now, page.items?.length ? JSON.stringify(page.items) : null)
     .run();
   return rowToMeta({ id, title: page.title ?? null, text, created_at: now, updated_at: now, created_in_call_id: page.callId ?? null, last_used_at: now });
 }
@@ -113,6 +135,8 @@ export interface PageWrite {
   position?: number;
   title?: string | null;
   doc?: TextDocSnapshot;
+  /** 🖼 The page's pictures + link cards. */
+  items?: BoardPageItem[];
   updated_at?: number;
   last_used_at?: number;
   deleted_at?: number;
@@ -128,6 +152,7 @@ export async function savePages(db: D1Database, scope: PageScope, writes: PageWr
     if (p.position !== undefined) (sets.push('position = ?'), params.push(p.position));
     if (p.title !== undefined) (sets.push('title = ?'), params.push(p.title));
     if (p.doc) (sets.push('doc_json = ?', 'text = ?'), params.push(JSON.stringify(p.doc), snapshotText(p.doc)));
+    if (p.items) (sets.push('items_json = ?'), params.push(p.items.length ? JSON.stringify(p.items) : null));
     if (p.updated_at !== undefined) (sets.push('updated_at = ?'), params.push(p.updated_at));
     if (p.last_used_at !== undefined) (sets.push('last_used_at = MAX(last_used_at, ?)'), params.push(p.last_used_at));
     if (p.deleted_at !== undefined) (sets.push('deleted_at = ?'), params.push(p.deleted_at));
@@ -165,6 +190,8 @@ export interface BoardPageListItem {
   updated_at: number;
   call_id: string | null;
   relationship_id: string | null;
+  /** 🖼 The pictures and link cards on it (shared/calls/boardItems.ts). */
+  items: BoardPageItem[];
 }
 
 function toListItems(rows: BoardPageRow[]): BoardPageListItem[] {
@@ -183,6 +210,7 @@ function toListItems(rows: BoardPageRow[]): BoardPageListItem[] {
       updated_at: r.updated_at,
       call_id: r.created_in_call_id,
       relationship_id: r.relationship_id,
+      items: parsePageItems(r.items_json),
     };
   });
 }
@@ -191,7 +219,7 @@ function toListItems(rows: BoardPageRow[]): BoardPageListItem[] {
 export async function listRelationshipPages(db: D1Database, relationshipId: string): Promise<BoardPageListItem[]> {
   const rows = await db
     .prepare(
-      `SELECT id, relationship_id, owner_id, title, text, created_at, updated_at, created_in_call_id FROM board_pages
+      `SELECT id, relationship_id, owner_id, title, text, created_at, updated_at, created_in_call_id, items_json FROM board_pages
         WHERE relationship_id = ? AND deleted_at IS NULL ORDER BY position, created_at`,
     )
     .bind(relationshipId)
@@ -203,7 +231,7 @@ export async function listRelationshipPages(db: D1Database, relationshipId: stri
 export async function listMyPages(db: D1Database, userId: string): Promise<BoardPageListItem[]> {
   const rows = await db
     .prepare(
-      `SELECT id, relationship_id, owner_id, title, text, created_at, updated_at, created_in_call_id FROM board_pages
+      `SELECT id, relationship_id, owner_id, title, text, created_at, updated_at, created_in_call_id, items_json FROM board_pages
         WHERE deleted_at IS NULL AND (
           relationship_id IN (SELECT id FROM tutor_relationships WHERE (requester_id = ? OR recipient_id = ?) AND status = 'active')
           OR (relationship_id IS NULL AND owner_id = ?))

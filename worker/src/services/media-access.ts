@@ -12,11 +12,14 @@
  *   note-uploads/…        an uploaded card picture: every owner of a note showing it, or their tutor
  *   lesson-notes/…        a lesson-note file: its owner
  *   feedback/…            an in-app feedback screenshot: its author, or an admin (docs/FEEDBACK.md)
+ *   board-images/…        🖼 a picture on a call's board page: either person of its ACTIVE relationship, or the solo
+ *                         board's owner (services/calls/board-images.ts; never a guest — no account)
  *
  * "Their tutor" = the other side of an ACTIVE relationship in which the caller is the tutor.
  */
 import { mediaAccessOf, mediaKeyOf } from '@shared/media/access';
 import { callMemberIds, getCall } from './calls/store';
+import { canReadBoardImage } from './calls/board-images';
 
 async function isTutorOfAny(db: D1Database, tutorId: string, ownerIds: string[]): Promise<boolean> {
   const others = [...new Set(ownerIds)].filter((id) => id && id !== tutorId).slice(0, 50);
@@ -102,6 +105,9 @@ export async function canAccessMedia(db: D1Database, userId: string, keyOrUrl: s
       key,
     );
     return owners.includes(userId);
+  }
+  if (key.startsWith('board-images/')) {
+    return canReadBoardImage(db, userId, key);
   }
   if (key.startsWith('feedback/')) {
     const row = await db.prepare('SELECT user_id FROM feature_requests WHERE screenshot_key = ? LIMIT 1').bind(key).first<{ user_id: string }>();

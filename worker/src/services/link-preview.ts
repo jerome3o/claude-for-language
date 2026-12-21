@@ -1,7 +1,14 @@
 /**
- * Link previews for chat messages (docs/CHAT.md "Round 2"): the page's Open
- * Graph / Twitter card / <title>, fetched by the worker so the browser doesn't
- * need CORS. Only public http(s) URLs; at most 512 KB read; 5 s.
+ * Link previews for chat messages (docs/CHAT.md "Round 2") and the board's link cards (the call room
+ * fetches each once, docs/VIDEO_CALLS.md "Pictures and link cards on the board"): the page's Open
+ * Graph / Twitter card / <title>, fetched by the worker so the browser doesn't need CORS.
+ *
+ * SSRF rules: only public http(s) URLs on the default ports, no credentials in the URL, no IP literal
+ * in a private / reserved range, no IPv6 literal, no single-label or internal-only name (`safePreviewUrl`);
+ * every redirect hop is checked the same way (redirects are followed by hand, at most 5); at most
+ * 512 KB of the body is read and only an HTML page (or a picture) is used; 5 s for the whole fetch.
+ * A Worker's fetch() cannot reach a private network anyway (a public name resolving to a private
+ * address is refused by Cloudflare), so DNS rebinding is out of scope here.
  */
 
 import { parseYouTubeVideoId, youtubeThumbnailUrl, youtubeWatchUrl } from '@shared/watch';
@@ -15,6 +22,8 @@ export interface LinkPreview {
 }
 
 const MAX_BYTES = 512 * 1024;
+/** Names that only mean something inside a network (never fetched). */
+const PRIVATE_SUFFIXES = ['.local', '.internal', '.localhost', '.lan', '.home.arpa', '.intranet', '.corp'];
 const TIMEOUT_MS = 5000;
 
 /** null when the URL must not be fetched (not http(s), credentials, a port, a private / local host). */
@@ -28,14 +37,20 @@ export function safePreviewUrl(raw: string): URL | null {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
   if (u.username || u.password) return null;
   if (u.port && u.port !== '80' && u.port !== '443') return null;
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (!host.includes('.') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) return null;
-  // IP literals: refuse private, loopback, link-local and any IPv6 literal.
+  // A trailing dot is the same host ("localhost." is localhost): checked without it (Dec 2026).
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!host.includes('.') || host === 'localhost' || PRIVATE_SUFFIXES.some((s) => host.endsWith(s))) return null;
+  // IP literals: refuse private, loopback, link-local, reserved and any IPv6 literal. (The URL parser has already
+  // turned 2130706433, 0x7f.1, 0177.0.0.1 and 127.1 into 127.0.0.1.)
   if (host.includes(':')) return null;
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224) return null;
+    const [a, b, c] = [Number(v4[1]), Number(v4[2]), Number(v4[3])];
+    if (
+      a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) || a >= 224
+    ) return null;
   }
   return u;
 }
@@ -161,6 +176,17 @@ export async function fetchYouTubePreview(raw: string, fetcher: typeof fetch = f
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * E2E stand-in (E2E_TEST_MODE): a fixed card for any safe URL, never a real fetch — the specs check the card, not the web.
+ * A URL whose path contains "no-preview" has none.
+ */
+export function e2eLinkPreview(raw: string): LinkPreview | null {
+  const u = safePreviewUrl(raw);
+  if (!u || u.pathname.includes('no-preview')) return null;
+  const site = u.hostname.replace(/^www\./, '');
+  return { url: raw, title: `Preview of ${site}`, description: 'A test preview card', image: null, site_name: site };
 }
 
 export async function fetchLinkPreview(raw: string, fetcher: typeof fetch = fetch): Promise<LinkPreview | null> {
