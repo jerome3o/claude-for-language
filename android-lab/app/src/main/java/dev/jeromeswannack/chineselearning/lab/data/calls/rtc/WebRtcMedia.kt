@@ -8,6 +8,8 @@ import android.media.projection.MediaProjection
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseStatus
 import dev.jeromeswannack.chineselearning.lab.data.api.IceServerDto
 import dev.jeromeswannack.chineselearning.lab.ui.calls.CallMedia
 import dev.jeromeswannack.chineselearning.lab.ui.calls.MediaOpen
@@ -54,9 +56,22 @@ class WebRtcMedia(private val context: Context, val mic: MicTap = MicTap()) : Ca
         initOnce(context)
         PeerConnectionFactory.builder()
             .setAudioDeviceModule(adm)
+            // 🎧 Strong noise cancellation changes the mic here (CapturePostHook); skipped in Standard.
+            .setAudioProcessingFactory(CapturePostHook.factory())
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
+    }
+
+    private var noiseListener: (NoiseStatus, String?) -> Unit = { _, _ -> }
+    private val denoiser = MicDenoiser({ status, detail -> noiseListener(status, detail) })
+
+    override fun onNoise(listener: (NoiseStatus, String?) -> Unit) { noiseListener = listener }
+
+    override fun setNoiseMode(mode: NoiseMode) {
+        if (released) return
+        denoiser.setMode(mode)
+        CapturePostHook.use(denoiser)
     }
 
     private var audioSource: AudioSource? = null
@@ -165,7 +180,8 @@ class WebRtcMedia(private val context: Context, val mic: MicTap = MicTap()) : Ca
     }
 
     override fun setMicEnabled(on: Boolean) {
-        audioTrack?.setEnabled(on)
+        audioTrack?.setEnabled(on) // WebRTC sends silence for a disabled track, whatever the mode
+        denoiser.muted = !on
     }
 
     /** Off also stops the capture, so the camera (and its green dot) really is off. */
@@ -237,6 +253,8 @@ class WebRtcMedia(private val context: Context, val mic: MicTap = MicTap()) : Ca
     override fun release() {
         if (released) return
         released = true
+        CapturePostHook.drop(denoiser)
+        denoiser.release()
         mic.setConsumer(null)
         disposeScreen()
         disposeCamera()

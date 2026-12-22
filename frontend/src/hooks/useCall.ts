@@ -44,6 +44,9 @@ import { refreshBoardPages } from '../services/boardPages';
 import { AnnotationStore } from '../services/calls/annotations';
 import { track as trackUsage } from '../services/analytics';
 import { holdReloads } from '../utils/appUpdates';
+import { OutgoingMic } from '../services/calls/noise/outgoingMic';
+import { loadNoiseWeights } from '../services/calls/noise/engine';
+import { NOISE_OFF_STATUS, noiseLogLine, noiseModeOf, type NoiseMode, type NoiseStatus } from '@shared/calls';
 import { displayCaptureOptions, shareAudioOf, shareSurfaceOf, type ShareAudio, type ShareSurface } from '@shared/calls';
 import { sanitizeCallGoals, sanitizeLessonPlan, type CallGoals, type CallGoalsAction, type LessonPlan, type LessonPlanAction } from '@shared/calls';
 import { chimeNeedsTick, chimeStep, EMPTY_CHIME_STATE, sanitizeTimer, type CallTimer, type CallTimerAction, type ChimeAlert, type ChimeEvent, type ChimeState } from '@shared/calls';
@@ -121,7 +124,11 @@ export function useCall(callId: string, myUserId: string) {
   const [devicePrefs, setDevicePrefs] = useState<DevicePrefs>(() => loadDevicePrefs());
   // A muted mic stays muted (as I last left it); the camera always starts ON (shared/calls/devices.ts).
   const [micOn, setMicOn] = useState(() => !devicePrefs.micOff);
+  /** The same, for code that finishes after an await (a mute meanwhile must count). */
+  const micOnRef = useRef(micOn);
   const [camOn, setCamOn] = useState(CAMERA_ON_AT_START);
+  /** 🎧 Noise cancellation (shared/calls/noise): what I chose, what the other person hears, why it fell back. */
+  const [noise, setNoise] = useState<NoiseStatus>(() => ({ ...NOISE_OFF_STATUS, wanted: noiseModeOf(devicePrefs.noise) }));
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   /** Does my share carry sound (null = not sharing; shared/calls/share.ts). */
@@ -248,6 +255,7 @@ export function useCall(callId: string, myUserId: string) {
 
   // ---------------------------------------------------------------- diagnostics
 
+  const diagRef = useRef<(kind: CallDiagKind, detail: string) => void>(() => {});
   const flushDiag = useCallback(() => {
     const room = roomRef.current;
     while (diagQueueRef.current.length && room?.isOpen) {
@@ -263,20 +271,47 @@ export function useCall(callId: string, myUserId: string) {
     if (import.meta.env.DEV) console.debug(`[calls] ${kind}: ${detail}`);
     flushDiag();
   }, [flushDiag]);
+  diagRef.current = diag;
 
   // ---------------------------------------------------------------- media
 
-  /** Put a track into the local stream (replacing one of its kind) and onto the link. */
+  /**
+   * What is sent of my mic: the track in `localRef` itself (Standard), or a cleaned copy (Strong) — the
+   * recorder and everything else that listens to me keep the track in `localRef`.
+   */
+  const micOutRef = useRef<OutgoingMic | null>(null);
+  if (!micOutRef.current) {
+    micOutRef.current = new OutgoingMic({
+      send: (t) => void linkRef.current?.setAudioTrack(t).catch((err) => console.error('[calls] sending the mic failed:', err)),
+      onStatus: (status) => {
+        setNoise(status);
+        const line = announceDevice(phaseRef.current) ? noiseLogLine(status) : null;
+        if (line) diagRef.current('media', line);
+        if (status.fallback) trackUsage('call.noise_fallback', { reason: status.fallback });
+      },
+      onDetail: (detail) => diagRef.current('media', `noise cancellation: ${detail}`),
+    }, noise.wanted);
+  }
+  const setMic = useCallback((on: boolean) => {
+    micOnRef.current = on;
+    micOutRef.current?.setEnabled(on);
+    setMicOn(on);
+  }, []);
+
+  /**
+   * Put a track into the local stream (replacing one of its kind) and onto the link. Its `enabled` is set
+   * before: nothing of a muted mic is ever sent.
+   */
   const installTrack = useCallback(async (track: MediaStreamTrack) => {
     const current = localRef.current;
     const old = track.kind === 'audio' ? current?.getAudioTracks()[0] : current?.getVideoTracks()[0];
+    if (track.kind === 'audio') micOutRef.current?.setSource(track);
     if (old && old !== track) old.stop();
     const tracks = [...(current?.getTracks() ?? []).filter((t) => t.kind !== track.kind), track];
     const next = new MediaStream(tracks);
     localRef.current = next;
     setLocalStream(next);
-    if (track.kind === 'audio') await linkRef.current?.setAudioTrack(track);
-    else await linkRef.current?.setVideoTrack(track, 'camera');
+    if (track.kind === 'video') await linkRef.current?.setVideoTrack(track, 'camera');
   }, []);
 
   /**
@@ -299,20 +334,19 @@ export function useCall(callId: string, myUserId: string) {
       return localRef.current;
     }
     for (const track of result.stream?.getTracks() ?? []) {
-      await installTrack(track);
       // The preview / a rejoin: the mic as I left it, the camera on; a tap turns a device on.
       const on = deviceOnWhenOpened(track.kind === 'audio' ? 'mic' : 'cam', !!opts.restore, !!prefsRef.current.micOff);
+      track.enabled = on;
+      await installTrack(track);
       if (!opts.restore && track.kind === 'audio') rememberMic(true);
       // Announced from Join on — a camera that opens while the room is still connecting included
       // (it used to wait for 'live', so the room kept cam: false: Minghui's "camera off", 2 Oct 2026).
       const announce = announceDevice(phaseRef.current);
       if (track.kind === 'audio') {
-        track.enabled = on;
-        setMicOn(on);
+        setMic(on);
         if (announce) broadcastStateRef.current({ mic: on });
         if (phaseRef.current === 'live' && wantRecordRef.current && !recorderRef.current?.recording) void startRecordingRef.current();
       } else {
-        track.enabled = on;
         setCamOn(on);
         if (announce) broadcastStateRef.current({ cam: on });
       }
@@ -325,7 +359,7 @@ export function useCall(callId: string, myUserId: string) {
     if (result.audioProblem) diag('media', `microphone: ${result.audioProblem}`);
     if (result.videoProblem) diag('media', `camera: ${result.videoProblem}`);
     return localRef.current;
-  }, [installTrack, diag]);
+  }, [installTrack, setMic, rememberMic, diag]);
 
   const startPreview = useCallback(async () => {
     if (localRef.current) return localRef.current;
@@ -394,7 +428,7 @@ export function useCall(callId: string, myUserId: string) {
     link = new PeerLink({
       iceServers: iceRef.current,
       polite: (selfIdRef.current ?? '') < peer.client_id,
-      audioTrack: audioTrack(),
+      audioTrack: micOutRef.current?.track ?? null,
       videoTrack: cameraTrack(),
       screenTrack: screenRef.current?.getVideoTracks()[0] ?? null,
       screenAudioTrack: screenRef.current?.getAudioTracks().find((t) => t.readyState === 'live') ?? null,
@@ -454,6 +488,7 @@ export function useCall(callId: string, myUserId: string) {
   // ---------------------------------------------------------------- teardown
 
   const releaseMedia = useCallback(() => {
+    micOutRef.current?.close();
     localRef.current?.getTracks().forEach((t) => t.stop());
     screenRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
@@ -703,7 +738,9 @@ export function useCall(callId: string, myUserId: string) {
     // No camera / no microphone is fine: join with what there is, turn the rest on later.
     // (The tracks' `enabled` is the on / off — the state captured by this closure may predate the preview.)
     stateRef.current = { mic: !!audioTrack()?.enabled, cam: !!cameraTrack()?.enabled, screen: false, recording: false, ...(stateRef.current.view ? { view: stateRef.current.view } : {}) };
-    diag('join', `joining with ${[audioTrack() ? (audioTrack()!.enabled ? 'mic' : 'mic muted') : 'no mic', cameraTrack() ? (cameraTrack()!.enabled ? 'camera' : 'camera off') : 'no camera'].join(', ')}; ${navigator.userAgent.slice(0, 120)}`);
+    diag('join', `joining with ${[audioTrack() ? (audioTrack()!.enabled ? 'mic' : 'mic muted') : 'no mic', cameraTrack() ? (cameraTrack()!.enabled ? 'camera' : 'camera off') : 'no camera'].join(', ')}; noise cancellation ${prefsRef.current.noise ?? 'standard'}; ${navigator.userAgent.slice(0, 120)}`);
+    // From here on someone may listen: Strong starts (the standard mic is sent until it is ready).
+    micOutRef.current?.setLive(true);
     try {
       const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
       wakeLockRef.current = (await nav.wakeLock?.request('screen')) ?? null;
@@ -772,12 +809,11 @@ export function useCall(callId: string, myUserId: string) {
       void requestMedia({ audio: true, video: false }); // turn the microphone on (asks for it)
       return;
     }
-    const next = !micOn;
-    if (track) track.enabled = next;
-    setMicOn(next);
+    const next = !micOnRef.current;
+    setMic(next);
     rememberMic(next);
     broadcastState({ mic: next });
-  }, [micOn, broadcastState, requestMedia, rememberMic]);
+  }, [broadcastState, requestMedia, rememberMic, setMic]);
 
   const toggleCam = useCallback(() => {
     const track = cameraTrack();
@@ -822,9 +858,10 @@ export function useCall(callId: string, myUserId: string) {
       );
       const track = (kind === 'audio' ? fresh.getAudioTracks() : fresh.getVideoTracks())[0];
       if (!track) return;
-      track.enabled = kind === 'audio' ? micOn : camOn;
       const wasRecording = kind === 'audio' && !!recorderRef.current?.recording;
       if (wasRecording) await recorderRef.current?.stop();
+      // Only now, with nothing awaited before it is sent: a mute while the device opened or the piece closed counts.
+      track.enabled = kind === 'audio' ? micOnRef.current : camOn;
       await installTrack(track);
       if (wasRecording) await recorderRef.current?.start(track);
       setMediaProblems((p) => (kind === 'audio' ? { ...p, audio: null } : { ...p, video: null }));
@@ -832,7 +869,18 @@ export function useCall(callId: string, myUserId: string) {
     } catch (err) {
       console.error('[calls] device switch failed:', err);
     }
-  }, [micOn, camOn, installTrack, diag]);
+  }, [camOn, installTrack, diag]);
+
+  /** 🎧 Standard / Strong for my mic, on this device from now on; in a call it switches without a gap. */
+  const setNoiseMode = useCallback((mode: NoiseMode) => {
+    const next = { ...prefsRef.current, noise: mode };
+    prefsRef.current = next;
+    setDevicePrefs(next);
+    saveDevicePrefs(next);
+    trackUsage('call.noise_mode', { mode, where: phaseRef.current === 'live' ? 'call' : 'prejoin' });
+    if (mode === 'strong') void loadNoiseWeights().catch(() => {}); // on its way before Join
+    micOutRef.current?.setMode(mode);
+  }, []);
 
   const stopScreenShare = useCallback(async () => {
     if (screenRef.current) trackUsage('call.screen_share', { on: false });
@@ -1121,6 +1169,7 @@ export function useCall(callId: string, myUserId: string) {
     void recorderRef.current?.stop();
     linkRef.current?.close();
     roomRef.current?.close();
+    micOutRef.current?.close();
     localRef.current?.getTracks().forEach((t) => t.stop());
     screenRef.current?.getTracks().forEach((t) => t.stop());
     void wakeLockRef.current?.release().catch(() => {});
@@ -1128,7 +1177,7 @@ export function useCall(callId: string, myUserId: string) {
 
   return {
     phase, error, mediaProblems, mediaAsked, mediaPending, localStream, screenStream, screenAudio, remote, roomStatus, turn,
-    devicePrefs, chooseDevice, requestMedia,
+    devicePrefs, chooseDevice, requestMedia, noise, setNoiseMode,
     micOn, camOn, facing, recording, pendingUploads, startedAt,
     board, liveStrokes: Object.values(liveStrokes), chat,
     startPreview, join, leave, rejoin, endForEveryone, toggleMic, toggleCam, flipCamera,

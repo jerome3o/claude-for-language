@@ -227,6 +227,11 @@ the relationship's tutor leads — "Show for student" puts her stage tile on the
 new show (`core/…/calls/CallFollow.kt`, driven by `CallController` through `CallLayoutHolder`), and she
 can stop the student's screen share (`ui/calls/CallLead.kt`).
 
+**Device tests** (`app/src/androidTest/`, on a phone or an emulator): only for what the real WebRTC library must show —
+`CapturePostHookDeviceTest` (🎧 noise cancellation: the library calls our hook, what it writes is what the other side hears, a
+muted mic is silent after it). Run `./gradlew :app:connectedDebugAndroidTest`, or in CI: Android Lab Build → Run workflow →
+"device tests" (off by default; nothing else depends on it).
+
 ## Usage analytics (`data/analytics/`)
 
 Which screens and features are used — never messages, cards, answers or recordings — so the

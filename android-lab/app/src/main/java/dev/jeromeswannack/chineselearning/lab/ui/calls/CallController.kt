@@ -13,6 +13,8 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.BoardOp
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallBoard
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallChatMessage
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallConnection
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseStatus
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallDevices
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallFollow
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallLayout
@@ -141,10 +143,12 @@ interface CallDevicePrefs {
     var callSounds: Boolean
         get() = true
         set(_) {}
+    /** 🎧 Noise cancellation for my mic, as chosen on this phone (web DevicePrefs `noise`). */
+    var noise: NoiseMode
 }
 
 /** In memory (tests, screenshots); the app uses the SharedPreferences one (data/calls/CallDevicePrefsStore). */
-class MemoryCallDevicePrefs(override var micOff: Boolean = false, override var callSounds: Boolean = true) : CallDevicePrefs
+class MemoryCallDevicePrefs(override var micOff: Boolean = false, override var callSounds: Boolean = true, override var noise: NoiseMode = NoiseMode.DEFAULT) : CallDevicePrefs
 
 /** "Minghui joined" / "… left" (core CallChime): a toast for a few seconds. */
 data class PresenceToast(val id: Long, val kind: dev.jeromeswannack.chineselearning.lab.core.calls.CallChime.Kind, val text: String)
@@ -220,6 +224,10 @@ data class CallState(
     /** Board pages: the strip, where the other person is, following (core BoardPages). */
     val pages: BoardPagesState = BoardPagesState(),
     val boardNotice: BoardNotice? = null,
+    /** 🎧 Noise cancellation for my mic: chosen, running, why it fell back (core NoiseMode). */
+    val noise: NoiseStatus = NoiseStatus(),
+    /** 🎧 Strong fell back during the call: the note over it, for a while. */
+    val noiseNote: BoardNotice? = null,
     val annotations: Annotations = Annotations(),
     /** A lesson material being presented (round 4 PR 5; either person opened it), and the drawings / text on its current page. */
     val presenting: dev.jeromeswannack.chineselearning.lab.core.PresentedMaterial? = null,
@@ -351,6 +359,10 @@ interface CallMedia {
     /** Camera errors after it started (another app took it…), for the connection log. */
     fun onProblem(listener: (String) -> Unit) {}
     fun setMicEnabled(on: Boolean)
+    /** 🎧 Standard / Strong for what is sent of my mic (never for the recording); may be changed at any time. */
+    fun setNoiseMode(mode: NoiseMode) {}
+    /** What the other person hears now, and a detail for the connection log. Any thread. */
+    fun onNoise(listener: (NoiseStatus, String?) -> Unit) {}
     fun setCameraEnabled(on: Boolean)
     suspend fun flipCamera(): Boolean
     /** [permission] = the MediaProjection consent result. Returns the screen video, or null when it could not start. */
@@ -447,7 +459,7 @@ class CallController(
 ) {
     private val prefs = deps.devicePrefs
     // A muted mic stays muted (as I last left it); the camera always starts on (core CallDevices, round 5).
-    private val _state = MutableStateFlow(CallState(myUserId = myUserId, recordSupported = deps.recorder.supported, screenShareSupported = deps.media.screenShareSupported, micOn = !prefs.micOff, camOn = CallDevices.CAMERA_ON_AT_START, callSounds = prefs.callSounds))
+    private val _state = MutableStateFlow(CallState(myUserId = myUserId, recordSupported = deps.recorder.supported, screenShareSupported = deps.media.screenShareSupported, micOn = !prefs.micOff, camOn = CallDevices.CAMERA_ON_AT_START, callSounds = prefs.callSounds, noise = NoiseStatus(wanted = prefs.noise)))
     val state: StateFlow<CallState> = _state.asStateFlow()
     private val _activity = MutableStateFlow<dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession?>(null)
     /** The in-call activity being played (also on [state]); the room's latest session. */
@@ -513,6 +525,8 @@ class CallController(
             }
         }
         media.onProblem { detail -> scope.launch { diag("media", detail) } }
+        media.onNoise { status, detail -> scope.launch { noiseChanged(status, detail) } }
+        if (prefs.noise != NoiseMode.STANDARD) media.setNoiseMode(prefs.noise)
         // "Same view": remembered per call on this device (an older app's absence = same).
         val storedMode = runCatching { deps.viewModes?.load(viewModeKey(callId)) }.getOrNull()
         if (storedMode != null) {
@@ -1064,7 +1078,7 @@ class CallController(
         val s = _state.value
         mediaState = PeerMediaState(mic = s.micOn && s.hasMic, cam = s.camOn && s.hasCamera, screen = false, recording = false, view = s.viewMode)
         instance = CallConnection.newInstanceId()
-        diag("join", "joining with ${joinDevices(s)}; instance $instance${if (deps.device.isNotBlank()) "; ${deps.device}" else ""}")
+        diag("join", "joining with ${joinDevices(s)}; instance $instance; noise cancellation ${s.noise.wanted.wire}${if (deps.device.isNotBlank()) "; ${deps.device}" else ""}")
         deps.keepAlive(true)
         room = deps.openRoom(handlers, instance).also { it.connect() }
         joinedAt = now()
@@ -1126,6 +1140,24 @@ class CallController(
         prefs.micOff = !next
         _state.update { it.copy(micOn = next) }
         broadcastState { it.copy(mic = next) }
+    }
+
+    /** 🎧 Standard / Strong for my mic, on this phone from now on (web setNoiseMode); choosing Strong again retries it. */
+    fun setNoiseMode(mode: NoiseMode) {
+        prefs.noise = mode
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.noise_mode", mapOf("mode" to mode.wire, "where" to if (_state.value.phase == CallPhase.LIVE) "call" else "prejoin"))
+        media.setNoiseMode(mode)
+    }
+
+    fun dismissNoiseNote() = _state.update { it.copy(noiseNote = null) }
+
+    private fun noiseChanged(status: NoiseStatus, detail: String?) {
+        val before = _state.value.noise
+        val live = announce()
+        val fell = status.fallback?.takeIf { it != before.fallback }
+        _state.update { it.copy(noise = status, noiseNote = if (fell != null && live) BoardNotice(now(), fell.note) else if (status.fallback == null) null else it.noiseNote) }
+        if (live) status.logLine()?.let { diag("media", it + (detail?.let { d -> " ($d)" } ?: "")) }
+        if (fell != null) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.noise_fallback", mapOf("reason" to fell.wire))
     }
 
     /** Camera on / off. Without a camera it tries to add one. */

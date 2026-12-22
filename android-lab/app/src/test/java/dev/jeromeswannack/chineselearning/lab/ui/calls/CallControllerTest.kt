@@ -5,6 +5,9 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.BoardOp
 import dev.jeromeswannack.chineselearning.lab.core.calls.BoardPoint
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallChatMessage
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallConnection
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseFallback
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseStatus
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallLayout
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallPeer
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallSignal
@@ -98,6 +101,10 @@ class CallControllerTest {
         }
         override fun setMicEnabled(on: Boolean) { mic = on }
         override fun setCameraEnabled(on: Boolean) { cam = on }
+        val noiseModes = ArrayList<NoiseMode>()
+        var noise: (NoiseStatus, String?) -> Unit = { _, _ -> }
+        override fun setNoiseMode(mode: NoiseMode) { noiseModes += mode }
+        override fun onNoise(listener: (NoiseStatus, String?) -> Unit) { noise = listener }
         override suspend fun flipCamera(): Boolean { frontCamera = !frontCamera; return true }
         override fun startScreenShare(permission: Any, onStopped: () -> Unit): VideoHandle? { screenStopped = onStopped; screenVideo = "screen"; return "screen" }
         override fun stopScreenShare() { screenVideo = null }
@@ -1687,6 +1694,44 @@ class CallControllerTest {
         runCurrent()
         assertEquals(2, rig.chimes.size)
         assertEquals(1, rig.controller.state.value.presenceToasts.size)
+    }
+
+    @Test fun noiseCancellationIsRememberedLoggedAndFallsBackWithANote() = runTest(UnconfinedTestDispatcher()) {
+        // Nothing chosen: the media is left alone.
+        assertTrue(Rig(this).media.noiseModes.isEmpty())
+        val rig = Rig(this, prefs = MemoryCallDevicePrefs(noise = NoiseMode.STRONG))
+        assertEquals(listOf(NoiseMode.STRONG), rig.media.noiseModes)
+        assertEquals(NoiseMode.STRONG, rig.controller.state.value.noise.wanted)
+        val starting = NoiseStatus(NoiseMode.STRONG, NoiseMode.STANDARD, starting = true)
+        val on = NoiseStatus(NoiseMode.STRONG, NoiseMode.STRONG)
+        rig.media.noise(starting, null)
+        rig.controller.startPreview()
+        // Joining doesn't wait for the model.
+        rig.controller.join(record = false)
+        runCurrent()
+        rig.room.handlers.onStatus(RoomStatus.OPEN)
+        rig.room.handlers.onMessage(welcome())
+        runCurrent()
+        assertEquals(CallPhase.LIVE, rig.controller.state.value.phase)
+        rig.media.noise(on, "ready at 48000 Hz")
+        runCurrent()
+        assertEquals(on, rig.controller.state.value.noise)
+        // Mute and the mic are the media's; a mode change touches neither.
+        rig.controller.toggleMic()
+        rig.controller.setNoiseMode(NoiseMode.STANDARD)
+        rig.controller.setNoiseMode(NoiseMode.STRONG)
+        assertFalse(rig.media.mic)
+        assertEquals(NoiseMode.STRONG, rig.prefs.noise)
+        assertEquals(listOf(NoiseMode.STRONG, NoiseMode.STANDARD, NoiseMode.STRONG), rig.media.noiseModes)
+        // It gives up: a note, a line in the log, the choice stays.
+        rig.media.noise(NoiseStatus(NoiseMode.STRONG, NoiseMode.STANDARD, fallback = NoiseFallback.SLOW), "7000 µs per 10 ms")
+        runCurrent()
+        assertEquals(NoiseFallback.SLOW.note, rig.controller.state.value.noiseNote?.text)
+        assertEquals(NoiseMode.STRONG, rig.prefs.noise)
+        val lines = rig.sentOf("diag").flatMap { it["events"]!!.jsonArray.map { e -> e.jsonObject["detail"]!!.jsonPrimitive.content } }.filter { it.startsWith("noise cancellation") }
+        assertEquals(listOf("noise cancellation: strong (ready at 48000 Hz)", "noise cancellation: standard (strong fell back: slow) (7000 µs per 10 ms)"), lines)
+        rig.controller.dismissNoiseNote()
+        assertEquals(null, rig.controller.state.value.noiseNote)
     }
 
     @Test fun theTimerFollowsTheRoomAndChimesOnceAtZero() = runTest(UnconfinedTestDispatcher()) {

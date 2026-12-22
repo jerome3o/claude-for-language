@@ -22,3 +22,4 @@ export * from './lessonPlan';
 export * from './scheduledLessons';
 export * from './guests';
 export * from './boardItems';
+export * from './noise/mode';

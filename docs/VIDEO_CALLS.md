@@ -467,6 +467,85 @@ browser / computer — a site previously blocked, a prompt dismissed a few times
 asking), or a work machine's policy. Before this change that left the Join button disabled with no
 way forward.
 
+## 🎧 Noise cancellation (Dec 2026)
+
+Jerome: "do we have any background noise cancellation tech we can use in the meetings? I'm in a somewhat noisey environment".
+A setting for **my own mic**: **Standard** (default: what the browser / phone always did — echo cancelling, its noise
+suppression, level) or **Strong** (the same, then a small neural network on this device). Web: ⚙️ before joining and ⋯ →
+Camera, mic & speaker; Lab: ⚙️ on the pre-join picture and the ⋯ sheet. Remembered per device with the other call devices
+(web `call-devices-v1` `noise`, Lab `device-noise`), changed mid-call without touching the call. There is no "Off": it would need
+another capture without the browser's suppression, which would also change the recording. Everything runs on the device and
+is served by us; nothing is sent anywhere, the CSP is unchanged.
+
+**What it does and doesn't do** (measured, below): fans, traffic and general room noise go down a lot; a crowd some way off goes
+down; **someone talking near you does not** — no network of this kind can tell which voice is yours — and in a loud crowd Strong
+costs a few words more than Standard. The hint in the setting says so (`NOISE_HINTS`).
+
+**What is heard by whom** — only the other person hears the cleaned mic. The recorder (so the transcript, lesson notes, Real
+voices), 🔔 word pop-ups of my own speech, the games' English check and 🎯 the structure listener keep the Standard mic: cleaning
+can blur a consonant or a tone, can't be undone later, and did not make speech recognition better in any test here. (The other
+side's live word pop-ups listen to what they receive, i.e. the cleaned sound.)
+
+**The network** — [GTCRN](https://github.com/Xiaobin-Rong/gtcrn) (MIT; `shared/data/noise/GTCRN-LICENSE.txt`), 23.5k weights,
+94 KB. `shared/calls/noise/gtcrn.ts` is a hand-written, dependency-free version of it, checked against the published ONNX
+model's own output (`gtcrn.golden.json`; within 2e-5), and ported line by line to Kotlin (`core/…/calls/noise/`, parity-tested) —
+so neither app needs WebAssembly or a native library. `canceller.ts` is the stream around it: a 32 ms window at the mic's own
+rate (its first 257 bins are what the network expects, so no resampling), the sound above 8 kHz follows what happened to
+5–8 kHz, and 12 % of the untouched sound (−18 dB) stays in — that floor is what keeps whole syllables from being swallowed.
+`scripts/build-noise-model.py` makes the weights file and the golden answers from the ONNX file.
+
+**Delay**: 29.3 ms on the web, 30.0 ms in the Lab app (window + block sizes; the audio engine's own buffers come on top).
+
+**Web** (`frontend/src/services/calls/noise/`): `outgoingMic.ts` decides which track is on the wire — the mic's own, or a cleaned
+copy from an AudioWorklet (`engine.ts`, `denoise.worklet.ts`) that reads it. Nothing is loaded or run until Strong is chosen AND the
+call has started; Join never waits. **Lab** (`data/calls/rtc/MicDenoiser.kt`, `CapturePostHook.kt`): WebRTC's capture
+post-processor (stream-webrtc-android's `ExternalAudioProcessingFactory`), after its echo cancelling and before the encoder;
+`MicTap` reads the mic before that step. The hook is one object for the life of the app and is never `destroy()`ed: the library's
+native `destroy` frees it without clearing its global pointer, so the next call would use freed memory. In Standard the native
+side skips it (`bypass`). The network is built and run on a background thread first, until Android has compiled it.
+
+**Rules** (keep them):
+- **Mute is absolute.** Web: mute switches off the mic's own track — so everything reading it gets nothing — and the cleaned
+  track, also one still being made, and the worklet writes zeros and forgets what it heard; a track's `enabled` is set before it is
+  put on the link. Lab: WebRTC silences a disabled track after our step, whatever it writes; our step writes zeros too.
+- **The mic is never lost.** The standard track is sent until the cleaned one makes sound, and again at once when the model
+  doesn't load, the audio engine is paused, the network throws or the device can't keep up (web: > 600 ms of work or 200 ms
+  behind in a second, twice; Lab: > 5 ms per 10 ms). A plain note says so; the choice stays, *Try again* retries.
+- The cleaner only reads the mic: the call stops it. Leaving, ending, switching free the audio engine (one at a time).
+- Connection log: the choice on the join line, then `noise cancellation: strong` / `… standard (strong fell back: slow)` and a line with the reason.
+- Analytics: `call.noise_mode` { mode, where }, `call.noise_fallback` { reason }.
+
+**Measured** (Dec 2026; 40 sentences by 8 Mandarin speakers of AISHELL-3, mixed with a made-up fan, DEMAND's street and cafeteria,
+9 other speakers talking at once, or one other speaker; "Standard" = the same files through Chromium's own echo / noise
+processing, "Strong" = our network after it; automatic level control off). *Gap* = how far the pauses are below the voice (more = quieter
+background), *words wrong* = the character errors of a small speech recogniser, as a stand-in for "can she make out what I said"
+(±2 is chance):
+
+| Background | Gap: raw → Standard → **Strong** | More than Standard | Words wrong: Standard → Strong | PESQ: Standard → Strong |
+|---|---|---|---|---|
+| none (clean voice) | – | – | 6.4 → 7.1 % | 4.37 → 4.24 |
+| fan, moderate / loud | 15 → 32 → **49** dB / 6 → 21 → **38** dB | +17 / +18 dB | 8.3 → 9.0 / 10.9 → 10.9 % | 2.44 → 2.64 / 1.51 → 1.98 |
+| street, moderate / loud | 15 → 30 → **47** / 6 → 19 → **37** | +17 / +17 | 8.3 → 7.1 / 11.5 → 11.5 | 2.67 → 3.09 / 1.82 → 2.32 |
+| cafeteria, moderate / loud | 15 → 26 → **35** / 6 → 15 → **21** | +9 / +6 | 9.0 → 8.3 / 19.9 → 21.8 | 2.20 → 2.37 / 1.37 → 1.64 |
+| 9 people talking, moderate / loud | 15 → 20 → **29** / 6 → 10 → **13** | +9 / +3 | 11.5 → 12.8 / 37.2 → 41.7 | 1.79 → 2.01 / 1.23 → 1.25 |
+| one person near you, moderate / loud | 15 → 16 → **15** / 7 → 7 → **6** | **none** (−1 / −1) | 60.9 → 64.7 / 114 → 133 | 1.81 → 1.76 / 1.26 → 1.26 |
+
+(moderate = the voice 15 dB above the noise, loud = 5 dB.) Work: ≈ 0.6 ms of one core per 10 ms of sound in Chromium on a cloud x86 core, 0.9 ms in the Lab app on an x86 emulator (not measured on a phone); the
+Lab app logs its own figure when Strong starts ("ready at 48000 Hz, … µs per 10 ms").
+
+Why GTCRN: on the same files behind the browser's suppression, **RNNoise 0.2** (BSD, 1.6 MB small / 3.5 MB full; 20 ms + block) removes more in the pauses
+but swallows words when it is loud — 24 % / 44 % wrong with the loud fan, 43 % / 42 % in the loud cafeteria, nearly everything in a loud crowd;
+**DeepFilterNet 3** (MIT / Apache; a 34 MB WebAssembly build, 40 ms + block) was no better than either there (17 % / 32 %, clean voice PESQ 3.46) for 360 × the
+download. GTCRN without the 12 % floor: 14.7 % loud fan, 22.4 % loud cafeteria, 67.9 % loud crowd.
+
+Tests: `shared/calls/noise/noise.test.ts`, `outgoingMic.test.ts` (every order of mute / mode / mic / failure),
+`e2e/tests/video-call-noise.spec.ts` (what the OTHER browser receives: heard in Strong, silent while muted through every switch,
+fallback, nothing left open), Lab `CallsNoiseParityTest`, `MicDenoiserTest`, `CallControllerTest`, `CallNoiseScreenshots`, and on an
+emulator `CapturePostHookDeviceTest` (the shipped WebRTC library calls the hook, what it writes is what arrives, muted is silence) —
+Android Lab Build → Run workflow → device tests.
+
+Not done: group classes and the guest page have no devices panel, so they stay on Standard.
+
 ## ↻ Reload — rejoin straight away (Dec 2026)
 
 A call page can't take the automatic update reload (it would drop you out — `holdReloads` in `utils/appUpdates.ts`),

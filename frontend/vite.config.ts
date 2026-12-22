@@ -175,7 +175,8 @@ export default defineConfig({
       manifest: false, // Use manifest.json in public folder
       workbox: {
         // .wasm is sql.js (SQLite) for the Anki export — precached so it works offline
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}'],
+        // gtcrn-*.bin is the 94 KB noise-cancelling network of a video call (docs/VIDEO_CALLS.md "Noise cancellation").
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}', '**/gtcrn-*.bin'],
         // 🥽 VR's Chinese font (docs/VR.md "Fonts"): ~100 Noto Sans SC slices, fetched only for the
         // characters a VR window draws — never precached for everyone; kept once fetched (below).
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for

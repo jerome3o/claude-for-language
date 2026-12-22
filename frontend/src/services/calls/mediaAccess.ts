@@ -20,6 +20,8 @@
  *                behind an icon in the address bar.
  */
 
+import type { NoiseMode } from '@shared/calls/noise/mode';
+
 export type MediaProblem = 'blocked' | 'system' | 'dismissed' | 'in-use' | 'no-device' | 'insecure' | 'waiting' | 'unknown';
 export type BrowserKind = 'chrome' | 'edge' | 'firefox' | 'safari' | 'samsung' | 'other';
 export type DeviceKind = 'camera' | 'microphone' | 'both';
@@ -240,6 +242,8 @@ export interface DevicePrefs {
    * An older `camOff` in storage is ignored and dropped on the next save.
    */
   micOff?: boolean;
+  /** 🎧 Noise cancellation for my mic (shared/calls/noise/mode.ts); absent = Standard. */
+  noise?: NoiseMode;
 }
 
 export function loadDevicePrefs(): DevicePrefs {
