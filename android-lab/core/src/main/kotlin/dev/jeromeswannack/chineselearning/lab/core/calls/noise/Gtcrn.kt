@@ -253,10 +253,12 @@ class Gtcrn(weights: FloatArray) {
             for (o in 0 until out) {
                 val yo = o * w
                 for (f in 0 until w) y[yo + f] = b[o]
-                for (c in 0 until inp) {
-                    val g = k[o * inp + c]
-                    val xo = c * w
-                    for (f in 0 until w) y[yo + f] += g * x[xo + f]
+                // Four inputs at a time (there are 16 or 24): a quarter of the trips to y.
+                for (c in 0 until inp step 4) {
+                    val ko = o * inp + c
+                    val g0 = k[ko]; val g1 = k[ko + 1]; val g2 = k[ko + 2]; val g3 = k[ko + 3]
+                    val x0 = c * w; val x1 = x0 + w; val x2 = x1 + w; val x3 = x2 + w
+                    for (f in 0 until w) y[yo + f] += g0 * x[x0 + f] + g1 * x[x1 + f] + g2 * x[x2 + f] + g3 * x[x3 + f]
                 }
             }
         }

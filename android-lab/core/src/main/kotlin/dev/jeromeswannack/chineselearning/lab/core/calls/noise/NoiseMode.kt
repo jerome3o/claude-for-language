@@ -10,7 +10,7 @@ enum class NoiseMode(val wire: String, val label: String, val hint: String) {
     STANDARD("standard", "Standard", "Light clean-up that is always on."),
     STRONG(
         "strong", "Strong",
-        "Removes fans, traffic and general background noise from your mic. It can’t remove other people talking close to you — headphones with a mic help more there.",
+        "Turns down fans, traffic and general background noise. It can’t remove other people talking near you: there a headset helps more, and Standard may even be clearer.",
     );
 
     companion object {

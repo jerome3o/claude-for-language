@@ -137,7 +137,7 @@ class MicDenoiser(
             n.canceller.process(s, s)
             for (i in 0 until numFrames) floats.put(i, (s[i] * 32768f).coerceIn(-32768f, 32767f))
             n.clean = false
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // WebRTC's native thread called us: anything thrown would take the app down
             stop(n, NoiseFallback.CRASHED, "${e.javaClass.simpleName}: ${e.message}")
             return
         }

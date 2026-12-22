@@ -177,10 +177,12 @@ class Conv1 {
     for (let o = 0; o < out; o++) {
       const yo = o * w;
       for (let f = 0; f < w; f++) y[yo + f] = b[o];
-      for (let c = 0; c < inp; c++) {
-        const g = k[o * inp + c];
-        const xo = c * w;
-        for (let f = 0; f < w; f++) y[yo + f] += g * x[xo + f];
+      // Four inputs at a time (there are 16 or 24): a quarter of the trips to y.
+      for (let c = 0; c < inp; c += 4) {
+        const ko = o * inp + c;
+        const g0 = k[ko], g1 = k[ko + 1], g2 = k[ko + 2], g3 = k[ko + 3];
+        const x0 = c * w, x1 = x0 + w, x2 = x1 + w, x3 = x2 + w;
+        for (let f = 0; f < w; f++) y[yo + f] += g0 * x[x0 + f] + g1 * x[x1 + f] + g2 * x[x2 + f] + g3 * x[x3 + f];
       }
     }
   }

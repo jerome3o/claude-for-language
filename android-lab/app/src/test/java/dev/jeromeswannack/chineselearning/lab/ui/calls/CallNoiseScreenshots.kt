@@ -65,7 +65,7 @@ class CallNoiseScreenshots : LabScreenshotTest() {
 
     @Test fun inTheCallMenu() = shoot("calls-noise-03-menu") {
         val scroll = rememberScrollState(Int.MAX_VALUE)
-        Column(Modifier.background(Lab.colors.surface).verticalScroll(scroll)) { CallMoreMenu(live, info, CallActions(), close = {}) }
+        Column(Modifier.background(Lab.colors.card).verticalScroll(scroll)) { CallMoreMenu(live, info, CallActions(), close = {}) }
     }
 
     @Test fun fellBack() = shoot("calls-noise-04-fallback") {
@@ -73,7 +73,7 @@ class CallNoiseScreenshots : LabScreenshotTest() {
     }
 
     @Test fun fellBackInTheMenuDark() = shoot("calls-noise-05-fallback-menu", dark = true) {
-        Column(Modifier.background(Lab.colors.surface)) { NoiseSetting(slow, {}) }
+        Column(Modifier.background(Lab.colors.card)) { NoiseSetting(slow, {}) }
     }
 
     @Test fun choosing() {

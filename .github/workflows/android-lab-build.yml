@@ -261,25 +261,31 @@ jobs:
           cache-provider: basic
           cache-read-only: true
 
-      - name: Build
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-        working-directory: android-lab
-
+      # First, so that a broken emulator fails in minutes, not after the build.
       - name: Start the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -q libpulse0 libnss3 libxcb-cursor0 libxkbfile1 > /dev/null || true
           echo no | avdmanager create avd -n test -k 'system-images;android-34;google_apis;x86_64' -d pixel_6
-          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-metrics -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          for i in $(seq 60); do
+            sleep 5
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then echo "booted after $((i * 5)) s"; exit 0; fi
+          done
+          adb devices
+          tail -n 60 "$RUNNER_TEMP/emulator.log"
+          exit 1
 
       - name: Device tests
+        id: tests
         run: ./gradlew :app:connectedDebugAndroidTest --no-daemon
         working-directory: android-lab
 
       - name: What the tests measured
-        if: always()
-        run: adb logcat -d -s CallNoiseTest TestRunner AndroidRuntime libc DEBUG | tail -n 200
+        if: always() && steps.tests.outcome != 'skipped'
+        run: timeout 20 adb logcat -d -s CallNoiseTest TestRunner AndroidRuntime libc DEBUG | tail -n 200
 
       - name: Upload test reports
         if: failure()

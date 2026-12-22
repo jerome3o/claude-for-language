@@ -44,7 +44,7 @@ export const NOISE_TITLE = 'Noise cancellation';
 export const NOISE_LABELS: Record<NoiseMode, string> = { standard: 'Standard', strong: 'Strong' };
 export const NOISE_HINTS: Record<NoiseMode, string> = {
   standard: 'Light clean-up that is always on.',
-  strong: 'Removes fans, traffic and general background noise from your mic. It can’t remove other people talking close to you — headphones with a mic help more there.',
+  strong: 'Turns down fans, traffic and general background noise. It can’t remove other people talking near you: there a headset helps more, and Standard may even be clearer.',
 };
 export const NOISE_SCOPE_NOTE = 'Changes only what the other person hears. Your recording and transcript stay as they are.';
 
