@@ -18,6 +18,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,10 +28,11 @@ import kotlin.test.fail
 
 /**
  * 🗺️ China map reproduces shared/geography exactly (parity/fixtures/geography.ts): the same rounds step by step
- * (named, hinted, hint level, matches and their lines, summaries), the same character runs, and the same mastery,
- * unlocks and progress over seeded results. A change to the TypeScript without the Kotlin turns this red.
+ * (named, hinted, hint level, matches and their lines, summaries — national-dots stages too), the same character runs,
+ * the stages' dots / frames / words, and the same "known", review schedule and suggestion over seeded results. A change to the TypeScript without the Kotlin turns this red.
  */
 class GeographyParityTest {
+    private val T0 = 1_766_000_000_000L
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }
 
     private val data: JsonObject by lazy {
@@ -109,20 +112,79 @@ class GeographyParityTest {
     }
 
     @Test
-    fun `mastery, unlocks and progress`() {
+    fun `the stages' data, dots, frames and words`() {
+        val st = data["stages"]!!.jsonObject
+        same(st["ids"], GeographyStages.IDS, ListSerializer(String.serializer()), "stage ids")
+        for ((id, dots) in st["dots"]!!.jsonObject) same(dots, GeographyStages.dots(id), ListSerializer(GeoDot.serializer()), "dots of $id")
+        for ((id, frame) in st["frames"]!!.jsonObject) same(frame, GeographyStages.frame(id), ListSerializer(Double.serializer()), "frame of $id")
+        for (o in st["of"]!!.jsonArray) {
+            val id = o.jsonObject["id"]!!.jsonPrimitive.content
+            assertEquals(o.jsonObject["stage"]?.jsonPrimitive?.contentOrNull, GeographyStages.stageOfPlace(id)?.id, "stage of $id")
+        }
+        for (o in st["labels"]!!.jsonArray) {
+            val kind = o.jsonObject["kind"]!!.jsonPrimitive.content
+            val scope = o.jsonObject["scope"]!!.jsonPrimitive.content
+            same(o.jsonObject["label"], Geography.stageLabel(kind, scope), GeoStageLabel.serializer(), "label $kind $scope")
+        }
+        for (o in st["dayLabels"]!!.jsonArray) {
+            val key = o.jsonObject["key"]!!.jsonPrimitive.content
+            assertEquals(o.jsonObject["label"]!!.jsonPrimitive.content, Geography.dayLabel(key), "day label $key")
+        }
+        for (o in st["between"]!!.jsonArray) {
+            val a = o.jsonObject["a"]!!.jsonPrimitive.content
+            val b = o.jsonObject["b"]!!.jsonPrimitive.content
+            assertEquals(o.jsonObject["days"]!!.jsonPrimitive.int, Geography.daysBetween(a, b), "days $a → $b")
+        }
+    }
+
+    @Test
+    fun `known, the review schedule and the hub's suggestion`() {
+        val sets = data["progress"]!!.jsonArray.map { set ->
+            json.decodeFromJsonElement(ListSerializer(GeoRoundResult.serializer()), set.jsonObject["results"]!!)
+        }
         for ((n, set) in data["progress"]!!.jsonArray.withIndex()) {
             val o = set.jsonObject
-            val results = json.decodeFromJsonElement(ListSerializer(GeoRoundResult.serializer()), o["results"]!!)
-            same(o["cityRounds"], Geography.cityRounds(results), ListSerializer(GeoCityRoundStatus.serializer()), "set $n cityRounds")
+            val results = sets[n]
             for (s in o["scopes"]!!.jsonArray) {
                 val so = s.jsonObject
                 val kind = so["kind"]!!.jsonPrimitive.content
                 val scope = so["scope"]!!.jsonPrimitive.content
                 same(so["perfectDays"], Geography.perfectDays(results, kind, scope), ListSerializer(String.serializer()), "set $n $scope perfectDays")
-                assertEquals(so["mastered"]!!.jsonPrimitive.boolean, Geography.isMastered(results, kind, scope), "set $n $scope mastered")
-                same(so["progress"], Geography.scopeProgress(results, kind, scope, "2026-12-05"), GeoScopeProgress.serializer(), "set $n $scope progress")
+                for (t in so["status"]!!.jsonArray) {
+                    val today = t.jsonObject["today"]!!.jsonPrimitive.content
+                    val status = Geography.stageStatus(results, kind, scope, today)
+                    same(t.jsonObject["status"], status, GeoStageStatus.serializer(), "set $n $kind $scope $today status")
+                    assertEquals(t.jsonObject["line"]!!.jsonPrimitive.content, Geography.statusLine(status), "set $n $scope $today line")
+                }
             }
+            val provinces = Geography.provinceRounds(results, "2026-12-05").map {
+                JsonArray(listOf(JsonPrimitive(it.scope), JsonPrimitive(it.state), JsonPrimitive(it.perfectDays), JsonPrimitive(it.dueIn)))
+            }
+            assertEquals(norm(o["provinces"]), norm(JsonArray(provinces)), "set $n provinces")
+            val todays = listOf("2026-09-05", "2026-11-08", "2026-11-12", "2026-12-05", "2026-12-26", "2027-01-20", "2027-06-01")
+            val suggested = todays.map { today ->
+                Geography.suggested(results, today)?.let { JsonArray(listOf(JsonPrimitive(it.kind), JsonPrimitive(it.scope), JsonPrimitive(it.state))) } ?: JsonNull
+            }
+            assertEquals(norm(o["suggested"]), norm(JsonArray(suggested)), "set $n suggested")
             same(o["merged"], Geography.merge(results.take(5), results).map { it.id }, ListSerializer(String.serializer()), "set $n merged")
+        }
+        // The end screen's line, before / after a round.
+        val endSets = data["endSets"]!!.jsonArray.map { sets[it.jsonPrimitive.int] }
+        for (e in data["endLines"]!!.jsonArray) {
+            val o = e.jsonObject
+            val set = endSets[o["set"]!!.jsonPrimitive.int]
+            val kind = o["kind"]!!.jsonPrimitive.content
+            val scope = o["scope"]!!.jsonPrimitive.content
+            val today = o["today"]!!.jsonPrimitive.content
+            val perfect = o["perfect"]!!.jsonPrimitive.boolean
+            var r = Geography.start(kind, scope, T0 + 5)
+            val names = r.required.map { Geography.place(it)!!.hanzi }
+            r = if (perfect) Geography.answer(r, names.joinToString(" "), T0 + 6).round
+            else Geography.end(Geography.answer(r, names.take(1).joinToString(" "), T0 + 6).round, T0 + 7, true)
+            val res = Geography.result(r, "end-$kind-$scope-$today", today, client = "web")
+            val before = Geography.stageStatus(set, kind, scope, today)
+            val after = Geography.stageStatus(listOf(res) + set, kind, scope, today)
+            assertEquals(o["line"]!!.jsonPrimitive.content, Geography.endLine(before, after, perfect, today), "end line $kind $scope $today $perfect")
         }
     }
 

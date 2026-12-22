@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "source": "第一财经·新一线城市研究所《2025新一线城市魅力排行榜》(published 28 May 2025): its 4 一线, 15 新一线 and 30 二线 cities, in its order (rank = the 二线 list's own order). The 30 二线 are split north / south of the Huai River so each round's map opens zoomed in on a phone.",
+  "year": 2025,
+  "stages": [
+    {
+      "id": "major",
+      "hanzi": "大城市",
+      "title": "Major cities",
+      "noun": "the major cities",
+      "places": [
+        {
+          "id": "shanghai",
+          "tier": "一线"
+        },
+        {
+          "id": "beijing",
+          "tier": "一线"
+        },
+        {
+          "id": "guangdong.shenzhen",
+          "tier": "一线"
+        },
+        {
+          "id": "guangdong.guangzhou",
+          "tier": "一线"
+        },
+        {
+          "id": "sichuan.chengdu",
+          "tier": "新一线"
+        },
+        {
+          "id": "zhejiang.hangzhou",
+          "tier": "新一线"
+        },
+        {
+          "id": "chongqing",
+          "tier": "新一线"
+        },
+        {
+          "id": "hubei.wuhan",
+          "tier": "新一线"
+        },
+        {
+          "id": "jiangsu.suzhou",
+          "tier": "新一线"
+        },
+        {
+          "id": "shaanxi.xian",
+          "tier": "新一线"
+        },
+        {
+          "id": "jiangsu.nanjing",
+          "tier": "新一线"
+        },
+        {
+          "id": "hunan.changsha",
+          "tier": "新一线"
+        },
+        {
+          "id": "henan.zhengzhou",
+          "tier": "新一线"
+        },
+        {
+          "id": "tianjin",
+          "tier": "新一线"
+        },
+        {
+          "id": "anhui.hefei",
+          "tier": "新一线"
+        },
+        {
+          "id": "shandong.qingdao",
+          "tier": "新一线"
+        },
+        {
+          "id": "guangdong.dongguan",
+          "tier": "新一线"
+        },
+        {
+          "id": "zhejiang.ningbo",
+          "tier": "新一线"
+        },
+        {
+          "id": "guangdong.foshan",
+          "tier": "新一线"
+        }
+      ]
+    },
+    {
+      "id": "tier2_north",
+      "hanzi": "二线城市·北方",
+      "title": "Second-tier cities · North",
+      "noun": "the northern second-tier cities",
+      "places": [
+        {
+          "id": "shandong.jinan",
+          "tier": "二线",
+          "rank": 1
+        },
+        {
+          "id": "liaoning.shenyang",
+          "tier": "二线",
+          "rank": 3
+        },
+        {
+          "id": "hebei.shijiazhuang",
+          "tier": "二线",
+          "rank": 8
+        },
+        {
+          "id": "liaoning.dalian",
+          "tier": "二线",
+          "rank": 9
+        },
+        {
+          "id": "heilongjiang.haerbin",
+          "tier": "二线",
+          "rank": 10
+        },
+        {
+          "id": "jilin.changchun",
+          "tier": "二线",
+          "rank": 14
+        },
+        {
+          "id": "jiangsu.xuzhou",
+          "tier": "二线",
+          "rank": 20
+        },
+        {
+          "id": "shanxi.taiyuan",
+          "tier": "二线",
+          "rank": 22
+        },
+        {
+          "id": "shandong.yantai",
+          "tier": "二线",
+          "rank": 23
+        },
+        {
+          "id": "shandong.linyi",
+          "tier": "二线",
+          "rank": 24
+        },
+        {
+          "id": "hebei.baoding",
+          "tier": "二线",
+          "rank": 25
+        },
+        {
+          "id": "henan.luoyang",
+          "tier": "二线",
+          "rank": 29
+        },
+        {
+          "id": "shandong.weifang",
+          "tier": "二线",
+          "rank": 30
+        }
+      ]
+    },
+    {
+      "id": "tier2_south",
+      "hanzi": "二线城市·南方",
+      "title": "Second-tier cities · South",
+      "noun": "the southern second-tier cities",
+      "places": [
+        {
+          "id": "jiangsu.wuxi",
+          "tier": "二线",
+          "rank": 2
+        },
+        {
+          "id": "yunnan.kunming",
+          "tier": "二线",
+          "rank": 4
+        },
+        {
+          "id": "fujian.fuzhou",
+          "tier": "二线",
+          "rank": 5
+        },
+        {
+          "id": "fujian.xiamen",
+          "tier": "二线",
+          "rank": 6
+        },
+        {
+          "id": "zhejiang.wenzhou",
+          "tier": "二线",
+          "rank": 7
+        },
+        {
+          "id": "zhejiang.jinhua",
+          "tier": "二线",
+          "rank": 11
+        },
+        {
+          "id": "fujian.quanzhou",
+          "tier": "二线",
+          "rank": 12
+        },
+        {
+          "id": "guangxi.nanning",
+          "tier": "二线",
+          "rank": 13
+        },
+        {
+          "id": "jiangsu.changzhou",
+          "tier": "二线",
+          "rank": 15
+        },
+        {
+          "id": "jiangxi.nanchang",
+          "tier": "二线",
+          "rank": 16
+        },
+        {
+          "id": "jiangsu.nantong",
+          "tier": "二线",
+          "rank": 17
+        },
+        {
+          "id": "guizhou.guiyang",
+          "tier": "二线",
+          "rank": 18
+        },
+        {
+          "id": "zhejiang.jiaxing",
+          "tier": "二线",
+          "rank": 19
+        },
+        {
+          "id": "guangdong.huizhou",
+          "tier": "二线",
+          "rank": 21
+        },
+        {
+          "id": "zhejiang.taizhou",
+          "tier": "二线",
+          "rank": 26
+        },
+        {
+          "id": "zhejiang.shaoxing",
+          "tier": "二线",
+          "rank": 27
+        },
+        {
+          "id": "guangdong.zhuhai",
+          "tier": "二线",
+          "rank": 28
+        }
+      ]
+    },
+    {
+      "id": "capitals",
+      "hanzi": "省会",
+      "title": "The other capitals",
+      "noun": "the other capitals",
+      "places": [
+        {
+          "id": "xizang.lasa",
+          "tier": "省会"
+        },
+        {
+          "id": "xinjiang.wulumuqi",
+          "tier": "省会"
+        },
+        {
+          "id": "hainan.haikou",
+          "tier": "省会"
+        },
+        {
+          "id": "neimenggu.huhehaote",
+          "tier": "省会"
+        },
+        {
+          "id": "gansu.lanzhou",
+          "tier": "省会"
+        },
+        {
+          "id": "qinghai.xining",
+          "tier": "省会"
+        },
+        {
+          "id": "ningxia.yinchuan",
+          "tier": "省会"
+        }
+      ]
+    }
+  ]
+}

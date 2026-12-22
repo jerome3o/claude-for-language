@@ -53,13 +53,52 @@ class GeographyScreenshots : LabScreenshotTest() {
         r = Geography.answer(r, "成都 绵阳 乐山 宜宾 自贡 攀枝花 南充", 1_766_000_010_000L).round
         r = Geography.hint(r)
         GeographyScreen(
-            GeographyUi(screen = GeoScreen.PLAY, round = r, today = today, results = GeographySamples.provincesMastered(), lines = listOf(GeoLine("new", "✓ 成都 · 绵阳 · 乐山 · 宜宾 · 自贡 · 攀枝花 · 南充"))),
+            GeographyUi(screen = GeoScreen.PLAY, round = r, today = today, results = GeographySamples.provincesKnown(), lines = listOf(GeoLine("new", "✓ 成都 · 绵阳 · 乐山 · 宜宾 · 自贡 · 攀枝花 · 南充"))),
             GeographyActions(),
         )
     }
 
-    @Test fun hubOpen() = shoot("geography-07-hub-open") {
-        GeographyScreen(GeographyUi(today = today, results = GeographySamples.provincesMastered()), GeographyActions())
+    /** The hub with known / due / new stages (nothing locked): provinces ✓ review in 7 days, major 3 of 5, … */
+    @Test fun hubOpen() = shoot("geography-07-hub-stages") {
+        GeographyScreen(GeographyUi(today = today, results = GeographySamples.mixedHub()), GeographyActions())
+    }
+
+    @Test fun hubStages() = shoot("geography-09-hub-stage-list") {
+        GeographyScreen(GeographyUi(today = today, results = GeographySamples.mixedHub(), hubScroll = 1100), GeographyActions())
+    }
+
+    @Test fun byProvince() = shoot("geography-10-by-province") {
+        GeographyScreen(GeographyUi(today = today, results = GeographySamples.mixedHub(), hubScroll = 2300), GeographyActions())
+    }
+
+    private fun national(scope: String, text: String, hint: Boolean): dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound {
+        var r = Geography.start("national", scope, 1_766_000_000_000L)
+        r = Geography.answer(r, text, 1_766_000_010_000L).round
+        if (hint) r = Geography.hint(r)
+        return r
+    }
+
+    @Test fun majorCities() = shoot("geography-11-major-cities") {
+        val r = national("major", "上海 北京 成都 杭州 重庆 武汉 西安 南京 天津 青岛", hint = true)
+        GeographyScreen(
+            GeographyUi(screen = GeoScreen.PLAY, round = r, today = today, lines = listOf(GeoLine("new", "✓ 青岛"), GeoLine("elsewhere", "洛阳 (河南) is one of the northern second-tier cities — not one of the major cities"))),
+            GeographyActions(),
+        )
+    }
+
+    @Test fun tier2South() = shoot("geography-12-tier2-south") {
+        val r = national("tier2_south", "无锡 昆明 福州 厦门 温州 金华 南宁 常州 南昌 贵阳", hint = false)
+        GeographyScreen(GeographyUi(screen = GeoScreen.PLAY, round = r, today = today, lines = listOf(GeoLine("new", "✓ 南昌 · 贵阳"))), GeographyActions())
+    }
+
+    @Test fun majorEnd() = shoot("geography-13-major-end") {
+        val day = "2026-12-19"
+        val past = listOf("2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17").mapIndexed { i, d -> GeographySamples.played("national", "major", d, n = i) }
+        var r = Geography.start("national", "major", 1_766_000_000_000L)
+        r = Geography.answer(r, Geography.roundPlaces("national", "major").joinToString(" ") { it.hanzi }, 1_766_000_090_000L).round
+        val result = Geography.result(r, "x-major-end", day)
+        val before = Geography.stageStatus(past, "national", "major", day)
+        GeographyScreen(GeographyUi(screen = GeoScreen.END, round = r, results = listOf(result) + past, today = day, before = before), GeographyActions())
     }
 
     @Test fun midRoundDark() = shoot("geography-08-mid-round-dark", dark = true) {

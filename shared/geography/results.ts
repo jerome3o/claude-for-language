@@ -4,6 +4,7 @@
  */
 import { CHINA_MAP, type ChinaMap } from './data';
 import { GEO_SCOPE_CHINA, geoRoundPlaces } from './round';
+import { isGeoNationalStage } from './stages';
 import type { GeoRoundResult } from './progress';
 
 export const GEO_RESULTS_MAX_PER_REQUEST = 200;
@@ -30,9 +31,11 @@ export function cleanGeoResult(raw: unknown, map: ChinaMap = CHINA_MAP): GeoRoun
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !ID_RE.test(r.id)) return null;
-  if (r.kind !== 'provinces' && r.kind !== 'cities') return null;
+  // provinces / cities since the start; national (the national-dots stages) since Dec 2026 — old rows stay valid.
+  if (r.kind !== 'provinces' && r.kind !== 'cities' && r.kind !== 'national') return null;
   const scope = r.kind === 'provinces' ? GEO_SCOPE_CHINA : r.scope;
   if (typeof scope !== 'string' || (r.kind === 'provinces' && r.scope !== GEO_SCOPE_CHINA)) return null;
+  if (r.kind === 'national' && !isGeoNationalStage(scope)) return null;
   let places;
   try {
     places = geoRoundPlaces(r.kind, scope, map);

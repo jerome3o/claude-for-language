@@ -1,5 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.core.geography
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.text.Normalizer
@@ -117,7 +119,11 @@ data class GeoRoundSummary(
     val perfect: Boolean,
 )
 
-/** Port of GeoRoundResult (progress.ts) — the wire shape of POST /api/me/geography/results. */
+/**
+ * Port of GeoRoundResult (progress.ts) — the wire shape of POST /api/me/geography/results. `via` and `client` are always
+ * written (@EncodeDefault): the app's Json drops defaults, which made every Lab round arrive as `client: web`.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class GeoRoundResult(
     val id: String,
@@ -133,25 +139,39 @@ data class GeoRoundResult(
     val bonus: List<String>,
     val hints: Int,
     val gave_up: Boolean,
-    val via: String = "solo",
-    val client: String = "lab",
+    @EncodeDefault val via: String = "solo",
+    @EncodeDefault val client: String = "lab",
 )
 
+/** Port of GeoStageStatus (progress.ts): where a stage stands today — never a lock. */
 @Serializable
-data class GeoCityRoundStatus(val region: String, val status: String, val perfectDays: Int, val played: Int)
-
-@Serializable
-data class GeoScopeProgress(
+data class GeoStageStatus(
+    val kind: String,
+    val scope: String,
+    /** new | learning | known | due */
+    val state: String,
     val perfectDays: Int,
-    val mastered: Boolean,
     val played: Int,
+    val knownOn: String?,
+    val interval: Int?,
+    val dueOn: String?,
+    val dueIn: Int?,
+    val perfectToday: Boolean,
     val today: GeoRoundResult?,
     val last: GeoRoundResult?,
 )
 
+/** Port of GeoStageLabel (hub.ts). */
+@Serializable
+data class GeoStageLabel(val title: String, val sub: String, val count: Int, val countText: String, val stage: String)
+
 object Geography {
     const val SCOPE_CHINA = "china"
-    const val MASTERY_DAYS = 3
+    /** Port of GEO_KNOWN_DAYS: perfect study days that make a stage known. */
+    const val KNOWN_DAYS = 5
+    const val REVIEW_FIRST_DAYS = 7
+    const val REVIEW_MAX_DAYS = 90
+    const val REVIEW_RETRY_DAYS = 2
 
     private class Hit(val id: String, val where: String)
 
@@ -164,6 +184,12 @@ object Geography {
     fun roundPlaces(kind: String, scope: String, map: ChinaMap = ChinaMapData.map): List<GeoPlace> {
         val places = if (kind == "provinces") {
             map.regions.map(::regionPlace)
+        } else if (kind == "national") {
+            val stage = GeographyStages.stage(scope) ?: throw IllegalArgumentException("unknown stage $scope")
+            stage.places.mapIndexed { i, sp ->
+                val p = place(sp.id, map) ?: throw IllegalArgumentException("unknown place ${sp.id}")
+                p.copy(order = i, bonus = false)
+            }
         } else {
             val region = map.regions.firstOrNull { it.id == scope } ?: throw IllegalArgumentException("unknown province $scope")
             region.cities.map(::cityPlace)
@@ -279,7 +305,7 @@ object Geography {
     private fun elsewhereIndex(round: GeoRound, map: ChinaMap): Map<String, Hit> {
         val index = LinkedHashMap<String, Hit>()
         val regions = map.regions.sortedBy { it.fame }
-        if (round.kind == "cities") for (r in regions) addIndex(index, r.answers, r.id, r.id)
+        if (round.kind != "provinces") for (r in regions) addIndex(index, r.answers, r.id, r.id)
         for (r in regions) {
             if (round.kind == "cities" && r.id == round.scope) continue
             for (c in r.cities) addIndex(index, c.answers, c.id, r.id)
@@ -390,14 +416,32 @@ object Geography {
 
     // ------------------------------------------------------------------------------------------- copy
 
-    private fun scopeName(round: GeoRound, map: ChinaMap): String =
-        if (round.kind == "provinces") "中国" else map.regions.firstOrNull { it.id == round.scope }?.hanzi ?: round.scope
+    private fun scopeName(round: GeoRound, map: ChinaMap): String = when (round.kind) {
+        "provinces" -> "中国"
+        "national" -> GeographyStages.stage(round.scope)?.noun ?: round.scope
+        else -> map.regions.firstOrNull { it.id == round.scope }?.hanzi ?: round.scope
+    }
+
+    /** Port of nationalElsewhereLine(). */
+    private fun nationalElsewhereLine(round: GeoRound, m: GeoMatch, map: ChinaMap): String {
+        val here = scopeName(round, map)
+        val where = map.regions.firstOrNull { it.id == m.where }
+        val other = m.id?.let { GeographyStages.stageOfPlace(it) }
+        if (m.id == m.where) {
+            val name = where?.hanzi ?: m.text
+            if (other != null && other.id != round.scope) return "$name is one of ${other.noun} — not one of $here"
+            return "$name is a province — name $here"
+        }
+        val name = m.id?.let { place(it, map) }?.hanzi ?: m.text
+        if (other != null && other.id != round.scope) return "$name (${where?.hanzi ?: "?"}) is one of ${other.noun} — not one of $here"
+        return "$name is in ${where?.hanzi ?: "?"} — not one of $here"
+    }
 
     /** Port of geoMatchLine(). */
     fun matchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = ChinaMapData.map): String = when (m.kind) {
         "new" -> "✓ ${m.id?.let { place(it, map) }?.hanzi ?: m.text}${if (m.hinted == true) " (with a hint)" else ""}"
         "repeat" -> "${m.id?.let { place(it, map) }?.hanzi ?: m.text} — already named"
-        "elsewhere" -> {
+        "elsewhere" -> if (round.kind == "national") nationalElsewhereLine(round, m, map) else {
             val where = map.regions.firstOrNull { it.id == m.where }
             if (m.id == m.where) {
                 "${where?.hanzi ?: m.text} is a province — name the places in ${scopeName(round, map)}"
@@ -407,7 +451,11 @@ object Geography {
                 else "${city?.hanzi ?: m.text} is in ${where?.hanzi ?: "?"}, not ${scopeName(round, map)}"
             }
         }
-        else -> if (round.kind == "provinces") "${m.text} — not a province" else "${m.text} — not one of ${scopeName(round, map)}'s places"
+        else -> when (round.kind) {
+            "national" -> "${m.text} — not one of ${scopeName(round, map)}"
+            "provinces" -> "${m.text} — not a province"
+            else -> "${m.text} — not one of ${scopeName(round, map)}'s places"
+        }
     }
 
     // ------------------------------------------------------------------------------------------- progress
@@ -425,7 +473,7 @@ object Geography {
     /** Port of isPerfectGeoResult(). */
     fun isPerfect(r: GeoRoundResult): Boolean = r.total > 0 && r.missed.isEmpty() && r.hinted.isEmpty() && r.unaided.size >= r.total
 
-    private fun scopeKey(kind: String, scope: String) = if (kind == "provinces") "provinces:$SCOPE_CHINA" else "cities:$scope"
+    private fun scopeKey(kind: String, scope: String) = if (kind == "provinces") "provinces:$SCOPE_CHINA" else "$kind:$scope"
 
     /** Port of geoPerfectDays(). */
     fun perfectDays(results: List<GeoRoundResult>, kind: String, scope: String): List<String> {
@@ -433,25 +481,129 @@ object Geography {
         return results.filter { scopeKey(it.kind, it.scope) == key && isPerfect(it) }.map { it.study_day }.toSortedSet().toList()
     }
 
-    /** Port of isGeoScopeMastered(). */
-    fun isMastered(results: List<GeoRoundResult>, kind: String, scope: String): Boolean = perfectDays(results, kind, scope).size >= MASTERY_DAYS
+    /** Port of addDayKeys() (shared/study/studyDay.ts). */
+    fun addDays(key: String, days: Int): String = java.time.LocalDate.parse(key).plusDays(days.toLong()).toString()
 
-    /** Port of geoCityRounds(). */
-    fun cityRounds(results: List<GeoRoundResult>, map: ChinaMap = ChinaMapData.map): List<GeoCityRoundStatus> {
-        val provincesDone = isMastered(results, "provinces", SCOPE_CHINA)
-        var openedNext = false
-        return cityRoundRegions(map).map { r ->
-            val pd = perfectDays(results, "cities", r.id).size
-            val played = results.count { it.kind == "cities" && it.scope == r.id }
-            val status = when {
-                pd >= MASTERY_DAYS -> "mastered"
-                played > 0 -> "open"
-                provincesDone && !openedNext -> "open"
-                else -> "locked"
+    /** Port of geoDaysBetween(). */
+    fun daysBetween(a: String, b: String): Int =
+        java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(a), java.time.LocalDate.parse(b)).toInt()
+
+    /** Port of geoStageStatus(): known after KNOWN_DAYS perfect days, then the review schedule — from the results up to today. */
+    fun stageStatus(results: List<GeoRoundResult>, kind: String, scope: String, today: String): GeoStageStatus {
+        val key = scopeKey(kind, scope)
+        val mine = results.filter { scopeKey(it.kind, it.scope) == key && it.study_day <= today }
+            .sortedWith(compareBy<GeoRoundResult> { it.finished_at }.thenBy { it.id })
+        val byDay = LinkedHashMap<String, Boolean>()
+        for (r in mine) byDay[r.study_day] = (byDay[r.study_day] ?: false) || isPerfect(r)
+        var perfect = 0
+        var knownOn: String? = null
+        var interval: Int? = null
+        var dueOn: String? = null
+        for (day in byDay.keys.sorted()) {
+            val ok = byDay[day] == true
+            if (ok) perfect++
+            val iv = interval
+            val due = dueOn
+            if (knownOn == null || iv == null || due == null) {
+                if (ok && perfect >= KNOWN_DAYS) {
+                    knownOn = day
+                    interval = REVIEW_FIRST_DAYS
+                    dueOn = addDays(day, REVIEW_FIRST_DAYS)
+                }
+            } else if (ok) {
+                if (day >= due) {
+                    interval = minOf(REVIEW_MAX_DAYS, iv * 2)
+                    dueOn = addDays(day, interval)
+                }
+            } else {
+                interval = maxOf(REVIEW_FIRST_DAYS, iv / 2)
+                dueOn = addDays(day, REVIEW_RETRY_DAYS)
             }
-            if (status == "open" && pd < MASTERY_DAYS && provincesDone) openedNext = true
-            GeoCityRoundStatus(r.id, status, pd, played)
         }
+        var best: GeoRoundResult? = null
+        for (r in mine) if (r.study_day == today && isBetter(r, best)) best = r
+        val dueIn = dueOn?.let { daysBetween(today, it) }
+        val state = when {
+            mine.isEmpty() -> "new"
+            dueIn == null -> "learning"
+            dueIn <= 0 -> "due"
+            else -> "known"
+        }
+        return GeoStageStatus(
+            kind = kind, scope = if (kind == "provinces") SCOPE_CHINA else scope, state = state, perfectDays = perfect, played = mine.size,
+            knownOn = knownOn, interval = interval, dueOn = dueOn, dueIn = dueIn, perfectToday = byDay[today] == true,
+            today = best, last = mine.lastOrNull(),
+        )
+    }
+
+    /** Port of GEO_STAGE_ORDER: the provinces, then the national-dots stages. */
+    val STAGE_ORDER: List<Pair<String, String>> = listOf("provinces" to SCOPE_CHINA) + GeographyStages.IDS.map { "national" to it }
+
+    /** Port of geoAllStages(). */
+    fun allStages(map: ChinaMap = ChinaMapData.map): List<Pair<String, String>> = STAGE_ORDER + cityRoundRegions(map).map { "cities" to it.id }
+
+    /** Port of geoProvinceRounds(). */
+    fun provinceRounds(results: List<GeoRoundResult>, today: String, map: ChinaMap = ChinaMapData.map): List<GeoStageStatus> =
+        cityRoundRegions(map).map { stageStatus(results, "cities", it.id, today) }
+
+    /** Port of isGeoStageSuggested(). */
+    fun isSuggested(s: GeoStageStatus): Boolean = s.state == "due" || ((s.state == "new" || s.state == "learning") && !s.perfectToday)
+
+    /** Port of geoSuggestedStage(). */
+    fun suggested(results: List<GeoRoundResult>, today: String, map: ChinaMap = ChinaMapData.map): GeoStageStatus? {
+        for ((kind, scope) in allStages(map)) {
+            val s = stageStatus(results, kind, scope, today)
+            if (isSuggested(s)) return s
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------------------------------- the hub's words (hub.ts)
+
+    /** Port of geoStageLabel(). */
+    fun stageLabel(kind: String, scope: String): GeoStageLabel {
+        val count = roundPlaces(kind, if (kind == "provinces") SCOPE_CHINA else scope).count { !it.bonus }
+        if (kind == "provinces") return GeoStageLabel("Provinces", "省份", count, "$count places", "provinces")
+        if (kind == "national") {
+            val s = GeographyStages.stage(scope)
+            return GeoStageLabel(s?.title ?: scope, s?.hanzi ?: "", count, "$count cities", s?.id ?: "national")
+        }
+        val r = region(scope)
+        return GeoStageLabel(r?.hanzi ?: scope, r?.pinyin ?: "", count, "$count ${if (r?.kind == "municipality") "districts" else "cities"}", "province")
+    }
+
+    /** Port of geoStageStatusLine(). */
+    fun statusLine(s: GeoStageStatus): String = when (s.state) {
+        "new" -> "New"
+        "learning" -> "${minOf(s.perfectDays, KNOWN_DAYS)} of $KNOWN_DAYS perfect days${if (s.perfectToday) " · ✓ today" else ""}"
+        "known" -> if (s.dueIn == 1) "✓ Known · review tomorrow" else "✓ Known · review in ${s.dueIn} days"
+        else -> "Review due"
+    }
+
+    private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+    /** Port of geoDayLabel(): "Tue 22 Dec". */
+    fun dayLabel(key: String): String {
+        val d = runCatching { java.time.LocalDate.parse(key) }.getOrNull() ?: return key
+        return "${WEEKDAYS[d.dayOfWeek.value - 1]} ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}"
+    }
+
+    /** Port of geoStageEndLine(). */
+    fun endLine(before: GeoStageStatus, after: GeoStageStatus, perfect: Boolean, studyDay: String): String {
+        val day = dayLabel(studyDay)
+        if (after.knownOn != null && before.knownOn == null) {
+            return "🏆 Known! $KNOWN_DAYS perfect days — skip it when you like; a review in ${after.dueIn} days."
+        }
+        if (after.knownOn != null) {
+            val next = if (after.dueIn == 1) "tomorrow" else "in ${after.dueIn} days"
+            if (perfect) return if (before.state == "due") "✓ Review done ($day) · next review $next" else "✓ Known · next review $next"
+            return "Not perfect this time — it comes back for a review $next"
+        }
+        val n = minOf(after.perfectDays, KNOWN_DAYS)
+        if (perfect && !before.perfectToday) return "Perfect day $n of $KNOWN_DAYS — counted for $day"
+        if (perfect) return "$n of $KNOWN_DAYS perfect days — $day already counted"
+        return "$n of $KNOWN_DAYS perfect days — every place without a hint makes a perfect day"
     }
 
     /** Port of isBetterGeoResult(). */
@@ -462,16 +614,6 @@ object Geography {
         val bn = b.unaided.size + b.hinted.size
         if (an != bn) return an > bn
         return a.hints < b.hints
-    }
-
-    /** Port of geoScopeProgress(). */
-    fun scopeProgress(results: List<GeoRoundResult>, kind: String, scope: String, today: String): GeoScopeProgress {
-        val key = scopeKey(kind, scope)
-        val mine = results.filter { scopeKey(it.kind, it.scope) == key }.sortedBy { it.finished_at }
-        var best: GeoRoundResult? = null
-        for (r in mine) if (r.study_day == today && isBetter(r, best)) best = r
-        val pd = perfectDays(results, kind, scope).size
-        return GeoScopeProgress(pd, pd >= MASTERY_DAYS, mine.size, best, mine.lastOrNull())
     }
 
     /** Port of mergeGeoResults(): by id (first wins), newest first. */

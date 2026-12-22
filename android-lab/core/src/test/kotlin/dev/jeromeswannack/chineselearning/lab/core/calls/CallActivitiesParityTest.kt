@@ -213,6 +213,7 @@ class CallActivitiesParityTest {
         assertTrue(GeographyCall.SPEC in ActivityCatalogue.ALL)
         assertEquals(strs(g["city_scopes"]), GeographyCall.cityScopes().map { it.id })
         assertEquals(strs(g["fact_scopes"]), GeographyCall.factScopes().map { it.id })
+        assertEquals(strs(g["national_scopes"]), GeographyCall.nationalScopes())
         for (p in g["picks"]!!.jsonArray) {
             val o = p.jsonObject
             val scope = (o["scope"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -231,11 +232,13 @@ class CallActivitiesParityTest {
             val o = c.jsonObject
             val id = s(o["id"])!!
             val city = id.contains('.')
-            val scope = if (city) id.substringBefore('.') else "china"
-            val base = dev.jeromeswannack.chineselearning.lab.core.geography.Geography.start(if (city) "cities" else "provinces", scope, 1)
+            // A national-dots round names its mode and stage; else the mode follows the id.
+            val mode = s(o["mode"]) ?: if (city) "cities" else "provinces"
+            val scope = s(o["scope"]) ?: if (city) id.substringBefore('.') else "china"
+            val base = dev.jeromeswannack.chineselearning.lab.core.geography.Geography.start(mode, scope, 1)
             val shown = o["shown"]!!.jsonArray.map { e -> j.decodeFromJsonElement(GeoClue.serializer(), e) }
             val geo = GeoCallData(
-                mode = if (city) "cities" else "provinces", scope = scope,
+                mode = mode, scope = scope,
                 round = base.copy(hint = dev.jeromeswannack.chineselearning.lab.core.geography.GeoHint(id, 0), hinted = listOf(id)), clues = shown, startedAt = 1,
             )
             assertEquals(geoOptions(o["options"]), GeographyCall.clueOptions(geo), "clues $id ${shown.map { it.key }}")
@@ -257,7 +260,7 @@ class CallActivitiesParityTest {
             assertEquals(want, GeographyCall.viewFor(session, s(o["who"])!!).data.geo, "view ${session.phase} ${o["who"]}")
             views++
         }
-        assertEquals(24, views)
+        assertEquals(72, views)
     }
 
     @Test fun everyCatalogueRunMatches() {

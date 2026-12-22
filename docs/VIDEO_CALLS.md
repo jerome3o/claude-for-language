@@ -1577,8 +1577,10 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
 
 - **Roles** — the **namer** (`a`, the student) and the **guide** (`b`, the tutor). No swap (`mayAct`): the tutor stays
   the guide.
-- **Each round starts with a pick** (`ready`; `geo_pick`, either player): 🗺️ Round 1 the provinces, 🏙️ Round 2 one
-  province's cities (`geoCallCityScopes`), 💡 Round 3 one place's basics (`geoCallFactScopes`). 12 rounds a session.
+- **Each round starts with a pick** (`ready`; `geo_pick`, either player): 🗺️ the provinces, 📍 a national-dots stage
+  (mode `national`, scope = the stage: the major cities, the second tier north / south, the other capitals —
+  `geoCallNationalScopes`, docs/GEOGRAPHY.md "Stages"; one map of all China, a dot per city), 🏙️ one province's cities
+  (`geoCallCityScopes`), 💡 one place's basics (`geoCallFactScopes`). 12 rounds a session.
 - **Map rounds** — one map for both; either types or says names (`geo_answer` → `answerGeoRound`; the feedback line shows
   who said what). The guide's **💡 Highlight a place** (`geo_hint`: a random one of the 5 best-known unnamed places —
   the ROOM picks it, see below — ↻ another (random again, never the current one), 〰️ shake it again, or the one she
@@ -1593,7 +1595,8 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
   missed places on both maps and as a list; tap one to open the explorer.
 - **The secret stays with the guide** — the room holds the whole session but every socket gets `geoCallViewFor(session,
   userId)` (`CallRoom.send` → `activityFor`): anyone but the guide gets, until the map round has ended (in every phase,
-  not only `play`), no hinted id (the place's outline / point as `spot` instead), only named places in `hinted`, the
+  not only `play`), no hinted id (the place's outline / point as `spot` instead — in a national-dots round always a
+  POINT, a municipality too: `geoSpotOf(id, map, 'national')`, and no neighbours clue), only named places in `hinted`, the
   neighbours clue's unnamed places as outlines, and only the clues already shown (the options are never in the session —
   the guide's device works them out). Hardened after a security review (Dec 2026):
   - **The room picks the highlight, at random.** The namer's view has the round's list (`items` / `required`, fame
@@ -1605,12 +1608,13 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
     the action; the Lab has nothing to port). Solo play is unchanged. `hints` only counts presses.
   - **His map carries no ids.** On the namer's in-call map (`ChinaMapView anonymous`) a place not named yet has no
     `data-region` / `data-city` / `data-dot` (nor any title / label / test id with its id), so the highlight's outline
-    can't be looked up in DevTools; named places keep theirs. The guide's map and the solo game keep them all. The Lab's
+    can't be looked up in DevTools; named places keep theirs. A national-dots round draws the provinces as background
+    only (no `data-region` at all) and its unnamed dots without ids. The guide's map and the solo game keep them all. The Lab's
     canvas has one semantics node ("Map of China") and no per-place tags.
   - **Clue keys carry no place**: a fact clue is keyed by its position in the picker (`fact:0`…`fact:3`), never its topic
     + number (`fact:food2` existed only for 四川).
-  - **Accepted, not fixable**: the highlighted outline is the app's own bundled atlas (the solo game ships it), so a
-    determined student could match the shape geometrically — inherent to "here's a highlighted region on a map of
+  - **Accepted, not fixable**: the highlighted outline (or a dot's point) is the app's own bundled atlas (the solo game
+    ships it), so a determined student could match the shape / the point geometrically — inherent to "here's a highlighted region on a map of
     China, name it", the same as a student who knows his geography. Likewise he can see the 5-place pool the room picks
     from. Also as designed: the basics' claims come from his device (like the solo game); a place's fact list is in the
     app bundle; a student who starts the game alone holds both roles (so sees everything) until the tutor joins.
@@ -1630,7 +1634,7 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
 - **Analytics**: `call.geography_end` (`mode`, `right`, `total`, `hints`, `gave_up`, `role`), `call.geography_clue`
   (`kind`, `mode`).
 - **Tests**: shared `geography.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-geography.spec.ts`
-  (two people in a call). Lab: `core/…/calls/GeographyCall.kt` (parity-tested through the catalogue runs + clue options /
+  (two people in a call: the provinces, the major cities as dots — his DOM and his socket — and the basics). Lab: `core/…/calls/GeographyCall.kt` (parity-tested through the catalogue runs + clue options /
   hinted place / tally / the namer's view per step + a `geography` section), `ui/calls/GeographyTile.kt`,
   `GeographyCallTest`, Roborazzi `lab-act-120…124`.
 

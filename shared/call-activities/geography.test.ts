@@ -333,5 +333,37 @@ describe('🗺️ China map in a call', () => {
         expect(geoCallViewFor(over, S)).toBe(over);
       }
     });
+
+    it('a national-dots round (the major cities): the namer gets a dot, never an id, an outline or a name', () => {
+      let s = act(start(), S, { type: 'geo_pick', mode: 'national', scope: 'major' });
+      expect(s.data.geo!.round).toMatchObject({ kind: 'national', scope: 'major' });
+      refused(start(), S, { type: 'geo_pick', mode: 'national', scope: 'tier9' });
+      s = act(s, S, { type: 'geo_answer', text: '上海 深圳' });
+      // The guide taps 重庆 (a municipality: a region id) — in this round it is a dot.
+      s = act(s, T, { type: 'geo_hint', id: 'chongqing' });
+      const keys = geoClueOptions(s.data.geo ?? null).map((o) => o.key);
+      expect(keys).not.toContain('neighbours');
+      s = act(s, T, { type: 'geo_clue', key: 'char' });
+      s = act(s, T, { type: 'geo_clue', key: 'english' });
+      const v = geoCallViewFor(s, S).data.geo!;
+      expect(v.round!.hint).toBeNull();
+      expect(v.round!.hinted).toEqual([]);
+      const yuzhong = CHINA_MAP.regions.find((r) => r.id === 'chongqing')!.cities.find((c) => c.id === 'chongqing.yuzhong')!;
+      expect(v.spot).toEqual({ x: yuzhong.x, y: yuzhong.y });
+      const all = strings({ ...v, round: { ...v.round!, items: [], required: [] } });
+      expect(all.some((x) => x.includes('重庆') || x.includes('chongqing') || x.includes('Chóngqìng') || x.includes('yuzhong'))).toBe(false);
+      expect(all).toContain('Chongqing'); // the English clue was shown to both
+      // A city dot: 成都 → its point only.
+      s = act(s, T, { type: 'geo_hint', id: 'sichuan.chengdu' });
+      const c = geoCallViewFor(s, S).data.geo!;
+      const chengdu = CHINA_MAP.regions.find((r) => r.id === 'sichuan')!.cities.find((x) => x.id === 'sichuan.chengdu')!;
+      expect(c.spot).toEqual({ x: chengdu.x, y: chengdu.y });
+      expect(strings({ ...c, round: { ...c.round!, items: [], required: [] } }).some((x) => x.includes('chengdu') || x.includes('成都'))).toBe(false);
+      // Named ones are open; the round's line names the stage.
+      expect(geoCallViewFor(s, S).data.geo!.round!.named).toEqual(['shanghai', 'guangdong.shenzhen']);
+      s = act(s, S, { type: 'geo_end' });
+      expect(s.results[0].variant).toBe('national:major');
+      expect(geoCallViewFor(s, S)).toBe(s);
+    });
   });
 });

@@ -2,7 +2,8 @@
  * 🗺️ China map in a call (中国地图) — docs/VIDEO_CALLS.md "In-call activities → China map", docs/GEOGRAPHY.md "In a
  * lesson". Rules: shared/call-activities/geography.ts.
  *
- * - Each round starts with a pick (either of them): the provinces, a province's cities, or a place's basics.
+ * - Each round starts with a pick (either of them): the provinces, a national-dots stage (the major cities, the second
+ *   tier, the other capitals: one map, a dot per city), a province's cities, or a place's basics.
  * - Map rounds: one map for both; either types or says names (VoiceTextInput) and they fill in on both screens.
  *   The GUIDE (the tutor) highlights a place (💡, ↻ another, or a tap on the map) — it shakes on both screens, no
  *   character shown — and sees its name and pinyin with a clue picker; a clue she picks shows on both screens as a chip
@@ -22,12 +23,16 @@ import {
   geoMatchLine,
   geoPlace,
   geoRegion,
+  geoNationalStage,
   geoRoundSummary,
+  geoStageDots,
+  geoStageFrame,
 } from '@shared/geography';
 import {
   geoCallCityScopes,
   geoCallFactScopes,
   geoCallFactsTally,
+  geoCallNationalScopes,
   geoCallTitle,
   geoClaimVerdict,
   geoClueOptions,
@@ -96,6 +101,8 @@ function GeographyInner(p: Props) {
 function Pick({ session: s, can, act, spec }: Props) {
   const cityScopes = useMemo(() => geoCallCityScopes(), []);
   const factScopes = useMemo(() => geoCallFactScopes(), []);
+  const nationalScopes = geoCallNationalScopes();
+  const [stage, setStage] = useState<string>(nationalScopes[0] ?? 'major');
   const [city, setCity] = useState(cityScopes[0]?.id ?? '');
   const [place, setPlace] = useState(factScopes[0]?.id ?? '');
   const pick = (mode: GeoCallMode, scope: string) => act({ type: 'geo_pick', mode, scope });
@@ -107,12 +114,25 @@ function Pick({ session: s, can, act, spec }: Props) {
       {!may && <p className="act-muted">Waiting for a pick…</p>}
       <button type="button" className="gc-pick-card" disabled={!may} onClick={() => pick('provinces', 'china')} data-testid="geo-call-pick-provinces">
         <span className="gc-pick-emoji" aria-hidden="true">🗺️</span>
-        <span><strong>Round 1 · The provinces</strong><br /><span className="act-muted">Name all 34 together</span></span>
+        <span><strong>The provinces</strong><br /><span className="act-muted">Name all 34 together</span></span>
       </button>
+      <div className="gc-pick-card gc-pick-row">
+        <span className="gc-pick-emoji" aria-hidden="true">📍</span>
+        <label className="gc-pick-label">
+          <strong>Cities of China · one map, a dot each</strong>
+          <select value={stage} onChange={(e) => setStage(e.target.value)} disabled={!may} data-testid="geo-call-national-scope">
+            {nationalScopes.map((id) => {
+              const st = geoNationalStage(id)!;
+              return <option key={id} value={id}>{st.title} · {st.places.length}</option>;
+            })}
+          </select>
+        </label>
+        <button type="button" className="act-primary" disabled={!may || !stage} onClick={() => pick('national', stage)} data-testid="geo-call-pick-national">Go</button>
+      </div>
       <div className="gc-pick-card gc-pick-row">
         <span className="gc-pick-emoji" aria-hidden="true">🏙️</span>
         <label className="gc-pick-label">
-          <strong>Round 2 · A province’s cities</strong>
+          <strong>A province’s cities</strong>
           <select value={city} onChange={(e) => setCity(e.target.value)} disabled={!may} data-testid="geo-call-city-scope">
             {cityScopes.map((r) => <option key={r.id} value={r.id}>{r.hanzi} {r.english}</option>)}
           </select>
@@ -122,7 +142,7 @@ function Pick({ session: s, can, act, spec }: Props) {
       <div className="gc-pick-card gc-pick-row">
         <span className="gc-pick-emoji" aria-hidden="true">💡</span>
         <label className="gc-pick-label">
-          <strong>Round 3 · A place’s basics</strong>
+          <strong>A place’s basics</strong>
           <select value={place} onChange={(e) => setPlace(e.target.value)} disabled={!may} data-testid="geo-call-fact-scope">
             {factScopes.map((r) => <option key={r.id} value={r.id}>{r.hanzi} {r.english}</option>)}
           </select>
@@ -189,6 +209,8 @@ function MapRound({ session: s, can, geo, guide, send, act }: RoundProps) {
       </div>
       <ChinaMapView
         focus={round.kind === 'cities' ? round.scope : null}
+        dots={round.kind === 'national' ? geoStageDots(round.scope) : undefined}
+        frame={round.kind === 'national' ? geoStageFrame(round.scope) : undefined}
         marks={marks}
         labels={labels}
         hintId={guide && !reveal ? round.hint?.id ?? null : null}

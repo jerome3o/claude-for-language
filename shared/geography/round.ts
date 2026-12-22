@@ -13,9 +13,12 @@
  *   tutor prompts him herself) only highlights. A place named after a hint counts as "with a hint", not unaided.
  */
 import { CHINA_MAP, type ChinaMap, type GeoCity, type GeoRegion } from './data';
+import { geoNationalStage, geoStageOfPlace } from './stages';
 
-export type GeoRoundKind = 'provinces' | 'cities';
+/** provinces (scope 'china') · national: one national-dots stage (scope = the stage id: stages.ts) · cities: one province's. */
+export type GeoRoundKind = 'provinces' | 'cities' | 'national';
 export const GEO_SCOPE_CHINA = 'china';
+export const GEO_ROUND_KINDS: readonly GeoRoundKind[] = ['provinces', 'national', 'cities'];
 
 export interface GeoHint {
   /** The place being hinted at. */
@@ -26,7 +29,7 @@ export interface GeoHint {
 
 export interface GeoRound {
   kind: GeoRoundKind;
-  /** 'china' or the province's id. */
+  /** 'china', the national stage's id (major / tier2 / capitals) or the province's id. */
   scope: string;
   /** Every place of the round (bonus extras last), best known first. */
   items: string[];
@@ -69,6 +72,14 @@ export function geoRoundPlaces(kind: GeoRoundKind, scope: string, map: ChinaMap 
   let places: GeoPlace[];
   if (kind === 'provinces') {
     places = map.regions.map(regionPlace);
+  } else if (kind === 'national') {
+    const stage = geoNationalStage(scope);
+    if (!stage) throw new Error(`unknown stage ${scope}`);
+    places = stage.places.map((sp, i) => {
+      const p = geoPlace(sp.id, map);
+      if (!p) throw new Error(`unknown place ${sp.id}`);
+      return { ...p, order: i, bonus: false };
+    });
   } else {
     const region = map.regions.find((r) => r.id === scope);
     if (!region) throw new Error(`unknown province ${scope}`);
@@ -183,11 +194,14 @@ function roundIndex(round: GeoRound, map: ChinaMap): Index {
   return index;
 }
 
-/** Names that aren't in this round but are worth a pointer: cities (elsewhere), and the provinces in a city round. */
+/**
+ * Names that aren't in this round but are worth a pointer: cities (elsewhere), and the provinces in a city round or a
+ * national stage (a province first: 吉林 / 海南 are provinces before they are cities).
+ */
 function elsewhereIndex(round: GeoRound, map: ChinaMap): Index {
   const index: Index = new Map();
   const regions = [...map.regions].sort((a, b) => a.fame - b.fame);
-  if (round.kind === 'cities') for (const r of regions) addIndex(index, r.answers, r.id, r.id);
+  if (round.kind !== 'provinces') for (const r of regions) addIndex(index, r.answers, r.id, r.id);
   for (const r of regions) {
     if (round.kind === 'cities' && r.id === round.scope) continue;
     for (const c of r.cities) addIndex(index, c.answers, c.id, r.id);
@@ -351,9 +365,10 @@ export function geoRoundSummary(round: GeoRound): GeoRoundSummary {
 
 // ------------------------------------------------------------------------------------------------ copy
 
-/** The scope's name in a sentence: 中国 / 四川. */
+/** The scope's name in a sentence: 中国 / 四川 / the major cities. */
 function scopeName(round: GeoRound, map: ChinaMap): string {
   if (round.kind === 'provinces') return '中国';
+  if (round.kind === 'national') return geoNationalStage(round.scope)?.noun ?? round.scope;
   return map.regions.find((r) => r.id === round.scope)?.hanzi ?? round.scope;
 }
 
@@ -370,12 +385,34 @@ export function geoMatchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = CHINA
     }
     case 'elsewhere': {
       const where = map.regions.find((r) => r.id === m.where);
+      if (round.kind === 'national') return nationalElsewhereLine(round, m, map);
       if (m.id === m.where) return `${where?.hanzi ?? m.text} is a province — name the places in ${scopeName(round, map)}`;
       const city = m.id ? geoPlace(m.id, map) : null;
       if (round.kind === 'provinces') return `${city?.hanzi ?? m.text} is a city in ${where?.hanzi ?? '?'} — name the provinces`;
       return `${city?.hanzi ?? m.text} is in ${where?.hanzi ?? '?'}, not ${scopeName(round, map)}`;
     }
     default:
+      if (round.kind === 'national') return `${m.text} — not one of ${scopeName(round, map)}`;
       return round.kind === 'provinces' ? `${m.text} — not a province` : `${m.text} — not one of ${scopeName(round, map)}'s places`;
   }
+}
+
+/**
+ * A national stage's pointer: a city (or a municipality) in another stage says which ("无锡 (江苏) is one of the
+ * second-tier cities — not one of the major cities"); any other city where it is ("义乌 is in 浙江 — not one of the
+ * major cities"); a province "四川 is a province — name the major cities".
+ */
+function nationalElsewhereLine(round: GeoRound, m: GeoMatch, map: ChinaMap): string {
+  const here = scopeName(round, map);
+  const where = map.regions.find((r) => r.id === m.where);
+  const other = m.id ? geoStageOfPlace(m.id) : null;
+  if (m.id === m.where) {
+    const name = where?.hanzi ?? m.text;
+    if (other && other.id !== round.scope) return `${name} is one of ${other.noun} — not one of ${here}`;
+    return `${name} is a province — name ${here}`;
+  }
+  const city = m.id ? geoPlace(m.id, map) : null;
+  const name = city?.hanzi ?? m.text;
+  if (other && other.id !== round.scope) return `${name} (${where?.hanzi ?? '?'}) is one of ${other.noun} — not one of ${here}`;
+  return `${name} is in ${where?.hanzi ?? '?'} — not one of ${here}`;
 }

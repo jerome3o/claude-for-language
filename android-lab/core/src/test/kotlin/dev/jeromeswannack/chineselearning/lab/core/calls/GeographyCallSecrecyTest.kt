@@ -60,4 +60,22 @@ class GeographyCallSecrecyTest {
             assertSame(over, GeographyCall.viewFor(over, s))
         }
     }
+
+    @Test fun aNationalDotsRoundGivesTheNamerAPointNeverAnOutlineOrAName() {
+        val played = start().by(s, ActivityAction.GeoPick("national", "major")).by(s, ActivityAction.GeoAnswer("上海 深圳"))
+            .by(t, ActivityAction.GeoHintAct(id = "chongqing")).by(t, ActivityAction.GeoClueAct("char"))
+        assertFalse(GeographyCall.clueOptions(played.data.geo).any { it.key == "neighbours" })
+        val v = GeographyCall.viewFor(played, s).data.geo!!
+        assertNull(v.round!!.hint)
+        assertEquals(emptyList(), v.round!!.hinted)
+        val yuzhong = ChinaMapData.map.regions.first { it.id == "chongqing" }.cities.first { it.id == "chongqing.yuzhong" }
+        assertNull(v.spot?.path)
+        assertEquals(yuzhong.x, v.spot?.x)
+        assertEquals(yuzhong.y, v.spot?.y)
+        val chengdu = played.by(t, ActivityAction.GeoHintAct(id = "sichuan.chengdu"))
+        val c = GeographyCall.viewFor(chengdu, s).data.geo!!
+        assertNull(c.round!!.hint)
+        assertNull(c.spot?.path)
+        assertEquals(listOf("shanghai", "guangdong.shenzhen"), c.round!!.named)
+    }
 }

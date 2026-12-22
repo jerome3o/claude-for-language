@@ -66,6 +66,19 @@ describe('geography results', () => {
     expect(a).toMatchObject({ unaided: ['hainan.sanya'], hinted: ['hainan.haikou'], missed: ['hainan.danzhou'], hints: 1, gave_up: true });
   });
 
+  it('takes a national-dots stage round next to the old provinces / cities rows; an unknown stage is refused', async () => {
+    let n = startGeoRound('national', 'major', T0);
+    n = answerGeoRound(n, '上海 北京 重庆', T0 + 10_000).round;
+    n = endGeoRound(n, T0 + 20_000, true);
+    const stage = geoRoundResult(n, { id: 'round-stage1', studyDay: '2026-12-01', client: 'lab' });
+    const old = result('round-old-01');
+    const r = await me('POST', '/me/geography/results', { results: [stage, old, { ...stage, id: 'round-stage2', scope: 'tier3' }] });
+    expect(r.json).toMatchObject({ accepted: ['round-stage1', 'round-old-01'], rejected: ['round-stage2'] });
+    const list = await me('GET', '/me/geography/results');
+    expect(list.json.results.map((x: GeoRoundResult) => [x.id, x.kind, x.scope])).toEqual([['round-old-01', 'cities', 'hainan'], ['round-stage1', 'national', 'major']]);
+    expect(list.json.results[1]).toEqual(stage);
+  });
+
   it('refuses junk (listing it) and keeps each user to their own rows', async () => {
     const bad = { ...result('round-bad01'), unaided: ['mars'] };
     const future = result('round-future', { finished_at: Date.now() + 3 * 86400_000, started_at: Date.now() });
