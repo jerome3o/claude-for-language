@@ -1709,6 +1709,7 @@ class CallControllerTest {
         // Joining doesn't wait for the model.
         rig.controller.join(record = false)
         runCurrent()
+        rig.room.handlers.onStatus(RoomStatus.OPEN)
         rig.room.handlers.onMessage(welcome())
         runCurrent()
         assertEquals(CallPhase.LIVE, rig.controller.state.value.phase)

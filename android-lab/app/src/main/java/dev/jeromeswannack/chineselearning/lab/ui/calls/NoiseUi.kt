@@ -83,7 +83,7 @@ fun NoiseNotePill(note: BoardNotice?, onDismiss: () -> Unit, modifier: Modifier 
         val n = remember(note?.id) { note } ?: return@AnimatedVisibility
         Text(
             "🎧 ${n.text}", color = Color.White, fontSize = 14.sp,
-            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF21F2937)).bouncyClickable(onClick = onDismiss)
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF1F2937)).bouncyClickable(onClick = onDismiss)
                 .padding(horizontal = 16.dp, vertical = 12.dp).testTag("noise-note"),
         )
     }

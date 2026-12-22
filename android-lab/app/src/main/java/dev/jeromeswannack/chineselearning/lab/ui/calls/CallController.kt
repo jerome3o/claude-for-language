@@ -1078,8 +1078,7 @@ class CallController(
         val s = _state.value
         mediaState = PeerMediaState(mic = s.micOn && s.hasMic, cam = s.camOn && s.hasCamera, screen = false, recording = false, view = s.viewMode)
         instance = CallConnection.newInstanceId()
-        diag("join", "joining with ${joinDevices(s)}; instance $instance${if (deps.device.isNotBlank()) "; ${deps.device}" else ""}")
-        s.noise.logLine()?.let { diag("media", it) }
+        diag("join", "joining with ${joinDevices(s)}; instance $instance; noise cancellation ${s.noise.wanted.wire}${if (deps.device.isNotBlank()) "; ${deps.device}" else ""}")
         deps.keepAlive(true)
         room = deps.openRoom(handlers, instance).also { it.connect() }
         joinedAt = now()

@@ -25,3 +25,19 @@ Strong couldn't start: a note over the call, and the call goes on with Standard.
 The same in the sheet, with Try again.
 
 ![Fallback in the sheet](05-fallback-panel.png)
+
+## Lab app
+
+⚙️ on the pre-join picture.
+
+![Lab, before joining, Standard](10-lab-prejoin-standard.png)
+![Lab, before joining, Strong](11-lab-prejoin-strong.png)
+
+In the call: the ⋯ sheet.
+
+![Lab, in the call](12-lab-in-call-menu.png)
+
+The phone is too busy: a note over the call, and why in the sheet (dark).
+
+![Lab, the note](13-lab-fallback-note.png)
+![Lab, the sheet](14-lab-fallback-sheet-dark.png)

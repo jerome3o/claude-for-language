@@ -512,7 +512,7 @@ side skips it (`bypass`). The network is built and run on a background thread fi
   doesn't load, the audio engine is paused, the network throws or the device can't keep up (web: > 600 ms of work or 200 ms
   behind in a second, twice; Lab: > 5 ms per 10 ms). A plain note says so; the choice stays, *Try again* retries.
 - The cleaner only reads the mic: the call stops it. Leaving, ending, switching free the audio engine (one at a time).
-- Connection log: `noise cancellation: strong` / `… standard (strong fell back: slow)` and a line with the reason.
+- Connection log: the choice on the join line, then `noise cancellation: strong` / `… standard (strong fell back: slow)` and a line with the reason.
 - Analytics: `call.noise_mode` { mode, where }, `call.noise_fallback` { reason }.
 
 **Measured** (Dec 2026; 40 sentences by 8 Mandarin speakers of AISHELL-3, mixed with a made-up fan, DEMAND's street and cafeteria,

@@ -738,9 +738,8 @@ export function useCall(callId: string, myUserId: string) {
     // No camera / no microphone is fine: join with what there is, turn the rest on later.
     // (The tracks' `enabled` is the on / off — the state captured by this closure may predate the preview.)
     stateRef.current = { mic: !!audioTrack()?.enabled, cam: !!cameraTrack()?.enabled, screen: false, recording: false, ...(stateRef.current.view ? { view: stateRef.current.view } : {}) };
-    diag('join', `joining with ${[audioTrack() ? (audioTrack()!.enabled ? 'mic' : 'mic muted') : 'no mic', cameraTrack() ? (cameraTrack()!.enabled ? 'camera' : 'camera off') : 'no camera'].join(', ')}; ${navigator.userAgent.slice(0, 120)}`);
+    diag('join', `joining with ${[audioTrack() ? (audioTrack()!.enabled ? 'mic' : 'mic muted') : 'no mic', cameraTrack() ? (cameraTrack()!.enabled ? 'camera' : 'camera off') : 'no camera'].join(', ')}; noise cancellation ${prefsRef.current.noise ?? 'standard'}; ${navigator.userAgent.slice(0, 120)}`);
     // From here on someone may listen: Strong starts (the standard mic is sent until it is ready).
-    if (micOutRef.current?.status.wanted !== 'strong') diag('media', noiseLogLine(NOISE_OFF_STATUS)!);
     micOutRef.current?.setLive(true);
     try {
       const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
