@@ -9,6 +9,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode
 import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,9 @@ class CapturePostHookDeviceTest {
     @get:Rule val mic: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** Loads the native library, as WebRtcMedia does before anything else. */
+    @Before fun library() = PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
 
     /** Writes a loud tone over whatever was captured. */
     private class Tone(override val wantsSound: Boolean = true) : CapturePostHook.Processor {
@@ -93,7 +97,6 @@ class CapturePostHookDeviceTest {
 
     /** A call with myself, built like WebRtcMedia builds it; [body] gets the sent track and "how loud is what arrives". */
     private fun call(body: (track: AudioTrack, loudness: (Long) -> Double) -> Unit) {
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
         val adm = JavaAudioDeviceModule.builder(context).createAudioDeviceModule()
         val factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm).setAudioProcessingFactory(CapturePostHook.factory()).createPeerConnectionFactory()
         var sum = 0.0
