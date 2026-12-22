@@ -858,9 +858,10 @@ export function useCall(callId: string, myUserId: string) {
       );
       const track = (kind === 'audio' ? fresh.getAudioTracks() : fresh.getVideoTracks())[0];
       if (!track) return;
-      track.enabled = kind === 'audio' ? micOnRef.current : camOn;
       const wasRecording = kind === 'audio' && !!recorderRef.current?.recording;
       if (wasRecording) await recorderRef.current?.stop();
+      // Only now, with nothing awaited before it is sent: a mute while the device opened or the piece closed counts.
+      track.enabled = kind === 'audio' ? micOnRef.current : camOn;
       await installTrack(track);
       if (wasRecording) await recorderRef.current?.start(track);
       setMediaProblems((p) => (kind === 'audio' ? { ...p, audio: null } : { ...p, video: null }));
