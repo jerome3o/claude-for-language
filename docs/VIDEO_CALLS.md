@@ -530,7 +530,7 @@ background), *words wrong* = the character errors of a small speech recogniser, 
 | 9 people talking, moderate / loud | 15 → 20 → **29** / 6 → 10 → **13** | +9 / +3 | 11.5 → 12.8 / 37.2 → 41.7 | 1.79 → 2.01 / 1.23 → 1.25 |
 | one person near you, moderate / loud | 15 → 16 → **15** / 7 → 7 → **6** | **none** (−1 / −1) | 60.9 → 64.7 / 114 → 133 | 1.81 → 1.76 / 1.26 → 1.26 |
 
-(moderate = the voice 15 dB above the noise, loud = 5 dB.) Work: ≈ 0.6 ms of one core per 10 ms of sound in V8 on a cloud x86 core; the
+(moderate = the voice 15 dB above the noise, loud = 5 dB.) Work: ≈ 0.6 ms of one core per 10 ms of sound in Chromium on a cloud x86 core, 0.9 ms in the Lab app on an x86 emulator (not measured on a phone); the
 Lab app logs its own figure when Strong starts ("ready at 48000 Hz, … µs per 10 ms").
 
 Why GTCRN: on the same files behind the browser's suppression, **RNNoise 0.2** (BSD, 1.6 MB small / 3.5 MB full; 20 ms + block) removes more in the pauses
