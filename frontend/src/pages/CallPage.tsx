@@ -28,7 +28,7 @@ import { loadChineseOnly, roundKey, saveChineseOnly, useGameEnglishCheck } from 
 import { CallWordPopup } from '../components/calls/CallWordPopup';
 import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
-import { LESSON_PLAN_MENU_LABEL, lessonPlanFreshlyDone } from '@shared/calls';
+import { LESSON_PLAN_MENU_LABEL, lessonPlanFreshlyDone, noiseFallbackNote } from '@shared/calls';
 import { LessonPlanBoundary, LessonPlanChip, LessonPlanPanel } from '../components/calls/CallLessonPlan';
 import {
   arrangeTiles,
@@ -192,6 +192,14 @@ export function CallPage() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [endConfirm, setEndConfirm] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  /** 🎧 "Strong couldn't start…": shown over the call until dismissed, or for a while. */
+  const [noiseNoteDismissed, setNoiseNoteDismissed] = useState(false);
+  useEffect(() => {
+    setNoiseNoteDismissed(false);
+    if (!call.noise.fallback) return;
+    const t = setTimeout(() => setNoiseNoteDismissed(true), 12_000);
+    return () => clearTimeout(t);
+  }, [call.noise.fallback]);
   const [presentOpen, setPresentOpen] = useState(false);
   // 🔗 Invite a guest (docs/VIDEO_CALLS.md "Guest links"): opened at once for "Call with a guest" (?guest=1).
   const [guestOpen, setGuestOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('guest') === '1');
@@ -640,7 +648,7 @@ export function CallPage() {
     video: call.localStream?.getVideoTracks()[0]?.getSettings().deviceId ?? null,
   };
   const devicesSheet = devicesOpen && (
-    <DevicesSheet prefs={call.devicePrefs} current={currentDevices} onChoose={(kind, id) => void call.chooseDevice(kind, id)} onClose={() => setDevicesOpen(false)} />
+    <DevicesSheet prefs={call.devicePrefs} current={currentDevices} onChoose={(kind, id) => void call.chooseDevice(kind, id)} noise={call.noise} onNoise={call.setNoiseMode} onClose={() => setDevicesOpen(false)} />
   );
 
   if (callQuery.isLoading) return <div className="call-page call-center"><p>Loading the call…</p></div>;
@@ -1139,6 +1147,12 @@ export function CallPage() {
         <div className="call-media-toast">
           <MediaProblemCard problems={call.mediaProblems} pending={call.mediaPending} onRetry={retryMedia} compact />
           <button type="button" className="call-panel-close" aria-label="Dismiss" onClick={() => setDismissedProblem(problemKey)}>✕</button>
+        </div>
+      )}
+      {call.noise.fallback && !noiseNoteDismissed && !devicesOpen && (
+        <div className="call-media-toast" role="status" data-testid="noise-fallback-toast">
+          <p className="call-noise-toast">{noiseFallbackNote(call.noise.fallback)}</p>
+          <button type="button" className="call-panel-close" aria-label="Dismiss" onClick={() => setNoiseNoteDismissed(true)}>✕</button>
         </div>
       )}
       {activitiesOpen && (

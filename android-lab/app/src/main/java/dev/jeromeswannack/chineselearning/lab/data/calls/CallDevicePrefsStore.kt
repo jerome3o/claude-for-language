@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.data.calls
 
 import android.content.SharedPreferences
+import dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode
 import dev.jeromeswannack.chineselearning.lab.ui.calls.CallDevicePrefs
 
 /**
@@ -21,7 +22,12 @@ class CallDevicePrefsStore(private val prefs: SharedPreferences) : CallDevicePre
         get() = dev.jeromeswannack.chineselearning.lab.core.calls.CallChime.callSoundsOn(prefs.getString(dev.jeromeswannack.chineselearning.lab.core.calls.CallChime.CALL_SOUNDS_KEY, null))
         set(v) { prefs.edit().putString(dev.jeromeswannack.chineselearning.lab.core.calls.CallChime.CALL_SOUNDS_KEY, if (v) "on" else "off").apply() }
 
+    override var noise: NoiseMode
+        get() = NoiseMode.of(prefs.getString(NOISE, null))
+        set(v) { prefs.edit().putString(NOISE, v.wire).apply() }
+
     private companion object {
+        const val NOISE = "device-noise"
         const val MIC_OFF = "device-mic-off"
         /** Round 4 remembered the camera off across calls; never read again. */
         const val LEGACY_CAM_OFF = "device-cam-off"

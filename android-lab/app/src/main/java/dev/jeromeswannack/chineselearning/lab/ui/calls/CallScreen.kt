@@ -178,6 +178,9 @@ data class CallActions(
     val onStopShare: () -> Unit = {},
     val onToggleRecording: () -> Unit = {},
     val onAudioRoute: (AudioRoute) -> Unit = {},
+    /** 🎧 Noise cancellation for my mic: Standard / Strong (NoiseUi.kt), and the fallback note tapped away. */
+    val onNoise: (dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode) -> Unit = {},
+    val onDismissNoiseNote: () -> Unit = {},
     val onEnd: () -> Unit = {},
     /** Leave: the call goes on for the other person (the "You left" screen offers Rejoin). */
     val onLeave: () -> Unit = {},
@@ -291,6 +294,8 @@ fun CallScreen(
     initialLessonPlanSheet: Boolean = false,
     /** Screenshots: 🔗 the "Invite a guest" sheet open. */
     initialGuestSheet: Boolean = false,
+    /** Screenshots: the pre-join ⚙️ noise cancellation sheet open. */
+    initialNoiseSheet: Boolean = false,
 ) {
     when {
         info.loading -> Center { Text("Loading the call…", color = OnDark) }
@@ -301,7 +306,7 @@ fun CallScreen(
         }
         s.phase == CallPhase.LEFT -> Left(s, info, actions)
         s.phase == CallPhase.ENDED || s.phase == CallPhase.ERROR -> Ended(s, actions)
-        s.phase == CallPhase.PREJOIN || s.phase == CallPhase.JOINING -> PreJoin(s, info, actions, video, initialGuestSheet, nowMs)
+        s.phase == CallPhase.PREJOIN || s.phase == CallPhase.JOINING -> PreJoin(s, info, actions, video, initialGuestSheet, nowMs, initialNoiseSheet)
         else -> Live(s, info, actions, video, nowMs, initialPanel, layout, initialAnnotating, initialEndConfirm, initialSplitMenu, initialAnnot, initialMaterial, initialPresentSheet, initialViewMenu, initialTimerSheet, initialLessonPlanSheet, initialGuestSheet)
     }
 }
@@ -464,7 +469,7 @@ private val Letterbox = Brush.radialGradient(listOf(Color(0xFF26303C), Color(0xF
 // ---------------------------------------------------------------- pre-join
 
 @Composable
-private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, initialGuestSheet: Boolean = false, nowMs: () -> Long = System::currentTimeMillis) {
+private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, initialGuestSheet: Boolean = false, nowMs: () -> Long = System::currentTimeMillis, initialNoiseSheet: Boolean = false) {
     var record by rememberSaveable { mutableStateOf(s.recordSupported) }
     // 🔗 Invite a guest (my own solo call): the sheet, from the call-start screen.
     var guestSheet by remember { mutableStateOf(initialGuestSheet && info.guestLinks != null) }
@@ -473,6 +478,9 @@ private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, vi
         LaunchedEffect(Unit) { actions.guests.onOpen() }
         GuestInviteSheet(guestLinks, s.guests, null, nowMs(), actions.guests, inCall = false)
     }
+    // ⚙️ Before joining (web DevicesSheet): noise cancellation — the camera and where the sound goes are in the call's ⋯.
+    var devices by remember { mutableStateOf(initialNoiseSheet) }
+    if (devices) LabBottomSheet(onDismiss = { devices = false }, title = dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode.TITLE) { NoiseSetting(s.noise, actions.onNoise, Modifier.padding(top = 8.dp)) }
     var localFrame by remember { mutableStateOf<VideoFit.Size?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Dark).windowInsetsPadding(WindowInsets.safeDrawing)) {
         val wide = maxWidth >= 640.dp
@@ -484,6 +492,7 @@ private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, vi
                 Row(Modifier.align(Alignment.BottomCenter).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     MicButton(s, actions.onToggleMic)
                     CamButton(s, actions.onToggleCam)
+                    RoundButton("⚙️", dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode.TITLE) { devices = true }
                 }
             }
         }
@@ -831,6 +840,8 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                 )
                 // "Minghui brought you to page 3" / "… deleted page 2".
                 BoardNoticePill(s.boardNotice, actions.pages.onDismissNotice, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+                // 🎧 Strong noise cancellation fell back to Standard.
+                NoiseNotePill(s.noiseNote, actions.onDismissNoiseNote, Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 16.dp, end = 16.dp))
                 // "⏱ Time's up", "👋 Minghui joined" / "🚪 … left" (core CallTimer / CallChime).
                 CallToasts(s.timeUp, s.presenceToasts, Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 16.dp, end = 16.dp), actions.timer.onDismissTimeUp, actions.timer.onDismissToast)
                 // Round 5, the student: "Minghui is showing you this" (while it is on my stage) / "… stopped your screen share" —
@@ -1175,6 +1186,8 @@ fun CallMoreMenu(s: CallState, info: CallScreenInfo, actions: CallActions, close
         NavRow("📷", "Back camera", trailing = { check(!s.frontCamera) }, onClick = { close(); actions.onFrontCamera(false) })
     } else NavRow("📷", "Turn on the camera", desc = if (s.camProblem == MediaProblem.IN_USE) "Another app is using it" else "Allow it for 学 Lab", onClick = { close(); actions.onToggleCam() })
     if (!s.hasMic) { RowDivider(); NavRow("🎙️", "Turn on the microphone", desc = "Allow it for 学 Lab", onClick = { close(); actions.onToggleMic() }) }
+    DeviceHeader(dev.jeromeswannack.chineselearning.lab.core.calls.noise.NoiseMode.TITLE)
+    NoiseSetting(s.noise, actions.onNoise)
     DeviceHeader("Sound")
     info.audioRoutes.forEachIndexed { i, r ->
         if (i > 0) RowDivider()

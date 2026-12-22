@@ -233,6 +233,8 @@ object AnalyticsEvents {
         ev("call.timer", "calls", listOf("action", "mode", "minutes")),
         ev("call.presence_alert", "calls", listOf("kind", "sound")),
         ev("call.sounds", "calls", listOf("on")),
+        ev("call.noise_mode", "calls", listOf("mode", "where")),
+        ev("call.noise_fallback", "calls", listOf("reason")),
         ev("call.reload", "calls", listOf("where", "update")),
         ev("call.goals_open", "calls", listOf("how", "role", "goals")),
         ev("call.goals_tick", "calls", listOf("by", "mine", "source")),

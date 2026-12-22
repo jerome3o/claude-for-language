@@ -54,6 +54,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // WebRTC ships native code for 4 ABIs (~20 MB); phones are ARM, the emulator x86_64.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         fcmConfig.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
@@ -158,4 +159,9 @@ dependencies {
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // On a phone / emulator only (src/androidTest: the WebRTC library itself; README "Device tests").
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

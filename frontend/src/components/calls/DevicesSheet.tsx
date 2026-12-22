@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { NOISE_HINTS, NOISE_LABELS, NOISE_MODES, NOISE_SCOPE_NOTE, NOISE_TITLE, noiseFallbackNote, type NoiseMode, type NoiseStatus } from '@shared/calls/noise/mode';
 import { canPickSpeaker, type DevicePrefs } from '../../services/calls/mediaAccess';
 
 interface Lists {
@@ -41,12 +42,17 @@ export function DevicesSheet({
   prefs,
   current,
   onChoose,
+  noise,
+  onNoise,
   onClose,
 }: {
   prefs: DevicePrefs;
   /** The device ids of the tracks in use now (the selects show them). */
   current: { audio: string | null; video: string | null };
   onChoose: (kind: 'audio' | 'video' | 'speaker', deviceId: string | null) => void;
+  /** 🎧 Noise cancellation for my own mic: what is chosen and what is running (hooks/useCall.ts). */
+  noise: NoiseStatus;
+  onNoise: (mode: NoiseMode) => void;
   onClose: () => void;
 }) {
   const lists = useDevices();
@@ -76,6 +82,26 @@ export function DevicesSheet({
         </div>
         {row('video', 'Camera', 'Camera', lists.video, current.video ?? prefs.videoId)}
         {row('audio', 'Microphone', 'Microphone', lists.audio, current.audio ?? prefs.audioId)}
+        <fieldset className="call-noise" data-testid="noise-setting" data-wanted={noise.wanted} data-active={noise.active}>
+          <legend>{NOISE_TITLE}</legend>
+          <div className="call-noise-modes">
+            {NOISE_MODES.map((m) => (
+              <label key={m} className={noise.wanted === m ? 'active' : ''}>
+                <input type="radio" name="noise-mode" value={m} checked={noise.wanted === m} onChange={() => onNoise(m)} data-testid={`noise-${m}`} />
+                {NOISE_LABELS[m]}
+              </label>
+            ))}
+          </div>
+          {noise.fallback ? (
+            <p className="call-noise-note" role="status" data-testid="noise-fallback">
+              {noiseFallbackNote(noise.fallback)}{' '}
+              <button type="button" className="btn-link" onClick={() => onNoise('strong')} data-testid="noise-retry">Try again</button>
+            </p>
+          ) : (
+            <p className="call-muted">{noise.starting ? 'Starting…' : NOISE_HINTS[noise.wanted]}</p>
+          )}
+          {noise.wanted === 'strong' && !noise.fallback && <p className="call-muted">{NOISE_SCOPE_NOTE}</p>}
+        </fieldset>
         {canPickSpeaker() && lists.speaker.length > 0 && row('speaker', 'Speaker', 'Speaker', lists.speaker, prefs.speakerId)}
         {unnamed && <p className="call-muted">Names appear once the browser is allowed to use the camera and microphone.</p>}
       </div>

@@ -475,6 +475,8 @@ fun CallRoute(nav: LabNav, id: String) {
             onStopShare = vm.controller::stopScreenShare,
             onToggleRecording = { if (s.recording) vm.controller.stopRecording() else vm.controller.startRecording() },
             onAudioRoute = vm::selectRoute,
+            onNoise = { m -> vm.controller.setNoiseMode(m); nav.app.haptics.tick() },
+            onDismissNoiseNote = vm.controller::dismissNoiseNote,
             onEnd = { vm.controller.endForEveryone() },
             onLeave = { vm.controller.leave(); nav.app.haptics.tick() },
             onRejoin = { vm.controller.rejoin(); nav.app.haptics.tick() },
