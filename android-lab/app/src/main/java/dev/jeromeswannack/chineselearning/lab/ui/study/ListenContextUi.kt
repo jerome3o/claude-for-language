@@ -153,7 +153,7 @@ class ListenState(val seed: String = ListenSeeds.next()) {
      * A word he hasn't studied (core UnseenWords; UnseenWordsUi.kt): each row's unseen words, worked out once per
      * showing on the phone (rows added later join it). null = not worked out yet (no "!" meanwhile).
      */
-    var unseen by mutableStateOf<Map<String, List<String>>?>(null)
+    var unseen by mutableStateOf<Map<String, List<UnseenWords.Mark>>?>(null)
     /** No seen set / word lists: nothing is flagged and `study.listen_context_shown` goes out without `flagged`. */
     var unseenUnavailable = false
     private var pendingShown: Pair<ListenContext.Pick, Int>? = null
@@ -169,7 +169,8 @@ class ListenState(val seed: String = ListenSeeds.next()) {
         val flags = unseen ?: return
         pendingShown = null
         val flagged = if (unseenUnavailable) null else UnseenWords.flaggedRows(p.first.rows.map { flags[it.key]?.size ?: 0 })
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(p.first, p.second, flagged))
+        val flaggedNotAdded = if (unseenUnavailable) null else UnseenWords.flaggedRows(p.first.rows.map { UnseenWords.notAddedCount(flags[it.key].orEmpty()) })
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(p.first, p.second, flagged, flaggedNotAdded))
     }
 }
 
@@ -319,7 +320,7 @@ fun ListenContextPanel(
         val missing = all.filter { have?.containsKey(it.key) != true }
         if (have != null && missing.isEmpty()) return@LaunchedEffect
         val work = {
-            unseenContextOf(view)?.let { ctx -> missing.associate { it.key to UnseenWords.inSentence(it.hanzi, ctx) } }
+            unseenContextOf(view)?.let { ctx -> missing.associate { it.key to UnseenWords.marksInSentence(it.hanzi, ctx) } }
         }
         val found = if (view.seenChars == null || UnseenWords.shippedLoaded) work()
             else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { work() }
@@ -352,6 +353,7 @@ fun ListenContextPanel(
                     isNew = listen.played[row.hanzi] != true && (row.key in listen.freshKeys || row.key in added),
                     level = row.level(view.note.hanzi),
                     unseen = listen.unseen?.get(row.key)?.size ?: 0,
+                    unseenNotAdded = UnseenWords.notAddedCount(listen.unseen?.get(row.key).orEmpty()),
                     playing = playingKey != null && (playingKey == row.audioUrl || playingKey == "tts:${row.hanzi}"),
                     coming = listen.coming[row.key] == true || listen.asking[row.key] == true,
                     english = listen.english[row.key] == true,
@@ -506,6 +508,8 @@ private fun ListenRowView(
     level: String,
     /** Words he hasn't studied in the sentence (core UnseenWords): the "!" / "!2" in the corner. */
     unseen: Int = 0,
+    /** …of them, words that aren't in his cards at all (only the badge's screen-reader label says so). */
+    unseenNotAdded: Int = 0,
     playing: Boolean,
     coming: Boolean,
     english: Boolean,
@@ -593,7 +597,7 @@ private fun ListenRowView(
         }
     }
         // A word he hasn't studied: how many, tucked into the corner — never which (the row stays audio-only).
-        UnseenBadge(unseen, Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 3.dp))
+        UnseenBadge(unseen, Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 3.dp), notAdded = unseenNotAdded)
     }
 }
 

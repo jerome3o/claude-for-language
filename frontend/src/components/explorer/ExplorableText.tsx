@@ -38,6 +38,7 @@ export function ExplorableText({
   fullText,
   fullStart = 0,
   onlyWords,
+  wordMarks,
 }: {
   text: string;
   /** Word segments of the text (of `fullText` when given); unused unless they line up with it exactly. */
@@ -72,6 +73,11 @@ export function ExplorableText({
    * studied, SentenceSet `markUnseen`); every other piece is plain text and its tap goes to the row.
    */
   onlyWords?: ReadonlySet<string>;
+  /**
+   * Per tap-target word: an extra class and what a screen reader / long-press tooltip says for it (the answer side's
+   * "in your cards, not studied yet" vs "not in your cards", SentenceSet `markUnseen`).
+   */
+  wordMarks?: ReadonlyMap<string, { className: string; label: string }>;
 }) {
   const explorer = useExplorer();
   const inFull = fullText !== undefined && fullText.slice(fullStart, fullStart + text.length) === text;
@@ -118,12 +124,15 @@ export function ExplorableText({
         const shown = marks
           ? [...p.text].map((ch, k) => (marks[at + k] ? <span key={k} className={markClassName}>{ch}</span> : ch))
           : shimmerText(p.text, newChars, at);
+        const mark = wordMarks?.get(p.text);
         return p.item && (!onlyWords || onlyWords.has(p.text)) ? (
           <span
             key={i}
             role="button"
             tabIndex={0}
-            className={`${tapClassName}${hl ? ' xt-hl' : ''}`}
+            className={`${tapClassName}${mark ? ` ${mark.className}` : ''}${hl ? ' xt-hl' : ''}`}
+            aria-label={mark?.label}
+            title={mark?.label}
             onClick={(e) => go(p.item!, e)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') go(p.item!, e);

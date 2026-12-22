@@ -79,6 +79,7 @@ import { prefetchQueueCharsIfDue } from './charDict';
 import { prefetchMcOptionsIfDue } from './mcPrefetch';
 import { prefetchRealVoicesIfDue } from './realVoicesPrefetch';
 import { syncBoardPagesIfDue } from './boardPages';
+import { noteWordsAdded } from './noteWords';
 
 const API_PATH = `${API_BASE}/api`;
 
@@ -891,6 +892,8 @@ class SyncService {
       }
       if (changes.notes.length > 0) {
         await db.notes.bulkPut(changes.notes.map(n => noteToLocal(n)));
+        // A note he just added counts as "his" for "A word you haven't studied" from the next sentence on.
+        noteWordsAdded(changes.notes.map(n => n.hanzi ?? ''));
         await applyPendingNotePrefs();
 
         // When notes are updated, their deck_id may have changed (e.g., moved between decks).

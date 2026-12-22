@@ -80,6 +80,7 @@ vi.mock('../../services/unseenWords', () => ({
 
 import { ListenContext, type ListenContextStats } from './ListenContext';
 import { buildSegmentDictionary, segmentTexts } from '@shared/chinese/segment';
+import { noteWordsOf } from '@shared/study/unseenWords';
 import { listenContextRows, pickListenRows } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 import { questionClipWindow, type RealVoiceMatch } from '@shared/real-voices';
@@ -204,7 +205,25 @@ describe('ListenContext', () => {
     expect(inRow('n1-card', 'listen-row-unseen')).toBeNull();
     // Never which: no Chinese on the question.
     expect(container.textContent).not.toContain('取钱');
-    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0, real: 0, flagged: 1 });
+    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0, real: 0, flagged: 1, flagged_not_added: 0 });
+  });
+
+  it('a row whose only unfamiliar word isn\'t in his cards at all carries "!" too (the word rule)', async () => {
+    // 取 and 钱 are studied (取款, 钱包) — the character rule lets 取钱 through — but no note of his holds 取钱.
+    const dict = buildSegmentDictionary(new Map(Object.entries({ 银行: 500, 在: 10, 哪儿: 400, 这: 5, 是: 3, 我: 2, 去: 30, 取钱: 9000, 取: 800, 钱: 600, 取款: 9500, 钱包: 7000 })));
+    const notes = ['这', '是', '在', '哪儿', '我', '去', '银行', '取款', '钱包'];
+    unseen.kit = {
+      seen: new Set(notes.join('')),
+      have: noteWordsOf(notes),
+      lexicon: { rank: () => null, inDictionary: (w: string) => dict.costs.has(w), pos: () => [], hsk: () => null },
+      segment: (t: string) => segmentTexts(t, dict),
+    };
+    await render();
+    expect(inRow('s2', 'listen-row-unseen').textContent).toBe('!');
+    expect(inRow('s2', 'listen-row-unseen').getAttribute('aria-label')).toBe("Has a word that isn't in your cards");
+    expect(inRow('s1', 'listen-row-unseen')).toBeNull();
+    expect(container.textContent).not.toContain('取钱');
+    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0, real: 0, flagged: 1, flagged_not_added: 1 });
   });
 
   it('lists the showing\'s sentences in its shuffled order — audio only, never the Chinese, all new', async () => {

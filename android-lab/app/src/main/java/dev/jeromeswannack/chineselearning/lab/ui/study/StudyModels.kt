@@ -40,6 +40,11 @@ data class CardView(
      * "Listen in context"'s "!" and the answer's dotted words (core UnseenWords). null = not loaded — nothing flagged.
      */
     val seenChars: Set<String>? = null,
+    /**
+     * The words of every note he has, any state (core UnseenWords.NoteWords): the "!"'s word rule — a word in none of
+     * them is "not in your cards". null = not loaded — nothing flagged.
+     */
+    val noteWords: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.NoteWords? = null,
 )
 
 /** Today's numbers where the old session recap was: "Today: 23 min · 142 reviews", N% right. */

@@ -9,6 +9,7 @@ import { allocateNewCards, admitsNewCards, deckInDailyReview, longTermCaps, toLo
 import { newBudgetLeft, takeUpNext, upNextSlots, withUpNextPicks } from '@shared/decks';
 import { budgetForToday, reviewLoadState, reviewLoadToday, type ReviewLoadState } from '@shared/decks';
 import { seenCharactersOf } from '@shared/study/newCharacters';
+import { noteWordsOf, type NoteWords } from '@shared/study/unseenWords';
 import { readReviewLoadCap, readStudyBudget } from '../services/studyBudget';
 import { readNewCardOrder } from '../services/newCardOrder';
 import { readBurySiblings } from '../services/burySiblings';
@@ -2283,6 +2284,8 @@ export interface StudyQueue {
   newWordsByEar: boolean;
   /** Han characters of every note with a reviewed card, any deck (the shimmer: shared/study/newCharacters.ts). */
   seenCharacters: Set<string>;
+  /** The words of every note on the device, any state ("A word you haven't studied": shared/study/unseenWords.ts). */
+  noteWords: NoteWords;
 }
 
 /**
@@ -2302,7 +2305,8 @@ export async function getStudyQueue(deckId?: string, bonusNewCards = 0): Promise
   // Seen = the queue's own "studied" notes (every deck, also in a one-deck session).
   const seenIds = noteText.reviewedNoteIds ?? reviewedNoteIds;
   const seenCharacters = seenCharactersOf([...seenIds].map(id => noteText.hanzi.get(id) ?? ''));
-  return { dueCards, counts, reviewedNoteIds, bumpedCardIds: new Set(bumpedCardIds), knownCharacterNoteIds, leadCards, newWordsByEar, seenCharacters };
+  const noteWords = noteWordsOf(noteText.hanzi.values());
+  return { dueCards, counts, reviewedNoteIds, bumpedCardIds: new Set(bumpedCardIds), knownCharacterNoteIds, leadCards, newWordsByEar, seenCharacters, noteWords };
 }
 
 /**

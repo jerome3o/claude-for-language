@@ -7,6 +7,7 @@
  */
 
 import { primeSeenCharacters } from '../services/newCharacters';
+import { primeNoteWords } from '../services/noteWords';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { liveQuery } from 'dexie';
@@ -545,7 +546,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       ]);
       // A failed load used to fall through to an empty queue — "All Done" while
       // Home counted cards. Try once more before giving up.
-      const [{ dueCards, counts, reviewedNoteIds: reviewedIds, bumpedCardIds: bumpedIds, leadCards, newWordsByEar, seenCharacters }, dueReaders, todaysGrammar, bumpsAtLoad] = await load().catch(err => {
+      const [{ dueCards, counts, reviewedNoteIds: reviewedIds, bumpedCardIds: bumpedIds, leadCards, newWordsByEar, seenCharacters, noteWords }, dueReaders, todaysGrammar, bumpsAtLoad] = await load().catch(err => {
         console.warn('[useStudySession] Queue load failed, retrying once:', err);
         return new Promise<Awaited<ReturnType<typeof load>>>((resolve, reject) => setTimeout(() => load().then(resolve, reject), 300));
       });
@@ -565,6 +566,8 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       newWordsByEarRef.current = !!newWordsByEar;
       // The new-character shimmer reads the same seen set (services/newCharacters.ts).
       if (seenCharacters) primeSeenCharacters(seenCharacters);
+      // …and "A word you haven't studied" the words of every note (services/noteWords.ts).
+      if (noteWords) primeNoteWords(noteWords);
       initializedRef.current = true;
 
       // Make sure today has a graded reader (all-decks sessions only). Runs

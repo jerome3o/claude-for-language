@@ -37,34 +37,40 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 /**
  * "Has a word you haven't studied" (core [UnseenWords]; web `ListenContext.tsx` `.listen-row-unseen` and
  * `SentenceSet` `markUnseen`; docs/STUDY_SESSION.md "A word you haven't studied"): the tiny amber "!" in a "Listen
- * in context" row's corner (how many, never which), and on the answer side the words themselves with a dotted
- * underline — a tap opens the explorer's Word view.
+ * in context" row's corner (how many, never which), and on the answer side the words themselves underlined — dotted
+ * when he has the word but hasn't started it, dashed when it isn't in his cards at all — a tap opens the explorer's
+ * Word view (where he can add it).
  */
 
 const val LISTEN_UNSEEN_TAG = "listen-unseen"
 const val SENTENCE_UNSEEN_TAG = "sentence-unseen"
 
 /**
- * The rule's context for a listening card: its seen set (CardView.seenChars), the shipped segmenter and lists.
- * null = nothing to flag (not a listening card, the seen set or the word lists not loaded).
+ * The rule's context for a listening card: its seen set (CardView.seenChars), the words of every note he has
+ * (CardView.noteWords), the shipped segmenter and lists. null = nothing to flag (not a listening card, the seen set,
+ * the note words or the word lists not loaded — never "has nothing").
  */
 fun unseenContextOf(view: CardView): UnseenWords.Context? {
     if (view.card.cardType != CardTypes.AUDIO_TO_HANZI) return null
     val seen = view.seenChars ?: return null
+    val have = view.noteWords ?: return null
     val lexicon = UnseenWords.shipped
     val dict = Segmenter.shipped ?: return null
-    return UnseenWords.Context(seen, view.note.hanzi, lexicon) { Segmenter.texts(it, dict) }
+    return UnseenWords.Context(seen, view.note.hanzi, lexicon, have) { Segmenter.texts(it, dict) }
 }
 
 /** The badge's ink: the answer marks' muted amber (readable on every surface, never orange — red / green colour-blind safe). */
 @Composable
 private fun unseenInk(): Color = Lab.colors.markTone
 
-/** "!" / "!2" in a row's bottom-right corner (web `.listen-row-unseen`). Decoration: taps go to the row. */
+/**
+ * "!" / "!2" in a row's bottom-right corner (web `.listen-row-unseen`). Decoration: taps go to the row. [notAdded] =
+ * how many of the words aren't in his cards (only the screen-reader label says so).
+ */
 @Composable
-fun UnseenBadge(count: Int, modifier: Modifier = Modifier) {
+fun UnseenBadge(count: Int, modifier: Modifier = Modifier, notAdded: Int = 0) {
     if (count <= 0) return
-    val label = UnseenWords.badgeLabel(count)
+    val label = UnseenWords.badgeLabel(count, notAdded)
     Text(
         UnseenWords.badge(count),
         fontSize = 11.sp,
@@ -81,13 +87,14 @@ fun UnseenBadge(count: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * A revealed sentence with its unseen words dotted-underlined; a tap on one opens the explorer (Word view, or the
- * Character view for one character). Every other character stays plain: a tap there reaches the row (reveal).
+ * A revealed sentence with its unseen words underlined — dotted (in his cards, not started) or dashed (not in his
+ * cards); a tap on one opens the explorer (Word view, or the Character view for one character). Every other
+ * character stays plain: a tap there reaches the row (reveal). TalkBack reads the sentence, then each word's label.
  */
 @Composable
 fun UnseenSentenceText(
     text: String,
-    unseen: List<String>,
+    unseen: List<UnseenWords.Mark>,
     words: List<String>,
     cardHanzi: String?,
     style: TextStyle,
@@ -99,15 +106,16 @@ fun UnseenSentenceText(
     val ink = unseenInk()
     // The unseen words' UTF-16 ranges (by the segments, so 钥匙 inside 钥匙扣 isn't marked twice).
     val ranges = remember(text, unseen, words) {
-        val set = unseen.toHashSet()
-        val out = ArrayList<Pair<Int, Int>>()
+        val kinds = unseen.associate { it.word to it.kind }
+        val out = ArrayList<Triple<Int, Int, String>>()
         var at = 0
         for (w in words) {
-            if (w in set) out += at to at + w.length
+            kinds[w]?.let { out += Triple(at, at + w.length, it) }
             at += w.length
         }
         out
     }
+    val spoken = remember(text, unseen) { (listOf(text) + unseen.map { UnseenWords.wordLabel(it.word, it.kind) }).joinToString(". ") }
     val annotated = remember(text, ranges, tap) {
         buildAnnotatedString {
             var at = 0
@@ -132,13 +140,17 @@ fun UnseenSentenceText(
         onTextLayout = { layout = it },
         modifier = modifier
             .testTag(SENTENCE_UNSEEN_TAG)
+            .semantics { contentDescription = spoken }
             .drawBehind {
                 val l = layout ?: return@drawBehind
-                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
+                // Dotted: in his cards, not started; dashed: not in his cards (web `.unseen-word--not-added`).
+                val dotted = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
+                val dashed = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 3.dp.toPx()))
                 val stroke = 1.6.dp.toPx()
-                for ((s, e) in ranges) {
+                for ((s, e, kind) in ranges) {
+                    val dash = if (kind == UnseenWords.NOT_ADDED) dashed else dotted
                     if (s >= e || e > l.layoutInput.text.length) continue
-                    // One dotted line per text line the word sits on.
+                    // One line per text line the word sits on.
                     var i = s
                     while (i < e) {
                         val line = l.getLineForOffset(i)

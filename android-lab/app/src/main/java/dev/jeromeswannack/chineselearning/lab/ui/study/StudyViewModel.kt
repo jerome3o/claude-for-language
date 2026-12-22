@@ -106,6 +106,12 @@ class StudyViewModel(
      * the pass or the tutor-notes practice).
      */
     private var seenChars: MutableSet<String>? = null
+    /**
+     * The words of EVERY note on the device, any deck, any state (core UnseenWords.NoteWords): "A word you haven't
+     * studied"'s word rule — a word in none of his notes is "not in your cards". Built with the queue (and rebuilt
+     * with it: coming back to the card after adding a word picks it up); NULL until then — nothing flagged.
+     */
+    private var noteWords: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.NoteWords? = null
     private var bumpedBy: Map<String, String> = emptyMap()
     private var presentation = 0
     private var cutoff = StudyCutoff(0)
@@ -401,7 +407,9 @@ class StudyViewModel(
             deckNames = repo.dao.decks().associate { it.id to it.name }
             // The seen set for "Listen in context"'s "!" (core UnseenWords) — the pass still never shimmers
             // (NewCharacters.forCard is off outside the flashcard session).
-            seenChars = seenCharactersOf(repo.dao.cards().map { it.toQueueCard() }, repo.dao.noteHanzi())
+            val noteHanzi = repo.dao.noteHanzi()
+            seenChars = seenCharactersOf(repo.dao.cards().map { it.toQueueCard() }, noteHanzi)
+            noteWords = noteHanzi?.let { dev.jeromeswannack.chineselearning.lab.core.UnseenWords.noteWordsOf(it.values) }
             warmUnseenWords()
         }
         _ui.update { it.copy(showExplainer = false) }
@@ -489,6 +497,7 @@ class StudyViewModel(
             bumpedBy = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.bumpedBy(repo.dao)
             val noteHanzi = repo.dao.noteHanzi()
             seenChars = seenCharactersOf(cards, noteHanzi)
+            noteWords = noteHanzi?.let { dev.jeromeswannack.chineselearning.lab.core.UnseenWords.noteWordsOf(it.values) }
             warmUnseenWords()
             StudyQueue.build(
                 decks.map { it.toQueueDeck() }, cards, dev.jeromeswannack.chineselearning.lab.data.TodaysBudget.of(repo.dao, app.prefs, cards, first, now, zone).budget, bonus, introduced, cutoff, deckId, noteHanzi, longTerm = repo.dao.noteLongTerm(),
@@ -623,6 +632,7 @@ class StudyViewModel(
             bumpedBy = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.bumpedBy(repo.dao)
             val noteHanzi = repo.dao.noteHanzi()
             seenChars = seenCharactersOf(cards, noteHanzi)
+            noteWords = noteHanzi?.let { dev.jeromeswannack.chineselearning.lab.core.UnseenWords.noteWordsOf(it.values) }
             warmUnseenWords()
             StudyQueue.build(
                 decks.map { it.toQueueDeck() }, cards, dev.jeromeswannack.chineselearning.lab.data.TodaysBudget.of(repo.dao, app.prefs, cards, first, now, zone).budget, bonus, introduced, cutoff, deckId, noteHanzi, longTerm = repo.dao.noteLongTerm(),
@@ -841,6 +851,8 @@ class StudyViewModel(
                     // A word he hasn't studied (core UnseenWords): this card's own copy of the seen set — a rating adds
                     // to the session's, the card on screen keeps what it was shown with.
                     seenChars = if (card.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) seenChars?.toHashSet() else null,
+                    // …and the words of every note he has (shared: only rebuilt, never changed in place, by a queue load).
+                    noteWords = if (card.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) noteWords else null,
                     wordCardTypes = wordTypes,
                     // "Listen in context": offline, only the sentence clips on the device play.
                     cachedClips = if (card.cardType != dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) emptySet() else
