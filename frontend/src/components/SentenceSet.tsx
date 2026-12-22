@@ -44,7 +44,7 @@ import { useSentenceNewAudio } from './study/useSentenceNewAudio';
 import { naturalSentencesFirst } from '@shared/study/sentenceFocus';
 import { sentenceLevel, SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
-import { unseenWordsInSentence } from '@shared/study/unseenWords';
+import { unseenWordLabel, unseenWordMarksInSentence } from '@shared/study/unseenWords';
 import { unseenContext, useUnseenWords } from '../services/unseenWords';
 import { ExplorableText } from './explorer/ExplorableText';
 
@@ -190,7 +190,8 @@ interface SentenceSetProps {
   questionOrder?: readonly string[];
   /**
    * A listening card's answer side: the words he hasn't studied (shared/study/unseenWords.ts — the "!" on the
-   * question's rows) get a dotted underline in each revealed sentence; a tap opens the explorer's Word view.
+   * question's rows) get an underline in each revealed sentence — dotted when the word is in his cards but not
+   * started, dashed when it isn't in his cards at all; a tap opens the explorer's Word view (where he can add it).
    */
   markUnseen?: boolean;
 }
@@ -213,16 +214,21 @@ export function SentenceSet({
 }: SentenceSetProps) {
   const unseenKit = useUnseenWords(markUnseen);
   // Each sentence's unseen words, worked out once (by its text) while this list is up.
-  const unseenCache = useRef<Map<string, ReadonlySet<string>>>(new Map());
-  const unseenIn = (hanzi: string): ReadonlySet<string> | null => {
+  type UnseenMarks = { words: ReadonlySet<string>; marks: ReadonlyMap<string, { className: string; label: string }> };
+  const unseenCache = useRef<Map<string, UnseenMarks>>(new Map());
+  const unseenIn = (hanzi: string): UnseenMarks | null => {
     if (!unseenKit) return null;
     const key = `${word ?? ''}|${hanzi}`;
     let hit = unseenCache.current.get(key);
     if (!hit) {
-      hit = new Set(unseenWordsInSentence(hanzi, unseenContext(unseenKit, word)));
+      const found = unseenWordMarksInSentence(hanzi, unseenContext(unseenKit, word));
+      hit = {
+        words: new Set(found.map((u) => u.word)),
+        marks: new Map(found.map((u) => [u.word, { className: `unseen-word--${u.kind === 'not_added' ? 'not-added' : 'not-started'}`, label: unseenWordLabel(u.word, u.kind) }])),
+      };
       unseenCache.current.set(key, hit);
     }
-    return hit.size > 0 ? hit : null;
+    return hit.words.size > 0 ? hit : null;
   };
   // Keys saved before the card's sentence was a row (a resume point's round / Listen-in-context keys: `clue`,
   // `clue:<note>`) are that row's id now.
@@ -914,8 +920,8 @@ export function SentenceSet({
                       <span className="sentence-set-prompt">{row.translation}</span>
                     )}
                     {shown('hanzi') && (() => {
-                      // The words he hasn't studied: a dotted underline, a tap opens the word (the rest of the line
-                      // still reveals the next step).
+                      // The words he hasn't studied: dotted (in his cards, not started) / dashed (not in his cards)
+                      // underline, a tap opens the word (the rest of the line still reveals the next step).
                       const unseen = unseenIn(row.hanzi);
                       return unseen ? (
                         <ExplorableText
@@ -923,7 +929,8 @@ export function SentenceSet({
                           source="study"
                           className="sentence-set-hanzi hanzi"
                           tapClassName="unseen-word"
-                          onlyWords={unseen}
+                          onlyWords={unseen.words}
+                          wordMarks={unseen.marks}
                           cardHanzi={word ?? undefined}
                         />
                       ) : (

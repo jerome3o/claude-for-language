@@ -2287,51 +2287,100 @@ Jerome, Dec 2026: *"Could we check whether an example sentence has a word I don'
 what cards I've already been exposed to, and flag it somehow? Maybe a little indicator in the bottom corner with a
 tiny exclamation mark … I spend a lot of time listening and being like: I have no idea, am I supposed to know this?"*
 
-- **The question side**: a TTS row whose sentence holds a word he has never had on a card carries a tiny muted-amber
-  **"!"** in its bottom-right corner — **"!2"**, "!3" … for more. It says **how many, never which**: the row stays
-  audio-only (screen readers: "Has a word you haven't studied" / "Has 2 words you haven't studied"). Decoration
-  only — a tap goes to the row's ▶.
+Later in Dec 2026: *"I think it's currently just selecting words that I have already but haven't started learning. I
+also want it to be there for words that I literally don't have even added so that I know that there's an unfamiliar
+word."* — so a second rule (the **word rule**) now flags a word that is in none of his notes, even when he has
+studied every character of it. The first version flagged only words with a never-studied character, to stay
+"guaranteed"; he asked for the looser signal, so the guarantee is now "this word is either new to your cards or holds
+a character no card has taught you", and the noise is kept down by the compound rule and a higher common-word cut-off
+(below).
+
+- **The question side**: a TTS row whose sentence holds a word he hasn't studied carries a tiny muted-amber **"!"** in
+  its bottom-right corner — **"!2"**, "!3" … for more. It says **how many, never which**: the row stays audio-only.
+  Screen readers say which kind: "Has a word you haven't studied" (he has it on a card he hasn't started), "Has a word
+  that isn't in your cards", "Has 2 words you haven't studied, 1 not in your cards" (`unseenBadgeLabel(count,
+  notAdded)`). Decoration only — a tap goes to the row's ▶.
 - **The answer side** (a listening card's "Example sentences", study session and homework pass): in each revealed
-  sentence those words get a **subtle dotted underline**; a tap on one opens the explorer at that word (Word view; a
-  one-character word the Character view). The rest of the line is plain text — its tap still reveals the next line.
+  sentence those words are underlined — **dotted** when the word is in his cards but not started, **dashed** when it
+  isn't in his cards at all (web `.unseen-word--not-started` / `--not-added`; Lab draws the same two line styles), and
+  each word carries a screen-reader label ("钥匙: not in your cards" / "婚礼: in your cards, not studied yet"). A tap on
+  one opens the explorer at that word (Word view; a one-character word the Character view), where he can add it. The
+  rest of the line is plain text — its tap still reveals the next line.
 - **The rule** (`shared/study/unseenWords.ts`, deterministic, on the device): the sentence is cut into words by the
   device segmenter (`shared/chinese/segment.ts`), and a word is flagged when ALL of these hold —
   1. it is Chinese (all Han characters) and not the card's own word;
   2. it is not a function word / pronoun / filler / greeting (the conversation helper's `FUNCTION_WORDS`) nor a
      number (+ one measure word: 三本, 第一, 两次 — `isNumberWord`), the conversation helper's own skip lists;
-  3. **exposure — the strict rule, which is what makes "guaranteed" honest**: it holds a Han character that is in
-     **no reviewed note's hanzi** — the shimmer's / "New characters first"'s seen set (every note with at least one
-     reviewed card, any deck, any card type; "New characters shimmer") — and that is not a character of the card's
-     own word (he is learning that one right now). The looser rule ("the word itself was never a studied note or
-     inside one", the `StudiedIndex` pieces) was rejected: 银行 when he has studied 银 and 行, or 大学生 when he has
-     大学 and 学生, is a word he may well understand, so flagging it would not be a guarantee — and nearly every
-     sentence would carry a "!". A character no card has ever shown him cannot have been taught by his cards;
+  3. **it is new to him by one of two rules**:
+     - **the character rule** (unchanged): it holds a Han character that is in **no reviewed note's hanzi** — the
+       shimmer's / "New characters first"'s seen set (every note with at least one reviewed card, any deck, any card
+       type; "New characters shimmer") — and that is not a character of the card's own word (he is learning that one
+       right now);
+     - **the word rule** (Dec 2026): he doesn't **have** the word — it is not the hanzi of any note he owns nor inside
+       one, any deck, any state, started or not (a note 银行卡 means he has 银行; a one-character word: the character is
+       in some note). This is the "New words first" `StudiedIndex` (`shared/decks/new-card-order.ts`: every character +
+       every 2–4-character piece of every note's hanzi) built over EVERY note — `NoteWords` / `noteWordsOf` /
+       `hasNoteWord`;
+     - **…and it isn't built from words he has** (`builtFromNoteWords`, the **compound rule**): every character of it
+       lies inside a SHORTER part he has — a dictionary word of 2+ characters he has (`hasNoteWord`), a one-character
+       note of his own (好, 吃 → 好吃), or a one-character word he can't not know (a function word, a top-300 / HSK 1
+       word: 很大, 放在, 听听, 看一看). **Overlaps count** (大学 + 学生 → 大学生 is not flagged). A reduplicated or erhua
+       form of a word he has (高兴 → 高高兴兴, 研究 → 研究研究, 有点 → 有点儿) and a demonstrative + measure word (这份,
+       那根, 每件 — the "number + measure" skip's twin) count as his too. A character met only inside a longer note is
+       NOT a part: otherwise every word made of characters he has seen would count as "had" and the word rule would
+       add nothing to the character rule;
   4. not a name, particle, interjection or sound word (the word-tag lexicon's first part of speech: nr · u · e · o),
      and not a made-up name the segmenter cut into single characters: a one-character common surname
      (`UNSEEN_SURNAMES`) and the one or two single characters right after it (李华 → 李 | 华) are skipped;
   5. a real word — in the segmenter's dictionary (a lone unknown character is usually part of a name);
   6. not very common: never a **top-300** word of the shipped frequency list, never an **HSK 1** word (the list counts
-     written text and undercounts speech: 你好 ranks 2,399).
-  Under-flagging is the safe side: a "!" means *there is certainly a word here no card has taught you*, never
-  "you should know everything else".
+     written text and undercounts speech: 你好 ranks 2,399). A word **only the word rule** flags (every character
+     studied) must also not be a **top-1,000** word (`UNSEEN_NOT_ADDED_COMMON_RANK`).
+- **Which kind**: a flagged word is `not_added` when the word rule holds for it (whichever rule flagged it), else
+  `not_started` (`unseenWordKind`, `unseenWordMarksInSentence` → `{ word, kind }`).
+- **How noisy** (measured Dec 2026, no learner data: made-up note sets drawn from the word-tag lexicon's HSK 1–4 words,
+  ~85% of them reviewed, over the 4,493 Chinese example sentences shipped in the repo and the 385 sentences of the
+  segmenter corpus). Sentences with a "!" — character rule alone → with the word rule:
+
+  | notes | repo sentences | segmenter corpus |
+  |---|---|---|
+  | 200 (mostly HSK 1) | 82.5% → 83.6% | 78.7% → 79.0% |
+  | 400 | 74.4% → 77.7% | 60.0% → 65.2% |
+  | 700 | 66.2% → 72.0% | 58.2% → 66.8% |
+  | 1,000 | 57.3% → 67.1% | 50.1% → 55.3% |
+
+  (The base rate is high because random HSK samples don't match the sentences' vocabulary; a card's own sentences are
+  written near his level.) A plain "not a note" word rule added 6–13 points, mostly noise — 很大, 放在, 这份, 听听, 有点儿,
+  高高兴兴; the compound rule removed most of it and what is left is mostly real words (作业, 客人, 同事, 邮件, 老板,
+  录音…). The cut-off barely matters here: 300 → 1,000 changes ≤ 1.2 points, 3,000 would drop another 1–3 points
+  of mostly real words. **1,000** was chosen: a top-1,000 word with every character studied is one he has almost
+  certainly met outside his cards. A unit test keeps it honest (`unseenWords.test.ts` "is not noisy": every HSK 1–2
+  word as a note, the corpus: 45.2% → 47.9%, must stay under +12 points).
 - **Offline, once per card**: the seen set is the session's (web `services/newCharacters.ts`, built with the queue,
   a rating adds the card's characters; Lab `StudyViewModel.seenChars` → a per-card copy `CardView.seenChars`, built in
-  the homework pass too), the word lists are shipped (segmenter, frequency list, word-tag lexicon — loaded once,
-  web `services/unseenWords.ts`, Lab `UnseenWords.shipped`, warmed off the main thread when the queue loads). Each row
-  is worked out once per showing (~0.05 ms a sentence) and frozen. Not loaded is never "nothing seen": until the kit
-  has loaded nothing is flagged.
+  the homework pass too); the note words are every note on the device (web `services/noteWords.ts`, primed by
+  `getStudyQueue` from the note text it already loaded, else built once from IndexedDB, and a sync that brings notes —
+  one he just added — adds them; Lab `StudyViewModel.noteWords` → `CardView.noteWords`, built with the queue from
+  Room's note hanzi, the homework pass too, rebuilt with the queue when he comes back to the card). The word lists are
+  shipped (segmenter, frequency list, word-tag lexicon — loaded once, web `services/unseenWords.ts`, Lab
+  `UnseenWords.shipped`, warmed off the main thread when the queue loads). Each row is worked out once per showing
+  (~0.05 ms a sentence) and frozen. Not loaded is never "nothing seen" / "has nothing": until the seen set, the note
+  words and the lists have all loaded nothing is flagged.
 - **Where**: the listening card's TTS rows ("Listen in context") and its answer-side sentence list. **Not** the 🎧 real
   rows (their ▶ plays a window of a longer segment — `questionClipWindow` — so the flagged word may not be in what
   he hears; a "!" there would not be honest), and not the Sentence round's listening exercises (a different
   component with its own reveal; a later step if he wants it there).
-- Analytics: `study.listen_context_shown.flagged` = rows of the showing with a "!" (left out when the lists couldn't
-  load); the event waits for the flags, never the pick.
-- Code: `shared/study/unseenWords.ts` (`unseenWordSkip`, `unseenWordsInSentence`, `nameSegmentMask`, `unseenBadge`,
-  `unseenBadgeLabel`), web `services/unseenWords.ts`, `components/study/ListenContext.tsx` (`.listen-row-unseen`),
-  `components/SentenceSet.tsx` (`markUnseen`, `ExplorableText onlyWords`); Lab core `UnseenWords.kt` (parity-tested by
-  `parity/fixtures/unseen-words.ts` over the shipped lists and the segmenter corpus → `UnseenWordsParityTest`),
-  `ui/study/UnseenWordsUi.kt` (`UnseenBadge`, `UnseenSentenceText`), `ListenContextUi.kt`, `Sentences.kt`; tests
-  `shared/study/unseenWords.test.ts`, `ListenContext.test.tsx`, `SentenceSet.unseen.test.tsx`, Lab `UnseenWordsUiTest`
+- Analytics: `study.listen_context_shown.flagged` = rows of the showing with a "!", `flagged_not_added` = of them,
+  rows with a word that isn't in his cards (both left out when the lists couldn't load); the event waits for the
+  flags, never the pick.
+- Code: `shared/study/unseenWords.ts` (`unseenWordSkip`, `unseenWordMarksInSentence`, `unseenWordsInSentence`,
+  `noteWordsOf`, `hasNoteWord`, `builtFromNoteWords`, `nameSegmentMask`, `unseenBadge`, `unseenBadgeLabel`,
+  `unseenWordLabel`), web `services/unseenWords.ts`, `services/noteWords.ts`, `components/study/ListenContext.tsx`
+  (`.listen-row-unseen`), `components/SentenceSet.tsx` (`markUnseen`, `ExplorableText onlyWords` + `wordMarks`); Lab
+  core `UnseenWords.kt` (parity-tested by `parity/fixtures/unseen-words.ts` over the shipped lists and the segmenter
+  corpus, with and without the word rule, plus the compound rule → `UnseenWordsParityTest`), `ui/study/UnseenWordsUi.kt`
+  (`UnseenBadge`, `UnseenSentenceText`), `ListenContextUi.kt`, `Sentences.kt`; tests `shared/study/unseenWords.test.ts`,
+  `ListenContext.test.tsx`, `SentenceSet.unseen.test.tsx`, `services/noteWords.test.ts`, Lab `UnseenWordsUiTest`
   (Roborazzi `study-unseen-*`).
 
 ### Fresh sentences every showing
@@ -2442,7 +2491,7 @@ sentence as a clue to the word … Variety and amount is key."*
   `ListenState`, the auto-play in `CardStage`).
 - **Analytics**: `study.listen_context { sentences_played, word_first_prompt_shown,
   played_word_anyway }` once the card is answered (verbose level), `study.listen_context_shown { shown,
-  fresh, heard_before, real, flagged }` once per showing (flagged = rows with a "!", "A word you haven't studied") (verbose level), `study.listen_more_sentences { before, after }`,
+  fresh, heard_before, real, flagged, flagged_not_added }` once per showing (flagged = rows with a "!", flagged_not_added = of them rows with a word not in his cards, "A word you haven't studied") (verbose level), `study.listen_more_sentences { before, after }`,
   `server.sentence_topup { reason, added, structured }` per top-up job.
 
 ## Card back layout

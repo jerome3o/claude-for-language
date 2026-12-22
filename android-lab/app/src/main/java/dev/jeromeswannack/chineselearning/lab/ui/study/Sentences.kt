@@ -580,7 +580,7 @@ fun SentenceRowView(
     onHideRequest: (() -> Unit)? = null,
     /** The row was in this showing's Sentence round: opened, outlined in its result's style, labelled. */
     roundMark: dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark? = null,
-    /** The words he hasn't studied, dotted in the revealed Chinese (core UnseenWords); null = plain. */
+    /** The words he hasn't studied, underlined in the revealed Chinese (core UnseenWords: dotted = not started, dashed = not in his cards); null = plain. */
     unseen: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.Context? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -588,7 +588,7 @@ fun SentenceRowView(
     val unseenWords = remember(row.hanzi, unseen) {
         unseen?.let { ctx ->
             val words = ctx.segment(row.hanzi)
-            val found = dev.jeromeswannack.chineselearning.lab.core.UnseenWords.of(words, ctx.seen, ctx.cardWord, ctx.lexicon)
+            val found = dev.jeromeswannack.chineselearning.lab.core.UnseenWords.marksOf(words, ctx.seen, ctx.cardWord, ctx.lexicon, ctx.have)
             if (found.isEmpty()) null else words to found
         }
     }

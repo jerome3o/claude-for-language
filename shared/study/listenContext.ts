@@ -442,9 +442,13 @@ export function listenShownPropsWithReal(
   realRows: number,
   /** Rows with a word he hasn't studied (the "!" badge, unseenWords.ts); null = not worked out (the lists didn't load). */
   flagged: number | null = null,
-): { shown: number; fresh: number; heard_before: number; real: number; flagged?: number } {
+  /** …of them, rows with a word that isn't in his cards at all (the word rule); null = not worked out. */
+  flaggedNotAdded: number | null = null,
+): { shown: number; fresh: number; heard_before: number; real: number; flagged?: number; flagged_not_added?: number } {
   const props = { ...listenShownProps(pick), real: Math.max(0, realRows) };
-  return flagged === null ? props : { ...props, flagged: Math.max(0, flagged) };
+  if (flagged === null) return props;
+  const withFlagged = { ...props, flagged: Math.max(0, flagged) };
+  return flaggedNotAdded === null ? withFlagged : { ...withFlagged, flagged_not_added: Math.max(0, flaggedNotAdded) };
 }
 
 /** Copy, the same in both apps. */

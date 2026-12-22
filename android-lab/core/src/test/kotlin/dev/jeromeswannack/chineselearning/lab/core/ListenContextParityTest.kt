@@ -157,6 +157,8 @@ class ListenContextParityTest {
             assertEquals(c["propsReal"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int), what)
             val flagged = c["flagged"]!!.jsonPrimitive.intOrNull
             assertEquals(c["propsFlagged"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int, flagged), what)
+            val notAdded = c["flaggedNotAdded"]!!.jsonPrimitive.intOrNull
+            assertEquals(c["propsFlaggedNotAdded"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int, flagged, notAdded), what)
             if (previous != null && previous.size == pick.rows.size && pick.rows.any { it.key !in previous }) changedByPrevious++
             assertEquals(keys(c["shown"]), ListenContext.shownRows(rows, pick.rows.map { it.key }.reversed(), keys(c["added"])!!).map { it.key }, what)
         }

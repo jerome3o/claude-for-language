@@ -44,7 +44,7 @@ import {
 import { sentenceHistoryKey } from '@shared/study/sentenceHistory';
 import { SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } from '@shared/study/cardSentence';
-import { unseenBadge, unseenBadgeLabel, unseenFlaggedRows, unseenWordsInSentence } from '@shared/study/unseenWords';
+import { notAddedCount, unseenBadge, unseenBadgeLabel, unseenFlaggedRows, unseenWordMarksInSentence, type UnseenWord } from '@shared/study/unseenWords';
 import { unseenContext, useUnseenWords } from '../../services/unseenWords';
 
 /**
@@ -78,9 +78,10 @@ import { unseenContext, useUnseenWords } from '../../services/unseenWords';
  * are never "heard" sentences: they don't count in the TTS history or the top-ups.
  *
  * A word you haven't studied (docs/STUDY_SESSION.md; rule in shared/study/unseenWords.ts): a TTS row whose sentence
- * holds a word made with a character no reviewed note has (and not the card's own, not a name / number / function
- * word / very common word) carries a tiny amber "!" in its bottom-right corner ("!2" for two) — how many, never
- * which: the row stays audio-only. Worked out once per row on the device (services/unseenWords.ts), frozen for the
+ * holds a word made with a character no reviewed note has, or a word that isn't in any of his notes at all (and not
+ * the card's own, not a name / number / function word / very common word) carries a tiny amber "!" in its
+ * bottom-right corner ("!2" for two) — how many, never which: the row stays audio-only (its screen-reader label says
+ * how many aren't in his cards). Worked out once per row on the device (services/unseenWords.ts), frozen for the
  * showing. The answer side's list underlines the words themselves (SentenceSet `markUnseen`). Real rows carry none:
  * their ▶ plays a window of the segment, not always the part with the word.
  */
@@ -195,13 +196,13 @@ export function ListenContext({
   // A word he hasn't studied: the device's kit (undefined while it loads, null when unavailable = no flags).
   const unseenKit = useUnseenWords();
   // Worked out once per row for the showing (the seen set grows as he rates; this card's rows stay as they were).
-  const unseenByKey = useRef<Map<string, string[]>>(new Map());
-  const unseenOf = (row: ListenRow): string[] => {
+  const unseenByKey = useRef<Map<string, UnseenWord[]>>(new Map());
+  const unseenOf = (row: ListenRow): UnseenWord[] => {
     if (!unseenKit) return [];
     const key = `${word ?? ''}|${row.key}|${row.hanzi}`;
     const hit = unseenByKey.current.get(key);
     if (hit) return hit;
-    const words = unseenWordsInSentence(row.hanzi, unseenContext(unseenKit, word));
+    const words = unseenWordMarksInSentence(row.hanzi, unseenContext(unseenKit, word));
     unseenByKey.current.set(key, words);
     return words;
   };
@@ -321,7 +322,8 @@ export function ListenContext({
     if (!pending || unseenKit === undefined) return;
     pendingShown.current = null;
     const flagged = unseenKit ? unseenFlaggedRows(pending.p.rows.map((r) => unseenOf(r).length)) : null;
-    track('study.listen_context_shown', listenShownPropsWithReal(pending.p, pending.real, flagged));
+    const flaggedNotAdded = unseenKit ? unseenFlaggedRows(pending.p.rows.map((r) => notAddedCount(unseenOf(r)))) : null;
+    track('study.listen_context_shown', listenShownPropsWithReal(pending.p, pending.real, flagged, flaggedNotAdded));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pick, unseenKit]);
 
@@ -561,7 +563,9 @@ export function ListenContext({
                 ?? (fetched === 'busy' ? '…' : fetched === 'failed' ? COPY.translationOffline : fetched ?? null);
               const isNew = !heard && !!pick?.fresh.has(row.key);
               const level = listenRowLevel(row, word);
-              const unseen = unseenOf(row).length;
+              const unseenMarks = unseenOf(row);
+              const unseen = unseenMarks.length;
+              const unseenLabel = unseenBadgeLabel(unseen, notAddedCount(unseenMarks));
               return (
                 <li
                   key={row.key}
@@ -614,8 +618,8 @@ export function ListenContext({
                     <span
                       className="listen-row-unseen"
                       role="img"
-                      aria-label={unseenBadgeLabel(unseen)}
-                      title={unseenBadgeLabel(unseen)}
+                      aria-label={unseenLabel}
+                      title={unseenLabel}
                       data-testid="listen-row-unseen"
                     >
                       {unseenBadge(unseen)}

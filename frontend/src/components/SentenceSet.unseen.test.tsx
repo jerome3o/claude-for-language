@@ -1,17 +1,18 @@
 /**
  * A word he hasn't studied on a listening card's answer side (docs/STUDY_SESSION.md "A word you haven't studied";
- * shared/study/unseenWords.ts): with `markUnseen`, a revealed sentence's unseen words carry a dotted underline
- * (`.unseen-word`) and a tap on one opens the explorer at that word — the rest of the line still reveals the next
+ * shared/study/unseenWords.ts): with `markUnseen`, a revealed sentence's unseen words carry an underline
+ * (`.unseen-word`: dotted when in his cards but not started, dashed when not in his cards at all) and a tap on one opens the explorer at that word — the rest of the line still reveals the next
  * step; without it (any other card) the sentence is plain. Made-up sentences and a tiny dictionary.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { buildSegmentDictionary, segmentTexts } from '@shared/chinese/segment';
+import { noteWordsOf } from '@shared/study/unseenWords';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const dict = vi.hoisted(() => ({ value: null as null | ReturnType<typeof buildSegmentDictionary> }));
+const dict = vi.hoisted(() => ({ value: null as null | ReturnType<typeof buildSegmentDictionary>, have: null as unknown }));
 const tiny = () => buildSegmentDictionary(new Map(Object.entries({ 银行: 500, 在: 10, 哪儿: 400, 我: 2, 去: 30, 取钱: 9000, 取: 800, 钱: 600 })));
 vi.mock('../services/chineseSegmenter', () => ({
   preloadSegmenter: () => {},
@@ -21,6 +22,7 @@ vi.mock('../services/unseenWords', () => ({
   useUnseenWords: (enabled = true) => (enabled && dict.value
     ? {
         seen: new Set([...'在哪儿我去']),
+        have: dict.have,
         lexicon: { rank: () => null, inDictionary: (w: string) => dict.value!.costs.has(w), pos: () => [], hsk: () => null },
         segment: (t: string) => segmentTexts(t, dict.value!),
       }
@@ -80,6 +82,7 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   dict.value = tiny();
+  dict.have = null;
   explorer.open.mockReset();
 });
 afterEach(() => {
@@ -104,6 +107,27 @@ describe('SentenceSet markUnseen', { timeout: 30_000 }, () => {
     // A sentence with nothing new: plain.
     reveal(1);
     expect(rows()[1].querySelector('.unseen-word')).toBeNull();
+  });
+
+  it('dotted = in his cards but not started, dashed = not in his cards at all (with a screen-reader label)', async () => {
+    // He has 取钱 as a note he hasn't started (取, 钱 never reviewed): the character rule flags it, "not started".
+    dict.have = noteWordsOf(['在', '哪儿', '我', '去', '银行', '取钱']);
+    await render(true);
+    reveal(0);
+    const notStarted = rows()[0].querySelector('.unseen-word') as HTMLElement;
+    expect(notStarted.textContent).toBe('取钱');
+    expect(notStarted.classList.contains('unseen-word--not-started')).toBe(true);
+    expect(notStarted.getAttribute('aria-label')).toBe('取钱: in your cards, not studied yet');
+    // Without the note: the same word is "not in your cards" — dashed.
+    act(() => root.unmount());
+    root = createRoot(host);
+    dict.have = noteWordsOf(['在', '哪儿', '我', '去', '银行']);
+    await render(true);
+    reveal(0);
+    const notAdded = rows()[0].querySelector('.unseen-word') as HTMLElement;
+    expect(notAdded.textContent).toBe('取钱');
+    expect(notAdded.classList.contains('unseen-word--not-added')).toBe(true);
+    expect(notAdded.getAttribute('aria-label')).toBe('取钱: not in your cards');
   });
 
   it('is off without markUnseen (any card but a listening one)', async () => {

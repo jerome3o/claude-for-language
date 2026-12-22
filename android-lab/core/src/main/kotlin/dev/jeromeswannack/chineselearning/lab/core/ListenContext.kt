@@ -263,11 +263,15 @@ object ListenContext {
     fun shownProps(pick: Pick, realRows: Int): Map<String, Any> = shownProps(pick) + ("real" to maxOf(0, realRows))
 
     /**
-     * Port of listenShownPropsWithReal with `flagged`: the rows with a word he has never had on a card (the "!"
-     * badge, [UnseenWords]); null = not worked out (the lists didn't load) — then no `flagged` prop.
+     * Port of listenShownPropsWithReal with `flagged`: the rows with a word he hasn't studied (the "!" badge,
+     * [UnseenWords]), and `flagged_not_added`: of them, rows with a word not in his cards at all; null = not worked out
+     * (the lists didn't load) — then no prop.
      */
-    fun shownProps(pick: Pick, realRows: Int, flagged: Int?): Map<String, Any> =
-        if (flagged == null) shownProps(pick, realRows) else shownProps(pick, realRows) + ("flagged" to maxOf(0, flagged))
+    fun shownProps(pick: Pick, realRows: Int, flagged: Int?, flaggedNotAdded: Int? = null): Map<String, Any> = when {
+        flagged == null -> shownProps(pick, realRows)
+        flaggedNotAdded == null -> shownProps(pick, realRows) + ("flagged" to maxOf(0, flagged))
+        else -> shownProps(pick, realRows) + ("flagged" to maxOf(0, flagged)) + ("flagged_not_added" to maxOf(0, flaggedNotAdded))
+    }
 
     /** Port of listenShownRows: the picked keys in order with current data, then rows added during the showing. */
     fun shownRows(rows: List<Row>, shownKeys: List<String>, added: List<String> = emptyList()): List<Row> {
