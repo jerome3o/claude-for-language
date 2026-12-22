@@ -2,16 +2,18 @@
  * Golden vectors for the Kotlin port of shared/geography (android-lab/core/…/geography/Geography.kt): 🗺️ China map —
  * scripted rounds (provinces and several city rounds: answers in every shape, repeats, pointers elsewhere, unknowns,
  * hints with and without characters, another place, give up / finish) with the round, the matches, their lines, the
- * hint text, canHintMore and the summary after every step; answerRuns over odd text; and mastery / unlocks / progress
- * over seeded result sets. Writes geography.json; checked by core/…/geography/GeographyParityTest.kt.
+ * hint text, canHintMore and the summary after every step; national-dots stage rounds; answerRuns over odd text; the
+ * stages' dots and frames; and "known" / the review schedule / the hub's suggestion and words over seeded result sets.
+ * Writes geography.json; checked by core/…/geography/GeographyParityTest.kt.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { datesRng } from '../../../shared/dates';
 import {
-  CHINA_MAP, answerGeoRound, endGeoRound, geoAnswerRuns, geoCanHintMore, geoCityRounds, geoHintText, geoMatchLine,
-  geoPerfectDays, geoRoundResult, geoRoundSummary, geoScopeProgress, hintGeoRound, isGeoScopeMastered, mergeGeoResults,
-  startGeoRound, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  CHINA_MAP, GEO_NATIONAL_STAGE_IDS, answerGeoRound, endGeoRound, geoAnswerRuns, geoCanHintMore, geoHintText, geoMatchLine,
+  geoPerfectDays, geoRoundResult, geoRoundSummary, geoStageStatus, hintGeoRound, mergeGeoResults, geoProvinceRounds,
+  geoSuggestedStage, geoStageLabel, geoStageStatusLine, geoStageEndLine, geoDayLabel, geoStageDots, geoStageFrame,
+  geoStageOfPlace, geoDaysBetween, startGeoRound, type GeoRound, type GeoRoundKind, type GeoRoundResult,
   GEO_FACTS, fakeGeoFactCheck, geoFactCheckSummary, geoFactRegions, geoFactsProgress, isFactSaidRight, mergeGeoFactsResults,
   type GeoFactsResult,
 } from '../../../shared/geography';
@@ -57,6 +59,17 @@ const scripts: Script[] = [
   { kind: 'cities', scope: 'hainan', now: T0, ops: [{ op: 'hint' }, { op: 'answer', text: '海口三亚儋州', now: T0 + 9 }, { op: 'hint' }] },
   { kind: 'cities', scope: 'xinjiang', now: T0, ops: [{ op: 'answer', text: '博州 巴州 克州 伊犁 喀什地区 和田 乌鲁木齐 石河子', now: T0 + 1 }, { op: 'hint' }] },
   { kind: 'cities', scope: 'jilin', now: T0, ops: [{ op: 'answer', text: '吉林 延边 延吉 长春 海南', now: T0 + 1 }, { op: 'end', now: T0 + 2, gaveUp: false }] },
+  // National-dots stages: municipalities by their city name, pointers to the other stages / provinces / districts.
+  {
+    kind: 'national', scope: 'major', now: T0, ops: [
+      { op: 'answer', text: '重庆市天津 北京、上海市 洛阳 义乌 四川 浦东 火星 无锡 兰州 吉林 海南', now: T0 + 1 },
+      { op: 'hint' }, { op: 'hint' }, { op: 'hint', another: true }, { op: 'answer', text: '深圳市', now: T0 + 2 },
+      { op: 'hint', revealChar: false }, { op: 'end', now: T0 + 3, gaveUp: true },
+    ],
+  },
+  { kind: 'national', scope: 'tier2_north', now: T0, ops: [{ op: 'answer', text: '济南 沈阳市 苏州 北京 无锡 石家庄', now: T0 + 1 }, { op: 'hint' }, { op: 'hint', another: true }] },
+  { kind: 'national', scope: 'tier2_south', now: T0, ops: [{ op: 'answer', text: '无锡常州南通 济南 重庆', now: T0 + 1 }, { op: 'hint' }] },
+  { kind: 'national', scope: 'capitals', now: T0, ops: [{ op: 'hint' }, { op: 'answer', text: '拉萨 乌鲁木齐 海口 呼和浩特 兰州 西宁 银川', now: T0 + 1 }] },
 ];
 
 // Every province: all its cities at once, then a full round's summary (each city list's answers, end to end).
@@ -97,15 +110,31 @@ const rounds = scripts.map((s) => {
 
 const runs = ['', '  广东 ', '广东,广西；湖南。', 'ｂｅｉｊｉｎｇ北京１２３上海', '内蒙古\n新疆\t西藏', '〇一二', '𠀀北京'].map((text) => ({ text, runs: geoAnswerRuns(text) }));
 
+// ------------------------------------------------------------------------------------------- stages
+
+const stages = {
+  ids: [...GEO_NATIONAL_STAGE_IDS],
+  dots: Object.fromEntries(GEO_NATIONAL_STAGE_IDS.map((id) => [id, geoStageDots(id)])),
+  frames: Object.fromEntries(GEO_NATIONAL_STAGE_IDS.map((id) => [id, geoStageFrame(id)])),
+  of: ['beijing', 'chongqing', 'jiangsu.wuxi', 'henan.luoyang', 'gansu.lanzhou', 'zhejiang.yiwu', 'sichuan', 'shanghai.pudong']
+    .map((id) => ({ id, stage: geoStageOfPlace(id)?.id ?? null })),
+  labels: [['provinces', 'china'], ...GEO_NATIONAL_STAGE_IDS.map((id) => ['national', id]), ['cities', 'beijing'], ['cities', 'sichuan']]
+    .map(([kind, scope]) => ({ kind, scope, label: geoStageLabel(kind as GeoRoundKind, scope) })),
+  dayLabels: ['2026-12-22', '2027-01-01', '2028-02-29', 'junk'].map((key) => ({ key, label: geoDayLabel(key) })),
+  between: [['2026-12-01', '2026-12-22'], ['2026-12-22', '2026-12-01'], ['2026-02-27', '2026-03-02'], ['2026-03-28', '2026-03-30']].map(([a, b]) => ({ a, b, days: geoDaysBetween(a, b) })),
+};
+
 // ------------------------------------------------------------------------------------------- progress
 
 const rnd = datesRng(2027);
 const cityScopes = ['beijing', 'shanghai', 'guangdong', 'sichuan', 'hainan'];
-function seededResults(n: number, perfectBias: number): GeoRoundResult[] {
+const allScopes: Array<[GeoRoundKind, string]> = [['provinces', 'china'], ...GEO_NATIONAL_STAGE_IDS.map((id): [GeoRoundKind, string] => ['national', id]), ...cityScopes.map((s): [GeoRoundKind, string] => ['cities', s])];
+/** A study day `n` days after 2026-09-01. */
+const dayAt = (n: number) => new Date(Date.UTC(2026, 8, 1 + n, 12)).toISOString().slice(0, 10);
+function seededResults(n: number, perfectBias: number, spanDays: number): GeoRoundResult[] {
   const out: GeoRoundResult[] = [];
   for (let i = 0; i < n; i++) {
-    const kind: GeoRoundKind = rnd() < 0.5 ? 'provinces' : 'cities';
-    const scope = kind === 'provinces' ? 'china' : cityScopes[Math.floor(rnd() * cityScopes.length)];
+    const [kind, scope] = allScopes[Math.floor(rnd() * (rnd() < 0.5 ? 2 : allScopes.length))];
     let round = startGeoRound(kind, scope, T0 + i * 1000);
     const all = names(round.required);
     const perfect = rnd() < perfectBias;
@@ -113,38 +142,69 @@ function seededResults(n: number, perfectBias: number): GeoRoundResult[] {
     const take = perfect ? all : all.slice(0, Math.floor(rnd() * all.length));
     round = answerGeoRound(round, take.join(' '), T0 + i * 1000 + 500).round;
     round = endGeoRound(round, T0 + i * 1000 + 600, !perfect);
-    const day = `2026-12-${String(1 + Math.floor(rnd() * 9)).padStart(2, '0')}`;
+    const day = dayAt(Math.floor(rnd() * spanDays));
     out.push(geoRoundResult(round, { id: `r-${String(i).padStart(5, '0')}-x`, studyDay: day, client: i % 2 ? 'lab' : 'web' }));
   }
   return out;
 }
 
-const sets: GeoRoundResult[][] = [[], seededResults(12, 0.3), seededResults(40, 0.7), seededResults(80, 0.9)];
-// Provinces mastered, 北京 mastered, 四川 played in a call.
-const mastered: GeoRoundResult[] = [];
-for (const [kind, scope, days] of [['provinces', 'china', ['2026-11-01', '2026-11-02', '2026-11-03']], ['cities', 'beijing', ['2026-11-04', '2026-11-05', '2026-11-06']]] as const) {
-  for (const d of days) {
-    let round = startGeoRound(kind, scope, T0);
-    round = answerGeoRound(round, names(round.required).join(' '), T0 + 1).round;
-    mastered.push(geoRoundResult(round, { id: `m-${scope}-${d}`, studyDay: d, client: 'web' }));
+const sets: GeoRoundResult[][] = [[], seededResults(12, 0.3, 9), seededResults(60, 0.8, 30), seededResults(200, 0.85, 120), seededResults(400, 0.75, 200)];
+// Provinces known then reviewed (one miss), 北京 known, 四川 played in a call, every national stage once.
+const scheduled: GeoRoundResult[] = [];
+const perfectRound = (kind: GeoRoundKind, scope: string) => answerGeoRound(startGeoRound(kind, scope, T0), names(startGeoRound(kind, scope, T0).required).join(' '), T0 + 1).round;
+for (const [kind, scope, days, miss] of [
+  ['provinces', 'china', ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-05', '2026-11-06', '2026-11-13', '2026-11-27', '2026-12-24', '2026-12-26'], ['2026-12-24']],
+  ['cities', 'beijing', ['2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08'], []],
+  ['national', 'major', ['2026-12-01', '2026-12-01', '2026-12-02'], ['2026-12-01']],
+] as const) {
+  for (const [i, d] of days.entries()) {
+    const missed = (miss as readonly string[]).includes(d) && i === days.indexOf(d);
+    const start = startGeoRound(kind, scope, T0);
+    const round = missed ? endGeoRound(answerGeoRound(start, names(start.required.slice(0, 1)).join(' '), T0 + 1).round, T0 + 2, true) : perfectRound(kind, scope);
+    scheduled.push(geoRoundResult(round, { id: `m-${scope}-${d}-${i}`, studyDay: d, client: 'web' }));
   }
 }
 let call = startGeoRound('cities', 'sichuan', T0);
 call = endGeoRound(answerGeoRound(call, '成都', T0 + 1).round, T0 + 2, true);
-mastered.push(geoRoundResult(call, { id: 'm-call-sichuan', studyDay: '2026-11-07', client: 'server', via: 'call' }));
-sets.push(mastered);
+scheduled.push(geoRoundResult(call, { id: 'm-call-sichuan', studyDay: '2026-11-07', client: 'server', via: 'call' }));
+sets.push(scheduled);
 
+const todays = ['2026-09-05', '2026-11-08', '2026-11-12', '2026-12-05', '2026-12-26', '2027-01-20', '2027-06-01'];
 const progress = sets.map((results) => ({
   results,
-  cityRounds: geoCityRounds(results),
-  scopes: [['provinces', 'china'], ...cityScopes.map((s) => ['cities', s])].map(([kind, scope]) => ({
+  scopes: allScopes.map(([kind, scope]) => ({
     kind, scope,
-    perfectDays: geoPerfectDays(results, kind as GeoRoundKind, scope),
-    mastered: isGeoScopeMastered(results, kind as GeoRoundKind, scope),
-    progress: geoScopeProgress(results, kind as GeoRoundKind, scope, '2026-12-05'),
+    perfectDays: geoPerfectDays(results, kind, scope),
+    status: todays.map((today) => {
+      const st = geoStageStatus(results, kind, scope, today);
+      return { today, status: st, line: geoStageStatusLine(st) };
+    }),
   })),
+  provinces: geoProvinceRounds(results, '2026-12-05').map((x) => [x.scope, x.state, x.perfectDays, x.dueIn]),
+  suggested: todays.map((today) => {
+    const st = geoSuggestedStage(results, today);
+    return st ? [st.kind, st.scope, st.state] : null;
+  }),
   merged: mergeGeoResults(results.slice(0, 5), results).map((r) => r.id),
 }));
+
+// The end screen's line: before / after a perfect or a missed round, over three sets, every national stage, several days.
+const endSets = [scheduled, sets[2], sets[3]];
+const endLines: Array<{ set: number; kind: GeoRoundKind; scope: string; today: string; perfect: boolean; line: string }> = [];
+for (const [n, set] of endSets.entries()) {
+  for (const [kind, scope] of allScopes.slice(0, 6)) {
+    for (const today of todays) {
+      for (const perfect of [true, false]) {
+        let r = startGeoRound(kind, scope, T0 + 5);
+        r = perfect ? answerGeoRound(r, names(r.required).join(' '), T0 + 6).round : endGeoRound(answerGeoRound(r, names(r.required.slice(0, 1)).join(' '), T0 + 6).round, T0 + 7, true);
+        const res = geoRoundResult(r, { id: `end-${kind}-${scope}-${today}`, studyDay: today, client: 'web' });
+        const before = geoStageStatus(set, kind, scope, today);
+        const after = geoStageStatus([res, ...set], kind, scope, today);
+        endLines.push({ set: n, kind, scope, today, perfect, line: geoStageEndLine(before, after, perfect, today) });
+      }
+    }
+  }
+}
 
 // ------------------------------------------------------------------------------------------- Round 3 (facts)
 
@@ -176,4 +236,4 @@ const factSets = [[], factResults(10), factResults(40)].map((results) => ({
 }));
 const facts = { regions: factRegions, all: GEO_FACTS, saidRight, summaries, sets: factSets };
 
-writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, progress, facts }));
+writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, stages, progress, endSets: endSets.map((x) => sets.indexOf(x)), endLines, facts }));

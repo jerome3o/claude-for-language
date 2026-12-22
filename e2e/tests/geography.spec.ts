@@ -9,8 +9,11 @@ import { join } from 'node:path';
  *      pinyin; naming it counts "with a hint"; I give up shows the missed on the map + the list; the result reaches
  *      the server (the outbox) and counts on the hub; a missed name / a place on the summary map opens the explorer.
  *   2. Voice: 🎤 → the take is transcribed (mocked: the upload path, Chrome's fake microphone) and checked at once.
- *   3. Round 2: three perfect provinces days (from the server — as if played on the Lab app) open 北京's districts;
- *      the round zooms to 北京 and its districts fill in.
+ *   3. Nothing is locked: with five perfect provinces days from the server (as if played on the Lab app) the provinces
+ *      are "✓ Known · review in N days" and Today suggests the major cities; 北京's districts open from the grid without
+ *      any unlock (zoomed in; its districts fill in).
+ *   4. The major cities: one national map with a dot per city; a municipality by its city name; a city of another stage
+ *      says which; 💡 rings a dot; give up → the missed dots, tappable; the round reaches the server.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -43,8 +46,12 @@ test('Round 1: type names, hints, give up — missed on the map, the result on t
   test.setTimeout(120_000);
   const token = await signIn(page, request);
   await page.goto('/practice/geography');
-  await expect(page.getByTestId('geography-round2')).toContainText('Opens once you can name all the provinces');
-  await expect(page.getByTestId('geography-city-round-beijing')).toHaveAttribute('data-status', 'locked');
+  // Nothing is locked: every stage is open; Today suggests the provinces.
+  await expect(page.getByTestId('geography-stage-provinces')).toHaveAttribute('data-state', 'new');
+  await expect(page.getByTestId('geography-stage-major')).toHaveAttribute('data-state', 'new');
+  await expect(page.getByTestId('geography-city-round-beijing')).toHaveAttribute('data-state', 'new');
+  await expect(page.getByTestId('geography-page')).not.toContainText('🔒');
+  await expect(page.getByTestId('geography-today')).toContainText('Provinces');
   await page.getByTestId('geography-start-provinces').click();
 
   const box = page.getByTestId('geography-input-text');
@@ -102,8 +109,9 @@ test('Round 1: type names, hints, give up — missed on the map, the result on t
   expect(r).toMatchObject({ kind: 'provinces', scope: 'china', total: 34, hinted: ['shanghai'], gave_up: true, client: 'web' });
   expect((r.unaided as string[]).sort()).toEqual(['beijing', 'guangdong', 'sichuan', 'zhejiang']);
 
+  await expect(page.getByTestId('geography-mastery')).toContainText('0 of 5 perfect days');
   await page.getByTestId('geography-done').click();
-  await expect(page.getByTestId('geography-round1-today')).toContainText('5 / 34');
+  await expect(page.getByTestId('geography-status-provinces')).toContainText('0 of 5 perfect days');
 });
 
 test('voice: a spoken take is transcribed and checked at once', async ({ page, request }) => {
@@ -118,23 +126,26 @@ test('voice: a spoken take is transcribed and checked at once', async ({ page, r
   await expect(page.getByTestId('geography-feedback')).toContainText('✓ 湖南 · 湖北 · 河南');
 });
 
-test('Round 2: three perfect days open 北京, zoomed in; its districts fill in', async ({ page, request }) => {
+test('nothing is locked: five perfect days make the provinces known; 北京 opens from the grid', async ({ page, request }) => {
   test.setTimeout(120_000);
   const token = await signIn(page, request);
   const ids = MAP.regions.map((r) => r.id);
   const t = Date.now() - 6 * 86400_000;
-  const results = [1, 2, 3].map((d) => ({
-    id: `e2e-provinces-${d}-${Date.now()}`, kind: 'provinces', scope: 'china', study_day: `2026-11-0${d}`,
-    started_at: t + d * 86400_000, finished_at: t + d * 86400_000 + 90_000, total: 34,
+  // Five perfect days ending yesterday (their study days in the past, relative to today).
+  const day = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+  const results = [6, 5, 4, 3, 2].map((d) => ({
+    id: `e2e-provinces-${d}-${Date.now()}`, kind: 'provinces', scope: 'china', study_day: day(d),
+    started_at: t + (6 - d) * 3600_000, finished_at: t + (6 - d) * 3600_000 + 90_000, total: 34,
     unaided: ids, hinted: [], missed: [], bonus: [], hints: 0, gave_up: false, via: 'solo', client: 'lab',
   }));
   const seeded = await request.post(`${API}/api/me/geography/results`, { headers: { Authorization: `Bearer ${token}` }, data: { results } });
   expect(seeded.ok()).toBe(true);
 
   await page.goto('/practice/geography');
-  await expect(page.getByTestId('geography-round1')).toContainText('Mastered');
-  await expect(page.getByTestId('geography-city-round-beijing')).toHaveAttribute('data-status', 'open');
-  await expect(page.getByTestId('geography-city-round-shanghai')).toHaveAttribute('data-status', 'locked');
+  await expect(page.getByTestId('geography-stage-provinces')).toHaveAttribute('data-state', 'known');
+  await expect(page.getByTestId('geography-status-provinces')).toContainText(/✓ Known · review in \d+ days/);
+  await expect(page.getByTestId('geography-today')).toContainText('Major cities');
+  await expect(page.getByTestId('geography-city-round-shanghai')).toHaveAttribute('data-state', 'new');
   await page.getByTestId('geography-city-round-beijing').getByRole('button').click();
 
   await expect(page.getByRole('heading', { name: /北京 · districts/ })).toBeVisible();
@@ -146,4 +157,41 @@ test('Round 2: three perfect days open 北京, zoomed in; its districts fill in'
   await expect(page.getByTestId('geography-count')).toContainText('4');
   await expect(page.locator('[data-testid="geography-map"] circle[data-city="beijing.haidian"]')).toHaveAttribute('data-mark', 'unaided');
   await expect(page.getByTestId('geography-feedback')).toContainText('天津 is a province');
+});
+
+test('the major cities: one national map, a dot per city; pointers to the other stages; the result on the server', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const token = await signIn(page, request);
+  await page.goto('/practice/geography');
+  await page.getByTestId('geography-start-major').click();
+  await expect(page.getByRole('heading', { name: 'Major cities' })).toBeVisible();
+  const dots = page.locator('[data-testid="geography-map"] circle.geo-city.is-stage');
+  await expect(dots).toHaveCount(19);
+  const box = page.getByTestId('geography-input-text');
+  await box.fill('重庆 上海市 北京 洛阳 四川');
+  await box.press('Enter');
+  await expect(page.getByTestId('geography-count')).toContainText('3');
+  await expect(page.locator('[data-testid="geography-map"] circle[data-city="chongqing"]')).toHaveAttribute('data-mark', 'unaided');
+  // The province outlines are only the background in a dots round.
+  await expect(page.locator('[data-testid="geography-map"] path[data-region]')).toHaveCount(0);
+  const feedback = page.getByTestId('geography-feedback');
+  await expect(feedback).toContainText('✓ 重庆 · 上海 · 北京');
+  await expect(feedback).toContainText('洛阳 (河南) is one of the northern second-tier cities — not one of the major cities');
+  await expect(feedback).toContainText('四川 is a province — name the major cities');
+  // 💡 rings the best-known unnamed dot: 深圳.
+  await page.getByTestId('geography-hint').click();
+  await expect(page.getByTestId('geography-hint-chip')).toContainText('深＿');
+  await expect(page.getByTestId('geography-map-hint-ring')).toBeVisible();
+  await page.getByTestId('geography-give-up').click();
+  await expect(page.getByTestId('geography-end')).toBeVisible();
+  await expect(page.locator('[data-testid="geography-end-map"] circle[data-city="hubei.wuhan"]')).toHaveAttribute('data-mark', 'missed');
+  await expect(page.getByTestId('geography-missed')).toContainText('武汉');
+  await page.locator('[data-testid="geography-end-map"] circle[data-city="chongqing"]').dispatchEvent('click');
+  await expect(page.getByTestId('explorer')).toContainText('重庆');
+  await page.getByTestId('explorer-close').click();
+  await expect.poll(async () => (await serverResults(request, token)).length, { timeout: 15000 }).toBe(1);
+  const [r] = await serverResults(request, token);
+  expect(r).toMatchObject({ kind: 'national', scope: 'major', total: 19, unaided: ['chongqing', 'shanghai', 'beijing'], hinted: [], hints: 1, gave_up: true, client: 'web' });
+  expect(r.missed as string[]).toHaveLength(16);
+  expect(r.missed as string[]).toContain('guangdong.shenzhen');
 });

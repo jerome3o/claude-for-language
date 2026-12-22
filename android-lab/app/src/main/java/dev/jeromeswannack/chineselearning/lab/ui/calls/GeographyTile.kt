@@ -43,6 +43,7 @@ import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
 import dev.jeromeswannack.chineselearning.lab.ui.explorer.LocalExplorer
 import dev.jeromeswannack.chineselearning.lab.ui.geography.ChinaMapCanvas
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyStages
 import dev.jeromeswannack.chineselearning.lab.ui.geography.GeoMapLabel
 import dev.jeromeswannack.chineselearning.lab.ui.geography.lookUpPlace
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
@@ -54,7 +55,8 @@ import kotlinx.coroutines.launch
 
 /*
  * 🗺️ China map in a call (中国地图) — web components/calls/activities/GeographyView.tsx; docs/VIDEO_CALLS.md "In-call
- * activities → China map". Each round starts with a pick (either player): the provinces, a province's cities, a place's
+ * activities → China map". Each round starts with a pick (either player): the provinces, a national-dots stage (the major
+ * cities…), a province's cities, a place's
  * basics. Map rounds: one map for both, either types / says names. The GUIDE (the tutor) highlights a place (💡, ↻, or a
  * tap on the map) and sees its name + pinyin and a clue picker; a clue she picks shows on both screens as a chip. The
  * NAMER only ever gets the place's outline (`spot`) and the clues shown — the room filters his socket. The basics: he
@@ -114,6 +116,8 @@ internal fun GeographyBody(s: ActivitySession, me: String, role: String, actions
 private fun GeoPick(s: ActivitySession, can: (ActivityAction) -> Boolean, act: (ActivityAction) -> Unit) {
     val cityScopes = remember { GeographyCall.cityScopes() }
     val factScopes = remember { GeographyCall.factScopes() }
+    val nationalScopes = remember { GeographyCall.nationalScopes() }
+    var stage by remember { mutableStateOf(nationalScopes.firstOrNull() ?: "major") }
     var city by remember { mutableStateOf(cityScopes.firstOrNull()?.id ?: "") }
     var place by remember { mutableStateOf(factScopes.firstOrNull()?.id ?: "") }
     val may = can(ActivityAction.GeoPick(GeographyCall.PROVINCES, Geography.SCOPE_CHINA))
@@ -121,14 +125,18 @@ private fun GeoPick(s: ActivitySession, can: (ActivityAction) -> Boolean, act: (
     Column(Modifier.fillMaxWidth().testTag("geo-call-pick"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (played == 0) "What shall we play?" else "What next?", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (!may) Text("Waiting for a pick…", color = Lab.colors.muted)
-        PickCard("🗺️", "Round 1 · The provinces", "Name all 34 together") {
+        PickCard("🗺️", "The provinces", "Name all 34 together") {
             PrimaryPill("Go", Modifier.heightIn(min = 48.dp).testTag("geo-call-pick-provinces"), enabled = may) { act(ActivityAction.GeoPick(GeographyCall.PROVINCES, Geography.SCOPE_CHINA)) }
         }
-        PickCard("🏙️", "Round 2 · A province’s cities", null) {
+        PickCard("📍", "Cities of China · one map, a dot each", null) {
+            ScopeChips(nationalScopes.map { id -> id to (GeographyStages.stage(id)?.let { "${it.title} · ${it.places.size}" } ?: id) }, stage, "geo-call-national") { stage = it }
+            PrimaryPill("Go", Modifier.heightIn(min = 48.dp).testTag("geo-call-pick-national"), enabled = may && stage.isNotEmpty()) { act(ActivityAction.GeoPick(GeographyCall.NATIONAL, stage)) }
+        }
+        PickCard("🏙️", "A province’s cities", null) {
             ScopeChips(cityScopes.map { it.id to it.hanzi }, city, "geo-call-city") { city = it }
             PrimaryPill("Go", Modifier.heightIn(min = 48.dp).testTag("geo-call-pick-cities"), enabled = may && city.isNotEmpty()) { act(ActivityAction.GeoPick(GeographyCall.CITIES, city)) }
         }
-        PickCard("💡", "Round 3 · A place’s basics", null) {
+        PickCard("💡", "A place’s basics", null) {
             ScopeChips(factScopes.map { it.id to it.hanzi }, place, "geo-call-fact") { place = it }
             PrimaryPill("Go", Modifier.heightIn(min = 48.dp).testTag("geo-call-pick-facts"), enabled = may && place.isNotEmpty()) { act(ActivityAction.GeoPick(GeographyCall.FACTS, place)) }
         }
@@ -196,6 +204,8 @@ private fun GeoMapRound(s: ActivitySession, geo: GeoCallData, guide: Boolean, ca
     }
     ChinaMapCanvas(
         focus = if (round.kind == "cities") round.scope else null,
+        dots = if (round.kind == "national") GeographyStages.dots(round.scope) else null,
+        frame = if (round.kind == "national") GeographyStages.frame(round.scope) else null,
         marks = marks,
         labels = labels,
         hintId = if (guide && !reveal) round.hint?.id else null,

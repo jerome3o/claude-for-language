@@ -8,10 +8,44 @@ name." He wanted it to ground his Chinese in the geography and cultural contours
 Web `/practice/geography` (More → Practice → 🗺️ China map) and the Lab app (the same path, native; More → Practice).
 Immersive: the game has its own chrome; the web's floating feedback button is hidden there (`hidesFeedbackFab`).
 
-- **Round 1 · Provinces** — name the 34 provincial-level divisions in 汉字.
-- **Round 2 · Cities** — one province at a time, zoomed in: its prefecture-level cities (a municipality: its districts).
-- **Round 3 · The basics** — the common knowledge about each place: learn the facts and say them back, then say 3
-  things from memory, checked by Claude (below).
+**Stages — nothing is ever locked** (Dec 2026, Jerome: "not have any like required number of days … you're only using
+the counts to skip stuff as opposed to block progress. You can always do the next stage if you want to"):
+
+1. **Provinces** — name the 34 provincial-level divisions in 汉字.
+2. **Major cities** — one national map with a dot at each city to name (not split by province): the 4 一线 + the 15 新一线.
+3. **Second-tier cities** — the same, the 30 二线, as two rounds: **North** (13) and **South** (17).
+   **3b. The other capitals** — the 7 provincial capitals in neither list (拉萨, 乌鲁木齐, 海口, 呼和浩特, 兰州, 西宁, 银川).
+4. **By province** — any of the 31, zoomed in: its prefecture-level cities (a municipality: its districts), picked from
+   a grid in fame order, each with its own pips.
+
+Plus **the basics** — the common knowledge about each place: learn the facts and say them back, then say 3 things from
+memory, checked by Claude (below). A stage is **known** after 5 perfect days; then it only comes back for a review
+("Progress" below). The hub's **Today** suggests what to play now.
+
+## Stages — `shared/geography/stages.ts`, `shared/data/geography/china-stages.json`
+
+ONE hand-written file both apps read (web imported; Lab the core resource `/geography/china-stages.json`,
+`core/…/geography/GeographyStages.kt`). **Source: 第一财经·新一线城市研究所《2025新一线城市魅力排行榜》, published 28 May
+2025** (the year is pinned in the file: `year: 2025`; the 2026 report changed to an index without a published tier list):
+
+- **一线 (4)**: 上海, 北京, 深圳, 广州. **新一线 (15)**, in the ranking's order: 成都, 杭州, 重庆, 武汉, 苏州, 西安, 南京,
+  长沙, 郑州, 天津, 合肥, 青岛, 东莞, 宁波, 佛山.
+- **二线 (30)**, in order: 济南, 无锡, 沈阳, 昆明, 福州, 厦门, 温州, 石家庄, 大连, 哈尔滨, 金华, 泉州, 南宁, 长春, 常州,
+  南昌, 南通, 贵阳, 嘉兴, 徐州, 惠州, 太原, 烟台, 临沂, 保定, 台州, 绍兴, 珠海, 洛阳, 潍坊 (each place keeps its `rank`).
+  **Split north / south of the Huai** (North: 济南 沈阳 石家庄 大连 哈尔滨 长春 徐州 太原 烟台 临沂 保定 洛阳 潍坊; South: the
+  other 17) because all 30 at once span 哈尔滨 to 珠海: the map could only open ~1.25× zoomed and, at 412 px, the
+  Yangtze delta's dots (无锡 / 常州) sat 4 px apart; each half opens ~2.1× zoomed (the closest South pair ~7 px apart).
+- **The other capitals** — a short stage of its own rather than part of tier 2: they are all in the west / far south,
+  so mixing them in would have spread tier 2's frame over the whole country again.
+- A stage place is a **city id** (`jiangsu.suzhou`) or, for 重庆 / 天津 / 北京 / 上海, the **municipality's region id**
+  — so the city name (重庆 / 重庆市) is the accepted answer; its dot is the municipality's central district (渝中, 和平,
+  东城, 黄浦). `stages.test.ts` checks every place exists in `places.ts` / the map (never an extra), each once across the
+  stages, the four municipalities are major cities, and "the other capitals" is exactly the provincial capitals in
+  neither list. To move to a newer ranking, edit the file and its `year` (the tests say what must hold).
+- **The map**: the whole country is drawn, opened on the stage's box (`geoStageFrame`: its dots' box padded, ≥ 24% of
+  the map wide); pinch-zoom goes on from there (the Pearl River Delta — 广州 / 佛山 / 东莞 / 深圳 — needs it). Province
+  outlines are only background (never marked); dots are small (3.6 px, 4.5 px named); **labels only for named / missed
+  dots**, the rest stay dots; the hinted dot pulses with a ring (`-hint-ring`).
 
 ## The data — `shared/data/geography/china-map.json`
 
@@ -63,6 +97,9 @@ Pure and serialisable (`GeoRound`); the Lab port `Geography.kt` is parity-tested
   spaces, 、，。, letters — separates); each run is read greedily, the longest accepted name at each point, so "广东广西湖南"
   (how speech comes out) works as well as "广东、广西 湖南".
 - **Feedback** (`geoMatchLine`, the same words in both apps): ✓ new (the new ones in one chip); "四川 — already named";
+  in a national stage a city of another stage "洛阳 (河南) is one of the northern second-tier cities — not one of the major
+  cities", any other city "义乌 is in 浙江 — not one of the major cities", a municipality of another stage "北京 is one of
+  the major cities — not one of the southern second-tier cities", a province "四川 is a province — name the major cities";
   a city in the provinces round "成都 is a city in 四川 — name the provinces"; in a city round another province's city
   "苏州 is in 江苏, not 四川" and a province "广东 is a province — name the places in 四川"; anything else "X — not a
   province". The same name means this round's place first (海南 in 青海's round is the prefecture, 吉林 in 吉林's round
@@ -75,27 +112,62 @@ Pure and serialisable (`GeoRound`); the Lab port `Geography.kt` is parity-tested
 - **The end**: all needed places named (the last one fills in, then the end after 0.9 s) or **I give up** (✕ with
   something named does the same; with nothing named it just goes back). The end screen: the missed in red on the map
   with their names + pinyin, unaided / with a hint / missed counts, the perfect days, the list to learn (hanzi, pinyin,
-  English), ↻ Again (or **Next: 上海 →** when this round opened the next city round), confetti + fanfare when perfect.
+  English), ↻ Again and **Next: … →** (Today's suggestion, when it is another stage), confetti + fanfare when perfect.
   **Every place on the summary can be tapped** — any region or city dot on the map, named or missed, and each "To learn"
   name — and opens the word explorer on its short name (福建, not 福建省; source `geography`): its characters, meanings,
   stroke order, ▶ and + Add as card (Jerome: "make these clickable so I can pull up the characters"). Web
   `ChinaMapView onPlaceTap` (a drag / pinch is never a tap); Lab `ChinaMapCanvas onPlaceTap` + `geoPlaceAt` (the region
   whose outline holds the point, a tiny place's ring, the nearest city dot) → `lookUpPlace`.
 
-## Progress — `shared/geography/progress.ts`
+## Progress — `shared/geography/progress.ts`, the hub's words `shared/geography/hub.ts`
 
-- A finished round becomes a `GeoRoundResult` (`geoRoundResult`): client id, kind, scope ('china' or the province id),
-  **the study day** it was played on (`shared/study/studyDay.ts` — the account's rollover hour; web `studyToday()`, Lab
-  `StudyDayClock.todayKey()`), times, total, unaided / hinted / missed / extras (ids), hints, gave up, via (solo / call),
-  client.
-- **Mastery** (`isGeoScopeMastered`): every needed place named **without a hint on 3 different study days**
-  (`GEO_MASTERY_DAYS`) — several perfect rounds on one day count once.
-- **Unlocks** (`geoCityRounds`): every city round is locked until the provinces are mastered; then the first in fame order
-  opens (北京, 上海, 广东, 四川, 浙江, 江苏, 重庆, 陕西, 云南, 西藏, 新疆, 福建, 湖北, 山东, 天津, 湖南, 海南, 河南, 广西,
-  黑龙江, 辽宁, 内蒙古, 安徽, 江西, 河北, 山西, 贵州, 吉林, 甘肃, 青海, 宁夏); mastering a province's cities opens the
-  next. A province already played (e.g. picked by the tutor in a lesson) stays open.
-- The hub shows Round 1's perfect-day pips and today's best (`geoScopeProgress`: most unaided, then most named, then
-  fewest hints), and Round 2's list with 🔒 / ▶ (pips) / ✓.
+- A finished round becomes a `GeoRoundResult` (`geoRoundResult`): client id, kind (`provinces` | `national` | `cities`),
+  scope ('china', the stage id, or the province id), **the study day** it was played on (`shared/study/studyDay.ts` —
+  the account's rollover hour; web `studyToday()`, Lab `StudyDayClock.todayKey()`), times, total, unaided / hinted /
+  missed / extras (ids), hints, gave up, via (solo / call), client.
+- **Perfect** (`isPerfectGeoResult`): every needed place named, none after a hint (a round where all were named with a
+  hint is "complete", not perfect; ✕ / I give up with places missing is not perfect; ✕ after the last name — the round
+  has already ended — is).
+- **Known** (`geoStageStatus`): **5 perfect study days** (`GEO_KNOWN_DAYS`, Jerome's number) — several perfect rounds on
+  one day count once.
+- **The review schedule** — deterministic, derived from the results alone (no new state: web, Lab and server agree):
+  the first review is due **7 days** after the day it became known; a perfect day on / after the due day **doubles** the
+  interval (7 → 14 → 28 → 56 → **90** cap); a perfect round before it is due changes nothing; a day with rounds but none
+  perfect makes it due again **in 2 days** and **halves** the interval (never below 7). Only results up to today count
+  (a later study day from another device's clock counts from that day). Not FSRS on purpose: a stage is one long recall,
+  not a card, and the doubling rule is easy to read off the hub.
+- **States**: `new` (never played) · `learning` ("2 of 5 perfect days", "· ✓ today" once today's perfect round is in) ·
+  `known` ("✓ Known · review in 6 days" — ▶ plays it anyway) · `due` ("Review due"). Never 🔒.
+- **Today** (`geoSuggestedStage`): the first stage in order — provinces, major, tier 2 north, tier 2 south, the other
+  capitals, then each province's cities by fame — that is due, or not known and not already perfect today. Nothing left:
+  "All done for today 🎉".
+- **The end screen** (`geoStageEndLine`) says what the round counted for and **which study day**: "Perfect day 2 of 5 —
+  counted for Tue 22 Dec", "Tue 22 Dec already counted", "🏆 Known! … a review in 7 days", "✓ Review done … next review in
+  14 days", "Not perfect this time — it comes back for a review in 2 days". Its **Next →** is Today's suggestion.
+- **Old results keep counting**: the provinces / per-province rows from before the stages are the same kinds and scopes.
+
+### The perfect-day bug (fixed Dec 2026)
+
+Jerome: "it doesn't seem to remember the perfect days … I did it yesterday and it was fine, but it doesn't seem to have
+remembered that for the provinces." What the code showed:
+
+- **Lab — the round was never kept (the cause).** `GeographyState.flush()` cleared `pending` and then wrote the round
+  (JsonCache + outbox, both suspending on IO). Clearing `pending` re-keyed the screen's `LaunchedEffect(state.pending)`,
+  which cancelled that very coroutine at the next frame, mid-write; the host's `runCatching`s swallowed the
+  cancellation. The round lived only in memory: the end screen and the hub showed it, the next opening didn't, and it
+  was never uploaded (so the web never saw it either). Now the write runs `NonCancellable` and `pending` is cleared only
+  after it (`GeographyGameTest.aPerfectRoundIsKeptEvenWhenKeepingItTakesAWhile` fails on the old code), and the host no
+  longer swallows a cancellation.
+- **Lab — a lost update.** The pull (on opening, and the hourly `GeographyStore.Sync`) and keeping a round both
+  read-modify-wrote `geography/results`; one could write over the other. `GeographyStore` now holds a lock, and the
+  state MERGES the pull into what it has instead of replacing it (the web page does the same).
+- **Lab — every round arrived as `client: web`**: the API's Json drops defaults; `via` / `client` are `@EncodeDefault`.
+- **Web**: the round is kept in IndexedDB before the upload and the pull only merges (`services/geography.test.ts`);
+  the page now merges the pull into its state too (a round finished while it was on its way stayed in IndexedDB but not
+  on screen). Nothing else in the web path could drop a day.
+- **The study day** is the same rule at save and read (the round is stamped when it ends; the hub only counts distinct
+  stamped days) — but the day turns over at **4 am**, so "yesterday at 11 pm" and "today at 1 am" are ONE study day and
+  count once. That is the rule Jerome chose; the end screen now names the day a perfect round counted for, so it's visible.
 
 ### Storage and sync (both apps share it)
 
@@ -103,13 +175,14 @@ Per account, offline-first, the 🎧 Tone ear pattern:
 
 | | Web | Lab |
 |---|---|---|
-| Rounds kept (mastery / unlocks offline) | Dexie `geographyResults` (v41) | JsonCache `geography/results` |
+| Rounds kept (known / reviews offline) | Dexie `geographyResults` (v41) | JsonCache `geography/results` |
 | Rounds to upload | Dexie `geographyOutbox` (v41), `flushGeographyOutbox` in every sync + after a round | the outbox (kind `geography-result`), drained after the round or by the sync |
 | The account's rounds pulled | `pullGeoResults` on opening the game (online) | `GeographyAppHost.pullResults` on opening + `GeographyStore.Sync` (hourly) |
 
-**The server** (`worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 `geography_results`):
-`POST /api/me/geography/results { results }` validates each with `cleanGeoResult` (`shared/geography/results.ts`: a
-known kind, scope and places of that scope, sane times, the total recomputed; a malformed one is `rejected` so the
+**The server** (`worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 `geography_results`; no new
+migration for the stages — `kind` / `scope` are text): `POST /api/me/geography/results { results }` validates each with
+`cleanGeoResult` (`shared/geography/results.ts`: a known kind — provinces / cities, and `national` with a stage id
+since Dec 2026, old rows stay valid — scope and places of that scope, sane times, the total recomputed; a malformed one is `rejected` so the
 device drops it; a finish more than a day in the future is refused), stores idempotently by (user, id), at most 200 a
 request; `GET /api/me/geography/results` → `{ results (newest first, ≤ 5000), day_rollover_hour }`. Only the user's own
 rows. Not a costly path (no cost-guard group). Deleted with the account. Counted as unsent work before signing out.
@@ -157,15 +230,17 @@ back … next time … say them without reading them … They just have to be fa
 ## In a lesson — the in-call China map
 
 The same game inside a video call with the tutor: activity kind `geography` (`shared/call-activities/geography.ts`, docs/
-VIDEO_CALLS.md "In-call activities → China map"). Either of them picks the round (provinces, a province's cities, a place's
-basics); names either of them types or says fill in on both maps; the tutor highlights a place (no character — she prompts
+VIDEO_CALLS.md "In-call activities → China map"). Either of them picks the round (provinces, a national-dots stage, a
+province's cities, a place's basics); names either of them types or says fill in on both maps; the tutor highlights a place (no character — she prompts
 him) and picks clues only she sees the options of (a character, pinyin, 简称, capital, facts with the name blanked,
 neighbours, English); the room never sends the hinted place's name or an unshown clue to his socket, picks a 💡 / ↻
 highlight at random among the 5 best-known unnamed places (a fixed "first unnamed" would give it away — he has the
 round's list), and his map carries no place ids until a place is named. Accepted: the highlighted outline is this app's
 own bundled atlas, so the shape itself could be matched against it — the same as a student who knows his geography
 (details: docs/VIDEO_CALLS.md "The secret stays with the guide"). A finished round is
-written to his own `geography_results` (`via: 'call'`), so it counts for mastery and unlocks like a solo round. The map
+written to his own `geography_results` (`via: 'call'`), so it counts towards "known" and the reviews like a solo round.
+In a national-dots round the namer's hint is a point (never an outline), there is no neighbours clue, and his unnamed
+dots carry no ids. The map
 data's `neighbours` (each region's bordering regions, from shared outline vertices in `build-china-map.ts`, 澳门 ↔ 广东
 added by hand) feeds the neighbours clue.
 
@@ -185,9 +260,10 @@ added by hand) feeds the neighbours clue.
 
 ## Analytics
 
-`geography.round_start` (`round` = provinces | cities, `offline`), Round 3 `geography.fact_said` (`result` = the
-practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang`), `geography.round_end` (`round`, `named`, `total`,
-`hinted`, `hints`, `gave_up`, `perfect`, `mastered`), `geography.hint` (`round`, `level`, `another`), server
+`geography.round_start` (`round` = provinces | national | cities, `stage` = provinces | major | tier2_north |
+tier2_south | capitals | province, `state` = new | learning | known | due before it, `suggested` = Today's pick, `offline`), Round 3 `geography.fact_said` (`result` = the
+practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang`), `geography.round_end` (`round`, `stage`, `named`, `total`,
+`hinted`, `hints`, `gave_up`, `perfect`, `known` = this made the stage known), `geography.hint` (`round`, `level`, `another`), server
 `geography.results_uploaded` (`count`, `rejected`). Counts and enums only — never names. The input box records
 `voice_input.used` with `surface` = `geography`.
 
@@ -198,10 +274,11 @@ practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate
 | Places (input of the build) | `shared/geography/places.ts`, `names.ts`; `scripts/build-china-map.ts` | — |
 | The map data | `shared/data/geography/china-map.json`, `shared/geography/data.ts` | core resource; `Geography.kt` `ChinaMapData` |
 | Rounds, hints, copy | `shared/geography/round.ts` | `core/…/geography/Geography.kt` (`GeographyParityTest`, `parity/fixtures/geography.ts`) |
-| Results, mastery, unlocks | `shared/geography/progress.ts`, `results.ts` | `Geography.kt` (parity-tested) |
+| The national stages (lists, dots, frames) | `shared/geography/stages.ts`, `shared/data/geography/china-stages.json` | `core/…/geography/GeographyStages.kt` (parity-tested) |
+| Results, known, the review schedule, Today, the hub's words | `shared/geography/progress.ts`, `hub.ts`, `results.ts` | `Geography.kt` (parity-tested) |
 | Round 3: facts, the check's shape, stand-in, progress | `shared/geography/facts.ts`, `facts-source.ts`, `facts-build.ts`; `scripts/build-china-facts.ts`; `shared/data/geography/china-facts.json`; server `worker/src/services/geography-facts.ts` | `core/…/geography/GeographyFacts.kt` (parity-tested); `ui/geography/GeographyFactsScreen.kt` |
 | Device | `frontend/src/services/geography.ts` | `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt` |
 | Server | `worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 | — |
 | Screens | `pages/GeographyPage.tsx`, `components/geography/ChinaMapView.tsx` | `ui/geography/` |
 | Tests (Round 3) | `shared/geography/geography-facts.test.ts`, `worker/src/routes/__tests__/geography-facts.test.ts`, e2e `geography-facts.spec.ts` | `GeographyParityTest` (facts), `GeographyGameTest.round3LearnAndRecall`, Roborazzi `geography-facts-01…04` |
-| Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, mastery, unlocks, validation), `worker/src/routes/__tests__/geography-results.test.ts`, e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest`, Roborazzi `GeographyScreenshots` (`geography-01…08`) |
+| Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, perfect days, validation), `stages.test.ts` (the lists and year, every place exists, the capitals, dots / frames, national rounds and their lines, known + the schedule, Today, the hub's words), `frontend/src/services/geography.test.ts` (kept on the device, the pull merges), `worker/src/routes/__tests__/geography-results.test.ts` (national next to old rows), e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest` (incl. the perfect-day bug), Roborazzi `GeographyScreenshots` (`geography-01…13`) |

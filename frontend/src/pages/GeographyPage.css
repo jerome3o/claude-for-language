@@ -186,6 +186,166 @@
   flex: none;
 }
 
+/* The hub's "Today" pick, the stage list (nothing is ever locked) and the by-province grid. */
+
+.geo-today-card {
+  border-color: color-mix(in srgb, var(--result-pending) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--result-pending) 6%, var(--color-surface));
+}
+
+.geo-badge.is-due,
+.geo-province-badge.is-due {
+  color: var(--result-close-ink);
+  background: color-mix(in srgb, var(--result-close) 18%, var(--color-surface));
+}
+
+.geo-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.geo-stage {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.geo-stage-btn {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.2rem;
+  background: none;
+  border: none;
+  color: var(--color-text);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.geo-stage.is-suggested .geo-stage-btn {
+  background: color-mix(in srgb, var(--result-pending) 8%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.geo-stage-icon {
+  width: 1.6rem;
+  text-align: center;
+  flex: none;
+  font-weight: 700;
+  color: var(--result-pending-ink);
+}
+
+.geo-stage.is-known .geo-stage-icon { color: var(--result-right-ink); }
+.geo-stage.is-due .geo-stage-icon { color: var(--result-close-ink); }
+
+.geo-stage-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.geo-stage-title {
+  font-weight: 600;
+}
+
+.geo-stage-status {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  color: var(--color-text-light);
+}
+
+.geo-stage.is-known .geo-stage-status { color: var(--result-right-ink); }
+.geo-stage.is-due .geo-stage-status { color: var(--result-close-ink); font-weight: 600; }
+
+.geo-stage-count {
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+  flex: none;
+}
+
+.geo-stage-play {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  color: #fff;
+  background: var(--result-pending);
+}
+
+.geo-province-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr));
+  gap: 0.4rem;
+}
+
+.geo-province-btn {
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.geo-province.is-suggested .geo-province-btn {
+  border-color: var(--result-pending);
+  box-shadow: 0 0 0 1px var(--result-pending);
+}
+
+.geo-province.is-known .geo-province-btn {
+  background: color-mix(in srgb, var(--result-right) 8%, var(--color-surface));
+}
+
+.geo-province-name {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.geo-province-meta {
+  font-size: 0.78rem;
+  color: var(--color-text-light);
+}
+
+.geo-province-badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+}
+
+.geo-province-badge.is-known {
+  color: var(--result-right-ink);
+  background: color-mix(in srgb, var(--result-right) 14%, var(--color-surface));
+}
+
+.geo-province .geo-pip {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-width: 1.5px;
+}
+
 /* ------------------------------------------------------------------ play */
 
 .geo-play,
@@ -347,6 +507,7 @@
 
 .geo-mastery {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.98rem;

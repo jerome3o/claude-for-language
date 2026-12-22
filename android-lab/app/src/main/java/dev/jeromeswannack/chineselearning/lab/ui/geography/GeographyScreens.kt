@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
@@ -44,6 +43,10 @@ import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyStages
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoDot
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoStageStatus
+import androidx.compose.ui.graphics.Color
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiRain
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreenFrame
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
@@ -59,8 +62,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 🗺️ China map (中国地图) — the web's pages/GeographyPage.tsx: the hub (Round 1 · Provinces with its perfect days,
- * Round 2 · Cities unlocking in fame order), a round (the map, the count, feedback chips, 💡 Hint · ↻ Another place ·
+ * 🗺️ China map (中国地图) — the web's pages/GeographyPage.tsx: the hub (Today's suggestion; the stages — the provinces,
+ * the major cities, the second tier north / south, the other capitals — each new / n of 5 perfect days / ✓ Known · review
+ * in N days / Review due, NOTHING locked; any province's cities from a grid; the basics), a round (the map, the count, feedback chips, 💡 Hint · ↻ Another place ·
  * I give up, the type-or-say box at the bottom, above the keyboard) and the end (the missed on the map with pinyin,
  * the counts, mastery, the list to learn, ↻ Again / Next). [GeographyScreen] is stateless (screenshots);
  * [GeographyGame] runs a [GeographyState].
@@ -74,7 +78,10 @@ data class GeographyUi(
     val draft: String = "",
     val lines: List<GeoLine> = emptyList(),
     val shakeKey: Int = 0,
-    val masteredNow: Boolean = false,
+    /** The stage before the round that just ended (the end screen's line). */
+    val before: GeoStageStatus? = null,
+    /** Where the hub opens scrolled to, in pixels (screenshots of the by-province grid). */
+    val hubScroll: Int = 0,
     // Round 3
     val factResults: List<GeoFactsResult> = emptyList(),
     val factsRegion: String? = null,
@@ -89,7 +96,7 @@ data class GeographyUi(
 
 data class GeographyActions(
     val onBack: () -> Unit = {},
-    val onStart: (kind: String, scope: String) -> Unit = { _, _ -> },
+    val onStart: (kind: String, scope: String, suggested: Boolean) -> Unit = { _, _, _ -> },
     val onDraft: (String) -> Unit = {},
     val onSubmit: (String) -> Unit = {},
     val onHint: () -> Unit = {},
@@ -123,7 +130,7 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit) {
     GeographyScreen(
         GeographyUi(
             screen = state.screen, results = state.results, today = state.today, round = state.round, draft = state.draft,
-            lines = state.lines, shakeKey = state.shakeKey, masteredNow = state.masteredNow,
+            lines = state.lines, shakeKey = state.shakeKey, before = state.before,
             factResults = state.factResults, factsRegion = state.factsRegion, factsMode = state.factsMode, sessionSaid = state.sessionSaid,
             checks = state.checks, recallDraft = state.recallDraft, recallLang = state.recallLang, recallBusy = state.recallBusy,
             recallError = state.recallError,
@@ -166,7 +173,7 @@ private fun Muted(text: String, modifier: Modifier = Modifier, size: Int = 15) =
     Text(text, modifier, color = Lab.colors.muted, fontSize = size.sp, lineHeight = (size * 1.4).sp)
 
 @Composable
-private fun Pips(n: Int, of: Int = Geography.MASTERY_DAYS, tag: String? = null) {
+private fun Pips(n: Int, of: Int = Geography.KNOWN_DAYS, tag: String? = null, dot: Int = 11) {
     val green = ResultColors.tone(ResultState.RIGHT)
     Row(
         Modifier.semantics { contentDescription = "${minOf(n, of)} of $of perfect days" }.let { if (tag != null) it.testTag(tag) else it },
@@ -175,7 +182,7 @@ private fun Pips(n: Int, of: Int = Geography.MASTERY_DAYS, tag: String? = null) 
     ) {
         repeat(of) { i ->
             Box(
-                Modifier.size(11.dp).clip(CircleShape)
+                Modifier.size(dot.dp).clip(CircleShape)
                     .background(if (i < n) green else Lab.colors.card)
                     .border(2.dp, if (i < n) green else lerp(Lab.colors.card, green, 0.6f), CircleShape),
             )
@@ -200,82 +207,135 @@ private fun namedLabels(round: GeoRound): Map<String, GeoMapLabel> =
 
 private fun scopeTitle(round: GeoRound): String {
     if (round.kind == "provinces") return "Provinces of China"
+    if (round.kind == "national") return Geography.stageLabel("national", round.scope).title
     val r = Geography.region(round.scope) ?: return "Cities"
     return "${r.hanzi} · ${if (r.kind == "municipality") "districts" else "cities"}"
 }
 
 // ------------------------------------------------------------------------------------------- hub
 
+/** A stage's tag: provinces / major / tier2_north … / a province's id. */
+private fun stageKey(kind: String, scope: String) = if (kind == "provinces") "provinces" else scope
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StageRow(st: GeoStageStatus, suggested: Boolean, onStart: () -> Unit) {
+    val label = Geography.stageLabel(st.kind, st.scope)
+    val key = stageKey(st.kind, st.scope)
+    val line = Geography.statusLine(st)
+    val tone = when (st.state) { "known" -> ResultState.RIGHT; "due" -> ResultState.CLOSE; else -> ResultState.PENDING }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+            .let { if (suggested) it.background(lerp(Lab.colors.card, ResultColors.tone(ResultState.PENDING), 0.1f)) else it }
+            .bouncyClickable(onClick = onStart).padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("geo-stage-$key").semantics(mergeDescendants = true) { contentDescription = "${label.title} — $line — play" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            when (st.state) { "due" -> "↻"; "known" -> "✓"; else -> "▶" }, modifier = Modifier.width(22.dp), fontSize = 17.sp,
+            fontWeight = FontWeight.Bold, color = ResultColors.ink(tone),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label.title, color = Lab.colors.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+            Text(label.sub, color = Lab.colors.muted, fontSize = 13.sp)
+            FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("geo-status-$key").semantics(mergeDescendants = true) {}) {
+                if (st.state == "learning") Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { Pips(st.perfectDays, dot = 9) }
+                Text(
+                    line, fontSize = 13.sp, fontWeight = if (st.state == "due") FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (st.state == "new" || st.state == "learning") Lab.colors.muted else ResultColors.ink(tone),
+                )
+            }
+        }
+        Text(label.countText, color = Lab.colors.muted, fontSize = 12.sp)
+        Box(Modifier.size(32.dp).clip(CircleShape).background(ResultColors.tone(ResultState.PENDING)), contentAlignment = Alignment.Center) {
+            Text("▶", color = Color.White, fontSize = 12.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeoHub(ui: GeographyUi, actions: GeographyActions) {
-    val provinces = Geography.scopeProgress(ui.results, "provinces", Geography.SCOPE_CHINA, ui.today)
-    val cityRounds = Geography.cityRounds(ui.results)
-    val marks = cityRounds.filter { it.status == "mastered" }.associate { it.region to "unaided" }
-    val labels = cityRounds.filter { it.status != "locked" }.associate { it.region to GeoMapLabel(Geography.region(it.region)!!.hanzi) }
-    val firstOpen = cityRounds.firstOrNull { it.status == "open" }?.region
+    val stages = Geography.STAGE_ORDER.map { (k, sc) -> Geography.stageStatus(ui.results, k, sc, ui.today) }
+    val provinces = Geography.provinceRounds(ui.results, ui.today)
+    val suggestion = Geography.suggested(ui.results, ui.today)
+    fun isSuggested(st: GeoStageStatus) = suggestion != null && suggestion.kind == st.kind && suggestion.scope == st.scope
+    val marks = provinces.filter { it.state == "known" || it.state == "due" }.associate { it.scope to "unaided" }
     LabScreenFrame {
         Column(Modifier.fillMaxSize()) {
             ScreenTitle("🗺️ China map", subtitle = "中国地图", onBack = actions.onBack)
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(ui.hubScroll)).padding(horizontal = 16.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Muted("Name the places of China in 汉字 — type them or say them — until you can't think of any more.", size = 16)
-                ChinaMapCanvas(null, marks, labels, hintId = firstOpen, zoomable = false, testTag = "geo-hub-map")
-                Card("geo-round1") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Round 1 · Provinces", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (provinces.mastered) {
-                            Text("✓ Mastered", color = ResultColors.ink(ResultState.RIGHT), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Pips(provinces.perfectDays, tag = "geo-round1-pips")
-                        }
-                    }
-                    Muted(
-                        "All 34 — 23 provinces, 5 autonomous regions, 4 municipalities, 2 SARs." +
-                            if (!provinces.mastered) " Name every one without a hint on ${Geography.MASTERY_DAYS} different days to open the cities." else "",
-                    )
-                    provinces.today?.let { t ->
-                        Text(
-                            "Today: ${t.unaided.size + t.hinted.size} / ${t.total}" + if (t.hinted.isNotEmpty()) " (${t.hinted.size} with a hint)" else "",
-                            color = Lab.colors.ink, fontSize = 15.sp, modifier = Modifier.testTag("geo-round1-today"),
-                        )
-                    }
-                    PrimaryPill(
-                        if (provinces.played > 0) "Play again" else "Start",
-                        Modifier.fillMaxWidth().height(52.dp).testTag("geo-start-provinces"),
-                        onClick = { actions.onStart("provinces", Geography.SCOPE_CHINA) },
-                    )
-                }
-                Card("geo-round2") {
-                    Text("Round 2 · Cities", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Muted(if (provinces.mastered) "One province at a time, best known first. Master its cities to open the next." else "Opens once you can name all the provinces.")
-                    for (c in cityRounds) {
-                        val r = Geography.region(c.region) ?: continue
-                        val count = r.cities.count { !it.bonus }
-                        val locked = c.status == "locked"
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (locked) 0.55f else 1f)
-                                .let { if (locked) it else it.bouncyClickable { actions.onStart("cities", c.region) } }
-                                .testTag("geo-city-round-${c.region}")
-                                .semantics { contentDescription = "${r.hanzi} — ${c.status}" },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val icon = when (c.status) { "locked" -> "🔒"; "mastered" -> "✓"; else -> "▶" }
+                Muted("Name the places of China in 汉字 — type them or say them — until you can't think of any more. Every stage is open.", size = 16)
+                Card("geo-today") {
+                    if (suggestion != null) {
+                        val label = Geography.stageLabel(suggestion.kind, suggestion.scope)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Today · 今天", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Text(
-                                icon, modifier = Modifier.width(24.dp), fontSize = 16.sp,
-                                color = when (c.status) { "mastered" -> ResultColors.ink(ResultState.RIGHT); "open" -> ResultColors.ink(ResultState.PENDING); else -> Lab.colors.muted },
+                                Geography.statusLine(suggestion), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                color = ResultColors.ink(if (suggestion.state == "due") ResultState.CLOSE else ResultState.PENDING),
                             )
-                            Text(r.hanzi, color = Lab.colors.ink, fontSize = 17.sp)
-                            Text(r.pinyin, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                            Text(if (r.kind == "municipality") "$count districts" else "$count cities", color = Lab.colors.muted, fontSize = 13.sp)
-                            if (c.status == "open") Pips(c.perfectDays)
                         }
+                        Muted(
+                            when (suggestion.state) {
+                                "due" -> "Time to review ${label.title} — a quick round keeps it fresh."
+                                "new" -> "Next up: ${label.title} — ${label.countText}."
+                                else -> "Keep going: ${label.title} — ${Geography.KNOWN_DAYS} perfect days make it known, then you can skip it."
+                            },
+                        )
+                        PrimaryPill(
+                            "▶ ${label.title}" + if (suggestion.kind == "cities") " · ${label.countText}" else "",
+                            Modifier.fillMaxWidth().height(52.dp).testTag("geo-today-play"),
+                            onClick = { actions.onStart(suggestion.kind, suggestion.scope, true) },
+                        )
+                    } else {
+                        Text("Today · 今天", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Muted("All done for today 🎉 — play anything below to keep it fresh.", Modifier.testTag("geo-today-done"))
+                    }
+                }
+                Card("geo-stages") {
+                    Text("Stages · 阶段", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Muted("${Geography.KNOWN_DAYS} perfect days (every place, no hint) make a stage known — skip it then; it comes back for a review now and then.")
+                    for (st in stages) StageRow(st, isSuggested(st)) { actions.onStart(st.kind, st.scope, isSuggested(st)) }
+                }
+                Card("geo-by-province") {
+                    Text("By province · 各省城市", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Muted("Any province, zoomed in: its prefecture-level cities (a municipality: its districts). Best known first; green on the map = known.")
+                    ChinaMapCanvas(null, marks, emptyMap(), zoomable = false, testTag = "geo-hub-map")
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 4) {
+                        for (c in provinces) {
+                            val r = Geography.region(c.scope) ?: continue
+                            val label = Geography.stageLabel("cities", c.scope)
+                            val sugg = isSuggested(c)
+                            Column(
+                                Modifier.weight(1f).heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(if (c.state == "known") lerp(Lab.colors.card, ResultColors.tone(ResultState.RIGHT), 0.1f) else Lab.colors.card)
+                                    .border(if (sugg) 2.dp else 1.dp, if (sugg) ResultColors.tone(ResultState.PENDING) else Lab.colors.cardBorder, RoundedCornerShape(10.dp))
+                                    .bouncyClickable { actions.onStart("cities", c.scope, sugg) }.padding(vertical = 6.dp)
+                                    .testTag("geo-city-round-${c.scope}")
+                                    .semantics(mergeDescendants = true) { contentDescription = "${r.hanzi} — ${label.countText} — ${Geography.statusLine(c)}" },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(r.hanzi, color = Lab.colors.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${label.count}", color = Lab.colors.muted, fontSize = 11.sp)
+                                when (c.state) {
+                                    "known" -> Text("✓ ${c.dueIn}d", color = ResultColors.ink(ResultState.RIGHT), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    "due" -> Text("Review", color = ResultColors.ink(ResultState.CLOSE), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    else -> Pips(c.perfectDays, dot = 7)
+                                }
+                            }
+                        }
+                        // Fill the last row so its tiles keep the grid's width.
+                        repeat((4 - provinces.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 Card("geo-round3") {
-                    Text("Round 3 · The basics", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("The basics · 常识", color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Muted("The common knowledge about each place — capital, dialect, peoples, economy, history, food. Learn the facts and say them back, then say 3 things from memory: any true fact counts.")
                     for (r in GeographyFacts.regions()) {
                         val p = GeographyFacts.progress(ui.factResults, r.id)
@@ -323,6 +383,7 @@ private fun GeoPlay(ui: GeographyUi, actions: GeographyActions) {
                 ChinaMapCanvas(
                     focus = if (round.kind == "cities") round.scope else null,
                     marks = marksOf(round), labels = namedLabels(round), hintId = round.hint?.id, shakeKey = ui.shakeKey,
+                    dots = stageDots(round), frame = stageFrame(round),
                 )
                 FlowRow(Modifier.fillMaxWidth().testTag("geo-feedback").semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (hint != null) {
@@ -342,7 +403,13 @@ private fun GeoPlay(ui: GeographyUi, actions: GeographyActions) {
                         )
                     }
                     if (hint == null && ui.lines.isEmpty()) {
-                        Muted(if (round.kind == "provinces") "Start anywhere — 广东, 四川, 北京…" else "Its capital is a good start.")
+                        Muted(
+                            when (round.kind) {
+                                "provinces" -> "Start anywhere — 广东, 四川, 北京…"
+                                "national" -> "Name the cities with a dot — start anywhere."
+                                else -> "Its capital is a good start."
+                            },
+                        )
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,11 +442,14 @@ private fun GeoPlay(ui: GeographyUi, actions: GeographyActions) {
 private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
     val round = ui.round!!
     val s = Geography.summary(round)
-    val progress = Geography.scopeProgress(ui.results, round.kind, round.scope, ui.today)
+    // The stage as of the day this round counted for, before and after it.
+    val day = ui.results.firstOrNull { it.started_at == round.startedAt && it.kind == round.kind && it.scope == round.scope }?.study_day ?: ui.today
+    val after = Geography.stageStatus(ui.results, round.kind, round.scope, day)
+    val before = ui.before ?: after
     val marks = marksOf(round) + s.missed.associateWith { "missed" }
-    val labels = (if (round.kind == "cities") namedLabels(round) else emptyMap()) +
+    val labels = (if (round.kind != "provinces") namedLabels(round) else emptyMap()) +
         s.missed.mapNotNull { id -> Geography.place(id)?.let { id to GeoMapLabel(it.hanzi, it.pinyin) } }
-    val next = if (ui.masteredNow) Geography.cityRounds(ui.results).firstOrNull { it.status == "open" && it.region != round.scope } else null
+    val next = Geography.suggested(ui.results, ui.today)?.takeIf { !(it.kind == round.kind && it.scope == round.scope) }
     Box(Modifier.fillMaxSize()) {
         LabScreenFrame {
             Column(Modifier.fillMaxSize()) {
@@ -401,7 +471,10 @@ private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
                             color = Lab.colors.ink, fontSize = 16.sp, modifier = Modifier.padding(bottom = 7.dp),
                         )
                     }
-                    ChinaMapCanvas(if (round.kind == "cities") round.scope else null, marks, labels, testTag = "geo-end-map", onPlaceTap = actions.onPlace)
+                    ChinaMapCanvas(
+                        if (round.kind == "cities") round.scope else null, marks, labels, testTag = "geo-end-map", onPlaceTap = actions.onPlace,
+                        dots = stageDots(round), frame = stageFrame(round),
+                    )
                     Text("Tap a place to look at its characters.", color = Lab.colors.muted, fontSize = 13.sp)
                     Row(Modifier.testTag("geo-stats").semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Swatch(ResultState.RIGHT, "${s.unaided.size} unaided")
@@ -409,32 +482,21 @@ private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
                         Swatch(ResultState.WRONG, "${s.missed.size} missed")
                     }
                     Row(
-                        Modifier.fillMaxWidth().resultSurface(ResultState.RIGHT).padding(horizontal = 12.dp, vertical = 10.dp).testTag("geo-mastery"),
+                        Modifier.fillMaxWidth().resultSurface(if (after.state == "learning" || after.state == "new") ResultState.PENDING else ResultState.RIGHT)
+                            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("geo-mastery").semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (progress.mastered) {
-                            Text(
-                                (if (ui.masteredNow) "🏆 Mastered! " else "✓ Mastered. ") + if (round.kind == "provinces") "The cities are open." else "",
-                                color = Lab.colors.ink, fontSize = 15.sp,
-                            )
-                        } else {
-                            Pips(progress.perfectDays)
-                            Text(
-                                "${progress.perfectDays} of ${Geography.MASTERY_DAYS} perfect days" +
-                                    if (s.perfect && progress.perfectDays < Geography.MASTERY_DAYS) " — come back tomorrow" else "",
-                                color = Lab.colors.ink, fontSize = 15.sp,
-                            )
-                        }
+                        if (after.state == "learning") Pips(after.perfectDays)
+                        Text(Geography.endLine(before, after, s.perfect, day), color = Lab.colors.ink, fontSize = 15.sp)
                     }
                     if (s.missed.isNotEmpty()) {
                         Text("To learn", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        val region = if (round.kind == "cities") Geography.region(round.scope) else null
                         Column(Modifier.testTag("geo-missed").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             for (pair in s.missed.chunked(2)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     for (id in pair) {
                                         val p = Geography.place(id) ?: continue
-                                        val english = if (region == null) Geography.region(id)?.english else region.cities.firstOrNull { it.id == id }?.english
+                                        val english = placeEnglish(id)
                                         Column(
                                             Modifier.weight(1f).heightIn(min = 48.dp).bouncyClickable { actions.onPlace(id) }.padding(vertical = 4.dp)
                                                 .testTag("geo-missed-$id").semantics(mergeDescendants = true) { contentDescription = "${p.hanzi} ${p.pinyin} — look it up" },
@@ -456,9 +518,13 @@ private fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryPill("Done", Modifier.weight(1f).height(52.dp).testTag("geo-done"), onClick = actions.onDone)
                     if (next != null) {
-                        PrimaryPill("Next: ${Geography.region(next.region)?.hanzi} →", Modifier.weight(1f).height(52.dp).testTag("geo-next"), onClick = { actions.onStart("cities", next.region) })
+                        SecondaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = { actions.onStart(round.kind, round.scope, false) })
+                        PrimaryPill(
+                            "Next: ${Geography.stageLabel(next.kind, next.scope).title} →", Modifier.weight(1.4f).height(52.dp).testTag("geo-next"),
+                            onClick = { actions.onStart(next.kind, next.scope, true) },
+                        )
                     } else {
-                        PrimaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = { actions.onStart(round.kind, round.scope) })
+                        PrimaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = { actions.onStart(round.kind, round.scope, false) })
                     }
                 }
             }
@@ -475,6 +541,15 @@ private fun Swatch(state: String, text: String) {
     }
 }
 
+
+/** A national stage's dots (null for the provinces / a province's cities). */
+private fun stageDots(round: GeoRound): List<GeoDot>? = if (round.kind == "national") GeographyStages.dots(round.scope) else null
+
+private fun stageFrame(round: GeoRound): List<Double>? = if (round.kind == "national") GeographyStages.frame(round.scope) else null
+
+/** A place's English name (a region or a city). */
+private fun placeEnglish(id: String): String? = Geography.region(id)?.english
+    ?: ChinaMapData.map.regions.firstNotNullOfOrNull { r -> r.cities.firstOrNull { it.id == id }?.english }
 
 /** A place → the explorer's Word view of its short name (福建, not 福建省), as Decks and ＋ Add open it. */
 fun lookUpPlace(explorer: dev.jeromeswannack.chineselearning.lab.ui.explorer.ExplorerController?, id: String) {

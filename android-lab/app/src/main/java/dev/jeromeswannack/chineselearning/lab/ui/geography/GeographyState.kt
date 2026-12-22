@@ -9,12 +9,15 @@ import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeoStageStatus
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
  * 🗺️ China map (docs/GEOGRAPHY.md) — the game's state on the phone, the web's pages/GeographyPage.tsx step for step:
- * the hub (Round 1 progress, the city rounds and their locks) → a round (type or say names; each fills in; 💡 Hint;
+ * the hub (Today's suggestion, the stages, by province — nothing locked) → a round (type or say names; each fills in; 💡 Hint;
  * I give up) → the end (the missed on the map with pinyin, the summary, mastery). The rules are core Geography
  * (parity-tested). Device work goes through [GeographyHost], so the Compose tests run the real state with a fake host.
  */
@@ -66,8 +69,8 @@ class GeographyState(private val host: GeographyHost) {
     /** Bumps on every hint press (the hinted place shakes again). */
     var shakeKey by mutableIntStateOf(0)
         private set
-    /** This round made its scope mastered. */
-    var masteredNow by mutableStateOf(false)
+    /** The stage as it stood before the round that just ended (the end screen's line compares). */
+    var before by mutableStateOf<GeoStageStatus?>(null)
         private set
     /** A round that just named everything (the screen turns to the end after [GEO_FINISH_DELAY_MS]). */
     var finishing by mutableStateOf(false)
@@ -103,9 +106,10 @@ class GeographyState(private val host: GeographyHost) {
         private set
 
     suspend fun load() {
-        results = host.loadResults()
+        // Merged, never replaced: a round finished while the pull was on its way stays.
+        results = Geography.merge(results, host.loadResults())
         factResults = host.loadFacts()
-        host.pullResults()?.let { results = it }
+        host.pullResults()?.let { results = Geography.merge(results, it) }
         factResults = host.loadFacts()
     }
 
@@ -163,22 +167,27 @@ class GeographyState(private val host: GeographyHost) {
         pendingFacts = pendingFacts + r
     }
 
+    /** Keeps Round 3's waiting results (see [flush]: written first, NonCancellable, then cleared). */
     suspend fun flushFacts() {
         val waiting = pendingFacts
         if (waiting.isEmpty()) return
-        pendingFacts = emptyList()
-        for (r in waiting) host.recordFacts(r)
+        withContext(NonCancellable) { for (r in waiting) host.recordFacts(r) }
+        pendingFacts = pendingFacts.filter { it !in waiting }
     }
 
-    fun start(kind: String, scope: String) {
+    fun start(kind: String, scope: String, suggested: Boolean = false) {
         val r = Geography.start(kind, scope, host.now())
+        val status = Geography.stageStatus(results, kind, r.scope, host.studyDay())
         round = r
         draft = ""
         lines = emptyList()
-        masteredNow = false
+        before = null
         finishing = false
         screen = GeoScreen.PLAY
-        host.track("geography.round_start", mapOf("round" to kind, "offline" to !host.online()))
+        host.track(
+            "geography.round_start",
+            mapOf("round" to kind, "stage" to Geography.stageLabel(kind, r.scope).stage, "state" to status.state, "suggested" to suggested, "offline" to !host.online()),
+        )
     }
 
     fun submit(text: String) {
@@ -231,10 +240,12 @@ class GeographyState(private val host: GeographyHost) {
 
     private fun end(r: GeoRound) {
         if (screen != GeoScreen.PLAY) return
-        val before = Geography.isMastered(results, r.kind, r.scope)
-        val result = Geography.result(r, host.newId(), host.studyDay(), client = "lab")
-        val all = listOf(result) + results
-        masteredNow = !before && Geography.isMastered(all, r.kind, r.scope)
+        val day = host.studyDay()
+        val was = Geography.stageStatus(results, r.kind, r.scope, day)
+        val result = Geography.result(r, host.newId(), day, client = "lab")
+        val all = Geography.merge(listOf(result), results)
+        val after = Geography.stageStatus(all, r.kind, r.scope, day)
+        before = was
         results = all
         round = r
         finishing = false
@@ -243,20 +254,31 @@ class GeographyState(private val host: GeographyHost) {
         host.track(
             "geography.round_end",
             mapOf(
-                "round" to r.kind, "named" to s.unaided.size + s.hinted.size, "total" to s.total, "hinted" to s.hinted.size,
-                "hints" to s.hints, "gave_up" to r.gaveUp, "perfect" to s.perfect, "mastered" to masteredNow,
+                "round" to r.kind, "stage" to Geography.stageLabel(r.kind, r.scope).stage, "named" to s.unaided.size + s.hinted.size,
+                "total" to s.total, "hinted" to s.hinted.size, "hints" to s.hints, "gave_up" to r.gaveUp, "perfect" to s.perfect,
+                "known" to (was.knownOn == null && after.knownOn != null),
             ),
         )
         if (s.perfect) host.feelDone()
         pending = result
     }
 
-    /** Keeps the finished round and uploads it (the screen calls this off the click). */
+    /**
+     * Keeps the finished round and uploads it (the screen's effect calls this, keyed on [pending]).
+     *
+     * THE PERFECT-DAY BUG (Dec 2026): this used to clear [pending] FIRST and then write. Clearing it re-keys the
+     * screen's `LaunchedEffect(state.pending)`, which CANCELS this very coroutine at the next frame — while the write
+     * was still suspended on the JsonCache / the outbox. The `runCatching`s in the host swallowed the cancellation, so
+     * the round was never kept nor queued: it lived only in memory, and the next time the game opened yesterday's
+     * perfect day was gone. Now the write runs NonCancellable and [pending] is cleared only once it is done.
+     */
     suspend fun flush() {
         val p = pending ?: return
-        pending = null
-        host.record(p)
-        host.uploadResults()
+        withContext(NonCancellable) {
+            host.record(p)
+            host.uploadResults()
+        }
+        if (pending === p) pending = null
     }
 
     fun toHub() {

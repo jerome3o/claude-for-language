@@ -3,8 +3,9 @@
  * "In a lesson"). The solo game (shared/geography/) played together: both see one map; either types or says names and
  * the right ones fill in for both.
  *
- * - A round starts `ready`: either player picks what to play (`geo_pick`): Round 1 (the provinces), Round 2 (one
- *   province's cities) or the basics of one place (Round 3, `facts`).
+ * - A round starts `ready`: either player picks what to play (`geo_pick`): the provinces, a national-dots stage
+ *   (`national`: the major cities, the second tier north / south, the other capitals — shared/geography/stages.ts), one
+ *   province's cities or the basics of one place (`facts`).
  * - Map rounds: `geo_answer` (either player) runs the solo game's answer check. The GUIDE (b, the tutor) gives hints:
  *   `geo_hint` highlights and shakes a place on both screens — never a character (`revealChar: false`), she prompts him
  *   herself — and she may pick the place by tapping it (`id`). For the highlighted place she sees its name and pinyin
@@ -29,13 +30,14 @@ import { CHINA_MAP, type ChinaMap, type GeoCity, type GeoRegion } from '../geogr
 import {
   GEO_SCOPE_CHINA, answerGeoRound, endGeoRound, geoRoundSummary, hintGeoRound, startGeoRound, type GeoMatch, type GeoRound,
 } from '../geography/round';
+import { GEO_NATIONAL_STAGE_IDS, geoNationalStage, geoStagePoint, isGeoNationalStage } from '../geography/stages';
 import {
   GEO_FACT_TEXT_MAX, GEO_FACT_TOPIC_LABEL, GEO_RECALL_TARGET, cleanGeoFactCheck, geoFactsOf, type GeoClaim, type GeoFact,
 } from '../geography/facts';
 import type { ActivityAction, ActivityRoundResult, ActivitySession, GeographySpec } from './types';
 
-export type GeoCallMode = 'provinces' | 'cities' | 'facts';
-export const GEO_CALL_MODES: readonly GeoCallMode[] = ['provinces', 'cities', 'facts'];
+export type GeoCallMode = 'provinces' | 'national' | 'cities' | 'facts';
+export const GEO_CALL_MODES: readonly GeoCallMode[] = ['provinces', 'national', 'cities', 'facts'];
 
 export type GeoClueKind = 'char' | 'initial' | 'pinyin' | 'abbr' | 'capital' | 'fact' | 'neighbours' | 'english' | 'kind';
 
@@ -93,7 +95,7 @@ export interface GeoCallCheck {
 /** The round's working state (`data.geo`). */
 export interface GeoCallData {
   mode: GeoCallMode;
-  /** 'china' (provinces) or the place's id (cities / facts). */
+  /** 'china' (provinces), the stage's id (national) or the place's id (cities / facts). */
   scope: string;
   /** Map rounds: the solo game's round (null for facts). */
   round: GeoRound | null;
@@ -118,7 +120,12 @@ export const GEO_CLUE_FACTS_MAX = 4;
 /** The blank a name becomes in a clue. */
 export const GEO_BLANK = '＿＿';
 
-export const isGeoCallMode = (v: unknown): v is GeoCallMode => v === 'provinces' || v === 'cities' || v === 'facts';
+export const isGeoCallMode = (v: unknown): v is GeoCallMode => v === 'provinces' || v === 'national' || v === 'cities' || v === 'facts';
+
+/** The national-dots stages a round can be played for (the hub's order). */
+export function geoCallNationalScopes(): readonly string[] {
+  return GEO_NATIONAL_STAGE_IDS;
+}
 
 /** The places a cities round can be played for (every province with cities, fame order). */
 export function geoCallCityScopes(map: ChinaMap = CHINA_MAP): GeoRegion[] {
@@ -134,6 +141,7 @@ export function geoCallFactScopes(map: ChinaMap = CHINA_MAP): GeoRegion[] {
 export function isGeoCallPick(mode: unknown, scope: unknown, map: ChinaMap = CHINA_MAP): boolean {
   if (!isGeoCallMode(mode) || typeof scope !== 'string') return false;
   if (mode === 'provinces') return scope === GEO_SCOPE_CHINA;
+  if (mode === 'national') return isGeoNationalStage(scope);
   if (mode === 'cities') return geoCallCityScopes(map).some((r) => r.id === scope);
   return geoCallFactScopes(map).some((r) => r.id === scope);
 }
@@ -155,8 +163,15 @@ function findCity(id: string, map: ChinaMap): { city: GeoCity; region: GeoRegion
   return region && city ? { city, region } : null;
 }
 
-/** Where a place is, for the namer's map. */
-export function geoSpotOf(id: string, map: ChinaMap = CHINA_MAP): GeoSpot | null {
+/**
+ * Where a place is, for the namer's map. In a national-dots round (`national`) every place is a DOT — a point only,
+ * never an outline (a municipality too: its dot, at its centre).
+ */
+export function geoSpotOf(id: string, map: ChinaMap = CHINA_MAP, kind?: GeoRound['kind']): GeoSpot | null {
+  if (kind === 'national') {
+    const p = geoStagePoint(id, map);
+    return p ? { x: p.x, y: p.y } : null;
+  }
   const r = findRegion(id, map);
   if (r) return { path: r.path, ...(r.dot ? { dot: true } : {}), x: r.label[0], y: r.label[1] };
   const c = findCity(id, map);
@@ -235,7 +250,8 @@ export function geoClueOptions(geo: GeoCallData | null, map: ChinaMap = CHINA_MA
       out.push({ key: 'capital', kind: 'capital', label: 'Capital', text: `${region.kind === 'autonomous_region' ? '首府' : '省会'}：${region.capital}`, shown: shown('capital') });
     }
     factClues(facts.filter((f) => f.topic !== 'abbr' && f.topic !== 'capital'), region.answers);
-    const near = region.neighbours ?? [];
+    // Neighbours outline provinces: not for a national-dots round (its places are dots).
+    const near = geo.mode === 'national' ? [] : region.neighbours ?? [];
     if (near.length > 0) {
       out.push({ key: 'neighbours', kind: 'neighbours', label: 'Neighbours', text: `Borders ${near.length} place${near.length === 1 ? '' : 's'} (highlighted)`, shown: shown('neighbours') });
     }
@@ -293,7 +309,7 @@ export function geoCallViewFor(s: ActivitySession, userId: string, map: ChinaMap
     ...geo,
     round: { ...round, hint: null, hinted: round.hinted.filter((id) => named.has(id)) },
     clues,
-    spot: round.hint ? geoSpotOf(round.hint.id, map) : null,
+    spot: round.hint ? geoSpotOf(round.hint.id, map, round.kind) : null,
   };
   return { ...s, data: { ...s.data, geo: view } };
 }
@@ -355,6 +371,7 @@ function placeName(id: string, map: ChinaMap): string {
 /** A round's title: "🗺️ Provinces" / "🏙️ 四川's cities" / "💡 四川: the basics". */
 export function geoCallTitle(mode: GeoCallMode, scope: string, map: ChinaMap = CHINA_MAP): string {
   if (mode === 'provinces') return '🗺️ The provinces';
+  if (mode === 'national') return `🏙️ ${geoNationalStage(scope)?.title ?? scope}`;
   const name = placeName(scope, map);
   return mode === 'cities' ? `🏙️ ${name}’s cities` : `💡 ${name}: the basics`;
 }
@@ -508,7 +525,7 @@ export const GEOGRAPHY_SPEC: GeographySpec = {
   title_zh: '中国地图',
   level: 'elementary',
   topic: 'Geography',
-  summary: 'Name China’s provinces, a province’s cities or a place’s basics together — the tutor highlights places and picks clues',
+  summary: 'Name China’s provinces, its major cities, a province’s cities or a place’s basics together — the tutor highlights places and picks clues',
   role_names: { a: 'Namer', b: 'Guide' },
   tutor_role: 'b',
   category: 'drills',

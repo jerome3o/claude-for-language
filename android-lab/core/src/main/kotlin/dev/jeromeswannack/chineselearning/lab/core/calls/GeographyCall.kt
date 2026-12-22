@@ -10,6 +10,7 @@ import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoHint
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyStages
 import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /*
  * Port of shared/call-activities/geography.ts: 🗺️ China map in a call (中国地图) — the solo geography game played
- * together. Either player picks a round (the provinces, a province's cities, a place's basics) and names places; the
+ * together. Either player picks a round (the provinces, a national-dots stage, a province's cities, a place's basics) and names places; the
  * GUIDE (b, the tutor) highlights a place (never a character) and picks clues from [GeographyCall.clueOptions]; the
  * namer's socket never gets the hinted place's id or name (the room's filter, worker-side — this app only reads the
  * `spot` it is sent). Parity-tested against the TS (parity/fixtures/call-activities.ts → CallActivitiesParityTest).
@@ -80,9 +81,11 @@ data class GeoCallData(
 
 object GeographyCall {
     const val PROVINCES = "provinces"
+    /** A national-dots stage (scope = the stage id: GeographyStages). */
+    const val NATIONAL = "national"
     const val CITIES = "cities"
     const val FACTS = "facts"
-    val MODES = listOf(PROVINCES, CITIES, FACTS)
+    val MODES = listOf(PROVINCES, NATIONAL, CITIES, FACTS)
     const val ANSWER_MAX = 80
     const val CHECKS_MAX = 8
     const val CLUE_FACTS_MAX = 4
@@ -99,7 +102,7 @@ object GeographyCall {
         titleZh = "中国地图",
         level = "elementary",
         topic = "Geography",
-        summary = "Name China’s provinces, a province’s cities or a place’s basics together — the tutor highlights places and picks clues",
+        summary = "Name China’s provinces, its major cities, a province’s cities or a place’s basics together — the tutor highlights places and picks clues",
         roleNames = RolePair("Namer", "Guide"),
         tutorRole = "b",
         category = "drills",
@@ -120,6 +123,7 @@ object GeographyCall {
         if (!isMode(mode) || scope == null) return false
         return when (mode) {
             PROVINCES -> scope == Geography.SCOPE_CHINA
+            NATIONAL -> GeographyStages.isStage(scope)
             CITIES -> cityScopes(map).any { it.id == scope }
             else -> factScopes(map).any { it.id == scope }
         }
@@ -138,8 +142,12 @@ object GeographyCall {
         return city to region
     }
 
-    /** `geoSpotOf`. */
-    fun spotOf(id: String, map: ChinaMap = ChinaMapData.map): GeoSpot? {
+    /** `geoCallNationalScopes`. */
+    fun nationalScopes(): List<String> = GeographyStages.IDS
+
+    /** `geoSpotOf`: in a national-dots round every place is a dot — a point only, never an outline. */
+    fun spotOf(id: String, map: ChinaMap = ChinaMapData.map, kind: String? = null): GeoSpot? {
+        if (kind == NATIONAL) return GeographyStages.point(id, map)?.let { GeoSpot(x = it.first, y = it.second) }
         findRegion(id, map)?.let { r -> return GeoSpot(path = r.path, dot = if (r.dot) true else null, x = r.label[0], y = r.label[1]) }
         return findCity(id, map)?.let { (c, _) -> GeoSpot(x = c.x, y = c.y) }
     }
@@ -213,7 +221,8 @@ object GeographyCall {
                 out += GeoClueOption("capital", "capital", "Capital", "${if (region.kind == "autonomous_region") "首府" else "省会"}：$it", shown("capital"))
             }
             factClues(facts.filter { it.topic != "abbr" && it.topic != "capital" }, region.answers)
-            val near = region.neighbours
+            // Neighbours outline provinces: not for a national-dots round (its places are dots).
+            val near = if (geo.mode == NATIONAL) emptyList() else region.neighbours
             if (near.isNotEmpty()) {
                 out += GeoClueOption("neighbours", "neighbours", "Neighbours", "Borders ${near.size} place${if (near.size == 1) "" else "s"} (highlighted)", shown("neighbours"))
             }
@@ -260,7 +269,7 @@ object GeographyCall {
         val view = geo.copy(
             round = round.copy(hint = null, hinted = round.hinted.filter { it in named }),
             clues = clues,
-            spot = round.hint?.let { spotOf(it.id, map) },
+            spot = round.hint?.let { spotOf(it.id, map, round.kind) },
         )
         return s.copy(data = s.data.copy(geo = view))
     }
@@ -285,6 +294,7 @@ object GeographyCall {
     /** `geoCallTitle`. */
     fun title(mode: String, scope: String, map: ChinaMap = ChinaMapData.map): String {
         if (mode == PROVINCES) return "🗺️ The provinces"
+        if (mode == NATIONAL) return "🏙️ ${GeographyStages.stage(scope)?.title ?: scope}"
         val name = placeName(scope, map)
         return if (mode == CITIES) "🏙️ ${name}’s cities" else "💡 $name: the basics"
     }

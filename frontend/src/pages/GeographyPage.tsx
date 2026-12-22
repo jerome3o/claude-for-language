@@ -1,9 +1,11 @@
 /**
- * 🗺️ China map (中国地图, docs/GEOGRAPHY.md) — /practice/geography. Round 1: name China's 34 provincial-level
- * divisions in 汉字, typed or said, until he can't think of any more; each one fills in on the map. Round 2 (once the
- * provinces are named unaided on 3 study days): one province at a time, zoomed in, its cities — unlocking in order of
- * how well known they are. 💡 Hint highlights and shakes the best-known unnamed place and shows a character (more on
- * the next press). The end shows what he missed on the map with names + pinyin. Round 3 (the basics): each place's
+ * 🗺️ China map (中国地图, docs/GEOGRAPHY.md) — /practice/geography. Name the places of China in 汉字, typed or said,
+ * until he can't think of any more, stage by stage — NOTHING IS LOCKED:
+ *   1. the provinces (34);  2. the major cities (一线 + 新一线, dots on one national map);  3. the second-tier cities
+ *   (north / south);  3b. the other provincial capitals;  4. by province: any province's cities, zoomed in.
+ * A stage is "known" after 5 perfect study days; then it comes back for a review (7 days, doubling — shared/geography/
+ * progress.ts). The hub's "Today" suggests the first stage that isn't known or is due. 💡 Hint highlights the best-known
+ * unnamed place and shows a character. The end shows what he missed with names + pinyin. The basics: each place's
  * facts to learn and say back, then a recall checked by Claude (components/geography/FactsView.tsx).
  *
  * Offline-first: the map and the rules are bundled (shared/geography); results are kept in IndexedDB and uploaded by
@@ -13,10 +15,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  CHINA_MAP, GEO_MASTERY_DAYS, GEO_SCOPE_CHINA, answerGeoRound, endGeoRound, geoCanHintMore, geoCityRounds, geoHintText,
-  geoMatchLine, geoPlace, geoRegion, geoRoundResult, geoRoundSummary, geoScopeProgress, hintGeoRound, isGeoScopeMastered,
-  startGeoRound, geoFactRegions, geoFactsProgress, GEO_FACT_MASTERY_DAYS, mergeGeoFactsResults,
-  type GeoFactsResult, type GeoMatch, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  GEO_KNOWN_DAYS, GEO_SCOPE_CHINA, GEO_STAGE_ORDER, answerGeoRound, endGeoRound, geoCanHintMore, geoCity,
+  geoHintText, geoMatchLine, geoPlace, geoProvinceRounds, geoRegion, geoRoundResult, geoRoundSummary, geoStageDots,
+  geoStageEndLine, geoStageFrame, geoStageLabel, geoStageStatus, geoStageStatusLine, geoSuggestedStage, hintGeoRound,
+  isGeoNationalStage, startGeoRound, geoFactRegions, geoFactsProgress, GEO_FACT_MASTERY_DAYS, mergeGeoFactsResults,
+  mergeGeoResults, type GeoFactsResult, type GeoMatch, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  type GeoStageStatus,
 } from '@shared/geography';
 import { FactsView } from '../components/geography/FactsView';
 import { useExplorer } from '../components/explorer/ExplorerContext';
@@ -34,7 +38,7 @@ import './GeographyPage.css';
 type Screen =
   | { name: 'hub' }
   | { name: 'play'; round: GeoRound }
-  | { name: 'end'; round: GeoRound; result: GeoRoundResult; masteredNow: boolean }
+  | { name: 'end'; round: GeoRound; result: GeoRoundResult; before: GeoStageStatus }
   | { name: 'facts'; region: string };
 
 function uuid(): string {
@@ -49,7 +53,7 @@ function online(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
 
-function Pips({ n, of = GEO_MASTERY_DAYS, testId }: { n: number; of?: number; testId?: string }) {
+function Pips({ n, of = GEO_KNOWN_DAYS, testId }: { n: number; of?: number; testId?: string }) {
   return (
     <span className="geo-pips" aria-label={`${Math.min(n, of)} of ${of} perfect days`} data-testid={testId}>
       {Array.from({ length: of }, (_, i) => (
@@ -57,6 +61,16 @@ function Pips({ n, of = GEO_MASTERY_DAYS, testId }: { n: number; of?: number; te
       ))}
     </span>
   );
+}
+
+/** A stage's test id: provinces / major / tier2_north … / a province's id. */
+function stageKey(kind: GeoRoundKind, scope: string): string {
+  return kind === 'provinces' ? 'provinces' : scope;
+}
+
+/** A place's English name (a region or a city). */
+function placeEnglish(id: string): string | undefined {
+  return geoRegion(id)?.english ?? geoCity(id)?.city.english;
 }
 
 export function GeographyPage() {
@@ -69,11 +83,12 @@ export function GeographyPage() {
 
   useEffect(() => {
     let alive = true;
-    void loadGeoResults().then((r) => alive && setResults(r));
+    // Merged, never replaced: a round finished while the pull was on its way stays (the pull read IndexedDB before it).
+    void loadGeoResults().then((r) => alive && setResults((cur) => mergeGeoResults(cur, r)));
     void loadGeoFactsResults().then((r) => alive && setFactResults(r));
     void pullGeoResults().then(async (r) => {
       if (!alive) return;
-      setResults(r);
+      setResults((cur) => mergeGeoResults(cur, r));
       const facts = await loadGeoFactsResults();
       if (alive) setFactResults(facts);
     });
@@ -82,13 +97,14 @@ export function GeographyPage() {
     };
   }, []);
 
-  const start = useCallback((kind: GeoRoundKind, scope: string) => {
+  const start = useCallback((kind: GeoRoundKind, scope: string, suggested = false) => {
     const round = startGeoRound(kind, scope, Date.now());
-    track('geography.round_start', { round: kind, offline: !online() });
+    const status = geoStageStatus(results, kind, round.scope, studyToday());
+    track('geography.round_start', { round: kind, stage: geoStageLabel(kind, round.scope).stage, state: status.state, suggested, offline: !online() });
     setScreen({ name: 'play', round });
-  }, []);
+  }, [results]);
 
-  // ?play=provinces | <province id> starts a round at once (links, tests).
+  // ?play=provinces | major | tier2_north | … | <province id> | facts:<id> starts at once (links, tests).
   const autoStarted = useRef(false);
   useEffect(() => {
     if (autoStarted.current) return;
@@ -96,21 +112,22 @@ export function GeographyPage() {
     if (!play) return;
     autoStarted.current = true;
     if (play === 'provinces') start('provinces', GEO_SCOPE_CHINA);
+    else if (isGeoNationalStage(play)) start('national', play);
     else if (play.startsWith('facts:') && geoRegion(play.slice(6))) setScreen({ name: 'facts', region: play.slice(6) });
     else if (geoRegion(play)?.cities.length) start('cities', play);
   }, [params, start]);
 
   const finish = useCallback(async (round: GeoRound) => {
-    const before = isGeoScopeMastered(results, round.kind, round.scope);
-    const result = geoRoundResult(round, { id: uuid(), studyDay: studyToday(), client: 'web' });
-    const all = [result, ...results];
-    const masteredNow = !before && isGeoScopeMastered(all, round.kind, round.scope);
-    setResults(all);
-    setScreen({ name: 'end', round, result, masteredNow });
+    const day = studyToday();
+    const before = geoStageStatus(results, round.kind, round.scope, day);
+    const result = geoRoundResult(round, { id: uuid(), studyDay: day, client: 'web' });
+    const after = geoStageStatus([result, ...results], round.kind, round.scope, day);
+    setResults((cur) => mergeGeoResults([result], cur));
+    setScreen({ name: 'end', round, result, before });
     const s = geoRoundSummary(round);
     track('geography.round_end', {
-      round: round.kind, named: s.unaided.length + s.hinted.length, total: s.total, hinted: s.hinted.length, hints: s.hints,
-      gave_up: round.gaveUp, perfect: s.perfect, mastered: masteredNow,
+      round: round.kind, stage: geoStageLabel(round.kind, round.scope).stage, named: s.unaided.length + s.hinted.length, total: s.total,
+      hinted: s.hinted.length, hints: s.hints, gave_up: round.gaveUp, perfect: s.perfect, known: before.knownOn === null && after.knownOn !== null,
     });
     if (s.perfect) {
       studyFeel('round_done');
@@ -146,12 +163,13 @@ export function GeographyPage() {
       {screen.name === 'end' && (
         <End
           round={screen.round}
+          result={screen.result}
           results={results}
-          masteredNow={screen.masteredNow}
+          before={screen.before}
           today={today}
           onAgain={() => start(screen.round.kind, screen.round.scope)}
           onDone={() => setScreen({ name: 'hub' })}
-          onNext={(id) => start('cities', id)}
+          onNext={(kind, scope) => start(kind, scope, true)}
         />
       )}
     </div>
@@ -160,29 +178,48 @@ export function GeographyPage() {
 
 // ------------------------------------------------------------------------------------------------ hub
 
+function StageRow({ status, suggested, onStart }: { status: GeoStageStatus; suggested: boolean; onStart: () => void }) {
+  const label = geoStageLabel(status.kind, status.scope);
+  const key = stageKey(status.kind, status.scope);
+  const icon = status.state === 'due' ? '↻' : status.state === 'known' ? '✓' : '▶';
+  return (
+    <li className={`geo-stage is-${status.state} ${suggested ? 'is-suggested' : ''}`} data-testid={`geography-stage-${key}`} data-state={status.state}>
+      <button type="button" className="geo-stage-btn" onClick={onStart} data-testid={`geography-start-${key}`} aria-label={`${label.title} — ${geoStageStatusLine(status)} — play`}>
+        <span className="geo-stage-icon" aria-hidden="true">{icon}</span>
+        <span className="geo-stage-main">
+          <span className="geo-stage-title">
+            {label.title} <span className="geo-title-zh" lang="zh-CN">{label.sub}</span>
+          </span>
+          <span className="geo-stage-status" data-testid={`geography-status-${key}`}>
+            {status.state === 'learning' && <Pips n={status.perfectDays} />}
+            <span>{geoStageStatusLine(status)}</span>
+          </span>
+        </span>
+        <span className="geo-stage-count">{label.countText}</span>
+        <span className="geo-stage-play" aria-hidden="true">▶</span>
+      </button>
+    </li>
+  );
+}
+
 function Hub({ results, factResults, today, onStart, onFacts, onClose }: {
   results: GeoRoundResult[];
   factResults: GeoFactsResult[];
   today: string;
-  onStart: (kind: GeoRoundKind, scope: string) => void;
+  onStart: (kind: GeoRoundKind, scope: string, suggested?: boolean) => void;
   onFacts: (region: string) => void;
   onClose: () => void;
 }) {
-  const provinces = geoScopeProgress(results, 'provinces', GEO_SCOPE_CHINA, today);
-  const cityRounds = geoCityRounds(results);
-  const provincesMastered = provinces.mastered;
+  const stages = GEO_STAGE_ORDER.map((s) => geoStageStatus(results, s.kind, s.scope, today));
+  const provinces = geoProvinceRounds(results, today);
+  const suggestion = geoSuggestedStage(results, today);
+  const isSuggested = (s: GeoStageStatus) => suggestion !== null && suggestion.kind === s.kind && suggestion.scope === s.scope;
   const marks = useMemo(() => {
     const m: Record<string, GeoMark> = {};
-    for (const c of cityRounds) if (c.status === 'mastered') m[c.region] = 'unaided';
+    for (const c of provinces) if (c.state === 'known' || c.state === 'due') m[c.scope] = 'unaided';
     return m;
-  }, [cityRounds]);
-  const openIds = cityRounds.filter((c) => c.status === 'open').map((c) => c.region);
-  const labels = useMemo(() => {
-    const l: Record<string, GeoLabel> = {};
-    for (const c of cityRounds) if (c.status !== 'locked') l[c.region] = { text: geoRegion(c.region)!.hanzi };
-    return l;
-  }, [cityRounds]);
-  const todayBest = provinces.today;
+  }, [provinces]);
+  const suggestionLabel = suggestion ? geoStageLabel(suggestion.kind, suggestion.scope) : null;
 
   return (
     <>
@@ -190,54 +227,66 @@ function Hub({ results, factResults, today, onStart, onFacts, onClose }: {
         <button type="button" className="btn btn-secondary geo-close" onClick={onClose} aria-label="Close" data-testid="geography-close">✕</button>
         <h1 className="geo-title">🗺️ China map <span className="geo-title-zh">中国地图</span></h1>
       </header>
-      <p className="geo-blurb">Name the places of China in 汉字 — type them or say them — until you can't think of any more.</p>
-      <ChinaMapView focus={null} marks={marks} labels={labels} hintId={openIds[0] ?? null} testId="geography-hub-map" />
+      <p className="geo-blurb">Name the places of China in 汉字 — type them or say them — until you can't think of any more. Every stage is open.</p>
 
-      <section className="geo-card" data-testid="geography-round1">
-        <div className="geo-card-head">
-          <h2 className="geo-card-title">Round 1 · Provinces <span className="geo-title-zh">省份</span></h2>
-          {provincesMastered ? <span className="geo-badge is-done">✓ Mastered</span> : <Pips n={provinces.perfectDays} testId="geography-round1-pips" />}
-        </div>
-        <p className="geo-card-text">
-          All 34 — 23 provinces, 5 autonomous regions, 4 municipalities, 2 SARs.
-          {!provincesMastered && ` Name every one without a hint on ${GEO_MASTERY_DAYS} different days to open the cities.`}
-        </p>
-        {todayBest && (
-          <p className="geo-card-text geo-today" data-testid="geography-round1-today">
-            Today: <strong>{todayBest.unaided.length + todayBest.hinted.length} / {todayBest.total}</strong>
-            {todayBest.hinted.length > 0 && ` (${todayBest.hinted.length} with a hint)`}
-          </p>
+      <section className="geo-card geo-today-card" data-testid="geography-today">
+        {suggestion && suggestionLabel ? (
+          <>
+            <div className="geo-card-head">
+              <h2 className="geo-card-title">Today <span className="geo-title-zh">今天</span></h2>
+              <span className={`geo-badge ${suggestion.state === 'due' ? 'is-due' : ''}`}>{geoStageStatusLine(suggestion)}</span>
+            </div>
+            <p className="geo-card-text">
+              {suggestion.state === 'due'
+                ? `Time to review ${suggestionLabel.title} — a quick round keeps it fresh.`
+                : suggestion.state === 'new'
+                  ? `Next up: ${suggestionLabel.title} — ${suggestionLabel.countText}.`
+                  : `Keep going: ${suggestionLabel.title} — ${GEO_KNOWN_DAYS} perfect days make it known, then you can skip it.`}
+            </p>
+            <button type="button" className="btn btn-primary geo-start" onClick={() => onStart(suggestion.kind, suggestion.scope, true)} data-testid="geography-today-play">
+              ▶ {suggestionLabel.title} {suggestion.kind === 'cities' ? `· ${suggestionLabel.countText}` : ''}
+            </button>
+          </>
+        ) : (
+          <>
+            <h2 className="geo-card-title">Today <span className="geo-title-zh">今天</span></h2>
+            <p className="geo-card-text" data-testid="geography-today-done">All done for today 🎉 — play anything below to keep it fresh.</p>
+          </>
         )}
-        <button type="button" className="btn btn-primary geo-start" onClick={() => onStart('provinces', GEO_SCOPE_CHINA)} data-testid="geography-start-provinces">
-          {provinces.played > 0 ? 'Play again' : 'Start'}
-        </button>
       </section>
 
-      <section className="geo-card" data-testid="geography-round2">
+      <section className="geo-card" data-testid="geography-stages">
         <div className="geo-card-head">
-          <h2 className="geo-card-title">Round 2 · Cities <span className="geo-title-zh">城市</span></h2>
+          <h2 className="geo-card-title">Stages <span className="geo-title-zh">阶段</span></h2>
         </div>
         <p className="geo-card-text">
-          {provincesMastered
-            ? 'One province at a time, best known first. Master its cities to open the next.'
-            : 'Opens once you can name all the provinces.'}
+          {GEO_KNOWN_DAYS} perfect days (every place, no hint) make a stage known — skip it then; it comes back for a review now and then.
         </p>
-        <ul className="geo-city-rounds">
-          {cityRounds.map((c) => {
-            const r = geoRegion(c.region)!;
-            const count = r.cities.filter((x) => !x.bonus).length;
-            const locked = c.status === 'locked';
+        <ol className="geo-stages">
+          {stages.map((s) => (
+            <StageRow key={`${s.kind}:${s.scope}`} status={s} suggested={isSuggested(s)} onStart={() => onStart(s.kind, s.scope, isSuggested(s))} />
+          ))}
+        </ol>
+      </section>
+
+      <section className="geo-card" data-testid="geography-by-province">
+        <div className="geo-card-head">
+          <h2 className="geo-card-title">By province <span className="geo-title-zh">各省城市</span></h2>
+        </div>
+        <p className="geo-card-text">Any province, zoomed in: its prefecture-level cities (a municipality: its districts). Best known first; green on the map = known.</p>
+        <ChinaMapView focus={null} marks={marks} labels={{}} testId="geography-hub-map" />
+        <ul className="geo-province-grid">
+          {provinces.map((c) => {
+            const r = geoRegion(c.scope)!;
+            const label = geoStageLabel('cities', c.scope);
             return (
-              <li key={c.region} className={`geo-city-round is-${c.status}`} data-testid={`geography-city-round-${c.region}`} data-status={c.status}>
-                <button type="button" className="geo-city-round-btn" disabled={locked} onClick={() => onStart('cities', c.region)} aria-label={`${r.hanzi} — ${locked ? 'locked' : c.status === 'mastered' ? 'mastered' : 'open'}`}>
-                  <span className="geo-city-round-icon" aria-hidden="true">{locked ? '🔒' : c.status === 'mastered' ? '✓' : '▶'}</span>
-                  <span className="geo-city-round-name">
-                    <span lang="zh-CN">{r.hanzi}</span> <span className="geo-pinyin">{r.pinyin}</span>
-                  </span>
-                  <span className="geo-city-round-meta">
-                    {r.kind === 'municipality' ? `${count} districts` : `${count} cities`}
-                    {!locked && c.status !== 'mastered' && <Pips n={c.perfectDays} />}
-                  </span>
+              <li key={c.scope} className={`geo-province is-${c.state} ${isSuggested(c) ? 'is-suggested' : ''}`} data-testid={`geography-city-round-${c.scope}`} data-state={c.state}>
+                <button type="button" className="geo-province-btn" onClick={() => onStart('cities', c.scope, isSuggested(c))} aria-label={`${r.hanzi} — ${label.countText} — ${geoStageStatusLine(c)}`}>
+                  <span className="geo-province-name" lang="zh-CN">{r.hanzi}</span>
+                  <span className="geo-province-meta">{label.count}</span>
+                  {c.state === 'known' && <span className="geo-province-badge is-known" title={geoStageStatusLine(c)}>✓ {c.dueIn}d</span>}
+                  {c.state === 'due' && <span className="geo-province-badge is-due">Review</span>}
+                  {(c.state === 'new' || c.state === 'learning') && <Pips n={c.perfectDays} />}
                 </button>
               </li>
             );
@@ -247,7 +296,7 @@ function Hub({ results, factResults, today, onStart, onFacts, onClose }: {
 
       <section className="geo-card" data-testid="geography-round3">
         <div className="geo-card-head">
-          <h2 className="geo-card-title">Round 3 · The basics <span className="geo-title-zh">常识</span></h2>
+          <h2 className="geo-card-title">The basics <span className="geo-title-zh">常识</span></h2>
         </div>
         <p className="geo-card-text">
           The common knowledge about each place — capital, dialect, peoples, economy, history, food. Learn the facts and say
@@ -300,8 +349,20 @@ function namedLabels(round: GeoRound): Record<string, GeoLabel> {
 
 function scopeTitle(round: GeoRound): string {
   if (round.kind === 'provinces') return 'Provinces of China';
+  if (round.kind === 'national') return geoStageLabel('national', round.scope).title;
   const r = geoRegion(round.scope);
   return r ? `${r.hanzi} · ${r.kind === 'municipality' ? 'districts' : 'cities'}` : 'Cities';
+}
+
+/** A national stage's map: its dots, opened on its box. */
+function stageMap(round: GeoRound): { dots?: ReturnType<typeof geoStageDots>; frame?: [number, number, number, number] } {
+  return round.kind === 'national' ? { dots: geoStageDots(round.scope), frame: geoStageFrame(round.scope) } : {};
+}
+
+function idleLine(round: GeoRound): string {
+  if (round.kind === 'provinces') return 'Start anywhere — 广东, 四川, 北京…';
+  if (round.kind === 'national') return 'Name the cities with a dot — start anywhere.';
+  return 'Its capital is a good start.';
 }
 
 function Play({ initial, onEnd, onLeave }: { initial: GeoRound; onEnd: (round: GeoRound) => void; onLeave: () => void }) {
@@ -365,6 +426,7 @@ function Play({ initial, onEnd, onLeave }: { initial: GeoRound; onEnd: (round: G
       </header>
       <ChinaMapView
         focus={round.kind === 'cities' ? round.scope : null}
+        {...stageMap(round)}
         marks={marksOf(round)}
         labels={namedLabels(round)}
         hintId={round.hint?.id ?? null}
@@ -382,7 +444,7 @@ function Play({ initial, onEnd, onLeave }: { initial: GeoRound; onEnd: (round: G
           <span key={i} className={`geo-line is-${l.kind}`} data-kind={l.kind}>{l.text}</span>
         ))}
         {!hintText && lines.length === 0 && (
-          <span className="geo-line is-idle">{round.kind === 'provinces' ? 'Start anywhere — 广东, 四川, 北京…' : 'Its capital is a good start.'}</span>
+          <span className="geo-line is-idle">{idleLine(round)}</span>
         )}
       </div>
       <div className="geo-actions">
@@ -419,40 +481,43 @@ function Play({ initial, onEnd, onLeave }: { initial: GeoRound; onEnd: (round: G
 
 // ------------------------------------------------------------------------------------------------ end
 
-function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
+function End({ round, result, results, before, today, onAgain, onDone, onNext }: {
   round: GeoRound;
+  result: GeoRoundResult;
   results: GeoRoundResult[];
-  masteredNow: boolean;
+  before: GeoStageStatus;
   today: string;
   onAgain: () => void;
   onDone: () => void;
-  onNext: (regionId: string) => void;
+  onNext: (kind: GeoRoundKind, scope: string) => void;
 }) {
   const s = geoRoundSummary(round);
-  const progress = geoScopeProgress(results, round.kind, round.scope, today);
+  const after = geoStageStatus(results, round.kind, round.scope, result.study_day);
   const marks = useMemo(() => {
     const m = marksOf(round);
     for (const id of s.missed) m[id] = 'missed';
     return m;
   }, [round, s.missed]);
-  // Only the missed get names (with pinyin) — the named ones are coloured in; tap-free and readable on a phone.
+  // Labels: a province's cities and a stage's dots keep their names; the missed get name + pinyin. On the provinces map
+  // only the missed (the named are coloured in) — readable on a phone.
   const labels = useMemo(() => {
-    const l: Record<string, GeoLabel> = round.kind === 'cities' ? namedLabels(round) : {};
+    const l: Record<string, GeoLabel> = round.kind === 'provinces' ? {} : namedLabels(round);
     for (const id of s.missed) {
       const p = geoPlace(id);
       if (p) l[id] = { text: p.hanzi, sub: p.pinyin };
     }
     return l;
   }, [round, s.missed]);
-  const next = masteredNow ? geoCityRounds(results).find((c) => c.status === 'open' && c.region !== round.scope) : undefined;
+  // What next: the hub's suggestion now, unless it is this same stage.
+  const suggestion = geoSuggestedStage(results, today);
+  const next = suggestion && !(suggestion.kind === round.kind && suggestion.scope === round.scope) ? suggestion : null;
   // A place on the summary (a "To learn" name, any place on the map) → the explorer: its characters, meanings,
   // stroke order and + Add as card. The short name (福建, not 福建省).
   const explorer = useExplorer();
   const lookUp = (id: string) => {
     const p = geoPlace(id);
     if (!p) return;
-    const english = geoRegion(id)?.english ?? CHINA_MAP.regions.flatMap((r) => r.cities).find((c) => c.id === id)?.english;
-    const item = itemForText(p.hanzi, { pinyin: p.pinyin, gloss: english });
+    const item = itemForText(p.hanzi, { pinyin: p.pinyin, gloss: placeEnglish(id) });
     if (item) explorer.open(item, { source: 'geography' });
   };
 
@@ -469,7 +534,7 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
           {s.perfect ? 'Every one, no hints! 🎉' : s.complete ? 'All named — some with a hint' : round.gaveUp ? `${s.missed.length} to learn` : ''}
         </span>
       </div>
-      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} marks={marks} labels={labels} testId="geography-end-map" onPlaceTap={lookUp} />
+      <ChinaMapView focus={round.kind === 'cities' ? round.scope : null} {...stageMap(round)} marks={marks} labels={labels} testId="geography-end-map" onPlaceTap={lookUp} />
       <p className="geo-tap-note">Tap a place to look at its characters.</p>
       <div className="geo-stats" data-testid="geography-stats">
         <span><span className="geo-swatch is-unaided" aria-hidden="true" /> {s.unaided.length} unaided</span>
@@ -477,18 +542,9 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
         <span><span className="geo-swatch is-missed" aria-hidden="true" /> {s.missed.length} missed</span>
         {s.bonus.length > 0 && <span>★ {s.bonus.length} extra</span>}
       </div>
-      <div className="geo-mastery" data-testid="geography-mastery">
-        {progress.mastered ? (
-          <span>{masteredNow ? '🏆 Mastered! ' : '✓ Mastered. '}{round.kind === 'provinces' ? 'The cities are open.' : ''}</span>
-        ) : (
-          <>
-            <Pips n={progress.perfectDays} />
-            <span>
-              {progress.perfectDays} of {GEO_MASTERY_DAYS} perfect days
-              {s.perfect && progress.perfectDays < GEO_MASTERY_DAYS ? ' — come back tomorrow' : ''}
-            </span>
-          </>
-        )}
+      <div className={`geo-mastery is-${after.state}`} data-testid="geography-mastery" data-state={after.state}>
+        {after.state === 'learning' && <Pips n={after.perfectDays} />}
+        <span>{geoStageEndLine(before, after, s.perfect, result.study_day)}</span>
       </div>
       {s.missed.length > 0 && (
         <section className="geo-missed" data-testid="geography-missed">
@@ -496,7 +552,7 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
           <ul className="geo-missed-list">
             {s.missed.map((id) => {
               const p = geoPlace(id)!;
-              const english = round.kind === 'provinces' ? geoRegion(id)?.english : CHINA_MAP.regions.find((r) => r.id === round.scope)?.cities.find((c) => c.id === id)?.english;
+              const english = placeEnglish(id);
               return (
                 <li key={id}>
                   <button type="button" className="geo-missed-item" onClick={() => lookUp(id)} data-testid={`geography-missed-${id}`} aria-label={`${p.hanzi} ${p.pinyin} — look it up`}>
@@ -512,12 +568,11 @@ function End({ round, results, masteredNow, today, onAgain, onDone, onNext }: {
       )}
       <div className="geo-end-actions">
         <button type="button" className="btn btn-secondary geo-action" onClick={onDone} data-testid="geography-done">Done</button>
-        {next ? (
-          <button type="button" className="btn btn-primary geo-action" onClick={() => onNext(next.region)} data-testid="geography-next">
-            Next: {geoRegion(next.region)?.hanzi} →
+        <button type="button" className="btn btn-secondary geo-action" onClick={onAgain} data-testid="geography-again">↻ Again</button>
+        {next && (
+          <button type="button" className="btn btn-primary geo-action" onClick={() => onNext(next.kind, next.scope)} data-testid="geography-next">
+            Next: {geoStageLabel(next.kind, next.scope).title} →
           </button>
-        ) : (
-          <button type="button" className="btn btn-primary geo-action" onClick={onAgain} data-testid="geography-again">↻ Again</button>
         )}
       </div>
     </div>

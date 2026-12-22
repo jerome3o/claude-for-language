@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CHINA_MAP, GEO_MASTERY_DAYS, answerGeoRound, cleanGeoResult, endGeoRound, geoCanHintMore, geoCityRounds,
-  geoHintText, geoMatchLine, geoPerfectDays, geoRoundResult, geoRoundSummary, geoScopeProgress, hintGeoRound,
-  isGeoScopeMastered, mergeGeoResults, startGeoRound, geoAnswerRuns, geoRegion, geoCity,
+  CHINA_MAP, answerGeoRound, cleanGeoResult, endGeoRound, geoCanHintMore,
+  geoHintText, geoMatchLine, geoPerfectDays, geoRoundResult, geoRoundSummary, geoStageStatus, hintGeoRound,
+  mergeGeoResults, startGeoRound, geoAnswerRuns, geoRegion, geoCity,
   type GeoRound, type GeoRoundResult,
 } from './index';
 import { REGION_SOURCES } from './places';
@@ -268,8 +268,8 @@ function result(kind: 'provinces' | 'cities', scope: string, day: string, perfec
   return { ...geoRoundResult(r, { id: `result-${String(seq).padStart(4, '0')}`, studyDay: day, client: 'web' }), ...extra };
 }
 
-describe('mastery and unlocks', () => {
-  it('needs every place unaided on 3 different study days', () => {
+describe('perfect days', () => {
+  it('counts each study day with a perfect round once', () => {
     const rs = [
       result('provinces', 'china', '2026-12-01', true),
       result('provinces', 'china', '2026-12-01', true),
@@ -277,23 +277,6 @@ describe('mastery and unlocks', () => {
       result('provinces', 'china', '2026-12-03', true),
     ];
     expect(geoPerfectDays(rs, 'provinces', 'china')).toEqual(['2026-12-01', '2026-12-03']);
-    expect(isGeoScopeMastered(rs, 'provinces', 'china')).toBe(false);
-    expect(geoCityRounds(rs).every((x) => x.status === 'locked')).toBe(true);
-    rs.push(result('provinces', 'china', '2026-12-05', true));
-    expect(isGeoScopeMastered(rs, 'provinces', 'china')).toBe(true);
-    const rounds = geoCityRounds(rs);
-    expect(rounds.slice(0, 3).map((x) => [x.region, x.status])).toEqual([['beijing', 'open'], ['shanghai', 'locked'], ['guangdong', 'locked']]);
-    expect(rounds).toHaveLength(31);
-  });
-
-  it('mastering a province\'s cities opens the next; one played in a lesson stays open', () => {
-    const rs: GeoRoundResult[] = ['2026-12-01', '2026-12-02', '2026-12-03'].map((d) => result('provinces', 'china', d, true));
-    for (const d of ['2026-12-04', '2026-12-05', '2026-12-06']) rs.push(result('cities', 'beijing', d, true));
-    rs.push(result('cities', 'sichuan', '2026-12-06', false, { via: 'call' }));
-    const rounds = geoCityRounds(rs);
-    const status = Object.fromEntries(rounds.map((x) => [x.region, x.status]));
-    expect(status).toMatchObject({ beijing: 'mastered', shanghai: 'open', guangdong: 'locked', sichuan: 'open', zhejiang: 'locked' });
-    expect(rounds.find((x) => x.region === 'beijing')!.perfectDays).toBe(GEO_MASTERY_DAYS);
   });
 
   it('a hint spoils a perfect round', () => {
@@ -309,7 +292,7 @@ describe('mastery and unlocks', () => {
     const a = result('provinces', 'china', '2026-12-09', false, { finished_at: T0 + 1 });
     const b = result('provinces', 'china', '2026-12-09', true, { finished_at: T0 + 2 });
     const c = result('provinces', 'china', '2026-12-09', false, { finished_at: T0 + 3 });
-    const p = geoScopeProgress([a, b, c], 'provinces', 'china', '2026-12-09');
+    const p = geoStageStatus([a, b, c], 'provinces', 'china', '2026-12-09');
     expect(p.today!.id).toBe(b.id);
     expect(p.last!.id).toBe(c.id);
     expect(p.played).toBe(3);

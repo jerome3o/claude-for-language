@@ -21,6 +21,8 @@ import dev.jeromeswannack.chineselearning.lab.fx.Sounds
 import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.ui.geography.GeographyHost
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
@@ -60,8 +62,12 @@ class GeographyAppHost(private val app: LabApp) : GeographyHost {
     }
 
     override suspend fun record(result: GeoRoundResult) {
-        runCatching { GeographyStore.merge(app.cache, listOf(result)) }
+        // The upload first (the server copy comes back on every pull), then the phone's own list. Never swallow a
+        // cancellation silently: GeographyState.flush runs this NonCancellable.
         runCatching { app.outbox.enqueueJson(OUTBOX_KIND, "POST", RESULTS_PATH, GeoResultsBody(listOf(result)), id = result.id) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        runCatching { GeographyStore.merge(app.cache, listOf(result)) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     override fun uploadResults() {
@@ -82,18 +88,23 @@ class GeographyAppHost(private val app: LabApp) : GeographyHost {
     }
 }
 
-/** The rounds kept on the phone (JsonCache "geography/results"), newest first. */
+/**
+ * The rounds kept on the phone (JsonCache "geography/results"), newest first. Every read-modify-write holds [lock]: a
+ * round kept while the pull (or the hourly sync) merges the server's list in would otherwise be written over by the
+ * pull's older copy of the list.
+ */
 object GeographyStore {
     const val KEY = "geography/results"
     private val ser = ListSerializer(GeoRoundResult.serializer())
+    private val lock = Mutex()
 
     suspend fun load(cache: JsonCache): List<GeoRoundResult> = runCatching { cache.get(KEY, ser) }.getOrNull().orEmpty()
 
     /** Merges [incoming] (by id; what is already kept wins) and returns everything. */
-    suspend fun merge(cache: JsonCache, incoming: List<GeoRoundResult>): List<GeoRoundResult> {
+    suspend fun merge(cache: JsonCache, incoming: List<GeoRoundResult>): List<GeoRoundResult> = lock.withLock {
         val all = Geography.merge(load(cache), incoming)
         cache.put(KEY, "geography", all, ser)
-        return all
+        all
     }
 
     const val FACTS_KEY = "geography/facts"
@@ -102,10 +113,10 @@ object GeographyStore {
     suspend fun loadFacts(cache: JsonCache): List<GeoFactsResult> = runCatching { cache.get(FACTS_KEY, factsSer) }.getOrNull().orEmpty()
 
     /** Round 3's results merged by id (a later version of a session wins). */
-    suspend fun mergeFacts(cache: JsonCache, incoming: List<GeoFactsResult>): List<GeoFactsResult> {
+    suspend fun mergeFacts(cache: JsonCache, incoming: List<GeoFactsResult>): List<GeoFactsResult> = lock.withLock {
         val all = GeographyFacts.merge(loadFacts(cache), incoming)
         cache.put(FACTS_KEY, "geography", all, factsSer)
-        return all
+        all
     }
 
     /** Pulls the account's rounds after a sync (hourly), so the web's rounds count offline here. */

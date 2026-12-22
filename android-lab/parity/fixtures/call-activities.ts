@@ -168,6 +168,7 @@ import {
   geoCallCityScopes,
   geoCallFactScopes,
   geoCallFactsTally,
+  geoCallNationalScopes,
   geoCallTitle,
   geoCallViewFor,
   geoClueOptions,
@@ -400,7 +401,7 @@ function actionPool(s: ActivitySession): Raw[] {
     }
     case 'geography': {
       const geo = s.data.geo;
-      out.push({ type: 'geo_pick', mode: pick(['provinces', 'cities', 'facts', 'nope'] as const), scope: pick(['china', 'sichuan', 'beijing', 'hainan', 'taiwan', 'xianggang', 'nowhere']) });
+      out.push({ type: 'geo_pick', mode: pick(['provinces', 'national', 'cities', 'facts', 'nope'] as const), scope: pick(['china', 'sichuan', 'beijing', 'hainan', 'taiwan', 'xianggang', 'nowhere', 'major', 'tier2_south', 'capitals']) });
       const round = geo?.round;
       if (round) {
         const unnamed = round.required.filter((id) => !round.named.includes(id));
@@ -645,8 +646,8 @@ function happy(s: ActivitySession): [string, Raw | ((cur: ActivitySession) => Ra
       break;
     }
     case 'geography': {
-      // A few rounds (the provinces, 海南's cities, 四川's basics), then Finish (the rounds are long).
-      if (s.round >= 3) {
+      // A few rounds (the provinces, the major cities, 海南's cities, 四川's basics), then Finish (the rounds are long).
+      if (s.round >= 4) {
         steps.push([H, { type: 'finish' }]);
         break;
       }
@@ -654,8 +655,8 @@ function happy(s: ActivitySession): [string, Raw | ((cur: ActivitySession) => Ra
         steps.push([H, { type: 'next' }]);
         break;
       }
-      const mode = (['provinces', 'cities', 'facts'] as const)[s.round % 3];
-      const scope = mode === 'provinces' ? 'china' : mode === 'cities' ? 'hainan' : 'sichuan';
+      const mode = (['provinces', 'national', 'cities', 'facts'] as const)[s.round % 4];
+      const scope = mode === 'provinces' ? 'china' : mode === 'national' ? 'major' : mode === 'cities' ? 'hainan' : 'sichuan';
       steps.push([B, { type: 'geo_hint' }], [A, { type: 'geo_pick', mode, scope }], [B, { type: 'geo_pick', mode, scope }]);
       if (mode === 'facts') {
         steps.push([A, {
@@ -1641,8 +1642,17 @@ function geographyVectors() {
       clues.push({ id, shown: [], options: geoClueOptions(geo), hinted: geoHintedPlace(geo) });
     }
   }
+  // A national-dots round: a municipality (a region id) and cities, as dots — no neighbours clue.
+  for (const scope of ['major', 'capitals']) {
+    const nr = startGeoRound('national', scope, 1);
+    for (const id of nr.items) {
+      const geo = { mode: 'national' as const, scope, round: { ...nr, hint: { id, level: 0 }, hinted: [id] }, clues: [], checks: [], last: null, started_at: 1 };
+      clues.push({ id, mode: 'national', scope, shown: [], options: geoClueOptions(geo), hinted: geoHintedPlace(geo) });
+    }
+  }
   const lines = [
     { round: 0, correct: true, answer: '34/34', variant: 'provinces:china' },
+    { round: 7, correct: false, answer: '5/19', variant: 'national:major' },
     { round: 1, correct: false, answer: '3/19', variant: 'cities:sichuan' },
     { round: 2, correct: true, answer: '4 accurate', variant: 'facts:sichuan' },
     { round: 3, correct: false, variant: 'facts:xizang' },
@@ -1654,9 +1664,10 @@ function geographyVectors() {
     spec: GEOGRAPHY_SPEC,
     city_scopes: geoCallCityScopes().map((r) => r.id),
     fact_scopes: geoCallFactScopes().map((r) => r.id),
-    picks: [['provinces', 'china'], ['provinces', 'sichuan'], ['cities', 'sichuan'], ['cities', 'xianggang'], ['cities', 'taiwan'], ['facts', 'taiwan'], ['facts', 'aomen'], ['nope', 'china'], ['cities', 5]]
+    national_scopes: [...geoCallNationalScopes()],
+    picks: [['national', 'major'], ['national', 'tier2_north'], ['national', 'china'], ['national', 'sichuan'], ['provinces', 'china'], ['provinces', 'sichuan'], ['cities', 'sichuan'], ['cities', 'xianggang'], ['cities', 'taiwan'], ['facts', 'taiwan'], ['facts', 'aomen'], ['nope', 'china'], ['cities', 5]]
       .map(([mode, scope]) => ({ mode, scope, ok: isGeoCallPick(mode, scope) })),
-    titles: [['provinces', 'china'], ['cities', 'sichuan'], ['facts', 'xianggang'], ['cities', 'sichuan.chengdu']].map(([m, sc]) => ({ mode: m, scope: sc, title: geoCallTitle(m as never, sc) })),
+    titles: [['national', 'major'], ['national', 'tier2_south'], ['provinces', 'china'], ['cities', 'sichuan'], ['facts', 'xianggang'], ['cities', 'sichuan.chengdu']].map(([m, sc]) => ({ mode: m, scope: sc, title: geoCallTitle(m as never, sc) })),
     blanks: [['广东的省会是广州。', ['广东', '广东省']], ['四川省和四川人', ['四川', '四川省']], ['延边朝鲜族自治州在吉林', ['延边', '延边州', '延边朝鲜族自治州']], ['', ['a']], ['abc', ['']]]
       .map(([t, a]) => ({ text: t, answers: a, out: geoBlankName(t as string, a as string[]) })),
     clues,
@@ -1674,13 +1685,22 @@ function geographyViews() {
   s = step(s, T, { type: 'geo_hint', id: 'zhejiang' });
   s = step(s, T, { type: 'geo_clue', key: 'neighbours' });
   s = step(s, T, { type: 'geo_clue', key: 'fact:0' });
+  // And a national-dots round: 重庆 (a municipality) and then 成都 highlighted — the namer gets a point only.
+  let n = startActivity(GEOGRAPHY_SPEC, { sessionId: 'geo-views-n', starter: S, tutor: T, present: [T, S], names: NAMES, now: 1 });
+  n = step(n, S, { type: 'geo_pick', mode: 'national', scope: 'major' });
+  n = step(n, S, { type: 'geo_answer', text: '上海 深圳 洛阳' });
+  n = step(n, T, { type: 'geo_hint', id: 'chongqing' });
+  n = step(n, T, { type: 'geo_clue', key: 'english' });
+  const n2 = step(n, T, { type: 'geo_hint', id: 'sichuan.chengdu' });
   const out: unknown[] = [];
-  for (const phase of ['ready', 'play', 'reveal', 'done'] as const) {
-    for (const ended of [false, true]) {
-      const g = s.data.geo!;
-      const round = ended ? { ...g.round!, endedAt: 9, hint: null } : g.round!;
-      const session = { ...s, phase, data: { ...s.data, geo: { ...g, round } } } as ActivitySession;
-      for (const who of [S, T, X]) out.push({ session, who, view: geoCallViewFor(session, who).data.geo ?? null });
+  for (const base of [s, n, n2]) {
+    for (const phase of ['ready', 'play', 'reveal', 'done'] as const) {
+      for (const ended of [false, true]) {
+        const g = base.data.geo!;
+        const round = ended ? { ...g.round!, endedAt: 9, hint: null } : g.round!;
+        const session = { ...base, phase, data: { ...base.data, geo: { ...g, round } } } as ActivitySession;
+        for (const who of [S, T, X]) out.push({ session, who, view: geoCallViewFor(session, who).data.geo ?? null });
+      }
     }
   }
   return out;

@@ -4,10 +4,11 @@ import { pickGame } from './fixtures/games-menu';
 
 /**
  * 🗺️ China map in a call (中国地图) — docs/VIDEO_CALLS.md "In-call activities → China map". Two people in one call:
- * the student starts it and picks Round 1; names he types fill in on both screens; the tutor highlights a place (the
+ * the student starts it and picks the provinces; names he types fill in on both screens; the tutor highlights a place (the
  * room picks it at random; ↻ another; a tap) — she sees its name and the clue picker, he sees only the highlighted
  * outline (his socket never receives the name, and his map's DOM carries no id of a place not named yet); the
  * clues she picks show as chips on both screens until it is named; "I give up" shows the missed places to both. Then the
+ * major cities (a dot each: his DOM has no id for an unnamed dot, his socket never the hinted city). Then the
  * basics: what he says is checked and shows to both; the tutor marks a claim by hand.
  */
 
@@ -161,6 +162,32 @@ test('china map in a call: names fill in for both; the tutor’s hint and clues;
     await expect(p.getByTestId('geo-call-missed-xinjiang')).toBeVisible();
   }
 
+  // The major cities (a national-dots stage): one map, a dot each. The tutor's 💡 rings a dot for him — a point only;
+  // his DOM carries the ids of named dots only, and his socket never gets the hinted city's name or id.
+  await tp.getByTestId('activity-next').click();
+  await expect(sp.getByTestId('geo-call-pick')).toBeVisible({ timeout: 10000 });
+  await sp.getByTestId('geo-call-national-scope').selectOption('major');
+  await sp.getByTestId('geo-call-pick-national').click();
+  await expect(sp.getByTestId('geo-call-round')).toHaveAttribute('data-mode', 'national', { timeout: 10000 });
+  await expect(sp.locator('[data-testid="geo-call-map"] circle.geo-city.is-stage')).toHaveCount(19);
+  await say(sp, 'geo-call-input', '上海 重庆');
+  for (const p of [tp, sp]) await expect(p.getByTestId('geo-call-count')).toHaveText('2 / 19', { timeout: 10000 });
+  const dotFrames = studentFrames.length;
+  await tp.getByTestId('geo-call-hint').click();
+  await expect(tp.getByTestId('geo-call-secret')).toBeVisible({ timeout: 10000 });
+  const dotSecret = await secretName();
+  const MAJOR: Record<string, string> = { 北京: 'beijing', 深圳: 'guangdong.shenzhen', 广州: 'guangdong.guangzhou', 成都: 'sichuan.chengdu', 杭州: 'zhejiang.hangzhou' };
+  expect(Object.keys(MAJOR)).toContain(dotSecret);
+  await expect(sp.getByTestId('geo-call-map-spot')).toBeVisible({ timeout: 10000 });
+  await expect(sp.getByTestId('geo-call-map-hint-ring')).toBeVisible();
+  dom = await studentIds();
+  expect(dom.tagged).toEqual(['chongqing', 'shanghai']);
+  expect(dom.html).not.toContain(MAJOR[dotSecret]);
+  const dotSent = studentFrames.slice(dotFrames).join('\n').replace(/"(items|required)":\[[^\]]*\]/g, '');
+  for (const secret of [dotSecret, MAJOR[dotSecret]]) expect(dotSent).not.toContain(secret);
+  await sp.getByTestId('geo-call-give-up').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('geo-call-end')).toContainText('17 to learn', { timeout: 10000 });
+
   // The basics of 四川: what he says is checked and shows to both; the tutor marks a claim by hand.
   await tp.getByTestId('activity-next').click();
   await expect(sp.getByTestId('geo-call-pick')).toBeVisible({ timeout: 10000 });
@@ -182,6 +209,7 @@ test('china map in a call: names fill in for both; the tutor’s hint and clues;
 
   // The rounds count in his own map progress (played via the call).
   const mine = await api<{ results: { kind: string; via: string }[]; facts: { kind: string; via: string }[] }>(request, '/api/me/geography/results', { token: student.token });
-  expect(mine.results).toEqual([expect.objectContaining({ kind: 'provinces', via: 'call' })]);
+  expect(mine.results.map((r) => r.kind).sort()).toEqual(['national', 'provinces']);
+  expect(mine.results.every((r) => r.via === 'call')).toBe(true);
   expect(mine.facts).toEqual([expect.objectContaining({ kind: 'facts_recall', via: 'call' })]);
 });
