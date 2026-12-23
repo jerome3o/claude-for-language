@@ -38,7 +38,7 @@ data class ShellSnapshot(
             val queue = if (signedIn) TodayCounts.allDecksQueue(dao, prefs, nowMs, zone) else null
             return ShellSnapshot(
                 signedIn = signedIn,
-                tutorAccount = prefs.accountRole == "tutor",
+                tutorAccount = prefs.tutorApp,
                 due = queue?.let { StudyQueue.counts(it.dueCards, it.reviewedNoteIds) } ?: NONE,
                 candidates = queue?.let { ShellRules.notificationCandidates(it.dueCards, nowMs) }.orEmpty(),
                 homework = if (signedIn) ShellRules.homeworkDueNow(homework, today) else emptyList(),

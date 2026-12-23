@@ -260,7 +260,7 @@ function sendErrorText(err: unknown): string {
  * At the bottom, the box: always to Claude (✏️ New chat reaches a person) — ✏️ Type · 🎤 Say it, then
  * Ask (Enter) and, once there is text, ✏️ Check / 🔍 Explain for Chinese, Translate for English.
  *
- * A tutor account / an account with students: the same layout (her students, the divider, her Claude
+ * The teacher's app (NavRole.teacherApp): the same layout (her students, the divider, her Claude
  * chats), no pinning, and a box with Ask · Translate only.
  *
  * Offline: both lists come from the device (localStorage / Dexie), a message to Claude is queued.
@@ -271,7 +271,8 @@ export function ChatsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const role = useNavRole();
-  const teacher = role.isTutorAccount || role.hasStudents;
+  // The teacher's version of the page follows how the account uses the app, not whether it has a student.
+  const teacher = role.teacherApp;
   const { rows, isLoading, error, markOpened } = useChatList({ live: true });
   const { threads } = useClaudeInbox(user?.id);
   const [language] = useAskLanguage();
@@ -333,7 +334,7 @@ export function ChatsPage() {
   }, [relationshipsQuery.data, user]);
 
   // The tutor's Students rows: "✦ Asked Claude 3× today" (the dashboard's numbers, cached 60 s).
-  const dashboardQuery = useQuery({ queryKey: ['tutor-dashboard'], queryFn: getTutorDashboard, staleTime: DASHBOARD_STALE_MS, enabled: teacher && role.hasStudents, retry: false });
+  const dashboardQuery = useQuery({ queryKey: ['tutor-dashboard'], queryFn: getTutorDashboard, staleTime: DASHBOARD_STALE_MS, enabled: role.hasStudents, retry: false });
   const claudeTodayByRel = useMemo(
     () => new Map((dashboardQuery.data?.students ?? []).map((st) => [st.relationship_id, st.claude_today ?? 0] as const)),
     [dashboardQuery.data],

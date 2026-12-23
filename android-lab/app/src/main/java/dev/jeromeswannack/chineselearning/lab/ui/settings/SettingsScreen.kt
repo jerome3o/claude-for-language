@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.core.AppModes
 import dev.jeromeswannack.chineselearning.lab.core.OfflineMode
 import dev.jeromeswannack.chineselearning.lab.core.StudyBudget
 import dev.jeromeswannack.chineselearning.lab.data.SyncStatus
@@ -81,6 +82,7 @@ class SettingsActions(
     val setReviewCap: (Int?) -> Unit = {},
     val saveBudget: () -> Unit = {},
     val chooseLanding: (String?) -> Unit = {},
+    val chooseAppMode: (AppModes.Mode?) -> Unit = {},
     val toggleSound: (Boolean) -> Unit = {},
     val toggleHaptics: (Boolean) -> Unit = {},
     val signOut: () -> Unit = {},
@@ -146,6 +148,8 @@ fun SettingsScreen(
                 )
             }
         }
+        item { AppModeSection(ui, role, actions) }
+        item { StartOnSection(ui, role, actions) }
         if (!role.isTutorOnly) item { OfflineAudioLine(env, actions) }
         item { OfflineModeSection(env, actions) }
         item { BackupSection(ui, actions, env) }
@@ -153,7 +157,6 @@ fun SettingsScreen(
         if (!role.isTutorOnly) item { newCardOrder() }
         if (!role.isTutorOnly) item { studySettings() }
         item { podcastFeed() }
-        item { StartOnSection(ui, role, actions) }
         item { callAlerts() }
         item { feedback() }
         item {
@@ -347,9 +350,18 @@ private fun BudgetSection(ui: SettingsUi, env: SettingsEnv, actions: SettingsAct
     }
 }
 
+/** "Use the app as" (core AppModes; web: SettingsPage AppModeSection): the learner's or the teacher's tabs and opening page. */
+@Composable
+private fun AppModeSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
+    SettingsSection("Use the app as", AppModes.summary(ui.appMode, role.layout)) {
+        Segmented(AppModes.OPTIONS, ui.appMode, enabled = !ui.appModeBusy.busy) { actions.chooseAppMode(it) }
+        ui.appModeBusy.error?.let { StatusLine(it, error = true) }
+    }
+}
+
 @Composable
 private fun StartOnSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
-    SettingsSection("Start on", "Automatic opens Students when you have students and nothing due today, otherwise Study.") {
+    SettingsSection("Start on", "The page the app opens on. Automatic follows “Use the app as”: Study for a learner, Students for a teacher.") {
         val options = LANDING_OPTIONS.filter { (v, _) -> v != "students" || role.hasStudents || ui.landing == "students" }
         Segmented(options, ui.landing, enabled = !ui.landingBusy.busy) { actions.chooseLanding(it) }
         ui.landingBusy.error?.let { StatusLine(it, error = true) }

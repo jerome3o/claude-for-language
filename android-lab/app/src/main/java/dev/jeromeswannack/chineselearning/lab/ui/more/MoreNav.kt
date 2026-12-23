@@ -37,6 +37,8 @@ fun NavGraphBuilder.moreGraph(nav: LabNav) {
                 pictureUrl = app.prefs.userPicture,
                 role = shell?.role ?: dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole(),
                 isAdmin = app.prefs.isAdmin,
+                tutorRole = app.prefs.accountRole == "tutor",
+                appMode = app.prefs.appMode,
                 adminPending = adminPending,
                 sync = sync,
                 pendingWrites = pending.count { it.state == dev.jeromeswannack.chineselearning.lab.data.platform.Outbox.PENDING },

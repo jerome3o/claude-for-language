@@ -70,6 +70,19 @@ class Prefs(context: Context) {
         get() = sp.getString("account_role", null)
         set(v) = sp.edit().putString("account_role", v).apply()
 
+    /** Settings → "Use the app as" (users.app_mode, core AppModes); null = automatic. */
+    var appMode: dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode?
+        get() = dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode.parse(sp.getString("app_mode", null))
+        set(v) = sp.edit().putString("app_mode", v?.wire).apply()
+
+    /** The tutor account's app: role 'tutor', unless it uses the app as a learner (core AppModes.isTutorApp). */
+    val tutorApp: Boolean get() = dev.jeromeswannack.chineselearning.lab.core.AppModes.isTutorApp(accountRole, appMode)
+
+    /** The layout the shell last settled on (core AppModes.Layout), for a start before anything is known. */
+    var navLayout: String?
+        get() = sp.getString("nav_layout", null)
+        set(v) = sp.edit().putString("nav_layout", v).apply()
+
     var isAdmin: Boolean
         get() = sp.getBoolean("is_admin", false)
         set(v) = sp.edit().putBoolean("is_admin", v).apply()
@@ -97,6 +110,7 @@ class Prefs(context: Context) {
             .putString("account_role", me.role)
             .putBoolean("is_admin", me.is_admin)
             .putString("landing_page", me.landing_page)
+            .putString("app_mode", me.app_mode)
             .putBoolean("share_usage", me.share_usage)
             .putString("voice_gender", me.voice_gender)
             .putString("ask_claude_language", me.ask_claude_language)

@@ -9,6 +9,7 @@ import { useRawQueueCounts } from '../../hooks/useOfflineData';
 import { getDueReaders } from '../../services/reader-study';
 import { readBonus } from '../../utils/bonusNewCards';
 import { MyRelationships } from '../../types';
+import { parseAppLayout, type AppLayout } from '@shared/nav/appMode';
 import { deriveNavRole, NavRole } from './navRole';
 
 const CACHE_KEY = 'navRelationshipsCache';
@@ -27,6 +28,18 @@ function writeCache(value: MyRelationships) {
     localStorage.setItem(CACHE_KEY, JSON.stringify(value));
   } catch {
     // storage full / private mode — the next online boot refetches anyway
+  }
+}
+
+/** The layout this device last settled on for an account: what the first frame shows while the counts load. */
+const layoutKey = (userId: string) => `navLayout:${userId}`;
+
+function readLayout(userId: string | undefined): AppLayout | null {
+  if (!userId) return null;
+  try {
+    return parseAppLayout(localStorage.getItem(layoutKey(userId)));
+  } catch {
+    return null;
   }
 }
 
@@ -73,14 +86,31 @@ export function useNavRole(): NavRole {
   // Until the first sync has run, an empty IndexedDB says nothing about the account.
   const { isInitialized } = useNetwork();
 
-  return useMemo(
+  const countsLoading = deckCount === undefined || dueLoading || !isInitialized;
+  const userId = user?.id;
+
+  const role = useMemo(
     () => deriveNavRole({
       relationships: query.data,
       deckCount: deckCount ?? 0,
       dueCount,
-      countsLoading: deckCount === undefined || dueLoading || !isInitialized,
+      countsLoading,
       accountRole: user?.role ?? null,
+      appMode: user?.app_mode ?? null,
+      lastKnown: readLayout(userId),
     }),
-    [query.data, deckCount, dueCount, dueLoading, isInitialized, user?.role],
+    [query.data, deckCount, dueCount, countsLoading, user?.role, user?.app_mode, userId],
   );
+
+  const settled = role.loaded && !countsLoading;
+  useEffect(() => {
+    if (!settled || !userId) return;
+    try {
+      localStorage.setItem(layoutKey(userId), role.layout);
+    } catch {
+      // storage full / private mode — the next boot starts from the rule's default
+    }
+  }, [settled, userId, role.layout]);
+
+  return role;
 }

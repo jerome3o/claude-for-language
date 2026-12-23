@@ -231,7 +231,7 @@ fun ReadersListScreen(
                     }
                     if (active.isEmpty()) {
                         item {
-                            EmptyState("📚", "No stories yet", body = "Generate AI-powered reading stories using vocabulary from your decks", actionLabel = "Generate Your First Story", onAction = actions.onGenerate)
+                            EmptyState("📚", "No stories yet", body = "Claude writes short stories at your level, with the words you know", actionLabel = "Generate Your First Story", onAction = actions.onGenerate)
                         }
                     } else if (folders != null) {
                         item(key = "folder-toolbar") {
@@ -325,7 +325,7 @@ private fun ReaderCard(
             Text(r.titleEnglish, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
             r.topic?.takeIf { it.isNotBlank() }?.let { Text("Topic: $it", fontSize = 12.sp, color = Lab.colors.muted) }
             if (generating) Text("Generating story and illustrations...", fontSize = 12.sp, fontStyle = FontStyle.Italic, color = Palette.Easy)
-            else Text("${r.vocabularyUsed.size} vocabulary items · ${readerDate(r.createdAt)}", fontSize = 12.sp, color = Lab.colors.muted)
+            else Text((if (r.vocabularyUsed.isEmpty()) "" else "${r.vocabularyUsed.size} vocabulary items · ") + readerDate(r.createdAt), fontSize = 12.sp, color = Lab.colors.muted)
             if (!generating && r.status == "ready" && readAt != null) ReaderReadLine(readAt)
             if (!generating && recapWords != null && recapWords > 0) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {

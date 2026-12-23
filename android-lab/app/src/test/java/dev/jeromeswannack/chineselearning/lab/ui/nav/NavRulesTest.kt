@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.nav
 
 import dev.jeromeswannack.chineselearning.lab.data.api.MyRelationshipsDto
 import dev.jeromeswannack.chineselearning.lab.data.api.RelationshipDto
+import dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,7 +22,7 @@ class NavRulesTest {
     }
 
     @Test fun studentWithTutor() {
-        assertEquals(NavRole(hasStudents = false, hasTutor = true, isTutorOnly = false, loaded = true), NavRules.deriveNavRole(rels(tutors = listOf(rel("active"))), 2, 9))
+        assertEquals(NavRole(hasTutor = true, loaded = true), NavRules.deriveNavRole(rels(tutors = listOf(rel("active"))), 2, 9))
     }
 
     @Test fun onlyActiveRelationshipsCount() {
@@ -40,13 +41,18 @@ class NavRulesTest {
     @Test fun tutorWhoAlsoStudies() {
         val role = NavRules.deriveNavRole(rels(students = listOf(rel("active")), tutors = listOf(rel("active"))), 4, 12)
         assertTrue(role.hasStudents); assertTrue(role.hasTutor); assertFalse(role.isTutorOnly)
+        // A learner stays a learner when they get a student: ＋ Add in the bar, opens on Study, /connections under More.
+        assertFalse(role.teacherApp)
+        assertEquals(NavRules.LEARNER_TABS, NavRules.tabsFor(role))
+        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, role.layout))
+        assertEquals(TabId.MORE, NavRules.activeTab(NavRules.tabsFor(role), "/connections/1"))
     }
 
     @Test fun tabSets() {
-        assertEquals(listOf("Study", "Chats", "Add", "Progress", "More"), labels(NavRole(hasStudents = false, isTutorOnly = false)))
-        assertEquals(listOf("Students", "Chats", "Study", "More"), labels(NavRole(hasStudents = true, isTutorOnly = true)))
-        assertEquals(listOf("Students", "Chats", "Study", "Progress", "More"), labels(NavRole(hasStudents = true, isTutorOnly = false)))
-        assertEquals(listOf("Students", "Chats", "Decks", "Library", "More"), labels(NavRole(hasStudents = true, isTutorAccount = true)))
+        assertEquals(listOf("Study", "Chats", "Add", "Progress", "More"), labels(NavRole()))
+        assertEquals(listOf("Students", "Chats", "Study", "More"), labels(NavRole(layout = Layout.TEACHER_ONLY)))
+        assertEquals(listOf("Students", "Chats", "Study", "Progress", "More"), labels(NavRole(layout = Layout.TEACHER)))
+        assertEquals(listOf("Students", "Chats", "Decks", "Library", "More"), labels(NavRole(layout = Layout.TUTOR_ACCOUNT)))
         assertEquals(NavRules.CHATS, NavRules.tabsFor(NavRole())[1])
         assertEquals("/chats", NavRules.CHATS.to)
     }
@@ -78,8 +84,11 @@ class NavRulesTest {
         // Jerome, Nov 2026: the Tutor tab was a dud — the tutor is in Chats, connections in More.
         assertEquals(listOf("Study", "Chats", "Add", "Progress", "More"), NavRules.tabsFor(NavRole()).map { it.label })
         assertEquals(NavRules.LEARNER_TABS, NavRules.tabsFor(NavRole()))
-        // Accounts with students keep the Students tab on /connections.
-        val withStudents = NavRules.deriveNavRole(rels(students = listOf(rel("active"))), 2, 5)
+        // "Use the app as: Teacher" brings the Students tab back on /connections, whoever they are connected to.
+        val withStudents = NavRules.deriveNavRole(rels(students = listOf(rel("active"))), 2, 5, appMode = "teacher")
+        assertEquals(Layout.TEACHER, withStudents.layout)
+        val learner = NavRules.deriveNavRole(rels(students = listOf(rel("active"))), 0, 0, accountRole = "tutor", appMode = "learner")
+        assertEquals(Layout.LEARNER, learner.layout); assertTrue(learner.hasStudents); assertFalse(learner.isTutorAccount)
         assertEquals(TabId.STUDENTS, NavRules.activeTab(NavRules.tabsFor(withStudents), "/connections/1"))
     }
 
@@ -88,7 +97,7 @@ class NavRulesTest {
         assertEquals(NavRules.ADD, NavRules.tabsFor(NavRole())[2])
         assertEquals("/add", NavRules.ADD.to)
         assertEquals("Add", NavRules.ADD.label)
-        listOf(NavRole(hasStudents = true), NavRole(hasStudents = true, isTutorOnly = true), NavRole(isTutorAccount = true)).forEach { role ->
+        listOf(Layout.TEACHER, Layout.TEACHER_ONLY, Layout.TUTOR_ACCOUNT).map { NavRole(layout = it) }.forEach { role ->
             assertFalse(role.toString(), NavRules.tabsFor(role).any { it.id == TabId.ADD })
         }
     }
@@ -112,19 +121,11 @@ class NavRulesTest {
     }
 
     @Test fun landing() {
-        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(LandingPage.STUDENTS, false, 12, false))
-        assertEquals(LandingPage.DECKS, NavRules.resolveLanding(LandingPage.DECKS, true, 0, false))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(LandingPage.STUDY, true, 0, false))
-        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(LandingPage.STUDENTS, true, 0, true))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, false, 0, false))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, false, 40, false))
-        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(null, true, 0, false))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, true, 3, false))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, true, 0, true))
-        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, false, 0, true))
-        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(null, false, 12, false, true))
-        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(null, true, 0, true, true))
-        assertEquals(LandingPage.DECKS, NavRules.resolveLanding(LandingPage.DECKS, true, 0, false, true))
+        assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(LandingPage.STUDENTS, Layout.LEARNER))
+        assertEquals(LandingPage.DECKS, NavRules.resolveLanding(LandingPage.DECKS, Layout.TEACHER_ONLY))
+        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(LandingPage.STUDY, Layout.TUTOR_ACCOUNT))
+        assertEquals(LandingPage.STUDY, NavRules.resolveLanding(null, Layout.LEARNER))
+        for (l in listOf(Layout.TEACHER, Layout.TEACHER_ONLY, Layout.TUTOR_ACCOUNT)) assertEquals(LandingPage.STUDENTS, NavRules.resolveLanding(null, l))
         assertEquals("/", NavRules.LANDING_PATHS[LandingPage.STUDY])
         assertEquals("/connections", NavRules.LANDING_PATHS[LandingPage.STUDENTS])
         assertEquals("/decks", NavRules.LANDING_PATHS[LandingPage.DECKS])
@@ -146,7 +147,7 @@ class NavRulesTest {
 
     /** The unified Chats tab (docs/CHAT.md "Chats tab — one list for people and Claude"): its box and its Claude threads. */
     @Test fun chatsComposeAndClaudeThreads() {
-        for (role in listOf(NavRole(), NavRole(hasStudents = true, loaded = true), NavRole(isTutorAccount = true, hasStudents = true, isTutorOnly = true, loaded = true))) {
+        for (role in Layout.entries.map { NavRole(layout = it, hasStudents = true, loaded = true) }) {
             val tabs = NavRules.tabsFor(role)
             // More → "✦ Ask Claude / Coach" and /coach land on the Chats tab's box, tab bar up.
             for (p in listOf("/chats?compose=1", "/chats?compose=1&text=%E4%BD%A0%E5%A5%BD", "/chats/claude/t1", "/chats/claude/new?text=x&intent=check")) {

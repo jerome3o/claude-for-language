@@ -147,7 +147,7 @@ class ChatsViewModel(private val app: LabApp) : ViewModel() {
         }
     }
 
-    /** A tutor account / an account with students: the student-centric view (from the shell's role). */
+    /** The teacher's app (NavRole.teacherApp): the student-centric view. A learner who has students keeps the learner's. */
     fun setTeacher(teacher: Boolean) = local.update { if (it.teacher == teacher) it else it.copy(teacher = teacher) }
 
     fun setQuery(q: String) = local.update { it.copy(query = q) }

@@ -43,7 +43,7 @@ const n = (v: unknown) => Number(v ?? 0);
 export async function inspectUser(db: D1Database, userId: string) {
   const user = await db
     .prepare(
-      `SELECT id, email, name, picture_url, role, is_admin, can_invite, landing_page, created_at, last_login_at,
+      `SELECT id, email, name, picture_url, role, is_admin, can_invite, landing_page, app_mode, created_at, last_login_at,
               install_kind, cached_audio_count, last_opened_at, new_cards_per_day, secondary_cards_per_day
        FROM users WHERE id = ?`
     )

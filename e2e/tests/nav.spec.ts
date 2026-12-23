@@ -360,15 +360,72 @@ test.describe('role-aware tabs and More page', () => {
     await expect(page.getByTestId('personal-bio')).toHaveCount(0);
   });
 
-  test('tutor who also studies keeps Progress', async ({ page, request }) => {
+  // Jerome, Dec 2026: "ever since I onboarded them my app now treats me like a tutor".
+  test('a learner who gets a student keeps the learner app; "Use the app as" switches it', async ({ page, request }) => {
     const student = await seedUser(request, 'student4');
-    const tutor = await seedUser(request, 'tutor4');
-    await pair(request, tutor, student);
-    await seedDeck(request, tutor, '我的词汇', 3);
-
+    const learner = await seedUser(request, 'learner4');
+    const relId = await pair(request, learner, student);
+    await seedDeck(request, learner, '我的词汇', 3);
     await page.setViewportSize({ width: 412, height: 915 });
+
+    const LEARNER = ['Study', 'Chats', 'Add', 'Progress', 'More'];
+    const TEACHER = ['Students', 'Chats', 'Study', 'Progress', 'More'];
+    const labels = bar(page).locator('.tab-bar-label');
+    await login(page, learner, '/');
+    await expect(labels).toHaveText(LEARNER);
+    await expect(page).toHaveURL(/\/$/);
+
+    // The student stays easy to reach: More → My students (the dashboard) and their chat in Chats.
+    await bar(page).locator('[data-tab="more"]').click();
+    await page.getByRole('link', { name: /My students/ }).click();
+    await expect(page).toHaveURL(/\/connections$/);
+    await expect(page.getByRole('heading', { name: 'My students' })).toBeVisible();
+    await expect(page.locator(`a[href^="/connections/${relId}"]`).first()).toBeVisible();
+    await expect(bar(page).locator('[data-tab="more"]')).toHaveAttribute('aria-current', 'page');
+    await bar(page).locator('[data-tab="chats"]').click();
+    await expect(page.locator('.chats-page-teacher')).toHaveCount(0);
+    await page.getByRole('button', { name: 'New chat' }).click();
+    await expect(page.getByRole('dialog', { name: 'New chat with' }).getByText('your student')).toBeVisible();
+
+    // The switch: More → Use the app as.
+    await page.goto(`/more?session_token=${learner.token}`);
+    await page.getByRole('link', { name: /Use the app as/ }).click();
+    const mode = page.getByTestId('app-mode');
+    await expect(mode.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true');
+    await mode.getByRole('radio', { name: 'Teacher' }).click();
+    await expect(labels).toHaveText(TEACHER);
+    expect((await api<{ app_mode: string | null }>(request, '/api/auth/me', { token: learner.token })).app_mode).toBe('teacher');
+    await page.goto(`/?session_token=${learner.token}`);
+    await expect(page).toHaveURL(/\/connections$/);
+
+    await page.goto(`/settings?session_token=${learner.token}`);
+    await mode.getByRole('radio', { name: 'Learner' }).click();
+    await expect(labels).toHaveText(LEARNER);
+    await page.goto(`/?session_token=${learner.token}`);
+    await expect(labels).toHaveText(LEARNER);
+    await page.waitForTimeout(1000);
+    await expect(page).toHaveURL(/\/(\?.*)?$/);
+
+    // Offline: the tabs and the page it opens on come from this device — no flash of the other app.
+    // (The dev server has no service worker: only the API is cut off, like a train tunnel.)
+    await page.route((url) => url.pathname.startsWith('/api/'), (r) => r.abort());
+    await page.goto('/');
+    await expect(labels).toHaveText(LEARNER);
+  });
+
+  test('someone with students and no decks can choose Learner, and go back to Automatic', async ({ page, request }) => {
+    const student = await seedUser(request, 'student5');
+    const tutor = await seedUser(request, 'tutor5');
+    await pair(request, tutor, student);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await api(request, '/api/profile/app-mode', { method: 'PUT', token: tutor.token, data: { app_mode: 'learner' } });
     await login(page, tutor, '/');
-    await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Students', 'Chats', 'Study', 'Progress', 'More']);
+    await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Study', 'Chats', 'Add', 'Progress', 'More']);
+    await page.goto(`/settings?session_token=${tutor.token}`);
+    await page.getByTestId('app-mode').getByRole('radio', { name: 'Automatic' }).click();
+    await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Students', 'Chats', 'Study', 'More']);
+    const bad = await request.fetch(`${API}/api/profile/app-mode`, { method: 'PUT', headers: { 'content-type': 'application/json', Authorization: `Bearer ${tutor.token}` }, data: JSON.stringify({ app_mode: 'boss' }) });
+    expect(bad.status()).toBe(400);
   });
 });
 
@@ -399,7 +456,7 @@ test.describe('landing page', () => {
     await expect(bar(page).locator('[data-tab="study"]')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('automatic: a tutor with cards due lands on Study', async ({ page, request }) => {
+  test('automatic: a learner with a student and cards due lands on Study', async ({ page, request }) => {
     const student = await seedUser(request, 'landing-s3');
     const tutor = await seedUser(request, 'landing-t3');
     await pair(request, tutor, student);

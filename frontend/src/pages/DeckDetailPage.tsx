@@ -25,6 +25,7 @@ import { AnkiExportModal } from '../components/export/AnkiExportModal';
 import { PasteWordsModal } from '../components/import/PasteWordsModal';
 import { Toast, useToast } from '../components/Toast';
 import { useAuth } from '../contexts/AuthContext';
+import { isTutorApp } from '@shared/nav/appMode';
 import { db, LocalCard, LocalDeck, getNewCardsStudiedToday, LocalReviewEvent, DEFAULT_SECONDARY_CARDS_PER_DAY, removeDecksLocally } from '../db/database';
 import { DEFAULT_DECK_SETTINGS } from '@shared/decks';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -1552,6 +1553,7 @@ export function DeckDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const tutorApp = isTutorApp(user?.role, user?.app_mode);
 
   const [showAddModal, setShowAddModal] = useState(false);
   // After adding / editing a word in a deck that was sent: "Also update <student>'s copy" (docs/HOMEWORK.md §10).
@@ -1952,7 +1954,7 @@ export function DeckDetailPage() {
           <h1 className="mt-1">{deck.name}</h1>
           {deck.description && <p className="text-light mt-1">{deck.description}</p>}
           <div className="deck-primary-actions mt-3">
-            {user?.role === 'tutor' ? (
+            {tutorApp ? (
               // A tutor account doesn't study its homework decks: it previews them, nothing recorded.
               <Link to={`/decks/${id}/try`} className="btn btn-primary deck-study-btn">▶ Try it as a student</Link>
             ) : (
@@ -2285,11 +2287,11 @@ export function DeckDetailPage() {
                       </div>
                       <span className="deck-note-mastery">{noteProgress.mastery_percent}%</span>
                       {/* "⚡ Study it today": first in today's session (shared/decks/bumps.ts). */}
-                      {!selectMode && user?.role !== 'tutor' && (
+                      {!selectMode && !tutorApp && (
                         <BumpButton noteIds={[noteProgress.noteId]} source="deck" compact removable label="⚡" className="deck-note-bump" />
                       )}
                       {/* "Up next": learn it next, within the budget (shared/decks/up-next.ts). */}
-                      {!selectMode && user?.role !== 'tutor' && (
+                      {!selectMode && !tutorApp && (
                         <UpNextButton noteId={noteProgress.noteId} source="deck" compact removable className="deck-note-upnext" />
                       )}
                       {!selectMode && <span className="deck-note-chevron" aria-hidden="true">›</span>}

@@ -300,6 +300,10 @@ describe('reader tools', () => {
     expect(result).toMatchObject({ id: 'gen-1', status: 'generating' });
     expect(result.message).toContain('get_reader');
     expect(calls[0].body).toEqual({ source: 'decks', deck_ids: ['d1'], topic: 'night market', difficulty: 'beginner' });
+
+    // No decks (a new account, or "all my words"): sent as such, the API means every deck by it.
+    await tools.get('generate_reader')!({ topic: 'my first day at work' });
+    expect(calls[1].body).toEqual({ source: 'decks', topic: 'my first day at work', difficulty: 'beginner' });
   });
 
   it('turns API errors into isError results with the problem list', async () => {

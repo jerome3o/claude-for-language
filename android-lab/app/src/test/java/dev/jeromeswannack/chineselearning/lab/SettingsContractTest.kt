@@ -12,6 +12,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.featureRequests
 import dev.jeromeswannack.chineselearning.lab.data.api.myCardReviews
 import dev.jeromeswannack.chineselearning.lab.data.api.problems
 import dev.jeromeswannack.chineselearning.lab.data.api.saveBio
+import dev.jeromeswannack.chineselearning.lab.data.api.saveAppMode
 import dev.jeromeswannack.chineselearning.lab.data.api.saveLandingPage
 import dev.jeromeswannack.chineselearning.lab.data.api.saveStudyBudget
 import dev.jeromeswannack.chineselearning.lab.data.api.sentenceCoverage
@@ -69,6 +70,10 @@ class SettingsContractTest {
 
         assertEquals("decks", api.saveLandingPage("decks"))
         assertNull(api.saveLandingPage(null)) // "Automatic"
+        assertEquals("learner", api.saveAppMode("learner"))
+        assertEquals("learner", api.me().app_mode)
+        assertNull(api.saveAppMode(null))
+        assertNull(api.me().app_mode)
 
         assertEquals("I like 咖啡.", api.saveBio("I like 咖啡."))
         assertEquals("I like 咖啡.", api.bio())

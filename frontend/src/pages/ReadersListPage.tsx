@@ -192,7 +192,8 @@ function ReaderCard({ reader, onDelete, onMoveToFolder, selecting = false, selec
           </p>
         ) : (
           <p style={{ color: '#9ca3af', margin: 0, fontSize: '0.75rem' }}>
-            {reader.vocabulary_used.length} vocabulary items &middot; {formatDate(reader.created_at)}
+            {reader.vocabulary_used.length > 0 && <>{reader.vocabulary_used.length} vocabulary items &middot; </>}
+            {formatDate(reader.created_at)}
           </p>
         )}
         {!isGenerating && <ReaderReadLine readerId={reader.id} />}
@@ -544,7 +545,7 @@ export function ReadersListPage() {
           <EmptyState
             icon="📚"
             title="No stories yet"
-            description="Generate AI-powered reading stories using vocabulary from your decks"
+            description="Claude writes short stories at your level, with the words you know"
             action={
               <Link to="/readers/generate" className="btn btn-primary">
                 Generate Your First Story
@@ -557,7 +558,7 @@ export function ReadersListPage() {
               <EmptyState
                 icon="📚"
                 title="No stories yet"
-                description="Generate AI-powered reading stories using vocabulary from your decks"
+                description="Claude writes short stories at your level, with the words you know"
                 action={
                   <Link to="/readers/generate" className="btn btn-primary">
                     Generate Your First Story

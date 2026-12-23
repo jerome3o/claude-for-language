@@ -165,7 +165,7 @@ class ClaudeThreadViewModel(
             playingText = playing,
             tutorVisible = c?.thread?.tutor_visible,
             shareSetting = app.prefs.claudeTutorVisibility,
-            canShare = c != null && !c.local && app.prefs.accountRole != "tutor",
+            canShare = c != null && !c.local && !app.prefs.tutorApp,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, local.value)
 

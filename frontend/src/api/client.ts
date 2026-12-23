@@ -4,6 +4,7 @@ import type { ListeningSpeed } from '@shared/study/listeningSpeed';
 import type { NewCardOrderInfo, NewCardOrderUpdate, StudyBudget, StudyBudgetInfo, StudyBudgetUpdate } from '@shared/decks';
 import type { AskLanguage } from '@shared/study/askClaude';
 import type { SentenceStyle } from '@shared/study/sentenceStyle';
+import type { AppMode } from '@shared/nav/appMode';
 import {
   Deck,
   LandingPage,
@@ -1668,7 +1669,7 @@ export async function getGradedReader(id: string): Promise<GradedReaderWithPages
 }
 
 export interface GenerateReaderOptions {
-  // 'decks' (default): story from learned vocabulary of deckIds.
+  // 'decks' (default): story from learned vocabulary of deckIds (left out or empty = every deck).
   // 'due_cards': best-effort story featuring the words of noteIds
   // (today's due cards) — natural story over full word coverage.
   source?: 'decks' | 'due_cards';
@@ -1814,6 +1815,14 @@ export async function updateShareUsage(share_usage: boolean): Promise<boolean> {
     body: JSON.stringify({ share_usage }),
   });
   return data.share_usage;
+}
+
+export async function updateAppMode(app_mode: AppMode | null): Promise<AppMode | null> {
+  const data = await fetchJSON<{ app_mode: AppMode | null }>('/profile/app-mode', {
+    method: 'PUT',
+    body: JSON.stringify({ app_mode }),
+  });
+  return data.app_mode;
 }
 
 export async function updateLandingPage(landing_page: LandingPage | null): Promise<LandingPage | null> {

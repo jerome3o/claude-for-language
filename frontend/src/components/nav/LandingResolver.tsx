@@ -1,8 +1,7 @@
 import { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { useNetwork } from '../../contexts/NetworkContext';
-import { useNavRole, useDueCount } from './useNavRole';
+import { useNavRole } from './useNavRole';
 import { resolveLanding, LANDING_PATHS } from './landing';
 
 /**
@@ -18,14 +17,10 @@ export function LandingResolver({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { user } = useAuth();
   const role = useNavRole();
-  const { dueCount, isLoading } = useDueCount();
-  // On a fresh device IndexedDB is empty until the first sync finishes: an
-  // empty count then is "not loaded yet", not "nothing due".
-  const { isInitialized } = useNetwork();
 
   if (location.key !== 'default') return <>{children}</>;
 
-  const target = resolveLanding(user?.landing_page, role.hasStudents, dueCount, isLoading || !isInitialized, role.isTutorAccount);
+  const target = resolveLanding(user?.landing_page, role.layout);
   if (target !== 'study') {
     return <Navigate to={LANDING_PATHS[target]} replace />;
   }

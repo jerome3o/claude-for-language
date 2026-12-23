@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 
 /** Package F: the tutor's Students tab, student page and Send homework. */
 class TeachingScreenshots : LabScreenshotTest() {
-    private val tutorTabs = NavRules.tabsFor(NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true))
+    private val tutorTabs = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true))
 
     @Test fun dashboard() = shootInShell("teaching-01-dashboard", TabId.STUDENTS, tabs = tutorTabs) {
         StudentsDashboardScreen(S.loaded(S.dashboard), canInvite = true, actions = DashboardActions(), now = S.now)

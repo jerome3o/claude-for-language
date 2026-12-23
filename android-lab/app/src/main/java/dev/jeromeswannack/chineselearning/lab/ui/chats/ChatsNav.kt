@@ -42,7 +42,7 @@ private fun ChatsRoute(nav: LabNav, entry: NavBackStackEntry) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val shell by nav.shell.collectAsStateWithLifecycle()
     val role = shell?.role
-    LaunchedEffect(role) { vm.setTeacher(role != null && (role.isTutorAccount || role.hasStudents)) }
+    LaunchedEffect(role) { vm.setTeacher(role?.teacherApp == true) }
     // ?compose=1 / ?text=: the box, typing, with the text — once (the args are cleared, so a back
     // stack restored later doesn't open it again).
     LaunchedEffect(entry) {

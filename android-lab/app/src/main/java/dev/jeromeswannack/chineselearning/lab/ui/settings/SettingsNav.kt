@@ -81,7 +81,7 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     dev.jeromeswannack.chineselearning.lab.ui.homework.HomeworkEmailsSettings(app)
                     dev.jeromeswannack.chineselearning.lab.ui.chat.ChatListeningSettings(app)
                     dev.jeromeswannack.chineselearning.lab.ui.chat.ChatAutoCheckSettings(app)
-                    if (app.prefs.accountRole != "tutor") dev.jeromeswannack.chineselearning.lab.ui.chat.ClaudeTutorVisibilitySettings(app)
+                    if (!app.prefs.tutorApp) dev.jeromeswannack.chineselearning.lab.ui.chat.ClaudeTutorVisibilitySettings(app)
                     dev.jeromeswannack.chineselearning.lab.ui.checks.CardCheckSettings(app)
                 }
             },
@@ -107,6 +107,7 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     if (ui.budgetDraft != ui.budget) app.analytics.track("settings.change", mapOf("setting" to "study_budget", "value" to "${ui.budgetDraft.newCardsPerDay}_${ui.budgetDraft.secondaryCardsPerDay}"))
                     vm.saveBudget()
                 },
+                chooseAppMode = { vm.chooseAppMode(it); app.analytics.track("settings.change", mapOf("setting" to "app_mode", "value" to (it?.wire ?: "auto"))) },
                 chooseLanding = { vm.chooseLanding(it); app.analytics.track("settings.change", mapOf("setting" to "landing_page", "value" to (it ?: "auto"))) },
                 toggleSound = { sound = it; app.prefs.soundOn = it; app.analytics.track("settings.change", mapOf("setting" to "sound", "value" to if (it) "on" else "off")) },
                 toggleHaptics = { haptics = it; app.prefs.hapticsOn = it; if (it) app.haptics.tick(); app.analytics.track("settings.change", mapOf("setting" to "haptics", "value" to if (it) "on" else "off")) },

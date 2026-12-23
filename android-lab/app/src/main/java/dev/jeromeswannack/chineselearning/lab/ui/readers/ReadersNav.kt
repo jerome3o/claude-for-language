@@ -352,7 +352,7 @@ class GenerateReaderViewModel(private val app: LabApp) : ViewModel() {
 
     fun source(s: String) = _ui.update { it.copy(source = s) }
     fun toggle(id: String) = _ui.update { it.copy(selected = if (id in it.selected) it.selected - id else it.selected + id) }
-    fun selectAll() = _ui.update { it.copy(selected = it.decks.mapTo(HashSet()) { d -> d.id }) }
+    fun selectAll() = _ui.update { it.copy(selected = it.decks.orEmpty().mapTo(HashSet()) { d -> d.id }) }
     fun clear() = _ui.update { it.copy(selected = emptySet()) }
     fun topic(t: String) = _ui.update { it.copy(topic = t) }
     fun difficulty(d: String) = _ui.update { it.copy(difficulty = d) }
@@ -366,7 +366,7 @@ class GenerateReaderViewModel(private val app: LabApp) : ViewModel() {
                 val body = if (u.source == "due_cards") {
                     GenerateReaderBody(source = "due_cards", noteIds = dev.jeromeswannack.chineselearning.lab.data.readers.DueWords.noteIds(app), topic = u.topic.ifBlank { null }, difficulty = u.difficulty)
                 } else {
-                    GenerateReaderBody(deckIds = u.selected.toList(), topic = u.topic.ifBlank { null }, difficulty = u.difficulty)
+                    GenerateReaderBody(deckIds = u.selected.toList().ifEmpty { null }, topic = u.topic.ifBlank { null }, difficulty = u.difficulty)
                 }
                 app.repo.api.generateReader(body)
                 runCatching { LessonRuntime.of(app).readers.refresh() }

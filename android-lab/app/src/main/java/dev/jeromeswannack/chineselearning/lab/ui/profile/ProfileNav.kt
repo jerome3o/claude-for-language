@@ -25,7 +25,7 @@ fun NavGraphBuilder.profileGraph(nav: LabNav) {
 
         ProfileScreen(
             ui,
-            ProfileEnv(teaches = role.isTutorAccount || role.hasStudents, learns = !role.isTutorOnly && !role.isTutorAccount, online = online),
+            ProfileEnv(teaches = role.isTutorAccount || role.hasStudents, learns = !role.isTutorOnly, both = role.hasStudents && role.hasTutor && !role.teacherApp, online = online),
             ProfileActions(
                 onBack = if (nav.controller.previousBackStackEntry != null) nav::back else null,
                 edit = vm::edit,

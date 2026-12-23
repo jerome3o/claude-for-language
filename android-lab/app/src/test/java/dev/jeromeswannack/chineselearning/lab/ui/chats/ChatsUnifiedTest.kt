@@ -101,7 +101,7 @@ class ChatsUnifiedTest : LabScreenshotTest() {
     private val typing = VoiceDictationUi(mode = "type")
     private val idle = VoiceDictationUi()
     private val studentTabs = NavRules.tabsFor(NavRole(hasTutor = true, loaded = true))
-    private val tutorTabs = NavRules.tabsFor(NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true))
+    private val tutorTabs = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true))
 
     private var shown: androidx.compose.runtime.MutableState<Triple<ChatsUi, ChatsActions, VoiceDictationUi?>>? = null
 

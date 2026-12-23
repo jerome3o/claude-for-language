@@ -2,37 +2,19 @@ import { describe, it, expect } from 'vitest';
 import { resolveLanding, LANDING_PATHS } from './landing';
 
 describe('resolveLanding', () => {
-  it('honours an explicit preference regardless of role or counts', () => {
-    expect(resolveLanding('students', false, 12, false)).toBe('students');
-    expect(resolveLanding('decks', true, 0, false)).toBe('decks');
-    expect(resolveLanding('study', true, 0, false)).toBe('study');
-    // even while counts are still loading
-    expect(resolveLanding('students', true, 0, true)).toBe('students');
+  it('honours an explicit "Start on" whatever the layout', () => {
+    expect(resolveLanding('students', 'learner')).toBe('students');
+    expect(resolveLanding('decks', 'teacher_only')).toBe('decks');
+    expect(resolveLanding('study', 'tutor_account')).toBe('study');
   });
 
-  it('defaults to study for a plain student', () => {
-    expect(resolveLanding(null, false, 0, false)).toBe('study');
-    expect(resolveLanding(undefined, false, 40, false)).toBe('study');
-  });
-
-  it('sends a tutor with nothing due to the students page', () => {
-    expect(resolveLanding(null, true, 0, false)).toBe('students');
-  });
-
-  it('keeps a tutor who also has cards due on study', () => {
-    expect(resolveLanding(null, true, 3, false)).toBe('study');
-  });
-
-  it('never answers students while counts are loading (no flash)', () => {
-    expect(resolveLanding(null, true, 0, true)).toBe('study');
-    expect(resolveLanding(null, false, 0, true)).toBe('study');
-  });
-
-  it('opens a tutor account on Students even with cards due or counts loading', () => {
-    expect(resolveLanding(null, false, 12, false, true)).toBe('students');
-    expect(resolveLanding(null, true, 0, true, true)).toBe('students');
-    // an explicit preference still wins
-    expect(resolveLanding('decks', true, 0, false, true)).toBe('decks');
+  it('Automatic follows the layout: a learner on Study, a teacher on Students', () => {
+    expect(resolveLanding(null, 'learner')).toBe('study');
+    expect(resolveLanding(undefined, 'learner')).toBe('study');
+    expect(resolveLanding(null, 'teacher')).toBe('students');
+    expect(resolveLanding(null, 'teacher_only')).toBe('students');
+    expect(resolveLanding(null, 'tutor_account')).toBe('students');
+    expect(resolveLanding('nonsense', 'learner')).toBe('study');
   });
 
   it('maps every landing to a route', () => {

@@ -105,13 +105,15 @@ creates the thing through the path that already makes it, in his own account:
 
 | Tile | Options | Creates with | Open › |
 |---|---|---|---|
-| 📖 Graded reader | Beginner · Elementary · Intermediate | `POST /api/readers/generate` (topic, all his decks) | `/readers/:id` |
+| 📖 Graded reader | Beginner · Elementary · Intermediate | `POST /api/readers/generate` (topic, no deck list = every learned word; with few or none, the level's common words — docs/READERS.md) | `/readers/:id` |
 | 🎯 Mini lesson | — | `POST /api/custom-lessons/generate { prompt }` → a `lesson_requests` row, written on coach-reply-queue by the library's lesson writer (`generateLessonSpec`) into his Mini Lessons (`createCustomLessonFromSpec`); `GET /api/custom-lessons/requests/:id` (polled every 3 s) | `/lessons/:id/play` (until ready: `/lessons`) |
 | 🎧 Audio lesson | Dialogue · Sleep · Story | `POST /api/audio-lessons` (`description` / `text`) | `/audio-lessons/:id` |
 | 🎬 Clips | — | `POST /api/clips/generate { topic, count: 1 }` | `/clips/:id` |
 | 🖼 Picture hunt | — | `POST /api/picture-hunts { prompt }` | `/picture-hunt/:id` |
 | 🃏 Deck of cards | — | `POST /api/ai/generate-deck` (waits; "Claude is writing the cards…") | `/decks/:id` |
 | ✦ Just ask Claude | — | a general Claude thread (`startClaudeThread`) | opens the thread at once |
+
+Every tile works on a brand-new account with no decks and nothing studied (`e2e/tests/reader-new-account.spec.ts`).
 
 `/api/custom-lessons/generate` is in the cost guard's `jobs` group. Every tile needs a connection (it says so).
 "Open ›" navigates with `state.from = '/add'`, so back returns to the tab.
