@@ -3,7 +3,7 @@
  * TTS clip of the text (`getTTSWithCache` → `POST /api/practice/tts`: made once, kept in R2 and on this device — no
  * TTS path of its own). Offline with nothing cached it stays silent (the text is on screen). One clip at a time.
  */
-import { buildTiles, mahjongSpokenTexts, type MahjongRules } from '@shared/mahjong';
+import { buildTiles, guideSpokenTexts, mahjongSpokenTexts, type MahjongRules } from '@shared/mahjong';
 import { createAudioPlayer } from '../../utils/audioPlayback';
 import { getTTSWithCache, ttsCacheKey } from '../../services/ttsCache';
 import { isAudioCached } from '../../services/audioCache';
@@ -34,13 +34,21 @@ const fetched = new Set<string>();
 
 /** Keep every clip the table may say on this device (once per rule set per session), so it plays offline. */
 export function prefetchMahjongVoice(rules: MahjongRules): void {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   const tiles = [...new Set(buildTiles(rules))];
-  const key = tiles.join('');
+  keepClips(tiles.join(''), () => mahjongSpokenTexts(tiles));
+}
+
+/** The same for the 胡牌 guide and the tutor's money questions (when the guide is opened online). */
+export function prefetchGuideVoice(): void {
+  keepClips('guide', guideSpokenTexts);
+}
+
+function keepClips(key: string, texts: () => string[]): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   if (fetched.has(key)) return;
   fetched.add(key);
   void (async () => {
-    for (const text of mahjongSpokenTexts(tiles)) {
+    for (const text of texts()) {
       if (!navigator.onLine) break;
       if (await isAudioCached(ttsCacheKey(text)).catch(() => false)) continue;
       // Stop at the first refusal (TTS busy / down): try again next time, never hammer it.

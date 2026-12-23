@@ -54,7 +54,15 @@ data class ClaimWindow(
 data class LastEvent(val seat: Int, val type: String, val tile: String? = null)
 
 @Serializable
-data class ScoreItem(val id: String, val zh: String, val pinyin: String, val en: String, val fan: Int, val count: Int = 1)
+data class ScoreItem(
+    val id: String, val zh: String, val pinyin: String, val en: String, val fan: Int, val count: Int = 1,
+    /** Money table: 块 added before the doubling (each, times [count]): a flower, a kong. */
+    val add: Int = 0,
+)
+
+/** Money table: each payer pays [each] = ([base] + [flowers]) × 2 for each of the [doubles], in 块. */
+@Serializable
+data class MoneyScore(val base: Int = 1, val flowers: Int = 0, val doubles: Int = 0, val each: Int = 1)
 
 @Serializable
 data class HandScore(
@@ -63,6 +71,8 @@ data class HandScore(
     @SerialName("raw_fan") val rawFan: Int = 0,
     val shape: String = "standard",
     @SerialName("win_kind") val winKind: Int = -1,
+    /** Money table only: what each payer pays. */
+    val money: MoneyScore? = null,
 )
 
 @Serializable

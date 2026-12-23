@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
 data class MahjongPublic(
     val status: String = "lobby",
     val seats: Int = 2,
-    val rules: MahjongRules = MahjongRulesKit.preset("northeast"),
+    val rules: MahjongRules = MahjongRulesKit.preset(MahjongRulesKit.DEFAULT_PRESET),
     @SerialName("game_id") val gameId: String? = null,
     val hands: Int = 0,
     val scores: List<Int> = emptyList(),

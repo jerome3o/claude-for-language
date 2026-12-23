@@ -82,7 +82,7 @@ object AppMenu {
         Item("tone-ear", "games", "👂", "Tone ear", "/practice/tones", zh = "听声调", desc = "Hear a word, tap which one", show = Rule.LEARNER, keywords = "tones listening pitch 声调"),
         Item("dates", "games", "📅", "Dates by ear", "/practice/dates", zh = "听日期", keywords = "numbers calendar listening"),
         Item("strokes", "games", "✍️", "Write characters", "/practice/strokes", zh = "写汉字", show = Rule.LEARNER, keywords = "stroke order handwriting hanzi draw 笔顺"),
-        Item("mahjong", "games", "🀄", "Mahjong", "/mahjong", zh = "麻将", keywords = "majiang game bots"),
+        Item("mahjong", "games", "🀄", "Mahjong", "/mahjong", zh = "麻将", keywords = "majiang game bots 胡牌 hupai money 算钱"),
         Item("in-person", "games", "🎲", "Games in person", "/in-person", desc = "For two people on two phones", keywords = "qr code together party friend"),
         Item("picture-hunt", "games", "🔎", "Picture hunt", "/picture-hunt", zh = "看图找词", show = Rule.LEARNER, keywords = "image vocabulary"),
         Item("phone", "games", "📱", "Phone practice", "/phone", zh = "手机练习", desc = "Everyday tasks on a Chinese phone", keywords = "app train order food taxi simulator"),

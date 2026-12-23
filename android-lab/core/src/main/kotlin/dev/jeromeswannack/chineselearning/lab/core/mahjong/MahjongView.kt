@@ -136,7 +136,8 @@ object MahjongViews {
     }
     private fun winText(w: WinRecord): String =
         "${w.seat}<${w.from}:${w.tile}:${if (w.selfDraw) "s" else "d"}:${w.score.fan}/${w.score.rawFan}:${w.score.shape}:${w.score.winKind}:" +
-            w.score.items.joinToString("+") { "${it.id}x${it.count}=${it.fan}" } + ":" + w.deltas.joinToString(",")
+            w.score.items.joinToString("+") { "${it.id}x${it.count}=${it.fan}" } + ":" + w.deltas.joinToString(",") +
+            (w.score.money?.let { ":${it.base}+${it.flowers}x${it.doubles}=${it.each}" } ?: "")
 
     fun digest(g: MahjongGame): String {
         val lines = mutableListOf<String>()

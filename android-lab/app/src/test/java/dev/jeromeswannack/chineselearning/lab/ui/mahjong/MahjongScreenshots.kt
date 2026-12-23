@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import org.robolectric.annotation.Config
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -20,11 +22,15 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.LastEvent
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongAction
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongBot
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongEngine
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongGame
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongRulesKit
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongTiles
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongViews
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.Meld
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.calls.ActivityActions
 import dev.jeromeswannack.chineselearning.lab.ui.calls.ActivityTile
@@ -235,6 +241,98 @@ class MahjongScreenshots : LabScreenshotTest() {
         val g = played(4, "lab-4u", stop = { it.seat[0].discards.size >= 6 && it.phase == "play" && (it.turn == 0 || it.turn == 2) })
         shoot("lab-mahjong-13-four-seats-unfolded") { MahjongTable(MahjongViews.viewFor(g, listOf(0, 2)), names4, { _, _ -> }, {}, {}, inCall = true) }
     }
+
+    /** The money table, one tap from winning: 混一色, a flower, an open kong of East, and seat 0 deals. */
+    private fun almostWon(id: String = "g-money"): MahjongGame {
+        val g = MahjongEngine.newGame(id, "lab-money", rules(4, "northeast_money"), 4)!!
+        val seats = g.seat.map { it.deepCopy() }
+        seats[0].hand = MahjongTiles.sortTiles("m1 m2 m3 m4 m5 m6 m7 m7 m7 z5 z5".split(" "))
+        seats[0].drawn = "m6"
+        seats[0].flowers = listOf("f1")
+        seats[0].melds = listOf(Meld("kong", listOf("z1", "z1", "z1", "z1"), false, 2, "z1"))
+        for (i in 0..3) seats[i].discards = listOf(listOf("s2"), listOf("s1", "z4"), listOf("z1", "p9"), listOf("p1"))[i]
+        seats[2].taken = listOf(0)
+        return g.copy(seat = seats, wall = g.wall.take(60), last = LastEvent(0, "draw"))
+    }
+
+    @Test fun moneyLobby() = shoot("lab-mahjong-14-money-lobby") {
+        Box(Modifier.padding(8.dp)) { MahjongLobby(2, MahjongRulesKit.preset("northeast_money"), onChange = { _, _ -> }, onStart = {}, inCall = false, seatLabels = "You + 1 bot" to "You + 3 bots") }
+    }
+
+    /** The win at the money table: (1 + 1 + 2) × 2 × 2 = 16 from each of the three. */
+    private fun moneyWin(name: String, names: List<String>, me: List<Int>, inCall: Boolean, scrollTo: String? = null) {
+        val g = MahjongEngine.apply(almostWon(), 0, MahjongAction("win"), 0)!!
+        assertEquals(listOf(48, -16, -16, -16), g.result!!.deltas)
+        compose.setContent { LabTheme { MahjongTable(MahjongViews.viewFor(g, me), names, { _, _ -> }, {}, {}, inCall = inCall) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        if (scrollTo != null) {
+            compose.onNodeWithTag(scrollTo).performScrollTo()
+            compose.mainClock.advanceTimeBy(500)
+        }
+        compose.onRoot().captureRoboImage("screenshots/$name.png")
+        for (id in listOf("base", "flower_tile", "wind_kong_open", "half_flush", "dealer")) compose.onNodeWithTag("mj-step-$id").assertExists()
+        compose.onNodeWithText("每家给十六块").assertExists()
+        compose.onNodeWithText("一共四十八块").assertExists()
+        compose.onNodeWithTag("mj-win-item").assertDoesNotExist()
+    }
+
+    @Test fun moneyWinScreen() = moneyWin("lab-mahjong-15-money-win", listOf("You") + MAHJONG_BOTS, listOf(0), inCall = false)
+
+    @Test fun moneyWinInACallTwoHandsEach() {
+        moneyWin("lab-mahjong-16-money-win-in-call", listOf("You", "王老师", "You", "王老师"), listOf(0, 2), inCall = true, scrollTo = "mj-totals")
+        // My other hand pays my winning one: +48 − 16 against her −32.
+        compose.onNodeWithText("You +32 块").assertExists()
+        compose.onNodeWithText("王老师 -32 块").assertExists()
+    }
+
+    private fun guide(name: String, tab: String, dark: Boolean = false, scrollTo: String? = null, n: Int = 0, act: () -> Unit = {}): List<Pair<String, Map<String, Any?>>> {
+        val events = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val place = MoneyPlace(org.robolectric.RuntimeEnvironment.getApplication()).also { it.n = n }
+        compose.setContent { LabTheme(dark = dark) { MahjongGuideSheet(onClose = {}, inCall = false, from = "table", voice = null, track = { e, p -> events += e to p }, initialTab = tab, myMove = tab == "hands", place = place) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        act()
+        if (scrollTo != null) compose.onNodeWithTag(scrollTo).performScrollTo()
+        compose.mainClock.advanceTimeBy(1_500)
+        captureScreenRoboImage("screenshots/$name.png")
+        return events
+    }
+
+    @Test fun guideHands() {
+        val events = guide("lab-mahjong-17-guide-hands", "hands")
+        assertEquals("mahjong.guide_open" to mapOf<String, Any?>("tab" to "hands", "from" to "table", "in_call" to false), events.first())
+        compose.onNodeWithText("七小对儿").assertExists()
+        compose.onNodeWithText("Seven pairs. Seven pairs win too, with no chow and no pung.").assertDoesNotExist()
+        compose.onAllNodesWithTag("mj-en")[0].performClick()
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithText("Seven pairs. Seven pairs win too, with no chow and no pung.").assertExists()
+        compose.onNodeWithTag("mj-guide-move").assertExists()
+    }
+
+    @Test fun guideHandsDark() { guide("lab-mahjong-18-guide-hands-dark", "hands", dark = true, scrollTo = "mj-guide-thirteen_orphans") }
+
+    @Test fun guideWays() { guide("lab-mahjong-19-guide-ways", "ways") }
+
+    @Test fun guideMoney() { guide("lab-mahjong-20-guide-money", "money") }
+
+    /** 上家点炮，你胡清一色，还有两张花儿 → (1 + 2) × 2 = 6; a wrong tap shows the right one and the working. */
+    private fun practice(name: String, dark: Boolean) {
+        val events = guide(name, "practice", dark = dark, n = 13) {
+            compose.onNodeWithTag("mj-question").assertTextContains("上家点炮，你胡清一色，还有两张花儿。")
+            compose.onNodeWithTag("mj-option-7").performScrollTo().performClick()
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+        assertEquals("mahjong.money_answer" to mapOf<String, Any?>("set" to "flowers", "ask" to "each", "right" to false, "in_call" to false), events.last())
+        compose.onNodeWithTag("mj-answer").assertTextContains("一加二是三，翻倍是六，上家给我六块。")
+        compose.onNodeWithTag("mj-practice-next").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag("mj-question").assertTextContains("你暗杠了北风，上家点炮，你胡了平胡。")
+    }
+
+    @Test fun practiceWorking() = practice("lab-mahjong-22-practice-working", dark = false)
+
+    @Test fun practiceWorkingDark() = practice("lab-mahjong-23-practice-working-dark", dark = true)
+
+    @Test fun practiceQuestion() { guide("lab-mahjong-21-practice", "practice", n = 4) }
 
     @Test fun lobbyDark() = shoot("lab-mahjong-09-lobby-dark", dark = true) {
         Box(Modifier.padding(8.dp)) { MahjongLobby(4, rules(4, "harbin"), onChange = { _, _ -> }, onStart = {}, inCall = false, seatLabels = "You + 1 bot" to "You + 3 bots") }

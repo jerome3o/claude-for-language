@@ -28,6 +28,13 @@ object MahjongScoring {
         "rob_kong" to Info("抢杠胡", "qiǎng gàng hú", "Robbed a kong"),
         "last_tile" to Info("海底捞月", "hǎi dǐ lāo yuè", "Won on the last tile"),
         "last_draw" to Info("妙手回春", "miào shǒu huí chūn", "Self-drawn on the last tile"),
+        "seven_little_pairs" to Info("七小对儿", "qī xiǎo duìr", "Seven pairs"),
+        "single_tile_wait" to Info("单吊", "dān diào", "Single wait: won on the pair"),
+        "discard_win" to Info("点炮", "diǎn pào", "Won on a discard"),
+        "heaven_win" to Info("天胡", "tiān hú", "The dealer won straight after the deal"),
+        "flower_tile" to Info("花儿", "huār", "Flower tile"),
+        "wind_kong_open" to Info("风牌明杠", "fēngpái míng gàng", "Open kong of winds"),
+        "wind_kong_hidden" to Info("风牌暗杠", "fēngpái àn gàng", "Hidden kong of winds"),
         "dealer" to Info("庄家", "zhuāngjiā", "The dealer won"),
         "mo_bao" to Info("摸宝", "mō bǎo", "Drew the treasure tile"),
         "bao_bao" to Info("宝中宝", "bǎo zhōng bǎo", "The treasure was the tile you waited for"),
@@ -108,6 +115,8 @@ object MahjongScoring {
         val seatWind: Int = 27,
         val roundWind: Int = 27,
         val voidSuit: String? = null,
+        /** The dealer's own first fourteen tiles (天胡). */
+        val onDeal: Boolean = false,
     )
 
     private data class SSet(val type: String, val k: Int, val concealed: Boolean, val melded: Boolean)
@@ -116,7 +125,7 @@ object MahjongScoring {
         val r: MahjongRules, val input: WinInput, val d: Decomposition, val role: WinRole, val sets: List<SSet>,
         val all: IntArray, val w: Int, val singleWait: Boolean, val concealedHand: Boolean,
     )
-    private data class Raw(val id: String, val fan: Int, val count: Int = 1)
+    private data class Raw(val id: String, val fan: Int, val count: Int = 1, val add: Int = 0)
 
     fun kindsInPlay(r: MahjongRules): BooleanArray {
         val out = BooleanArray(KINDS)
@@ -211,6 +220,44 @@ object MahjongScoring {
         val need = intArrayOf(3, 1, 1, 1, 1, 1, 1, 1, 3)
         for (i in 0 until 9) if (f.all[base + i] < need[i]) return false
         return true
+    }
+
+    /** Port of moneyItems(): what doubles (番 1 each), what adds, and the names with no money of their own. */
+    private fun moneyItems(f: Facts): List<Raw> {
+        val out = mutableListOf<Raw>()
+        val inp = f.input
+        if (f.d.shape == "pairs") out.add(Raw("seven_little_pairs", 1))
+        if (f.d.shape == "orphans") out.add(Raw("thirteen_orphans", 1))
+        if (allPungs(f)) out.add(Raw("all_pungs", 1))
+        val fi = flushInfo(f)
+        if (fi.suits == 1) out.add(Raw(if (fi.honors) "half_flush" else "full_flush", 1))
+        if (out.isEmpty()) out.add(Raw("hu", 0))
+        if (inp.dealer) out.add(Raw("dealer", 1))
+        if (inp.flowers.isNotEmpty()) out.add(Raw("flower_tile", 0, inp.flowers.size, 1))
+        fun add(id: String, wind: Boolean, hidden: Boolean, each: Int) {
+            val n = f.sets.count { it.type == "kong" && (it.k in 27..30) == wind && it.concealed == hidden }
+            if (n > 0) out.add(Raw(id, 0, n, each))
+        }
+        add("melded_kong", wind = false, hidden = false, each = 1)
+        add("concealed_kong", wind = false, hidden = true, each = 2)
+        add("wind_kong_open", wind = true, hidden = false, each = 2)
+        add("wind_kong_hidden", wind = true, hidden = true, each = 3)
+        out.add(Raw(if (inp.selfDraw) "self_draw" else if (inp.robKong) "rob_kong" else "discard_win", 0))
+        when {
+            inp.onDeal -> out.add(Raw("heaven_win", 0))
+            f.singleWait && f.role.role == "pair" -> out.add(Raw("single_tile_wait", 0))
+            f.singleWait && f.role.role == "closed" -> out.add(Raw("closed_wait", 0))
+        }
+        if (inp.selfDraw && inp.afterKong) out.add(Raw("kong_bloom", 0))
+        if (inp.selfDraw && inp.lastTile) out.add(Raw("last_tile", 0))
+        if (inp.bao) out.add(Raw("mo_bao", 0))
+        return out
+    }
+
+    /** Port of moneyOf(): 1 底 + the flowers first, then × 2 for each double. */
+    private fun moneyOf(items: List<ScoreItem>, doubles: Int): MoneyScore {
+        val flowers = items.sumOf { it.add * it.count }
+        return MoneyScore(1, flowers, doubles, (1 + flowers) * pow2(doubles))
     }
 
     private fun northeastItems(f: Facts): List<Raw> {
@@ -424,13 +471,14 @@ object MahjongScoring {
 
     private fun toItems(raw: List<Raw>): MutableList<ScoreItem> = raw.map {
         val info = FAN_ITEMS.getValue(it.id)
-        ScoreItem(it.id, info.zh, info.pinyin, info.en, it.fan, it.count)
+        ScoreItem(it.id, info.zh, info.pinyin, info.en, it.fan, it.count, it.add)
     }.toMutableList()
 
     private data class Scored(val items: List<ScoreItem>, val raw: Int, val counted: Int)
 
     private fun scoreFacts(f: Facts): Scored {
         val raw = when (f.r.scoring) {
+            "money" -> moneyItems(f)
             "northeast" -> northeastItems(f)
             "sichuan" -> sichuanItems(f)
             "cantonese" -> cantoneseItems(f)
@@ -491,9 +539,11 @@ object MahjongScoring {
                     val s = scoreFacts(f)
                     if (s.counted < r.minFan) continue
                     val capped = if (r.maxFan > 0) minOf(s.raw, r.maxFan) else s.raw
-                    if (s.counted > bestCounted || (s.counted == bestCounted && best != null && capped > best.fan)) {
+                    val tie = s.counted == bestCounted && best != null
+                    val named = r.scoring == "money" && tie && s.items.size > best!!.items.size
+                    if (s.counted > bestCounted || (tie && capped > best!!.fan) || named) {
                         bestCounted = s.counted
-                        best = HandScore(s.items, capped, s.raw, d.shape, w)
+                        best = HandScore(s.items, capped, s.raw, d.shape, w, if (r.scoring == "money") moneyOf(s.items, capped) else null)
                     }
                 }
             }
@@ -523,7 +573,7 @@ object MahjongScoring {
             if (p == winner) continue
             var fan = score.fan
             if (rules.scoring == "northeast" && p == dealer && winner != dealer) fan += 1
-            val share = if (linear) score.fan else pow2(capFan(fan)) + sichuanBase
+            val share = if (score.money != null) score.money.each else if (linear) score.fan else pow2(capFan(fan)) + sichuanBase
             val pay = when {
                 selfDraw -> if (rules.payment == "guobiao") share + 8 else share
                 p == discarder -> when (rules.payment) { "guobiao" -> share + 8; "discarder" -> share; else -> share * 2 }

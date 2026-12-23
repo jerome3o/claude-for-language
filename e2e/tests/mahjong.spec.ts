@@ -78,7 +78,9 @@ test('solo practice on a phone, offline: rules sheet, a whole hand against a bot
   await page.locator('.header').waitFor({ timeout: 30000 });
   await page.goto('/mahjong?fast=1&seed=e2e-solo-1');
   await expect(page.getByTestId('mj-lobby')).toBeVisible();
-  // Northeast is the default; every rule is a plain-language toggle.
+  // The money table is the default; this hand is played at the strict Northeast one. Every rule is a plain-language toggle.
+  await expect(page.getByTestId('mj-preset-northeast_money')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('mj-preset-northeast').click();
   await expect(page.getByTestId('mj-preset-northeast')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('mj-open-rules').click();
   await expect(page.getByTestId('mj-rule-open_required')).toContainText('开门');
@@ -145,6 +147,93 @@ test('solo practice on a phone, offline: rules sheet, a whole hand against a bot
   await context.setOffline(false);
 });
 
+/** A saved solo game at the money table, one tap from winning: 混一色, a flower, an open kong of East, and I deal. */
+function almostWon(): string {
+  const rules = {
+    preset: 'northeast', variant: 'money', suits: 3, winds: true, dragons: 3, flowers: true, chow: true, kong: true, rob_kong: true, seven_pairs: true, thirteen_orphans: true,
+    open_required: false, need_terminal: false, min_suits: 0, need_pung: false, dragon_pair_counts: false, missing_suit: false, declare_ready: false, bao: false, min_fan: 0, max_fan: 0,
+    scoring: 'money', payment: 'discarder', after_win: 'end', multi_win: false, kong_pay: false, dealer: 'keeps', claim_ms: 0,
+  };
+  const seat = (hand: string, extra: object = {}) => ({ hand: hand.split(' '), drawn: null, melds: [], discards: [], taken: [], flowers: [], ready: false, void_suit: null, won: false, score: 0, ...extra });
+  const other = 'm1 m4 m9 p1 p4 p7 s1 s4 s7 z2 z3 z4 z7';
+  const game = {
+    id: 'e2e-money', seed: 's', secure_wall: false, pause_ms: 0, v: 9, rules, seats: 4, hand_no: 1, dealer: 0, rotations: 0, streak: 0, wall: ['p2', 'p3', 'p5', 'p6'], bao: null,
+    seat: [
+      seat('m1 m2 m3 m4 m5 m6 m7 m7 m7 z5 z5', { drawn: 'm6', flowers: ['f1'], discards: ['s2'], melds: [{ type: 'kong', tiles: ['z1', 'z1', 'z1', 'z1'], concealed: false, from: 2, claimed: 'z1' }] }),
+      seat(other), seat(other), seat(other),
+    ],
+    turn: 0, phase: 'play', claim: null, after_kong: false, kong_discard: false, last: { seat: 0, type: 'draw', tile: null }, wins: [], hand_deltas: [0, 0, 0, 0], result: null,
+  };
+  return JSON.stringify({ seats: 4, rules, game });
+}
+
+test('the money table on a phone, offline: the win worked out step by step, the 胡牌 guide over the game, 算一算', async ({ page, request, context }) => {
+  test.setTimeout(120_000);
+  const me = await seed(request, 'money', 'Jerome');
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(`/?session_token=${me.token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  await page.evaluate((s) => localStorage.setItem('mahjong-solo-v1', s), almostWon());
+  await page.goto('/mahjong?fast=1');
+  await expect(page.getByTestId('mj-table')).toBeVisible();
+  await context.setOffline(true);
+
+  // 📖 over the game: her hands, the English behind a tap; it says when it is my move; the game is untouched.
+  await page.getByTestId('mj-open-guide').click();
+  const pairs = page.getByTestId('mj-guide-seven_little_pairs');
+  await expect(pairs).toContainText('七个对子就能胡');
+  await expect(pairs).toContainText('Qī gè duìzi');
+  await expect(pairs).not.toContainText('Seven pairs');
+  await pairs.getByTestId('mj-en').click();
+  await expect(pairs).toContainText('Seven pairs win too');
+  await expect(pairs.locator('[data-tile]')).toHaveCount(14);
+  await expect(pairs.getByTestId('mj-win-tile')).toHaveCount(1);
+  await expect(page.getByTestId('mj-guide-move')).toContainText('轮到你了');
+  await page.getByTestId('mj-guide-tab-ways').click();
+  await expect(page.getByTestId('mj-guide-heaven_win')).toContainText('庄家一抓完牌就胡了');
+  // The way back never scrolls away.
+  await page.getByTestId('mj-guide-no_winner').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('mj-guide-close')).toBeInViewport();
+  await page.getByTestId('mj-guide-close').click();
+  await expect(page.locator('[data-testid="mj-hand-tile"], [data-testid="mj-drawn-tile"]')).toHaveCount(11);
+
+  // Win: (1 + 1 flower + 2 open wind kong) × 2 × 2 = 16 from each of the three.
+  await page.getByTestId('mj-act-win').click();
+  const money = page.getByTestId('mj-money');
+  await expect(money).toBeVisible({ timeout: 10000 });
+  await expect(money).toHaveAttribute('data-each', '16');
+  await expect(money).toHaveAttribute('data-total', '48');
+  expect(await money.getByTestId('mj-step').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.id))).toEqual(['base', 'flower_tile', 'wind_kong_open', 'half_flush', 'dealer']);
+  await expect(page.getByTestId('mj-pays')).toContainText('每家给十六块');
+  await expect(page.getByTestId('mj-pays-total')).toContainText('一共四十八块');
+  await expect(money).toContainText('一加三是四，翻倍是八，再翻倍是十六。');
+  await expect(page.getByTestId('mj-extra')).toContainText('自摸');
+  await expect(page.getByTestId('mj-over')).not.toContainText('番');
+  await expect(page.getByTestId('mj-next-hand')).toBeInViewport();
+
+  // 算一算 from the lobby: a wrong tap shows the right amount and the working; the place is kept.
+  await page.getByTestId('mj-to-lobby').click();
+  await page.getByTestId('mj-open-practice').click();
+  await expect(page.getByTestId('mj-question')).toHaveText('你胡了平胡，上家点炮。');
+  await page.locator('[data-testid="mj-option"][data-value="prev"]').click();
+  await page.locator('[data-testid="mj-option"][data-value="2"]').click();
+  await expect(page.locator('[data-testid="mj-option"][data-value="1"]')).toContainText('✓');
+  await expect(page.locator('[data-testid="mj-option"][data-value="2"]')).toContainText('✗');
+  await expect(page.getByTestId('mj-answer')).toHaveText('平胡算一块，上家给我一块。');
+  await expect(page.getByTestId('mj-practice-tally')).toHaveText('1 of 2 right');
+  await expect(page.getByTestId('mj-practice-next')).toBeInViewport();
+  await page.getByTestId('mj-practice-next').click();
+  await expect(page.getByTestId('mj-question')).toHaveText('你自摸，平胡。');
+  await page.getByTestId('mj-guide-close').click();
+  await page.getByTestId('mj-open-practice').click();
+  await expect(page.getByTestId('mj-practice-place')).toHaveText('2 of 16');
+  // Her questions, then more that never run out.
+  await page.getByTestId('mj-part-more').click();
+  await expect(page.getByTestId('mj-practice-place')).toHaveText('Extra 1');
+  await expect(page.locator('[data-testid="mj-option"]').first()).toBeVisible();
+  await context.setOffline(false);
+});
+
 test('in a call: either person sets up the lobby, the room deals, each sees only their own two hands, a move reaches the other', async ({ browser, request }) => {
   test.setTimeout(240_000);
   const tutor = await seed(request, 'tutor', '王老师');
@@ -171,8 +260,8 @@ test('in a call: either person sets up the lobby, the room deals, each sees only
   await expect(tp.getByTestId('mj-seats-4')).toHaveAttribute('aria-checked', 'true');
   await tp.getByTestId('mj-preset-sichuan').click();
   await expect(sp.getByTestId('mj-preset-sichuan')).toHaveAttribute('aria-checked', 'true');
-  await tp.getByTestId('mj-preset-northeast').click();
-  await expect(sp.getByTestId('mj-preset-northeast')).toHaveAttribute('aria-checked', 'true');
+  await tp.getByTestId('mj-preset-northeast_money').click();
+  await expect(sp.getByTestId('mj-preset-northeast_money')).toHaveAttribute('aria-checked', 'true');
   await tp.getByTestId('mj-start').click();
 
   for (const p of [tp, sp]) await expect(p.getByTestId('mj-table')).toBeVisible({ timeout: 15000 });
@@ -208,6 +297,15 @@ test('in a call: either person sets up the lobby, the room deals, each sees only
   await expect(tp.getByTestId('mj-last')).toContainText('Jerome:', { timeout: 10000 });
   // Either a claim prompt or the next turn reaches her (her 南 hand is next).
   await expect(tp.getByTestId('mj-claim').or(tp.getByTestId('mj-turn-actions'))).toBeVisible({ timeout: 10000 });
+
+  // 📖 The guide opens over the game for her alone; the game is still there underneath.
+  const v = await tp.getByTestId('mj-table').getAttribute('data-v');
+  await tp.getByTestId('mj-open-guide').click();
+  await expect(tp.getByTestId('mj-guide-seven_little_pairs')).toContainText('七小对儿');
+  await expect(sp.getByTestId('mj-guide')).toHaveCount(0);
+  await tp.getByTestId('mj-guide-close').click();
+  await expect(tp.getByTestId('mj-guide')).toHaveCount(0);
+  expect(Number(await tp.getByTestId('mj-table').getAttribute('data-v'))).toBeGreaterThanOrEqual(Number(v));
 
   // Closing ends it for both; the call goes on.
   await tp.getByTestId('activity-close').click();

@@ -11,7 +11,9 @@ import kotlinx.serialization.json.doubleOrNull
 /** 🀄 Port of shared/mahjong/rules.ts — the variant model, the presets, the settings sheet's fields. */
 @Serializable
 data class MahjongRules(
+    /** Ids every installed app knows; the money table is "northeast" with [variant] "money" ([MahjongRulesKit.presetKey]). */
     val preset: String = "northeast",
+    val variant: String = "",
     val suits: Int = 3,
     val winds: Boolean = true,
     val dragons: Int = 3,
@@ -69,6 +71,7 @@ object MahjongRulesKit {
     private val BASE = MahjongRules()
 
     val PRESETS: Map<String, MahjongRules> = linkedMapOf(
+        "northeast_money" to BASE.copy(preset = "northeast", variant = "money", flowers = true, sevenPairs = true, thirteenOrphans = true, scoring = "money", payment = "discarder", dealer = "keeps"),
         "northeast" to BASE.copy(preset = "northeast", openRequired = true, needTerminal = true, minSuits = 3, needPung = true, dragonPairCounts = true, maxFan = 6, scoring = "northeast", payment = "all_pay", dealer = "keeps"),
         "harbin" to BASE.copy(preset = "harbin", winds = false, dragons = 1, openRequired = true, needTerminal = true, minSuits = 2, needPung = true, dragonPairCounts = true, declareReady = true, bao = true, maxFan = 6, scoring = "northeast", payment = "discarder", dealer = "keeps"),
         "sichuan" to BASE.copy(preset = "sichuan", winds = false, dragons = 0, chow = false, sevenPairs = true, missingSuit = true, maxFan = 4, scoring = "sichuan", payment = "discarder", afterWin = "bloody", multiWin = true, kongPay = true, dealer = "winner"),
@@ -76,14 +79,15 @@ object MahjongRulesKit {
         "guobiao" to BASE.copy(preset = "guobiao", flowers = true, sevenPairs = true, thirteenOrphans = true, minFan = 8, maxFan = 0, scoring = "guobiao", payment = "guobiao", dealer = "rotate"),
         "twoplayer" to BASE.copy(preset = "twoplayer", suits = 1, sevenPairs = true, minFan = 8, maxFan = 0, scoring = "guobiao", payment = "guobiao", dealer = "rotate"),
     )
-    val PRESET_ORDER = listOf("northeast", "harbin", "sichuan", "cantonese", "guobiao", "twoplayer")
-    const val DEFAULT_PRESET = "northeast"
+    val PRESET_ORDER = listOf("northeast_money", "northeast", "harbin", "sichuan", "cantonese", "guobiao", "twoplayer")
+    const val DEFAULT_PRESET = "northeast_money"
     const val MIN_WALL_AFTER_DEAL = 16
 
     data class PresetName(val zh: String, val pinyin: String, val en: String, val blurb: String)
 
     val PRESET_NAMES = mapOf(
-        "northeast" to PresetName("东北麻将", "Dōngběi májiàng", "Northeast", "All three suits, a 1 or 9, an open set and a pung to win. Self-draw and closed waits double."),
+        "northeast_money" to PresetName("东北麻将", "Dōngběi májiàng", "Northeast, for money", "All the tiles, and any four sets and a pair win. A win is 1 块, plus the flowers and kongs, doubled for a special hand."),
+        "northeast" to PresetName("东北老规矩", "Dōngběi lǎo guīju", "Northeast, strict house rules", "All three suits, a 1 or 9, an open set and a pung to win. Self-draw and closed waits double."),
         "harbin" to PresetName("哈尔滨麻将", "Hā'ěrbīn májiàng", "Harbin", "Northeast rules with 红中, two suits, declare 听 to win, and the hidden 宝 tile."),
         "sichuan" to PresetName("四川血战到底", "Sìchuān xuèzhàn dàodǐ", "Sichuan \"bloody battle\"", "No chow, drop one suit, and the hand goes on after a win until one player is left."),
         "cantonese" to PresetName("广东麻将", "Guǎngdōng májiàng", "Cantonese / Hong Kong", "Faan scoring with flowers; a win needs 3 faan."),
@@ -92,6 +96,18 @@ object MahjongRulesKit {
     )
 
     fun preset(id: String): MahjongRules = PRESETS[id] ?: PRESETS.getValue(DEFAULT_PRESET)
+
+    /** Port of presetKey(): which preset these rules started from. */
+    fun presetKey(r: MahjongRules): String = if (r.preset == "northeast" && r.variant == "money") "northeast_money" else r.preset
+
+    /** Port of presetName(): an id this app doesn't know (a newer room) is just 麻将. */
+    fun presetName(r: MahjongRules): PresetName = PRESET_NAMES[presetKey(r)] ?: PresetName("麻将", "májiàng", "Mahjong", "")
+
+    /** Port of savedLobbyRules(): a lobby saved before the money table existed ([before]), untouched, moves to the new default. */
+    fun savedLobbyRules(saved: MahjongRules, seats: Int, before: Boolean): MahjongRules {
+        val r = fix(saved, seats)
+        return if (before && presetKey(r) == "northeast" && changedFromPreset(r).isEmpty()) fix(preset(DEFAULT_PRESET), seats) else r
+    }
 
     fun tileCount(r: MahjongRules): Int = r.suits * 36 + (if (r.winds) 16 else 0) + r.dragons * 4 + (if (r.flowers) 8 else 0)
 
@@ -124,10 +140,12 @@ object MahjongRulesKit {
     /** `normalizeRules`: rebuild rules from untrusted JSON, the preset's values overlaid by every valid key. */
     fun normalize(input: JsonElement?, seats: Int = 4): MahjongRules {
         val o = input as? JsonObject ?: JsonObject(emptyMap())
-        val preset = oneOf(o, "preset", PRESET_ORDER, DEFAULT_PRESET)
-        val p = PRESETS.getValue(preset)
+        fun text(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val id = if (text("preset") == "northeast" && text("variant") == "money") "northeast_money" else oneOf(o, "preset", PRESET_ORDER, DEFAULT_PRESET)
+        val p = PRESETS.getValue(id)
         var r = MahjongRules(
-            preset = preset,
+            preset = p.preset,
+            variant = p.variant,
             suits = oneOf(o, "suits", listOf(1, 3), p.suits),
             winds = bool(o, "winds", p.winds),
             dragons = oneOf(o, "dragons", listOf(0, 1, 3), p.dragons),
@@ -147,7 +165,7 @@ object MahjongRulesKit {
             bao = bool(o, "bao", p.bao),
             minFan = int(o, "min_fan", p.minFan, 0, 88),
             maxFan = int(o, "max_fan", p.maxFan, 0, 88),
-            scoring = oneOf(o, "scoring", listOf("northeast", "sichuan", "cantonese", "guobiao"), p.scoring),
+            scoring = oneOf(o, "scoring", listOf("money", "northeast", "sichuan", "cantonese", "guobiao"), p.scoring),
             payment = oneOf(o, "payment", listOf("discarder", "discarder_double", "all_pay", "guobiao"), p.payment),
             afterWin = oneOf(o, "after_win", listOf("end", "bloody"), p.afterWin),
             multiWin = bool(o, "multi_win", p.multiWin),
@@ -162,6 +180,8 @@ object MahjongRulesKit {
     fun fix(input: MahjongRules, seats: Int): MahjongRules {
         var r = input
         if (r.bao) r = r.copy(declareReady = true)
+        // The money table names a winner's hidden kongs, so the hand must be over (and shown) when someone wins.
+        if (r.scoring == "money") r = r.copy(afterWin = "end")
         if (r.missingSuit && r.suits < 3) r = r.copy(missingSuit = false)
         if (r.thirteenOrphans && (r.suits < 3 || !r.winds || r.dragons < 3)) r = r.copy(thirteenOrphans = false)
         if (r.maxFan > 0 && r.maxFan < r.minFan) r = r.copy(maxFan = r.minFan)
@@ -172,7 +192,7 @@ object MahjongRulesKit {
     }
 
     fun changedFromPreset(r: MahjongRules): List<String> {
-        val p = PRESETS.getValue(r.preset)
+        val p = PRESETS[presetKey(r)] ?: return emptyList()
         return RULE_FIELDS.map { it.key }.filter { r.value(it) != p.value(it) }
     }
 
@@ -205,7 +225,7 @@ object MahjongRulesKit {
         RuleField("bao", "winning", "宝牌", "bǎopái", "Treasure tile", "When someone first says 听, a hidden 宝 tile is set aside. A ready player who draws that tile wins with it (摸宝)."),
         RuleField("min_fan", "scoring", "起胡番数", "qǐ hú fānshù", "Fewest points to win", "A win needs at least this many 番 / points.", listOf(Choice(0, "Any win"), Choice(1, "1"), Choice(3, "3"), Choice(8, "8"))),
         RuleField("max_fan", "scoring", "封顶", "fēngdǐng", "Cap", "The most 番 a hand can score.", listOf(Choice(0, "No cap"), Choice(3, "3"), Choice(4, "4"), Choice(6, "6"), Choice(10, "10"), Choice(13, "13"))),
-        RuleField("scoring", "scoring", "算番", "suàn fān", "Scoring table", "Which list of scoring patterns to use.", listOf(Choice("northeast", "东北 doubles"), Choice("sichuan", "四川 番"), Choice("cantonese", "广东 番"), Choice("guobiao", "国标 points"))),
+        RuleField("scoring", "scoring", "算番", "suàn fān", "Scoring table", "Which list of scoring patterns to use.", listOf(Choice("money", "东北 money (块)"), Choice("northeast", "东北 doubles"), Choice("sichuan", "四川 番"), Choice("cantonese", "广东 番"), Choice("guobiao", "国标 points"))),
         RuleField("payment", "scoring", "给分", "gěi fēn", "Who pays", "Who pays when someone wins off a discard (a self-draw is always paid by everyone).", listOf(Choice("all_pay", "Everyone; the discarder double"), Choice("discarder", "Only the discarder"), Choice("discarder_double", "The discarder pays double"), Choice("guobiao", "Guobiao: points + 8"))),
         RuleField("kong_pay", "scoring", "刮风下雨", "guā fēng xià yǔ", "Kongs paid at once", "A kong is paid straight away: hidden 2 from each, added 1 from each, off a discard 2 from the discarder."),
         RuleField("after_win", "flow", "血战到底", "xuèzhàn dàodǐ", "After a win", "The hand ends, or the winner sits out and the others play on until one is left.", listOf(Choice("end", "The hand ends"), Choice("bloody", "Play on (血战)"))),
@@ -213,4 +233,7 @@ object MahjongRulesKit {
         RuleField("dealer", "flow", "坐庄", "zuò zhuāng", "Next dealer", "Who deals the next hand.", listOf(Choice("keeps", "Dealer keeps after a win or draw (连庄)"), Choice("rotate", "Always the next player"), Choice("winner", "The first winner"))),
         RuleField("claim_ms", "flow", "等待", "děngdài", "Time to claim", "How long the others have to say 吃 / 碰 / 杠 / 胡 on a discard.", listOf(Choice(10000, "10 s"), Choice(15000, "15 s"), Choice(30000, "30 s"), Choice(0, "Wait for an answer"))),
     )
+
+    /** Port of ruleFieldsFor(): a money table always ends the hand with a win. */
+    fun fieldsFor(r: MahjongRules): List<RuleField> = if (r.scoring == "money") RULE_FIELDS.filter { it.key != "after_win" } else RULE_FIELDS
 }

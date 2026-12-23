@@ -6,8 +6,16 @@
  * Lab port: core/…/mahjong/MahjongRules.kt (parity-tested).
  */
 
-export type MahjongPresetId = 'northeast' | 'harbin' | 'sichuan' | 'cantonese' | 'guobiao' | 'twoplayer';
-export type ScoringFamily = 'northeast' | 'sichuan' | 'cantonese' | 'guobiao';
+/**
+ * A rule set in the lobby. `northeast_money` (the default: the tutor's own house rules, docs/MAHJONG.md "The money
+ * rules") travels as `preset: 'northeast', variant: 'money'`, never as an id of its own: apps already installed look
+ * a preset's name up by `preset` and crash on one they don't know. `presetKey(rules)` gives the id back.
+ */
+export type MahjongPresetId = 'northeast_money' | 'northeast' | 'harbin' | 'sichuan' | 'cantonese' | 'guobiao' | 'twoplayer';
+/** What `MahjongRules.preset` may hold: ids every installed app knows. */
+export type MahjongBasePreset = Exclude<MahjongPresetId, 'northeast_money'>;
+/** `money`: (1 + flowers) × 2 per double, in 块 (the tutor's house rules). */
+export type ScoringFamily = 'money' | 'northeast' | 'sichuan' | 'cantonese' | 'guobiao';
 /**
  * Who pays a win (docs/MAHJONG.md "Payments"):
  * - `discarder`: on a discard win only the discarder pays one share; a self-draw: everyone pays a share.
@@ -22,7 +30,9 @@ export type AfterWin = 'end' | 'bloody';
 export type DealerRule = 'keeps' | 'rotate' | 'winner';
 
 export interface MahjongRules {
-  preset: MahjongPresetId;
+  preset: MahjongBasePreset;
+  /** 'money' with preset 'northeast' = the money table (`presetKey`); '' for every other preset. */
+  variant: '' | 'money';
   /** 3 = 万 筒 条; 1 = 万 only (二人麻将). */
   suits: 1 | 3;
   /** 东 南 西 北. */
@@ -75,6 +85,7 @@ export interface MahjongRules {
 
 const BASE: MahjongRules = {
   preset: 'northeast',
+  variant: '',
   suits: 3,
   winds: true,
   dragons: 3,
@@ -104,7 +115,20 @@ const BASE: MahjongRules = {
 };
 
 export const MAHJONG_PRESETS: Record<MahjongPresetId, MahjongRules> = {
-  // 东北麻将 (Liaoning / Jilin style): 三色全, 幺九, 开门, a 刻子; 夹胡 and 自摸 double; everyone pays a discard win.
+  // 东北麻将, the tutor's own house rules (the default): every tile with the flowers, any four sets + a pair, and the
+  // money worked out as (1 底 + flowers) × 2 per double. The discarder pays alone, a self-draw is paid by everyone.
+  northeast_money: {
+    ...BASE,
+    preset: 'northeast',
+    variant: 'money',
+    flowers: true,
+    seven_pairs: true,
+    thirteen_orphans: true,
+    scoring: 'money',
+    payment: 'discarder',
+    dealer: 'keeps',
+  },
+  // 东北 with strict house rules (Liaoning / Jilin style, from the web research): 三色全, 幺九, 开门, a 刻子; 夹胡 and 自摸 double; everyone pays a discard win.
   northeast: {
     ...BASE,
     preset: 'northeast',
@@ -192,11 +216,12 @@ export const MAHJONG_PRESETS: Record<MahjongPresetId, MahjongRules> = {
   },
 };
 
-export const PRESET_ORDER: readonly MahjongPresetId[] = ['northeast', 'harbin', 'sichuan', 'cantonese', 'guobiao', 'twoplayer'];
-export const DEFAULT_PRESET: MahjongPresetId = 'northeast';
+export const PRESET_ORDER: readonly MahjongPresetId[] = ['northeast_money', 'northeast', 'harbin', 'sichuan', 'cantonese', 'guobiao', 'twoplayer'];
+export const DEFAULT_PRESET: MahjongPresetId = 'northeast_money';
 
 export const PRESET_NAMES: Record<MahjongPresetId, { zh: string; pinyin: string; en: string; blurb: string }> = {
-  northeast: { zh: '东北麻将', pinyin: 'Dōngběi májiàng', en: 'Northeast', blurb: 'All three suits, a 1 or 9, an open set and a pung to win. Self-draw and closed waits double.' },
+  northeast_money: { zh: '东北麻将', pinyin: 'Dōngběi májiàng', en: 'Northeast, for money', blurb: 'All the tiles, and any four sets and a pair win. A win is 1 块, plus the flowers and kongs, doubled for a special hand.' },
+  northeast: { zh: '东北老规矩', pinyin: 'Dōngběi lǎo guīju', en: 'Northeast, strict house rules', blurb: 'All three suits, a 1 or 9, an open set and a pung to win. Self-draw and closed waits double.' },
   harbin: { zh: '哈尔滨麻将', pinyin: 'Hā\'ěrbīn májiàng', en: 'Harbin', blurb: 'Northeast rules with 红中, two suits, declare 听 to win, and the hidden 宝 tile.' },
   sichuan: { zh: '四川血战到底', pinyin: 'Sìchuān xuèzhàn dàodǐ', en: 'Sichuan "bloody battle"', blurb: 'No chow, drop one suit, and the hand goes on after a win until one player is left.' },
   cantonese: { zh: '广东麻将', pinyin: 'Guǎngdōng májiàng', en: 'Cantonese / Hong Kong', blurb: 'Faan scoring with flowers; a win needs 3 faan.' },
@@ -206,6 +231,27 @@ export const PRESET_NAMES: Record<MahjongPresetId, { zh: string; pinyin: string;
 
 export function presetRules(id: MahjongPresetId): MahjongRules {
   return { ...MAHJONG_PRESETS[id] };
+}
+
+/** Which preset these rules started from (rules saved before `variant` existed are the strict Northeast). */
+export function presetKey(r: Pick<MahjongRules, 'preset'> & { variant?: string }): MahjongPresetId {
+  return r.preset === 'northeast' && r.variant === 'money' ? 'northeast_money' : r.preset;
+}
+
+/** The preset's name; an id this app doesn't know (a newer room) is just 麻将. */
+export function presetName(r: Pick<MahjongRules, 'preset'> & { variant?: string }): { zh: string; pinyin: string; en: string; blurb: string } {
+  return PRESET_NAMES[presetKey(r)] ?? { zh: '麻将', pinyin: 'májiàng', en: 'Mahjong', blurb: '' };
+}
+
+/**
+ * The lobby choice saved on a device. One saved before the money rules existed that is the old default untouched
+ * moves to the new default; anything someone chose or changed stays. (A game in progress keeps its own rules.)
+ */
+export function savedLobbyRules(saved: unknown, seats: number): MahjongRules {
+  const o = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>;
+  const r = normalizeRules(o, seats);
+  const before = o.preset === 'northeast' && o.variant === undefined;
+  return before && changedFromPreset(r).length === 0 ? normalizeRules(presetRules(DEFAULT_PRESET), seats) : r;
 }
 
 /** How many tiles the set has. */
@@ -245,10 +291,11 @@ function oneOf<T extends string | number>(v: unknown, xs: readonly T[], d: T): T
  */
 export function normalizeRules(input: unknown, seats = 4): MahjongRules {
   const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const preset = oneOf<MahjongPresetId>(o.preset, PRESET_ORDER, DEFAULT_PRESET);
-  const p = MAHJONG_PRESETS[preset];
+  const id = o.preset === 'northeast' && o.variant === 'money' ? 'northeast_money' : oneOf<MahjongPresetId>(o.preset, PRESET_ORDER, DEFAULT_PRESET);
+  const p = MAHJONG_PRESETS[id];
   const r: MahjongRules = {
-    preset,
+    preset: p.preset,
+    variant: p.variant,
     suits: oneOf<1 | 3>(o.suits, [1, 3], p.suits),
     winds: bool(o.winds, p.winds),
     dragons: oneOf<0 | 1 | 3>(o.dragons, [0, 1, 3], p.dragons),
@@ -268,7 +315,7 @@ export function normalizeRules(input: unknown, seats = 4): MahjongRules {
     bao: bool(o.bao, p.bao),
     min_fan: int(o.min_fan, p.min_fan, 0, 88),
     max_fan: int(o.max_fan, p.max_fan, 0, 88),
-    scoring: oneOf<ScoringFamily>(o.scoring, ['northeast', 'sichuan', 'cantonese', 'guobiao'], p.scoring),
+    scoring: oneOf<ScoringFamily>(o.scoring, ['money', 'northeast', 'sichuan', 'cantonese', 'guobiao'], p.scoring),
     payment: oneOf<PaymentMode>(o.payment, ['discarder', 'discarder_double', 'all_pay', 'guobiao'], p.payment),
     after_win: oneOf<AfterWin>(o.after_win, ['end', 'bloody'], p.after_win),
     multi_win: bool(o.multi_win, p.multi_win),
@@ -277,6 +324,8 @@ export function normalizeRules(input: unknown, seats = 4): MahjongRules {
     claim_ms: int(o.claim_ms, p.claim_ms, 0, 120000),
   };
   if (r.bao) r.declare_ready = true;
+  // The money table names a winner's hidden kongs, so the hand must be over (and shown) when someone wins.
+  if (r.scoring === 'money') r.after_win = 'end';
   if (r.missing_suit && r.suits < 3) r.missing_suit = false;
   if (r.thirteen_orphans && (r.suits < 3 || !r.winds || r.dragons < 3)) r.thirteen_orphans = false;
   if (r.max_fan > 0 && r.max_fan < r.min_fan) r.max_fan = r.min_fan;
@@ -289,13 +338,14 @@ export function normalizeRules(input: unknown, seats = 4): MahjongRules {
 
 /** Every key where `r` differs from its preset (the lobby's "custom" marker). */
 export function changedFromPreset(r: MahjongRules): string[] {
-  const p = MAHJONG_PRESETS[r.preset];
+  const p = MAHJONG_PRESETS[presetKey(r)];
+  if (!p) return [];
   return RULE_FIELDS.map((f) => f.key).filter((k) => (r as unknown as Record<string, unknown>)[k] !== (p as unknown as Record<string, unknown>)[k]);
 }
 
 // ------------------------------------------------------------------ the settings sheet
 
-export type RuleFieldKey = Exclude<keyof MahjongRules, 'preset'>;
+export type RuleFieldKey = Exclude<keyof MahjongRules, 'preset' | 'variant'>;
 
 export interface RuleField {
   key: RuleFieldKey;
@@ -337,7 +387,7 @@ export const RULE_FIELDS: readonly RuleField[] = [
   { key: 'bao', group: 'winning', zh: '宝牌', pinyin: 'bǎopái', en: 'Treasure tile', help: 'When someone first says 听, a hidden 宝 tile is set aside. A ready player who draws that tile wins with it (摸宝).' },
   { key: 'min_fan', group: 'scoring', zh: '起胡番数', pinyin: 'qǐ hú fānshù', en: 'Fewest points to win', help: 'A win needs at least this many 番 / points.', choices: [{ value: 0, label: 'Any win' }, { value: 1, label: '1' }, { value: 3, label: '3' }, { value: 8, label: '8' }] },
   { key: 'max_fan', group: 'scoring', zh: '封顶', pinyin: 'fēngdǐng', en: 'Cap', help: 'The most 番 a hand can score.', choices: [{ value: 0, label: 'No cap' }, { value: 3, label: '3' }, { value: 4, label: '4' }, { value: 6, label: '6' }, { value: 10, label: '10' }, { value: 13, label: '13' }] },
-  { key: 'scoring', group: 'scoring', zh: '算番', pinyin: 'suàn fān', en: 'Scoring table', help: 'Which list of scoring patterns to use.', choices: [{ value: 'northeast', label: '东北 doubles' }, { value: 'sichuan', label: '四川 番' }, { value: 'cantonese', label: '广东 番' }, { value: 'guobiao', label: '国标 points' }] },
+  { key: 'scoring', group: 'scoring', zh: '算番', pinyin: 'suàn fān', en: 'Scoring table', help: 'Which list of scoring patterns to use.', choices: [{ value: 'money', label: '东北 money (块)' }, { value: 'northeast', label: '东北 doubles' }, { value: 'sichuan', label: '四川 番' }, { value: 'cantonese', label: '广东 番' }, { value: 'guobiao', label: '国标 points' }] },
   { key: 'payment', group: 'scoring', zh: '给分', pinyin: 'gěi fēn', en: 'Who pays', help: 'Who pays when someone wins off a discard (a self-draw is always paid by everyone).', choices: [{ value: 'all_pay', label: 'Everyone; the discarder double' }, { value: 'discarder', label: 'Only the discarder' }, { value: 'discarder_double', label: 'The discarder pays double' }, { value: 'guobiao', label: 'Guobiao: points + 8' }] },
   { key: 'kong_pay', group: 'scoring', zh: '刮风下雨', pinyin: 'guā fēng xià yǔ', en: 'Kongs paid at once', help: 'A kong is paid straight away: hidden 2 from each, added 1 from each, off a discard 2 from the discarder.' },
   { key: 'after_win', group: 'flow', zh: '血战到底', pinyin: 'xuèzhàn dàodǐ', en: 'After a win', help: 'The hand ends, or the winner sits out and the others play on until one is left.', choices: [{ value: 'end', label: 'The hand ends' }, { value: 'bloody', label: 'Play on (血战)' }] },
@@ -345,3 +395,8 @@ export const RULE_FIELDS: readonly RuleField[] = [
   { key: 'dealer', group: 'flow', zh: '坐庄', pinyin: 'zuò zhuāng', en: 'Next dealer', help: 'Who deals the next hand.', choices: [{ value: 'keeps', label: 'Dealer keeps after a win or draw (连庄)' }, { value: 'rotate', label: 'Always the next player' }, { value: 'winner', label: 'The first winner' }] },
   { key: 'claim_ms', group: 'flow', zh: '等待', pinyin: 'děngdài', en: 'Time to claim', help: 'How long the others have to say 吃 / 碰 / 杠 / 胡 on a discard.', choices: [{ value: 10000, label: '10 s' }, { value: 15000, label: '15 s' }, { value: 30000, label: '30 s' }, { value: 0, label: 'Wait for an answer' }] },
 ];
+
+/** The fields the settings sheet shows for these rules (a money table always ends the hand with a win). */
+export function ruleFieldsFor(r: Pick<MahjongRules, 'scoring'>): readonly RuleField[] {
+  return r.scoring === 'money' ? RULE_FIELDS.filter((f) => f.key !== 'after_win') : RULE_FIELDS;
+}

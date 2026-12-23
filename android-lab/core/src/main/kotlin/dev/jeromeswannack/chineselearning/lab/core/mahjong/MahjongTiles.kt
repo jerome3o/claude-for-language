@@ -104,7 +104,8 @@ object MahjongTiles {
         return h
     }
 
-    private fun next(x0: Int): Int {
+    /** Port of nextRandom(): one xorshift32 step. */
+    fun nextRandom(x0: Int): Int {
         var x = x0
         x = x xor (x shl 13)
         x = x xor (x ushr 17)
@@ -115,9 +116,9 @@ object MahjongTiles {
     fun <T> shuffle(items: List<T>, seed: String): List<T> {
         val out = items.toMutableList()
         var x = hash32(seed).let { if (it == 0) 1 else it }
-        repeat(4) { x = next(x) }
+        repeat(4) { x = nextRandom(x) }
         for (i in out.size - 1 downTo 1) {
-            x = next(x)
+            x = nextRandom(x)
             val j = ((x.toLong() and 0xffffffffL) % (i + 1)).toInt()
             val t = out[i]
             out[i] = out[j]

@@ -206,6 +206,8 @@ object AnalyticsEvents {
         ev("mahjong.hand_end", "calls", listOf("result", "fan", "seats", "in_call")),
         ev("mahjong.tile_name", "calls", listOf("in_call")),
         ev("mahjong.phrase_play", "calls", listOf("phrase", "in_call")),
+        ev("mahjong.guide_open", "calls", listOf("tab", "from", "in_call")),
+        ev("mahjong.money_answer", "calls", listOf("set", "ask", "right", "in_call")),
         ev("mahjong.announce_toggle", "calls", listOf("on", "in_call")),
         ev("in_person.share", "calls", listOf("method")),
         ev("in_person.end", "calls", listOf("activity_kind", "rounds", "stars", "recorded", "minutes")),

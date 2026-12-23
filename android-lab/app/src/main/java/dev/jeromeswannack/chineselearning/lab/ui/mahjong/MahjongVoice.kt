@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.util.Base64
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongEngine
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongGuide
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPhrases
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongRules
 import dev.jeromeswannack.chineselearning.lab.data.api.practiceTts
@@ -65,10 +66,16 @@ class MahjongVoice private constructor(private val app: LabApp) : PlaybackBus.Me
     /** Keep every clip the table may say for these rules (once per rule set per run; stops at the first refusal). */
     fun prefetch(rules: MahjongRules) {
         val tiles = MahjongEngine.buildTiles(rules).distinct()
-        val key = tiles.joinToString("")
+        keep(tiles.joinToString("")) { MahjongPhrases.spokenTexts(tiles) }
+    }
+
+    /** The same for the 胡牌 guide and the tutor's money questions (when the guide is opened online). */
+    fun prefetchGuide() = keep("guide") { MahjongGuide.spokenTexts() }
+
+    private fun keep(key: String, texts: () -> List<String>) {
         if (!app.online.value || !fetched.add(key)) return
         app.scope.launch {
-            for (text in MahjongPhrases.spokenTexts(tiles)) {
+            for (text in texts()) {
                 if (!app.online.value) break
                 if (!fetch(text)) { fetched.remove(key); break }
             }

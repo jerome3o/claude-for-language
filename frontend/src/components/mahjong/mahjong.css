@@ -183,7 +183,7 @@ button.mj-tile { cursor: pointer; }
 .mj-deltas { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; justify-content: center; font-variant-numeric: tabular-nums; }
 .mj-deltas .pos { color: #8ff0b8; font-weight: 700; }
 .mj-deltas .neg { color: #ffb3a7; }
-.mj-over-actions { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+.mj-over-actions { position: sticky; bottom: -1rem; z-index: 2; display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin: 0 -1rem -1rem; padding: 0.6rem 1rem 1rem; background: #0d2b20; }
 
 /* lobby */
 .mj-lobby { padding: 0.9rem; border-radius: 12px; background: radial-gradient(circle at 50% 30%, var(--mj-felt), var(--mj-felt-2)); display: flex; flex-direction: column; gap: 0.7rem; }
@@ -208,7 +208,7 @@ button.mj-tile { cursor: pointer; }
 .mj-log ul { padding-left: 1.1rem; margin: 0.3rem 0 0; }
 
 /* the rules sheet */
-.mj-sheet-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
+.mj-sheet-backdrop { --mj-btn: #ffffff; --mj-btn-ink: #12352a; position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
 .mj-sheet { --sheet-pad: 1rem; --sheet-pad-bottom: 0px; width: 100%; max-width: 560px; max-height: 88dvh; overflow-y: auto; padding: 0.6rem var(--sheet-pad) 0; border-radius: 16px 16px 0 0; background: var(--color-surface, #fff); color: var(--color-text, #1f2937); }
 @media (min-width: 640px) { .mj-sheet-backdrop { align-items: center; } .mj-sheet { border-radius: 16px; } }
 .mj-sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
@@ -236,3 +236,100 @@ button.mj-tile { cursor: pointer; }
 /* the solo page */
 .mahjong-page { --mj-btn: #ffffff; --mj-btn-ink: #12352a; }
 .mj-scroll { padding: calc(0.25rem + var(--tile-inset-top, 0px)) 0.25rem 0.25rem; }
+
+/* 📖 the 胡牌 guide + 算一算 (docs/MAHJONG.md "The guide"), and the money worked out on the win screen */
+.mj-learn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+.mj-learn .mj-btn { flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 52px; padding: 0.3rem 0.4rem; background: var(--mj-panel); color: var(--mj-ink); border-color: rgba(255, 255, 255, 0.3); }
+.mj-learn .mj-btn small { font-size: 0.75rem; font-weight: 400; color: var(--mj-muted); }
+.mj-guide-open { min-height: 36px; margin-left: auto; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.3); background: transparent; color: var(--mj-ink); font-size: 0.95rem; cursor: pointer; }
+.mj-guide-open + .mj-announce { margin-left: 0; }
+@media (max-width: 479px) { .mj-guide-open small { display: none; } }
+
+.mj-guide { --mjg-soft: var(--color-background, #f3f4f6); --mjg-line: var(--color-border, #e5e7eb); --mjg-muted: var(--color-text-light, #6b7280); --mjg-accent: #1d7a4a; --mj-btn: #ffffff; --mj-btn-ink: #12352a; height: 88dvh; display: flex; flex-direction: column; padding-top: 0; }
+:root[data-theme='dark'] .mj-guide { --mjg-accent: #7fd8a6; }
+.mj-guide-head { position: sticky; top: 0; z-index: 4; margin: 0 calc(-1 * var(--sheet-pad)); padding: 0.5rem var(--sheet-pad) 0.5rem; background: var(--color-surface, #fff); border-bottom: 1px solid var(--mjg-line); }
+.mj-guide-body { flex: 1 0 auto; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.7rem 0; }
+.mj-tabs, .mj-parts { display: flex; gap: 0.3rem; }
+.mj-tabs button, .mj-parts button { flex: 1; min-width: 0; min-height: 48px; padding: 0.2rem; border: 1px solid var(--mjg-line); border-radius: 10px; background: var(--color-surface, #fff); color: inherit; font-size: 1rem; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+.mj-parts button { flex-direction: row; gap: 0.35rem; min-height: 44px; }
+.mj-tabs small, .mj-parts small { font-size: 0.75rem; font-weight: 400; color: var(--mjg-muted); }
+.mj-tabs button.on, .mj-parts button.on { background: #1d7a4a; border-color: #1d7a4a; color: #fff; }
+.mj-tabs button.on small, .mj-parts button.on small { color: rgba(255, 255, 255, 0.85); }
+.mj-guide-title { margin: 0.7rem 0 0; font-size: 1.15rem; }
+.mj-guide-title small { font-size: 0.8rem; font-weight: 400; color: var(--mjg-muted); }
+.mj-guide-move { align-self: center; font-weight: 800; color: var(--mjg-accent); }
+.mj-guide-move small { font-weight: 400; }
+.mj-guide .mj-sheet-footer { justify-content: flex-end; }
+.mj-guide .mj-sheet-footer .mj-btn { white-space: nowrap; }
+.mj-guide-note { margin: 0; color: var(--mjg-muted); font-size: 0.9rem; }
+.mj-guide-move { margin-right: auto; }
+.mj-guide-next:empty { display: none; }
+.mj-card { padding: 0.7rem; border-radius: 14px; background: var(--mjg-soft); }
+.mj-card h3 { margin: 0; font-size: 1.05rem; font-weight: 400; }
+.mj-card h3 .zh { font-size: 1.4rem; font-weight: 800; }
+.mj-guide i { font-style: normal; }
+.mj-card h3 i, .mj-card .py, .mj-formula .py, .mj-ask-text i, .mj-practice-owner i { color: var(--mjg-accent); }
+.mj-card p { margin: 0.15rem 0; }
+.mj-card p.zh { font-size: 1.15rem; line-height: 1.45; }
+.mj-card p.py { font-size: 0.9rem; }
+.mj-line { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0.6rem; align-items: start; position: relative; }
+.mj-say { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #1d7a4a; color: #fff; font-size: 0.95rem; cursor: pointer; }
+.mj-say:active { transform: scale(0.95); }
+.mj-quiet { position: absolute; left: 0; top: 48px; z-index: 2; padding: 0.15rem 0.45rem; border-radius: 8px; background: #1b1b3a; color: #fff; font-size: 0.75rem; }
+.mj-en { min-width: 44px; min-height: 44px; padding: 0.2rem 0.6rem; border: 0; background: transparent; color: var(--mjg-muted, var(--mj-muted)); font-size: 0.8rem; font-weight: 700; text-align: left; cursor: pointer; margin: -0.35rem 0 -0.35rem -0.6rem; }
+.mj-en:not(.open) { text-decoration: underline dotted; text-underline-offset: 3px; }
+.mj-en.open { font-size: 0.95rem; font-weight: 400; min-height: 0; padding-block: 0.35rem; }
+.mj-worth { display: inline-block; margin: 0.15rem 0; font-size: 0.85rem; color: var(--mjg-muted); }
+.mj-worth.double { padding: 0.05rem 0.5rem; border-radius: 999px; background: #c0392b; color: #fff; font-weight: 700; }
+/* The example breaks out under the ▶ so fourteen tiles get the card's whole width. */
+.mj-example { display: flex; flex-wrap: wrap; gap: 4px; line-height: 0; margin: 0.45rem 0 0.45rem calc(-44px - 0.6rem); }
+.mj-group { display: inline-flex; align-items: flex-start; gap: 1px; }
+.mj-plain-tile { display: inline-flex; }
+.mj-win-tile { display: inline-flex; border-radius: 4px; outline: 2.5px solid #e0a100; z-index: 1; }
+.mj-formula { padding: 0.8rem; border: 2px solid #1d7a4a; border-radius: 14px; text-align: center; }
+.mj-formula p { margin: 0.1rem 0; }
+.mj-formula .zh { font-size: 1.35rem; font-weight: 800; }
+.mj-formula .en { color: var(--mjg-muted); font-size: 0.9rem; }
+
+.mj-practice { display: flex; flex-direction: column; gap: 0.6rem; scroll-margin-top: 9rem; }
+.mj-practice-head { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--mjg-muted); }
+.mj-practice-hand { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.mj-practice-owner { font-size: 0.85rem; }
+.mj-tiles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; line-height: 0; }
+.mj-tiles .mj-melds { margin: 0 6px 0 0; }
+.mj-ask-text { margin: 0; font-size: 1.15rem; }
+.mj-ask-text i { font-size: 0.9rem; }
+.mj-ask-text .mj-en { margin-left: 0; }
+.mj-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; }
+.mj-options.who { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mj-option { min-height: 56px; border: 2px solid var(--mjg-line); border-radius: 14px; background: var(--color-surface, #fff); color: inherit; font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+.mj-options.who .mj-option { font-size: 1.1rem; }
+.mj-option small { font-size: 0.8rem; font-weight: 400; color: var(--mjg-muted); }
+.mj-option.right { border-color: #1d7a4a; background: #1d7a4a; color: #fff; }
+.mj-option.wrong { border-color: #c0392b; border-style: dashed; text-decoration: line-through; }
+.mj-option.right small { color: rgba(255, 255, 255, 0.85); }
+.mj-option.off { opacity: 0.45; }
+.mj-ask { scroll-margin-top: 8.5rem; }
+
+.mj-money { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.4rem; }
+.mj-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.mj-step { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: 0.5rem; align-items: baseline; padding: 0.35rem 0.6rem; border-radius: 8px; background: var(--mj-step-bg, rgba(255, 255, 255, 0.08)); }
+.mj-guide .mj-step { --mj-step-bg: var(--color-surface, #fff); }
+.mj-step-sign { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mj-step.double .mj-step-sign { color: #ff9b8a; }
+.mj-guide .mj-step.double .mj-step-sign { color: #c0392b; }
+:root[data-theme='dark'] .mj-guide .mj-step.double .mj-step-sign { color: #ff9b8a; }
+.mj-step-name b { font-size: 1.05rem; }
+.mj-step-name i, .mj-pays .py, .mj-sum-say i, .mj-extra i { font-style: normal; color: var(--mjg-accent, var(--mj-gold)); }
+.mj .mj-step-name small, .mj-step-name small, .mj-extra small { font-size: 0.8rem; color: var(--mjg-muted, var(--mj-muted)); opacity: 1; }
+.mj-step-amount { font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.mj-step.sum { background: transparent; padding-block: 0.1rem; }
+.mj-money-note { margin: 0; font-size: 0.85rem; color: var(--mjg-muted, var(--mj-muted)); }
+.mj-pays { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.4rem; }
+.mj-pays > div { display: flex; flex-direction: column; align-items: center; padding: 0.5rem; border-radius: 12px; background: #f0c24b; color: #3b2a00; text-align: center; }
+.mj-pays .zh { font-size: 1.3rem; font-weight: 800; }
+.mj-pays .py { color: #6b4a00; font-size: 0.85rem; }
+.mj-pays .en { font-size: 0.85rem; }
+.mj-sum-say { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0.6rem; align-items: center; position: relative; }
+.mj-extra { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.95rem; }
+.mj-extra small { font-size: 0.8rem; }

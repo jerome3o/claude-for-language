@@ -8,9 +8,10 @@
  */
 import type { ActivityRole, MahjongSpec } from '../call-activities/types';
 import { parseMahjongAction } from './game';
-import { normalizeRules, presetRules, PRESET_NAMES, type MahjongRules } from './rules';
+import { DEFAULT_PRESET, normalizeRules, presetName, presetRules, type MahjongRules } from './rules';
 import type { MahjongAction, MahjongGame } from './types';
 import { tileName } from './tiles';
+import { moneySum } from './money';
 
 export const MAHJONG_ACTIVITY_ID = 'mahjong';
 
@@ -54,7 +55,7 @@ export interface MahjongPublic {
   log: string[];
 }
 
-export function mahjongLobby(seats: 2 | 4 = 2, rules: MahjongRules = presetRules('northeast')): MahjongPublic {
+export function mahjongLobby(seats: 2 | 4 = 2, rules: MahjongRules = presetRules(DEFAULT_PRESET)): MahjongPublic {
   return { status: 'lobby', seats, rules: normalizeRules(rules, seats), game_id: null, hands: 0, scores: [], log: [] };
 }
 
@@ -168,16 +169,20 @@ export function seatLabel(seats: number, seat: number, dealer: number): string {
 
 /**
  * One line for a finished hand: "Hand 2 (东北, 4 seats) · Jerome's 南 won on 王老师's 西 discard — 自摸 zìmō, 夹胡 jiā hú
- * · 2 番 · +12" / "Hand 3 … · a draw (流局)". `name(seat)` gives the player's name.
+ * · 2 番 · +12" / "Hand 3 … · a draw (流局)". A money table says how the money came out: "(1 + 2) × 2 = 6 块 · +6". `name(seat)` gives the player's name.
  */
 export function handLine(g: MahjongGame, name: (seat: number) => string): string {
-  const head = `Hand ${g.hand_no} (${PRESET_NAMES[g.rules.preset].zh}, ${g.seats} seats)`;
+  const head = `Hand ${g.hand_no} (${presetName(g.rules).zh}, ${g.seats} seats)`;
   const who = (s: number) => (g.seats === 4 ? `${name(s)}’s ${seatLabel(g.seats, s, g.dealer)}` : name(s));
   if (!g.result || g.result.outcome === 'draw' || g.result.wins.length === 0) return `${head} · a draw (流局)`;
   const parts = g.result.wins.map((w) => {
     const how = w.self_draw ? 'self-drawn' : `on ${who(w.from)}’s discard`;
     const items = w.score.items.filter((i) => i.fan > 0 || i.id === 'self_draw_base').map((i) => `${i.zh} ${i.pinyin}${i.count > 1 ? ` ×${i.count}` : ''}`);
     const unit = g.rules.scoring === 'guobiao' ? '分' : '番';
+    if (w.score.money) {
+      const names = items.length ? items.join(', ') : `${w.score.items[0].zh} ${w.score.items[0].pinyin}`;
+      return `${who(w.seat)} won ${how} with ${tileName(w.tile).zh} — ${names} · ${moneySum(w.score.money)} 块${w.self_draw && g.seats > 2 ? ' each' : ''} · +${w.deltas[w.seat]}`;
+    }
     return `${who(w.seat)} won ${how} with ${tileName(w.tile).zh} — ${items.length ? items.join(', ') : w.score.items[0]?.zh ?? '胡'} · ${w.score.fan} ${unit} · +${w.deltas[w.seat]}`;
   });
   return `${head} · ${parts.join('; ')}`;

@@ -107,7 +107,7 @@ export const MENU_ITEMS: readonly MenuItem[] = [
   { id: 'tone-ear', group: 'games', icon: '👂', label: 'Tone ear', zh: '听声调', desc: 'Hear a word, tap which one', to: '/practice/tones', show: 'learner', keywords: 'tones listening pitch 声调' },
   { id: 'dates', group: 'games', icon: '📅', label: 'Dates by ear', zh: '听日期', to: '/practice/dates', keywords: 'numbers calendar listening' },
   { id: 'strokes', group: 'games', icon: '✍️', label: 'Write characters', zh: '写汉字', to: '/practice/strokes', show: 'learner', keywords: 'stroke order handwriting hanzi draw 笔顺' },
-  { id: 'mahjong', group: 'games', icon: '🀄', label: 'Mahjong', zh: '麻将', to: '/mahjong', keywords: 'majiang game bots' },
+  { id: 'mahjong', group: 'games', icon: '🀄', label: 'Mahjong', zh: '麻将', to: '/mahjong', keywords: 'majiang game bots 胡牌 hupai money 算钱' },
   { id: 'in-person', group: 'games', icon: '🎲', label: 'Games in person', desc: 'For two people on two phones', to: '/in-person', keywords: 'qr code together party friend' },
   { id: 'picture-hunt', group: 'games', icon: '🔎', label: 'Picture hunt', zh: '看图找词', to: '/picture-hunt', show: 'learner', keywords: 'image vocabulary' },
   { id: 'phone', group: 'games', icon: '📱', label: 'Phone practice', zh: '手机练习', desc: 'Everyday tasks on a Chinese phone', to: '/phone', keywords: 'app train order food taxi simulator' },
