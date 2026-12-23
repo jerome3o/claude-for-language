@@ -48,8 +48,10 @@ export function ProfilePage() {
   const queryClient = useQueryClient();
   const teaches = role.isTutorAccount || role.hasStudents;
   const learns = !role.isTutorOnly && !role.isTutorAccount;
-  const audience = teaches ? 'your students' : 'your tutor';
-  const seeYou = teaches ? 'your students see you' : 'your tutor sees you';
+  // A learner with students of their own: both sides read the same page.
+  const both = teaches && !role.teacherApp && role.hasTutor;
+  const audience = both ? 'your tutor and your students' : teaches ? 'your students' : 'your tutor';
+  const seeYou = both ? 'your tutor and your students see you' : teaches ? 'your students see you' : 'your tutor sees you';
 
   const query = useQuery({ queryKey: ['profile'], queryFn: getProfile, retry: 1 });
   const [saved, setSaved] = useState<Profile | null>(null);
@@ -287,9 +289,11 @@ export function ProfilePage() {
 
             {/* ---------- About ---------- */}
             <section className="pf-card">
-              <label className="pf-label" htmlFor="pf-about">{teaches ? 'About me for students' : 'About me for my tutor'}</label>
+              <label className="pf-label" htmlFor="pf-about">{both ? 'About me' : teaches ? 'About me for students' : 'About me for my tutor'}</label>
               <p className="pf-desc">
-                {teaches
+                {both
+                  ? 'Shown to your tutor and to your students, and on your invite links. A line or two about you.'
+                  : teaches
                   ? 'Shown on your page in your students’ app and on your invite links. A line or two: who you are, how you teach, when to reach you.'
                   : 'Shown to your tutor on your page. Why you’re learning, your level, what you’d like help with.'}
               </p>

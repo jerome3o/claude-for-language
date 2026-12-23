@@ -58,6 +58,7 @@ export interface AdminUserInspection {
     is_admin: boolean;
     can_invite: boolean;
     landing_page: string | null;
+    app_mode?: string | null;
     created_at: string;
     last_login_at: string | null;
   };

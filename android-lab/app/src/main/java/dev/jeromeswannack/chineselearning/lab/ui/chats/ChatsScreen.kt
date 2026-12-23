@@ -163,7 +163,7 @@ object ChatsTags {
  * red / green colour-blind); the avatar says it in words for TalkBack. The box at the bottom
  * ([ChatsComposer]) always goes to Claude.
  *
- * A tutor account / an account with students ([ChatsUi.teacher]): the same layout, no pinning, a
+ * The teacher's app ([ChatsUi.teacher]): the same layout, no pinning, a
  * box with Ask · Translate only.
  */
 @Composable

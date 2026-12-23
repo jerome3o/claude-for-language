@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /** The Lesson Library list, its sheets and the item page. */
 class LibraryScreenshots : LabScreenshotTest() {
-    private val tutorTabs = NavRules.tabsFor(NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true))
+    private val tutorTabs = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true))
 
     /** Like [shoot] but captures every window, so bottom sheets and dialogs are in the picture. */
     @OptIn(ExperimentalRoborazziApi::class)

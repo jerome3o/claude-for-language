@@ -12,7 +12,7 @@ import { ChatSettingsSection } from '../components/ChatSettingsSection';
 import { CardCheckSettingsSection } from '../components/CardCheckSettingsSection';
 import { Link } from 'react-router-dom';
 import { AuthedScreenshot } from '../components/AuthedScreenshot';
-import { API_BASE, getAuthHeaders, getFeatureRequests, getFeatureRequest, addFeatureRequestComment, updateLandingPage, updateStudyBudget, updateShareUsage } from '../api/client';
+import { API_BASE, getAuthHeaders, getFeatureRequests, getFeatureRequest, addFeatureRequestComment, updateAppMode, updateLandingPage, updateStudyBudget, updateShareUsage } from '../api/client';
 import { NewCardOrderSection } from '../components/settings/NewCardOrderSection';
 import { AskClaudeLanguageSection } from '../components/settings/AskClaudeLanguageSection';
 import { PodcastFeedSection } from '../components/settings/PodcastFeedSection';
@@ -47,6 +47,7 @@ import { useNavRole } from '../components/nav/useNavRole';
 import { useMaintenanceActions } from '../components/nav/useMaintenanceActions';
 import { NavRow } from './MorePage';
 import type { LandingPage } from '../types';
+import { APP_MODE_OPTIONS, appModeSummary, parseAppMode, type AppLayout, type AppMode } from '@shared/nav/appMode';
 import {
   getAudioRecords,
   clearAudioRecords,
@@ -1037,6 +1038,55 @@ function DailyBudgetSection() {
   );
 }
 
+/**
+ * "Use the app as" (users.app_mode, shared/nav/appMode.ts): the learner's or the teacher's tabs and opening
+ * page. On the account, so the web and the Lab app agree.
+ */
+function AppModeSection({ layout }: { layout: AppLayout }) {
+  const { user, refreshUser } = useAuth();
+  const stored = parseAppMode(user?.app_mode);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const choose = async (next: AppMode | '') => {
+    if ((stored ?? '') === next) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateAppMode(next === '' ? null : next);
+      track('settings.change', { setting: 'app_mode', value: next || 'auto' });
+      await refreshUser();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="settings-section" data-testid="app-mode">
+      <h2>Use the app as</h2>
+      <p className="settings-section-desc">{appModeSummary(stored, layout)}</p>
+      <div className="settings-segmented" role="radiogroup" aria-label="Use the app as">
+        {APP_MODE_OPTIONS.map((o) => (
+          <button
+            key={o.value || 'auto'}
+            type="button"
+            role="radio"
+            aria-checked={(stored ?? '') === o.value}
+            className={`settings-segment${(stored ?? '') === o.value ? ' selected' : ''}`}
+            onClick={() => choose(o.value)}
+            disabled={saving}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {error && <div className="export-error">{error}</div>}
+    </div>
+  );
+}
+
 function StartOnSection({ hasStudents }: { hasStudents: boolean }) {
   const { user, refreshUser } = useAuth();
   const [value, setValue] = useState<LandingPage | ''>(user?.landing_page ?? '');
@@ -1066,7 +1116,7 @@ function StartOnSection({ hasStudents }: { hasStudents: boolean }) {
     <div className="settings-section" data-testid="start-on">
       <h2>Start on</h2>
       <p className="settings-section-desc">
-        Automatic opens Students when you have students and nothing due today, otherwise Study.
+        The page the app opens on. Automatic follows “Use the app as”: Study for a learner, Students for a teacher.
       </p>
       <div className="settings-segmented" role="radiogroup" aria-label="Start on">
         {LANDING_OPTIONS.filter((o) => !o.tutorOnly || hasStudents || value === 'students').map((o) => (
@@ -1145,6 +1195,9 @@ export function SettingsPage() {
           </div>
         </section>
 
+        <AppModeSection layout={role.layout} />
+        <StartOnSection hasStudents={role.hasStudents} />
+
         {!role.isTutorOnly && <OfflineAudioLine />}
 
         <div className="settings-section">
@@ -1184,8 +1237,6 @@ export function SettingsPage() {
         {!role.isTutorOnly && <SpokenAnswerSection />}
 
         <PodcastFeedSection />
-
-        <StartOnSection hasStudents={role.hasStudents} />
 
         <NotificationsSection />
         <ChatListeningSettings />

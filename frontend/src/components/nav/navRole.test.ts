@@ -37,7 +37,7 @@ describe('deriveNavRole', () => {
 
   it('a student with a tutor: hasTutor, no students', () => {
     const role = deriveNavRole({ relationships: relationships({ tutors: [rel('active')] }), deckCount: 2, dueCount: 9 });
-    expect(role).toEqual({ hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false });
+    expect(role).toEqual({ layout: 'learner', teacherApp: false, hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false });
   });
 
   it('only active relationships count', () => {
@@ -69,48 +69,58 @@ describe('deriveNavRole', () => {
     expect(role.hasStudents).toBe(true);
     expect(role.hasTutor).toBe(true);
     expect(role.isTutorOnly).toBe(false);
+    // ...and stays in the learner's app: ＋ Add in the tab bar, opens on Study
+    expect(role.teacherApp).toBe(false);
+    expect(tabsFor(role).map((t) => t.id)).toEqual(['study', 'chats', 'add', 'progress', 'more']);
+    expect(activeTab(tabsFor(role), '/connections/1')).toBe('more');
+  });
+
+  it('"Use the app as" changes the layout, never who is connected', () => {
+    const base = { relationships: relationships({ students: [rel('active')] }), deckCount: 4, dueCount: 12 };
+    expect(deriveNavRole({ ...base, appMode: 'teacher' })).toMatchObject({ layout: 'teacher', teacherApp: true, isTutorOnly: false, hasStudents: true });
+    expect(deriveNavRole({ ...base, accountRole: 'tutor', appMode: 'learner' })).toMatchObject({ layout: 'learner', isTutorAccount: false, isTutorOnly: false, hasStudents: true });
   });
 });
 
 describe('tabsFor', () => {
   it('student: Study · Chats · Add · Progress · More (no Tutor tab — the tutor is in Chats)', () => {
-    expect(tabsFor({ hasStudents: false, isTutorOnly: false }).map((t) => t.label))
+    expect(tabsFor({ layout: 'learner' }).map((t) => t.label))
       .toEqual(['Study', 'Chats', 'Add', 'Progress', 'More']);
   });
 
   it('the learner tab list is a copy (not shared state)', () => {
-    const tabs = tabsFor({ hasStudents: false, isTutorOnly: false });
+    const tabs = tabsFor({ layout: 'learner' });
     tabs.push(tabs[0]);
-    expect(tabsFor({ hasStudents: false, isTutorOnly: false })).toHaveLength(5);
+    expect(tabsFor({ layout: 'learner' })).toHaveLength(5);
   });
 
   it('the ＋ Add tab opens /add and only learners have it', () => {
-    const add = tabsFor({ hasStudents: false, isTutorOnly: false }).find((t) => t.id === 'add');
+    const add = tabsFor({ layout: 'learner' }).find((t) => t.id === 'add');
     expect(add?.to).toBe('/add');
     expect(add?.label).toBe('Add');
-    for (const role of [{ hasStudents: true, isTutorOnly: false }, { hasStudents: true, isTutorOnly: true }, { hasStudents: false, isTutorOnly: true, isTutorAccount: true }]) {
+    for (const role of [{ layout: 'teacher' as const }, { layout: 'teacher_only' as const }, { layout: 'tutor_account' as const }]) {
       expect(tabsFor(role).map((t) => t.id)).not.toContain('add');
     }
   });
 
   it('a /connections page still lights Students for accounts with students', () => {
-    expect(activeTab(tabsFor({ hasStudents: true, isTutorOnly: false }), '/connections/1')).toBe('students');
-    expect(activeTab(tabsFor({ hasStudents: true, isTutorOnly: true, isTutorAccount: true }), '/connections')).toBe('students');
+    expect(activeTab(tabsFor({ layout: 'teacher' }), '/connections/1')).toBe('students');
+    expect(activeTab(tabsFor({ layout: 'tutor_account' }), '/connections')).toBe('students');
   });
 
   it('tutor-only: Students · Chats · Study · More', () => {
-    expect(tabsFor({ hasStudents: true, isTutorOnly: true }).map((t) => t.label))
+    expect(tabsFor({ layout: 'teacher_only' }).map((t) => t.label))
       .toEqual(['Students', 'Chats', 'Study', 'More']);
   });
 
   it('tutor who also studies gets Progress back', () => {
-    expect(tabsFor({ hasStudents: true, isTutorOnly: false }).map((t) => t.label))
+    expect(tabsFor({ layout: 'teacher' }).map((t) => t.label))
       .toEqual(['Students', 'Chats', 'Study', 'Progress', 'More']);
   });
 });
 
 describe('activeTab', () => {
-  const tabs = tabsFor({ hasStudents: false, isTutorOnly: false });
+  const tabs = tabsFor({ layout: 'learner' });
   it.each([
     ['/', 'study'],
     ['/study/review/abc', 'study'],
@@ -163,7 +173,7 @@ describe('tutor account (users.role = tutor)', () => {
   });
 
   it('a deck page lights the Decks tab (not More) for a tutor account', () => {
-    const tabs = tabsFor({ hasStudents: true, isTutorOnly: true, isTutorAccount: true });
+    const tabs = tabsFor({ layout: 'tutor_account' });
     expect(activeTab(tabs, '/decks')).toBe('decks');
     expect(activeTab(tabs, '/decks/d1')).toBe('decks');
     expect(activeTab(tabs, '/generate')).toBe('decks');

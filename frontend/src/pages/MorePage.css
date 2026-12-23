@@ -46,6 +46,11 @@
   text-transform: uppercase;
 }
 
+/* Under the profile card: My students (a learner who teaches) · Use the app as. */
+.more-app-mode {
+  margin-bottom: 1rem;
+}
+
 .nav-section {
   margin-bottom: 1rem;
 }

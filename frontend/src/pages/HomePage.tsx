@@ -16,6 +16,7 @@ import { UpNextHomeLine } from '../components/home/UpNextHomeLine';
 import { moveDeckInQueue } from '../services/deckOrder';
 import { AddDeckModal } from '../components/home/AddDeckModal';
 import { TutorHome } from '../components/home/TutorHome';
+import { isTutorApp } from '@shared/nav/appMode';
 import { useHomework } from '../components/home/useHomework';
 import { useDeckOverview } from '../components/home/useDeckOverview';
 import { totalDue as sumDue } from '../components/home/studyEstimate';
@@ -61,13 +62,13 @@ function writeCountsCache(value: CachedCounts) {
 }
 
 /**
- * `/`. A tutor account (users.role = 'tutor') gets the teaching home — no
+ * `/`. A tutor account (users.role = 'tutor', unless it chose "Use the app as: Learner") gets the teaching home — no
  * streak, due-card button, homework card or learner onboarding; everyone else
  * the study home.
  */
 export function HomePage() {
   const { user } = useAuth();
-  return user?.role === 'tutor' ? <TutorHome /> : <StudyHome />;
+  return isTutorApp(user?.role, user?.app_mode) ? <TutorHome /> : <StudyHome />;
 }
 
 function StudyHome() {

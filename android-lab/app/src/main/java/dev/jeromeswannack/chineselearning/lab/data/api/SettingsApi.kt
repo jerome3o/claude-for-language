@@ -27,6 +27,12 @@ suspend fun Api.saveStudyBudget(b: StudyBudgetDto): StudyBudgetDto = put("/api/p
 suspend fun Api.saveLandingPage(page: String?): String? =
     put<JsonObject, LandingPageDto>("/api/profile/landing-page", buildJsonObject { put("landing_page", page?.let(::JsonPrimitive) ?: JsonNull) }).landing_page
 
+@Serializable data class AppModeDto(val app_mode: String? = null)
+
+/** PUT /api/profile/app-mode — learner | teacher, null = automatic (core AppModes). */
+suspend fun Api.saveAppMode(mode: String?): String? =
+    put<JsonObject, AppModeDto>("/api/profile/app-mode", buildJsonObject { put("app_mode", mode?.let(::JsonPrimitive) ?: JsonNull) }).app_mode
+
 /** GET /api/export — the whole account as JSON (the web's "Download Backup"). */
 suspend fun Api.exportBackup(): String {
     val res = send("GET", "/api/export")

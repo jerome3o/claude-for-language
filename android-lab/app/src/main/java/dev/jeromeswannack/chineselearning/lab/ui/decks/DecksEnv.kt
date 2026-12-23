@@ -70,7 +70,7 @@ class DecksEnv(
                 burySiblings = { app.prefs.burySiblings },
                 bonus = { scope, day -> app.prefs.bonus(scope, day) },
                 setBonus = { scope, day, v -> app.prefs.setBonus(scope, day, v) },
-                isTutorAccount = { app.prefs.accountRole == "tutor" },
+                isTutorAccount = { app.prefs.tutorApp },
                 cardCheck = { app.prefs.cardCheck },
                 requestSync = { app.scope.launch { app.repo.sync() } },
                 fx = DecksFx(

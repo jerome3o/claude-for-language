@@ -18,6 +18,8 @@ import dev.jeromeswannack.chineselearning.lab.data.api.featureRequest
 import dev.jeromeswannack.chineselearning.lab.data.api.featureRequests
 import dev.jeromeswannack.chineselearning.lab.data.api.problems
 import dev.jeromeswannack.chineselearning.lab.data.api.regenerateFallbackAudio
+import dev.jeromeswannack.chineselearning.lab.core.AppModes
+import dev.jeromeswannack.chineselearning.lab.data.api.saveAppMode
 import dev.jeromeswannack.chineselearning.lab.data.api.saveLandingPage
 import dev.jeromeswannack.chineselearning.lab.data.api.saveOwnStudyBudget
 import dev.jeromeswannack.chineselearning.lab.data.api.PauseChange
@@ -52,6 +54,9 @@ data class SettingsUi(
     /** study | students | decks, null = automatic. */
     val landing: String? = null,
     val landingBusy: Busy = Busy(),
+    /** "Use the app as": learner | teacher, null = automatic (core AppModes). */
+    val appMode: AppModes.Mode? = null,
+    val appModeBusy: Busy = Busy(),
     val exportBusy: Busy = Busy(),
     val lastExportAt: Long = 0,
     val lastExportSize: Long = 0,
@@ -83,6 +88,7 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
             reviewCap = app.prefs.reviewLoadCap,
             reviewCapDraft = app.prefs.reviewLoadCap,
             landing = app.prefs.landingPage,
+            appMode = app.prefs.appMode,
             isAdmin = app.prefs.isAdmin,
             lastExportAt = store.lastExportAt,
             lastExportSize = store.lastExportSize,
@@ -107,6 +113,7 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
                         reviewCap = savedCap,
                         reviewCapDraft = if (u.reviewCapDraft == u.reviewCap) savedCap else u.reviewCapDraft,
                         landing = if (u.landingBusy.busy) u.landing else app.prefs.landingPage,
+                        appMode = if (u.appModeBusy.busy) u.appMode else app.prefs.appMode,
                     )
                 }
             }
@@ -160,6 +167,25 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
         } catch (e: Exception) {
             val msg = (e as? HttpException)?.problems()?.takeIf { it.isNotEmpty() }?.joinToString("; ") ?: e.userMessage()
             _ui.update { it.copy(budgetBusy = Busy(error = msg)) }
+        }
+    }
+
+    // ---------------- use the app as ----------------
+
+    fun chooseAppMode(mode: AppModes.Mode?) = viewModelScope.launch {
+        val prev = _ui.value.appMode
+        if (prev == mode) return@launch
+        app.haptics.tick()
+        _ui.update { it.copy(appMode = mode, appModeBusy = Busy(busy = true)) }
+        try {
+            val saved = AppModes.Mode.parse(call { app.repo.api.saveAppMode(mode?.wire) })
+            app.prefs.appMode = saved
+            _ui.update { it.copy(appMode = saved, appModeBusy = Busy()) }
+            app.repo.notifyLocalChange() // the shell redraws its tabs (ShellViewModel)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.update { it.copy(appMode = prev, appModeBusy = Busy(error = e.userMessage())) }
         }
     }
 

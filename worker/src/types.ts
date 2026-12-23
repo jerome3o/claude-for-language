@@ -272,6 +272,8 @@ export interface User {
   voice_gender?: 'male' | 'female' | 'other' | null;
   /** Which tab the app opens on; NULL = automatic (see PUT /api/profile/landing-page). */
   landing_page: LandingPage | null;
+  /** "Use the app as" (migration 0199, shared/nav/appMode.ts): 'learner' | 'teacher'; NULL = automatic. */
+  app_mode?: string | null;
   /** Daily new-card budget across all decks (migration 0069); NULL = DEFAULT_STUDY_BUDGET. */
   new_cards_per_day?: number | null;
   secondary_cards_per_day?: number | null;

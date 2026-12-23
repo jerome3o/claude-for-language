@@ -5,6 +5,7 @@
  * (shared/claude/visibility.ts — card questions by default, all, or none; one chat's ⋯ overrides it).
  */
 
+import { isTutorApp } from '@shared/nav/appMode';
 import { useEffect, useState } from 'react';
 import { autoCheckSettingShown } from '@shared/chats/autoCheck';
 import { useAuth } from '../contexts/AuthContext';
@@ -47,7 +48,7 @@ export function ChatSettingsSection() {
           : 'Off — use “Check my Chinese” on a message or the ✓ in the message box when you want a check.'}
       </p>
       {note && <p className="settings-section-desc" role="status">{note}</p>}
-      {user?.role !== 'tutor' && <ClaudeTutorVisibilitySetting />}
+      {!isTutorApp(user?.role, user?.app_mode) && <ClaudeTutorVisibilitySetting />}
     </div>
   );
 }

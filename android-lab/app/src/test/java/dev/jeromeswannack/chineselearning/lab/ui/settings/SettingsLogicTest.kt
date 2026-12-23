@@ -5,6 +5,7 @@ import dev.jeromeswannack.chineselearning.lab.data.HttpException
 import dev.jeromeswannack.chineselearning.lab.data.api.CoverageJobs
 import dev.jeromeswannack.chineselearning.lab.data.api.StudyBudgetDto
 import dev.jeromeswannack.chineselearning.lab.data.api.problems
+import dev.jeromeswannack.chineselearning.lab.data.api.saveAppMode
 import dev.jeromeswannack.chineselearning.lab.data.api.saveLandingPage
 import dev.jeromeswannack.chineselearning.lab.data.api.saveStudyBudget
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,13 @@ class SettingsLogicTest {
         server.enqueue(MockResponse().setBody("""{"landing_page":null}"""))
         assertNull(api.saveLandingPage(null))
         assertEquals("""{"landing_page":null}""", server.takeRequest().body.readUtf8())
+
+        server.enqueue(MockResponse().setBody("""{"app_mode":"learner"}"""))
+        assertEquals("learner", api.saveAppMode("learner"))
+        assertEquals("""{"app_mode":"learner"}""", server.takeRequest().body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"app_mode":null}"""))
+        assertNull(api.saveAppMode(null)) // "Automatic" is an explicit null
+        assertEquals("""{"app_mode":null}""", server.takeRequest().body.readUtf8())
         server.shutdown()
     }
 

@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.nav
 
+import dev.jeromeswannack.chineselearning.lab.core.AppModes
 import dev.jeromeswannack.chineselearning.lab.data.api.MyRelationshipsDto
 
 /*
@@ -13,19 +14,29 @@ import dev.jeromeswannack.chineselearning.lab.data.api.MyRelationshipsDto
  * so these rules apply to it unchanged (see LabNav.pathOf).
  */
 
-/** What the navigation needs to know about the account. Derived, never stored. */
+/**
+ * What the navigation needs to know about the account. Derived, never stored. Two different questions
+ * (docs/ROUTES.md "Learner or teacher"): [layout] = how this person uses the app (tabs, landing, what a
+ * menu leads with; one rule, core `AppModes`); [hasStudents] / [hasTutor] = who they are connected to.
+ */
 data class NavRole(
-    /** At least one active student → Students tab, Lesson Library, tutor landing. */
+    val layout: AppModes.Layout = AppModes.Layout.LEARNER,
+    /** At least one active student. */
     val hasStudents: Boolean = false,
     /** At least one active tutor → Lesson Notes is worth showing. */
     val hasTutor: Boolean = false,
-    /** Has students, owns no decks and has nothing due (or is a tutor account). */
-    val isTutorOnly: Boolean = false,
     /** False until the relationships have been fetched (or read from the cache). */
     val loaded: Boolean = false,
-    /** users.role = 'tutor': the tutor-first app (Students · Chats · Decks · Library · More). */
-    val isTutorAccount: Boolean = false,
-)
+) {
+    /** The teacher's app in any form (Students comes first). */
+    val teacherApp: Boolean get() = layout != AppModes.Layout.LEARNER
+
+    /** The teacher's app with nothing of its own to study: no study-side extras. */
+    val isTutorOnly: Boolean get() = layout == AppModes.Layout.TEACHER_ONLY || layout == AppModes.Layout.TUTOR_ACCOUNT
+
+    /** The tutor-first app of a `tutor` account (Students · Chats · Decks · Library · More). */
+    val isTutorAccount: Boolean get() = layout == AppModes.Layout.TUTOR_ACCOUNT
+}
 
 object NavRules {
     val STUDENT_ROLE = NavRole()
@@ -36,17 +47,16 @@ object NavRules {
         dueCount: Int,
         countsLoading: Boolean = false,
         accountRole: String? = null,
+        /** `users.app_mode` (Settings → "Use the app as"); null = automatic. */
+        appMode: String? = null,
+        lastKnown: AppModes.Layout? = null,
     ): NavRole {
-        val isTutorAccount = accountRole == "tutor"
-        if (relationships == null) return STUDENT_ROLE.copy(isTutorAccount = isTutorAccount)
-        val hasStudents = relationships.students.any { it.status == "active" }
-        val hasTutor = relationships.tutors.any { it.status == "active" }
+        val hasStudents = relationships?.students?.any { it.status == "active" }
         return NavRole(
-            hasStudents = hasStudents,
-            hasTutor = hasTutor,
-            isTutorOnly = isTutorAccount || (hasStudents && !countsLoading && deckCount == 0 && dueCount == 0),
-            loaded = true,
-            isTutorAccount = isTutorAccount,
+            layout = AppModes.resolveLayout(AppModes.Mode.parse(appMode), accountRole, hasStudents, deckCount, dueCount, countsLoading, lastKnown),
+            hasStudents = hasStudents == true,
+            hasTutor = relationships?.tutors?.any { it.status == "active" } == true,
+            loaded = relationships != null,
         )
     }
 
@@ -88,18 +98,17 @@ object NavRules {
      */
     val LEARNER_TABS: List<TabSpec> get() = listOf(STUDY, CHATS, ADD, PROGRESS, MORE)
 
+    private val TABS = listOf(STUDY, CHATS, ADD, DECKS, STUDENTS, LIBRARY, PROGRESS, MORE).associateBy { it.id.name.lowercase() }
+
     /**
-     * Tutor account (role):   Students · Chats · Decks · Library · More
-     * Student account:        Study · Chats · ＋ Add · Progress · More (LEARNER_TABS)
-     * Account with students:  Students · Chats · Study · More (+ Progress if they also study)
+     * The tab bar of the account's layout (core `AppModes.Layout.tabs`, the web's LAYOUT_TABS):
+     *   LEARNER        Study · Chats · ＋ Add · Progress · More — also a learner who has students
+     *   TEACHER        Students · Chats · Study · Progress · More
+     *   TEACHER_ONLY   Students · Chats · Study · More
+     *   TUTOR_ACCOUNT  Students · Chats · Decks · Library · More
      * Decks are also one tap away for everyone: More → Decks, and Home's deck list.
      */
-    fun tabsFor(role: NavRole): List<TabSpec> = when {
-        role.isTutorAccount -> listOf(STUDENTS, CHATS, DECKS, LIBRARY, MORE)
-        !role.hasStudents -> LEARNER_TABS
-        role.isTutorOnly -> listOf(STUDENTS, CHATS, STUDY, MORE)
-        else -> listOf(STUDENTS, CHATS, STUDY, PROGRESS, MORE)
-    }
+    fun tabsFor(role: NavRole): List<TabSpec> = role.layout.tabs.map(TABS::getValue)
 
     /** Which tab is active for a path (the longest matching prefix wins); query strings are ignored. */
     fun activeTab(tabs: List<TabSpec>, path: String): TabId? {
@@ -158,18 +167,9 @@ object NavRules {
 
     val LANDING_PATHS = mapOf(LandingPage.STUDY to "/", LandingPage.STUDENTS to "/connections", LandingPage.DECKS to "/decks")
 
-    /**
-     * Which tab the app opens on: an explicit preference (Settings → "Start on") wins; a tutor
-     * account opens on Students; otherwise Students when there are active students and nothing
-     * is due, else Study. While counts are loading the answer is Study (no flash).
-     */
-    fun resolveLanding(pref: LandingPage?, hasStudents: Boolean, dueCount: Int, countsLoading: Boolean, isTutorAccount: Boolean = false): LandingPage {
-        if (pref != null) return pref
-        if (isTutorAccount) return LandingPage.STUDENTS
-        if (countsLoading) return LandingPage.STUDY
-        if (hasStudents && dueCount == 0) return LandingPage.STUDENTS
-        return LandingPage.STUDY
-    }
+    /** Which tab the app opens on: an explicit "Start on" wins, Automatic follows the layout (core `AppModes.landing`). */
+    fun resolveLanding(pref: LandingPage?, layout: AppModes.Layout): LandingPage =
+        LandingPage.fromWire(AppModes.landing(pref?.wire, layout)) ?: LandingPage.STUDY
 }
 
 enum class TabId { STUDY, CHATS, ADD, DECKS, STUDENTS, LIBRARY, PROGRESS, MORE }

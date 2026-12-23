@@ -241,8 +241,9 @@ of the last month.
 
 A tutor account's tab bar reads **Students · Chats · Decks · Library · More** — your decks
 are one tap away (they are also the first row of **More**). A learner who also has
-students sees **Students · Chats · Study · More** (plus **Progress** if they study). Their **Students** tab is the dashboard in section 7. Under
-**Settings → Start on** anyone can choose which tab the app opens on.
+students keeps the learner's tabs; their students are **More → My students** (the dashboard
+in section 7). **Settings → Use the app as** switches between **Learner** and **Teacher**
+(Students first), and **Settings → Start on** chooses which tab the app opens on.
 
 ### The More page
 
@@ -1413,14 +1414,17 @@ progress block shows mastery per skill.
    top of More): display name, photo, **About me**, time zone, and for learners the private
    **Bio for Claude** (a couple of sentences used to personalise generated example sentences
    and stories — hobbies, job, family, city; nobody else sees it).
-2. **Audio for your words** — one line saying how many clips are on this phone. Audio
+2. **Use the app as** — **Automatic**, **Learner** (Study first) or **Teacher** (Students
+   first). Automatic is Teacher for a tutor account, and Learner for anyone with cards of
+   their own to study.
+3. **Start on** — which tab the app opens on: **Automatic** (Study for a learner, Students
+   for a teacher), **Study**, **Decks** or **Students**.
+4. **Audio for your words** — one line saying how many clips are on this phone. Audio
    downloads itself after every sync; a **Download** button only appears when something
    is still missing.
-3. **Backup** — download a full JSON backup.
-4. **Start on** — which tab the app opens on: **Automatic** (Students for a tutor with
-   nothing due, otherwise Study), **Study**, **Decks** or **Students**.
-5. **Sign out**.
-6. **Advanced** (collapsed) — audio quality, playback quality, the Sentence Coverage
+5. **Backup** — download a full JSON backup.
+6. **Sign out**.
+7. **Advanced** (collapsed) — audio quality, playback quality, the Sentence Coverage
    page (how many words have example sentences, with buttons to generate more), Feature
    Requests, Duplicate Finder, Full Sync, Update App and debug tools.
 

@@ -43,7 +43,7 @@ class CallAlertsScreenshots : LabScreenshotTest() {
         )
     }
 
-    @Test fun tutorHomeIncoming() = shootInShell("calls-31-tutor-home-incoming-call", active = TabId.STUDENTS, tabs = NavRules.tabsFor(NavRole(isTutorAccount = true))) {
+    @Test fun tutorHomeIncoming() = shootInShell("calls-31-tutor-home-incoming-call", active = TabId.STUDENTS, tabs = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT))) {
         TutorHomeScreen(TutorHomeUi("明慧", 3, Samples.decks.map { it.id to it.name }), onOpen = {}, callBanner = {
             CallBannerView(CallAlerts.pickCallBanner(listOf(calls[0].copy(otherUserName = "Jerome Swannack")), "me", "/", now)!!, CallBannerVariant.CARD, {}, {})
         })
