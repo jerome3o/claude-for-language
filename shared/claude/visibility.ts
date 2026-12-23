@@ -75,14 +75,14 @@ export function sharedLine(thread: TutorVisibilityThread, setting: ClaudeTutorVi
   return `👁 ${tutorName?.trim() || 'Your tutor'} can read this chat`;
 }
 
-/** Settings → Chat → "Your tutor can see": the three choices. */
+/** Settings → Claude & chat → "Your tutor can see": the three choices. */
 export const TUTOR_VISIBILITY_OPTIONS: ReadonlyArray<{ id: ClaudeTutorVisibility; label: string; hint: string }> = [
   { id: 'card_only', label: 'Card questions', hint: 'What you ask Claude on a study card. Your other chats with Claude stay private.' },
   { id: 'all', label: 'All Claude chats', hint: 'Every chat with Claude — card questions, practice role-plays, readers, exercises and plain chats.' },
   { id: 'none', label: 'None', hint: 'Nothing, unless you share one chat (⋯ → Share with my tutor).' },
 ];
 
-/** Settings → Chat: the heading's explanation. */
+/** Settings → Claude & chat: the heading's explanation. */
 export const TUTOR_VISIBILITY_EXPLAINER =
   'Your tutor can read the chats you share, never write in them. A single chat can be shared or hidden from its ⋯ menu.';
 

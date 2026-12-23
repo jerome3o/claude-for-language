@@ -252,5 +252,5 @@ export function conversationVoicesFor(
   return resolveConversationVoices(ex.speakers, { enabled, seed: conversationSeed(ex) });
 }
 
-/** The line every voice sample says (Settings → Conversation voices). */
+/** The line every voice sample says (Settings → Listening & voices → Conversation voices). */
 export const VOICE_SAMPLE_TEXT = '你好！请问，去火车站怎么走？';

@@ -3,7 +3,7 @@ import { test, expect, APIRequestContext } from '@playwright/test';
 /**
  * 梗 Meme review (prototype; docs/MEME_REVIEW.md): an admin generates a month (the E2E stand-in
  * for the research agent, worker/src/services/meme-review/fake.ts, "searches" then hands in the
- * sample issue) → a learner opens it from More → Practice → expands a meme (meaning, origin, the
+ * sample issue) → a learner opens it from More → expands a meme (meaning, origin, the
  * links out — the invented URL in the sample was dropped by the validator) → the quiz → "Make a
  * mini lesson" lands in their own Mini Lessons. A learner can't generate.
  */
@@ -38,8 +38,8 @@ test('meme review: admin generates → learner reads, expands, quizzes, makes a 
 
   await page.goto(`/?session_token=${learner.session_token}`);
   await page.waitForLoadState('networkidle');
-  await page.goto('/more');
-  await page.getByRole('link', { name: /梗 Meme review · prototype/ }).click();
+  await page.goto('/more/listen');
+  await page.getByRole('link', { name: /Meme review 梗/ }).click();
   await expect(page).toHaveURL(/\/meme-review$/);
   const row = page.getByTestId('meme-issue-row').filter({ hasText: '2020年1月' });
   await expect(row).toContainText('示例 · 梗回顾');

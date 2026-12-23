@@ -72,7 +72,7 @@ val LocalNewCharShimmerPhase = staticCompositionLocalOf<Float?> { null }
 fun animationsDisabled(context: Context): Boolean =
     runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
 
-/** [chars] when Settings → Study → "Shimmer new characters" is on (the default), else nothing. */
+/** [chars] when Settings → Cards & answers → "Shimmer new characters" is on (the default), else nothing. */
 @Composable
 fun rememberShimmerChars(chars: List<String>): Set<String> {
     val context = LocalContext.current

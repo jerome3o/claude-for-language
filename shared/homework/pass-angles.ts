@@ -288,7 +288,7 @@ export const PASS_HARD_MODE_OPTION_HINT: Record<HardMode, string> = {
   all: 'Every word: checked first, sentences, then a second angle later',
 };
 export const PASS_HARD_MODE_TITLE = 'Hard mode in homework';
-/** Settings → Study, under the title. */
+/** Settings → Lessons & homework, under the title. */
 export const PASS_HARD_MODE_DESCRIPTION =
   'One-off homework is the only time you see those words for a while, so it uses Hard mode by default: your answer is checked first, then a few sentences, and each word comes back once more from another angle.';
 /** The chip's accessible name: "Hard mode in homework: All words". */

@@ -194,7 +194,7 @@ class AdminScreenshots : LabScreenshotTest() {
     }
 
     @Test fun moreAdminRow() = shootInShell("admin-20-more-row", active = TabId.MORE) {
-        MoreScreen(MoreUi(userName = "Admin Person", email = "admin@example.com", isAdmin = true, adminPending = 4), MoreActions(open = {}), listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3))
+        MoreScreen(MoreUi(userName = "Admin Person", email = "admin@example.com", isAdmin = true, adminPending = 4), MoreActions())
     }
 
     // ---------------------------------------------------------------- /admin/audio

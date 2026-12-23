@@ -237,6 +237,6 @@ suspend fun Api.setClaudeThreadTutorVisible(id: String, value: Boolean?): Claude
 @Serializable
 data class ClaudeTutorVisibilityRes(val claude_tutor_visibility: String = "card_only")
 
-/** Settings → Chat → "Your tutor can see" (null = back to the default, card questions). */
+/** Settings → Claude & chat → "Your tutor can see" (null = back to the default, card questions). */
 suspend fun Api.setClaudeTutorVisibility(value: String?): ClaudeTutorVisibilityRes =
     put("/api/profile/claude-tutor-visibility", kotlinx.serialization.json.buildJsonObject { put("claude_tutor_visibility", kotlinx.serialization.json.JsonPrimitive(value)) })

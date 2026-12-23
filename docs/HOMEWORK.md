@@ -302,7 +302,7 @@ these, as I'm not going to come back to them for a long time, so it's good to do
   session's setting is untouched): web `usePassHardMode` (`services/hardModePrefs.ts`, localStorage
   `pass-hard-mode-v1`), Lab `StudyPrefs.passHardMode`. **All words** · **Words I miss** (Red: words he marked *Not yet*
   in this pass — so every time they come back) · **Off** (the pass as before). Switched from the pass header's
-  **🎯 chip** (`HardModeChip pass` / Lab `HardModeChip(pass = true)`) or **Settings → Study → 🎯 Hard mode in
+  **🎯 chip** (`HardModeChip pass` / Lab `HardModeChip(pass = true)`) or **Settings → Cards & answers → 🎯 Hard mode in
   homework** (both settings listed there). The header says "🎯 2 angles per word" (Red: "… for words you miss").
 - **Got it needs the ladder**: giving up (👁 Show answer / Skip recording / Show with nothing typed before a right
   answer) → the answer IN PLACE on the question (with **🎤 Read it aloud / Read it again** — read the answer aloud and
@@ -421,7 +421,7 @@ assignments**: nothing migrated, nothing deleted, the old list one tap away.
   underlined. A missed card is red whatever it is.
 - **Revisions folded in — green cards** (Dec 2026; Jerome: "maybe we could have those as green cards … some customizable
   amount of revisions that you can get each day … start with 5"). Up to **"Revisions in the homework stack a day"**
-  (Settings → Study; 3 / **5** / 10 / 20 / Off, any 0–50 stored; `users.stack_revisions_a_day`, migration 0195, NULL = 5;
+  (Settings → Lessons & homework; 3 / **5** / 10 / 20 / Off, any 0–50 stored; `users.stack_revisions_a_day`, migration 0195, NULL = 5;
   `PUT /api/profile/stack-revisions`; on `/api/auth/me` + `/api/sync/changes`; cached on the device — web
   `services/stackRevisions.ts`, Lab `Prefs.stackRevisionsADay` + `data/homework/StackRevisions.kt`) exercises of the mini
   lesson **revisions due** join the stack each **study day** (`shared/study/studyDay.ts`, 4 am rollover):

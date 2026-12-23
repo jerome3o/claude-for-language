@@ -23,7 +23,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study → "Revision a day" (web components/settings/RevisionBoxSetting.tsx; core RevisionPool): per
+ * Settings → Lessons & homework → "Revision a day" (web components/settings/RevisionBoxSetting.tsx; core RevisionPool): per
  * account, about 20 minutes by default. The mini lesson revisions due are ONE "🔁 Today's revision" row on Home
  * holding about this much; Off = a row per lesson's revision, as before. Saved on the phone at once (offline too).
  */

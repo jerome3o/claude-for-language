@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 /** What the notifications row shows: the toggle, and whether Android lets the app notify. */
 data class NotificationsRowUi(val on: Boolean, val permitted: Boolean)
 
-/** More → Lab app → "Due-card notifications" (the hybrid had no switch; it asked on every launch). */
+/** Settings → Notifications → "Due-card notifications" (the hybrid had no switch; it asked on every launch). */
 @Composable
 fun NotificationsRow(app: LabApp) {
     val context = LocalContext.current
@@ -72,7 +72,7 @@ fun NotificationsRow(ui: NotificationsRowUi, onChange: (Boolean) -> Unit) {
     ToggleRow("🔔", "Due-card notifications", checked = ui.on && ui.permitted, desc = desc, onChange = onChange)
 }
 
-/** More → Lab app → "Add the home-screen widget" (pins it; the launcher asks where). */
+/** Settings → App → "Add the home-screen widget" (pins it; the launcher asks where). */
 @Composable
 fun WidgetRow(app: LabApp) {
     val context = LocalContext.current

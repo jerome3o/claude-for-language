@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { QueuePositionMenu } from '../components/QueuePositionMenu';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -401,7 +402,7 @@ export function DecksPage() {
               <>
                 <p style={{ margin: '0 0 0.5rem', fontSize: '0.8125rem', color: 'var(--color-text-light)' }} data-testid="queue-caption">
                   Studied in this order: {budget.new_cards_per_day} new {budget.new_cards_per_day === 1 ? 'word' : 'words'} a day come from the top deck down
-                  {' '}(<Link to="/settings" style={{ color: 'inherit' }}>change</Link>). <strong>Press and hold a deck to drag it</strong>, or tap its number to move it.
+                  {' '}(<Link to={settingsPath('study', 'new-cards')} style={{ color: 'inherit' }}>change</Link>). <strong>Press and hold a deck to drag it</strong>, or tap its number to move it.
                 </p>
                 <FolderToolbar ui={folderUi} selecting={selecting} onSelect={() => setSelecting(true)} itemCount={orderedDecks.length} />
                 <FolderGroups

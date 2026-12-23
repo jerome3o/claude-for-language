@@ -10,7 +10,7 @@ import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import org.junit.Test
 import kotlin.test.assertEquals
 
-/** Settings → Study → "Listening speed" (ListeningSpeedSettings.kt; core ListeningSpeed) + what a change saves. */
+/** Settings → Listening & voices → "Listening speed" (ListeningSpeedSettings.kt; core ListeningSpeed) + what a change saves. */
 class ListeningSpeedScreenshots : LabScreenshotTest() {
     @Test fun asMade() = shoot("listening-speed-01-as-made") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

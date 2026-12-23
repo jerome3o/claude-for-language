@@ -32,7 +32,7 @@ class LabNav(
     private val handoff: (String) -> Unit,
     /** The account's role, tabs and landing (ShellViewModel) — read it for role-dependent screens. */
     val shell: StateFlow<ShellState?> = MutableStateFlow(null),
-    /** Signed out from inside the app (More → Sign out); MainActivity shows sign-in. */
+    /** Signed out from inside the app (Settings → Account & backup → Sign out); MainActivity shows sign-in. */
     val onSignedOut: () -> Unit = {},
     /** Start Google sign-in again (session expired banner). */
     val onSignIn: () -> Unit = {},

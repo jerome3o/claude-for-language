@@ -44,8 +44,8 @@ test('clips: play, swipe, quiz, double-tap → like + Learn more → a mini less
   await page.addInitScript(() => localStorage.setItem('clips-captions-v1', JSON.stringify({ pinyin: true, english: true, muted: true, music: false })));
   await page.goto(`/?session_token=${token}`);
   await page.waitForLoadState('networkidle');
-  await page.goto('/more');
-  await page.getByRole('link', { name: /Clips \(beta\)/ }).click();
+  await page.goto('/more/listen');
+  await page.getByRole('link', { name: /Clips/ }).click();
   await expect(page).toHaveURL(/\/clips$/);
 
   const first = page.locator(`[data-clip-id="${feed[0].id}"]`);

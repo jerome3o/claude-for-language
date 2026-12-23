@@ -4,7 +4,7 @@
  * the tutor page offered is reached from the chat instead:
  *  - the header's name / avatar opens their page (`/connections/:relId`, kept as a page);
  *  - the chat ⋯ menu lists the page's main parts (`chatPersonLinks`).
- * Connection requests and connections management live in More → "Tutors & connections"
+ * Connection requests and connections management live in More → Lessons & homework → "Tutors & connections"
  * (`/connections`), and a request someone sent me is announced on Home (`connectionRequestsLine`).
  *
  * Pure rules shared by both apps: web pages/ChatPage.tsx + components/home/ConnectionRequestsBanner.tsx,

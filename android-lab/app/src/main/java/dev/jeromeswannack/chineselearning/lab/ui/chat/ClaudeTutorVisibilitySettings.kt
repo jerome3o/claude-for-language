@@ -40,7 +40,7 @@ object ClaudeTutorVisibilityTags {
 }
 
 /**
- * Settings → "✦ Your tutor can see your chats with Claude" (web components/ChatSettingsSection.tsx
+ * Settings → Claude & chat → "✦ Your tutor can see your chats with Claude" (web components/ChatSettingsSection.tsx
  * `ClaudeTutorVisibilitySetting`; core claude.TutorVisibility): Card questions (default) · All Claude
  * chats · None. One chat's own ⋯ overrides it. Stateless for screenshots.
  */

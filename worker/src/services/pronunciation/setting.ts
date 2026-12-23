@@ -1,5 +1,5 @@
 /**
- * Settings → Study → "Tone check" on the server (shared/pronunciation/toneCheck.ts): `users.tone_check`
+ * Settings → Cards & answers → "Tone check" on the server (shared/pronunciation/toneCheck.ts): `users.tone_check`
  * (migration 0184), NULL = the default (fussy). `/api/auth/me` and `/api/sync/changes` carry the mode in effect.
  */
 import { toneCheckModeOf, type ToneCheckMode } from '@shared/pronunciation/toneCheck';

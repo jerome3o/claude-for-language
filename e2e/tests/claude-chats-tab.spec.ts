@@ -5,7 +5,7 @@ import { test, expect, type APIRequestContext, type Browser, type Page } from '@
  * first (the unread tutor chat on top), a thin divider, then the Claude threads — compact one-line rows,
  * no previews, no filter chips; a card thread's ONE context emoji 📇 → a popover "Asked on card · 银行"
  * + "Open card ›" (→ the card); the box at the bottom always goes to Claude (✏️ Check · 🔍 Explain for
- * Chinese only once there is text) and the reply streams into the new thread; More → "Ask Claude /
+ * Chinese only once there is text) and the reply streams into the new thread; More → Claude & tools → "Ask Claude /
  * Coach" and /coach land on the box; the tutor's view has the same layout.
  *
  * CHATS_TAB_SHOTS=<dir> also saves screenshots there (PR screenshots).
@@ -123,10 +123,10 @@ test.describe('Chats tab — people and Claude in one list', () => {
     await page.context().close();
   });
 
-  test('More → Ask Claude / Coach and /coach land on the box', async ({ browser, request }) => {
+  test('More → Claude & tools → Ask Claude / Coach and /coach land on the box', async ({ browser, request }) => {
     test.setTimeout(90_000);
     const me = await seedUser(request, 'solo', 'Jerome');
-    const page = await openAs(browser, me, '/more');
+    const page = await openAs(browser, me, '/more/claude');
     await page.getByRole('link', { name: /Ask Claude \/ Coach/ }).click();
     await expect(page).toHaveURL(/\/chats$/);
     await expect(page.getByTestId('claude-chat-voice-text')).toBeFocused();

@@ -1,3 +1,4 @@
+import { menuGroupPath } from '@shared/nav/menu';
 /**
  * 🎬 Clips (experimental, docs/CLIPS.md): the vertical feed at /clips (and /clips/:id, which
  * starts at that clip). Full-screen snap scroll — swipe up for the next clip — with only the
@@ -243,7 +244,7 @@ export function ClipsPage() {
   return (
     <div className="clips-page" data-testid="clips-page">
       <div className="clips-topbar">
-        <button type="button" className="clips-iconbtn" aria-label="Back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/more'))}>←</button>
+        <button type="button" className="clips-iconbtn" aria-label="Back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(menuGroupPath('listen')))}>←</button>
         <span className="clips-badge">🎬 Clips · beta</span>
         <span className="spacer" />
         <button type="button" className="clips-iconbtn" aria-label="Make new clips" onClick={() => setMakeOpen(true)} data-testid="clips-make-open">＋</button>

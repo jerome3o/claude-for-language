@@ -53,7 +53,7 @@ sealed interface FeedbackSendResult {
     data class Failed(val message: String) : FeedbackSendResult
 }
 
-/** Settings → "Shake to send feedback" (per device, on by default). */
+/** Settings → App → "Shake to send feedback" (per device, on by default). */
 class FeedbackPrefs(context: Context) {
     private val sp = context.getSharedPreferences("lab_feedback", Context.MODE_PRIVATE)
     var shakeOn: Boolean

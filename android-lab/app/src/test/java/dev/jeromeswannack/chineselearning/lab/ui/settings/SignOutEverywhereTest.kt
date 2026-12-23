@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 
 /**
- * Settings → "Sign out of all devices…" (web: components/settings/SignOutSection.tsx): a confirm
+ * Settings → Account & backup → "Sign out of all devices…" (web: components/settings/SignOutSection.tsx): a confirm
  * first, then the action; a refusal (offline, server) is shown and nothing else happens.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -36,7 +36,7 @@ class SignOutEverywhereTest {
     private fun show(online: Boolean = true, onEverywhere: ((String) -> Unit) -> Unit) {
         compose.setContent {
             LabTheme {
-                SettingsScreen(ui, SettingsEnv(role = NavRole(loaded = true), online = online), SettingsActions(onBack = {}, signOutEverywhere = onEverywhere))
+                SettingsCategoryScreen("account", ui, SettingsEnv(role = NavRole(loaded = true), online = online), SettingsActions(onBack = {}, signOutEverywhere = onEverywhere))
             }
         }
         compose.waitForIdle()

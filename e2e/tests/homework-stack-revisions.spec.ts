@@ -3,7 +3,7 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
 /**
  * 📚 Homework stack — revisions folded in as green cards (shared/homework/stack.ts; docs/HOMEWORK.md "Homework stack"
  * → "Revisions folded in"):
- * - Settings → Study → "Revisions in the homework stack a day" (2 here) — saved to the account;
+ * - Settings → Lessons & homework → "Revisions in the homework stack a day" (2 here) — saved to the account;
  * - the stack's counts at the top: blue new (homework), red coming back, green revision cards;
  * - only 2 revision cards join today, from the most overdue lesson first;
  * - a lesson's revision whose cards are all answered right in the stack is recorded as one run of that lesson (outcome =
@@ -110,8 +110,8 @@ test('homework stack: revisions join as green cards (a daily cap), counts at the
   ] }] });
   await api(request, '/api/me/homework', { method: 'POST', token: user.token, data: { items: [{ kind: 'lesson', target_id: own, due_date: tomorrow }], today } });
 
-  // Settings → Study → "Revisions in the homework stack a day": 3 (5 by default; saved to the account).
-  await page.goto(`/settings?session_token=${user.token}`);
+  // Settings → Lessons & homework → "Revisions in the homework stack a day": 3 (5 by default; saved to the account).
+  await page.goto(`/settings/lessons?session_token=${user.token}`);
   const setting = page.getByTestId('stack-revisions');
   await expect(setting).toBeAttached({ timeout: 30_000 });
   await setting.scrollIntoViewIfNeeded();

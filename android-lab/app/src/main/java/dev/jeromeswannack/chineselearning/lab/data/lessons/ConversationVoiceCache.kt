@@ -7,7 +7,7 @@ import kotlinx.serialization.builtins.serializer
 /**
  * The account's conversation voices on this phone (the web's `services/conversationVoices.ts`):
  * mirrored from `/api/auth/me` `conversation_voices` by the sync's profile refresh and from
- * Settings → Conversation voices, so a conversation resolves the same voices offline and the
+ * Settings → Listening & voices → Conversation voices, so a conversation resolves the same voices offline and the
  * prefetched clips are the ones it plays. Null = nothing cached (the shipped defaults apply).
  */
 object ConversationVoiceCache {

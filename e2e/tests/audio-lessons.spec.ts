@@ -276,7 +276,7 @@ test('the private podcast feed: copy, fetch like a podcast app, Range, reset', a
   await expect(page.getByRole('button', { name: 'Play 银行和邮局' })).toBeVisible({ timeout: 60000 });
 
   await page.getByTestId('al-podcast-link').click();
-  await expect(page).toHaveURL(/\/settings#podcast-feed$/);
+  await expect(page).toHaveURL(/\/settings\/listening\?focus=podcast-feed$/);
   const section = page.getByTestId('podcast-feed');
   // Shown masked; Copy copies the whole link.
   await expect(section.getByTestId('podcast-feed-url')).toContainText(/\/api\/podcast\/[A-Za-z0-9_-]{4}…[A-Za-z0-9_-]{4}\/feed\.xml/, { timeout: 30000 });

@@ -238,7 +238,7 @@ class ChatsUnifiedTest : LabScreenshotTest() {
 
     @Test fun askSendsTheTypedBox() {
         val sent = mutableListOf<Sent>()
-        // A compose request (More → Ask Claude, /coach) opens the box for typing.
+        // A compose request (More → Claude & tools → Ask Claude, /coach) opens the box for typing.
         show(S.learner.copy(draft = "成都有什么好吃的？", composeRequest = 1), ChatsActions(compose = ChatsComposeActions(onSendToClaude = { t, i, s -> sent += Sent(t, i, s) })))
         compose.onNodeWithTag(dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextFieldTags.TEXT).assertExists()
         compose.onNodeWithTag(dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextFieldTags.SUBMIT).performClick()

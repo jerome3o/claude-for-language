@@ -42,6 +42,7 @@ object Routes {
     fun decks(q: String? = null) = DECKS + query("q" to q)
     /** "Find a card" — Home's 🔍 (docs/STUDY_SESSION.md "Find a card"). */
     const val FIND = "/find"
+    fun find(query: String) = "$FIND?q=${android.net.Uri.encode(query)}"
     fun deck(id: String) = "/decks/${seg(id)}"
     fun deckTry(id: String) = "/decks/${seg(id)}/try"
     fun generate() = "/generate"

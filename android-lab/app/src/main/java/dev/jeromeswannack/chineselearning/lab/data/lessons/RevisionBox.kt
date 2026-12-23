@@ -20,7 +20,7 @@ object RevisionBox {
     /** The minutes as Home and the pool see them (Prefs keeps them). */
     val state = MutableStateFlow(RevisionPool.DEFAULT_MINUTES)
 
-    /** Settings → Study → "Revision a day". */
+    /** Settings → Lessons & homework → "Revision a day". */
     fun save(app: LabApp, minutes: Int) {
         if (!RevisionPool.isChoice(minutes)) return
         app.prefs.revisionBoxMinutes = minutes

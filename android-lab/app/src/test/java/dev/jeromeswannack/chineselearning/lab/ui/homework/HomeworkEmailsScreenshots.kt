@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import org.junit.Test
 
-/** Settings → Homework e-mails (docs/HOMEWORK.md §12). */
+/** Settings → Notifications → Homework e-mails (docs/HOMEWORK.md §12). */
 class HomeworkEmailsScreenshots : LabScreenshotTest() {
     @Test fun on() = shoot("settings-homework-emails-on") { Box(Modifier.padding(16.dp)) { HomeworkEmailsSection(on = true, note = null, onChange = {}) } }
 

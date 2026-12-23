@@ -1,3 +1,4 @@
+import { menuGroupPath } from '@shared/nav/menu';
 /**
  * 💬 Conversation helper (beta) — "I'm having a conversation" (docs/CONVERSATION_HELPER.md). He taps
  * Start, puts the phone on the table; the screen goes dark ("Listening…" + a recording dot) and the
@@ -83,7 +84,7 @@ export function ConversationPage() {
     return (
       <div className="ch-after" data-testid="conversation-after">
         <header className="ch-top">
-          <button type="button" className="ch-back" onClick={() => navigate('/more')} aria-label="Done">←</button>
+          <button type="button" className="ch-back" onClick={() => navigate(menuGroupPath('claude'))} aria-label="Done">←</button>
           <h1>After the conversation</h1>
         </header>
         <p className="ch-summary">{popupSummaryLine(h.words)}{h.session?.minutes ? ` · ${h.session.minutes} min` : ''}</p>

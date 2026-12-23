@@ -59,7 +59,7 @@ test('the learner pauses new cards on heavy days; Home says why', async ({ page,
   const me = await seedUser(request, 'learner', 'Jerome');
   await seedReviews(request, me.token);
 
-  await page.goto(`/settings?session_token=${me.token}`);
+  await page.goto(`/settings/study?session_token=${me.token}`);
   const section = page.getByTestId('daily-budget');
   const cap = section.getByTestId('review-cap');
   await expect(cap).toBeVisible({ timeout: 30_000 });
@@ -85,7 +85,7 @@ test('the learner pauses new cards on heavy days; Home says why', async ({ page,
   await expect(page.getByTestId('home-new-paused')).toContainText('Up next waits too');
 
   // Turned off again: the line goes.
-  await page.goto('/settings');
+  await page.goto('/settings/study');
   await page.getByTestId('review-cap-toggle').uncheck();
   await page.getByTestId('budget-save').click();
   await expect(page.getByTestId('budget-save')).toHaveText('Saved ✓');

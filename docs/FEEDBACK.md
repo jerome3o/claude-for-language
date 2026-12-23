@@ -10,8 +10,8 @@ requests and the MCP feature-request tools (`list_feature_requests`, `get_featur
 
 | App | How the sheet opens | Screenshot |
 |-----|--------------------|------------|
-| Web (browser, PWA, hybrid Android shell, desktop) | More → 💬 Send feedback · Settings → Feedback · the 💬 floating button · **Shift + ?** on a keyboard · **shake** on a phone whose browser reports motion without asking (Android Chrome; Settings → "Shake to send feedback", on by default) | `html2canvas` (already the app's screenshot library, lazy-loaded) redraws the page as a JPEG — it may miss videos, canvases and cross-origin pictures. Tap the preview to draw on it or cover something; untick "Include screenshot" to leave it out |
-| Lab app (native) | **shake** (accelerometer while the app is in front; Settings → "Shake to send feedback", on by default) · More → 💬 Send feedback · Settings → Feedback | The app's own window (`PixelCopy`) — no screen-recording permission, nothing outside the app. "Include screenshot" switch to leave it out |
+| Web (browser, PWA, hybrid Android shell, desktop) | More → 💬 Send feedback · Settings → App → Shake to send feedback · the 💬 floating button · **Shift + ?** on a keyboard · **shake** on a phone whose browser reports motion without asking (Android Chrome; Settings → App → "Shake to send feedback", on by default) | `html2canvas` (already the app's screenshot library, lazy-loaded) redraws the page as a JPEG — it may miss videos, canvases and cross-origin pictures. Tap the preview to draw on it or cover something; untick "Include screenshot" to leave it out |
+| Lab app (native) | **shake** (accelerometer while the app is in front; Settings → App → "Shake to send feedback", on by default) · More → 💬 Send feedback · Settings → App → Shake to send feedback | The app's own window (`PixelCopy`) — no screen-recording permission, nothing outside the app. "Include screenshot" switch to leave it out |
 | VR (`/vr`, WebXR) | 💬 Feedback on the VR tray (docs/VR.md) | the scene rendered from the head pose (the canvas in the flat preview), sent through the web's outbox (`queueFeedback`) with `platform: 'vr'`, `via: 'vr'` — `frontend/src/vr/feedback.ts` |
 
 A shake never opens the sheet during a call (the call screens, the phone's call / communication audio mode)
@@ -110,13 +110,13 @@ The agent-facing detail that used to live in CLAUDE.md: where the code is, the e
 part follows. CLAUDE.md keeps only the cross-cutting rules and points here.
 
 ### In-app feedback (`worker/src/routes/feedback.ts`, `services/feedback.ts`, `shared/feedback`; docs/FEEDBACK.md)
-"Something's wrong / an idea" with a screenshot, from anywhere: web More → 💬 Send feedback, Settings → Feedback, the 💬
+"Something's wrong / an idea" with a screenshot, from anywhere: web More → 💬 Send feedback, Settings → App → Shake to send feedback, the 💬
 button, Shift + ?, a phone shake (Android Chrome, Settings toggle) — `components/feedback/FeedbackProvider.tsx` +
 `FeedbackSheet.tsx` (html2canvas screenshot, draw on it, voice-first message), offline queue `services/feedback.ts`
 (IndexedDB `feedback-outbox`, flushed on `online` + every sync); Lab: shake (`data/feedback/ShakeWatcher.kt`, core
 `feedback/Feedback.kt` `Shake`, never in a call / while recording), More, Settings → `FeedbackCenter` (PixelCopy of the
 app's own window, Outbox `kind: feedback`), `ui/feedback/FeedbackSheet.kt`; the VR front end posts with `platform: 'vr'`.
-Each item is a `feature_requests` row (kind feedback | bug), so the admin page, Settings → Feature requests and the MCP
+Each item is a `feature_requests` row (kind feedback | bug), so the admin page, Settings → Advanced → Feedback you sent and the MCP
 feature-request tools show it; approval follows the feature-request rule (an admin's with a message is approved).
 - `POST /api/feedback` - multipart `message?` (≤ 4000), `kind?` feedback|bug, `client_id?`, `context?` (JSON string), `console_logs?`, `screenshot?` (PNG / JPEG / WebP by bytes, ≤ 4 MB) — or JSON without the screenshot → 201 `{ feedback, created: true }` / 200 same client id; 400 `problems`, 413, 415, 429 `retry_after` (20 an hour)
 - `GET /api/feature-requests?kind=feedback|bug|request` - rows carry `kind`, `context` (parsed), `context_line`; feedback screenshots are `/api/audio/feedback/…` (Bearer / media token / signed link)

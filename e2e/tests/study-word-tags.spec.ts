@@ -72,7 +72,7 @@ test('answer side: word tags under the meaning, tap one for what it means, off i
   await expect(page.getByTestId('study-peek-front')).toHaveCount(0);
 
   // Settings → Study → off: the next answer shows no tags.
-  await page.goto('/settings');
+  await page.goto('/settings/cards');
   const toggle = page.getByTestId('word-tags-toggle');
   await expect(toggle).toBeChecked();
   await toggle.uncheck();

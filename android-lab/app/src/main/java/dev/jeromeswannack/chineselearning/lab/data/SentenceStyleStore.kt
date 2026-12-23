@@ -21,7 +21,7 @@ object SentenceStyleStore {
     val style = MutableStateFlow(SentenceStyle.DEFAULT)
 
     /**
-     * Settings → Study → "Example sentence style": Prefs at once (offline too), then the idempotent
+     * Settings → Cards & answers → "Example sentence style": Prefs at once (offline too), then the idempotent
      * `PUT /api/profile/sentence-style` through the Outbox. The default (everyday) is stored as NULL.
      */
     fun save(app: LabApp, next: String) {

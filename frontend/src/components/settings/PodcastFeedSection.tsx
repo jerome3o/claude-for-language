@@ -1,5 +1,5 @@
 /**
- * Settings → Audio lessons → "Podcast feed" (docs/AUDIO_LESSONS.md "Podcast feed"): a
+ * Settings → Listening & voices → "Podcast feed" (docs/AUDIO_LESSONS.md "Podcast feed"): a
  * private RSS link of every ready audio lesson for any podcast app (AntennaPod, Pocket
  * Casts, Apple Podcasts). Copy link · Open in podcast app (podcast:// and pcast://) ·
  * Reset link (the old one stops working at once) · Turn off. The link is the only
@@ -45,11 +45,6 @@ export function PodcastFeedSection() {
   useEffect(() => {
     if (isOnline && !feed && !off) void load();
   }, [isOnline, feed, off, load]);
-
-  // Linked from the Audio lessons page as /settings#podcast-feed.
-  useEffect(() => {
-    if (window.location.hash === '#podcast-feed') document.getElementById('podcast-feed')?.scrollIntoView({ block: 'start' });
-  }, [feed]);
 
   const copy = async () => {
     if (!feed?.url) return;

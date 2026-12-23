@@ -105,7 +105,7 @@ export function deleteClaudeThread(id: string): Promise<{ deleted: true }> {
   return call(`/claude/threads/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-/** Settings → Chat → "Your tutor can see" (null = back to the default, card questions). */
+/** Settings → Claude & chat → "Your tutor can see" (null = back to the default, card questions). */
 export function setClaudeTutorVisibility(value: ClaudeTutorVisibility | null): Promise<{ claude_tutor_visibility: ClaudeTutorVisibility }> {
   return call('/profile/claude-tutor-visibility', { method: 'PUT', body: JSON.stringify({ claude_tutor_visibility: value }) });
 }

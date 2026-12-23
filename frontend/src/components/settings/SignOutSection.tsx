@@ -1,5 +1,5 @@
 /**
- * Settings → Sign out · Sign out of all devices. "All devices" revokes every session of the
+ * Settings → Account & backup → Sign out · Sign out of all devices. "All devices" revokes every session of the
  * account on the server (POST /api/auth/logout-all) — phones, tablets, the desktop app, this
  * browser — after an in-page confirm; offline it says so and changes nothing.
  */

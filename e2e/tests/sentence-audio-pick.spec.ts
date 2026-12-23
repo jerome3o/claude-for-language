@@ -7,7 +7,7 @@ import { skipFirstCardExplainer } from './fixtures/explainer';
  * - on the study card's back, long-press a sentence → 🔁 New audio → the picker: a voice chip, the speed slider,
  *   ▶ Preview (a take is fetched and played; the server's row is unchanged), ↻ Try again (another take), ✓ Use this →
  *   the sheet closes, the server's row points at that take (`-r70`) and it plays. Offline the button is off.
- * - Settings → Study → Listening speed: the slider saves 75 % of natural speech (and "Speed up slowly"); a stored clip
+ * - Settings → Listening & voices → Listening speed: the slider saves 75 % of natural speech (and "Speed up slowly"); a stored clip
  *   made at 0.7 then plays at 0.75 / 0.7 = 1.07×, pitch kept.
  */
 test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
@@ -197,7 +197,7 @@ test('Listening speed: the slider saves a share of natural speech; a stored clip
   await api(request, `/api/sentences/${rowId}/audio-preview/use`, { method: 'POST', token, data: { preview_key: take.preview_key } });
 
   await recordPlays(page);
-  await page.goto(`/settings?session_token=${token}`);
+  await page.goto(`/settings/listening?session_token=${token}`);
   const setting = page.getByTestId('listening-speed');
   await expect(setting).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('listening-speed-value')).toContainText('As made');

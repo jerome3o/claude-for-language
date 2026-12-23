@@ -1,5 +1,5 @@
 /**
- * Conversation voices (mounted under /api in index.ts; Settings → Conversation voices).
+ * Conversation voices (mounted under /api in index.ts; Settings → Listening & voices → Conversation voices).
  *
  *   GET /conversation-voices          → the catalogue + this account's selection
  *   PUT /conversation-voices          → { enabled: string[] } (known ids, ≥ 1 female

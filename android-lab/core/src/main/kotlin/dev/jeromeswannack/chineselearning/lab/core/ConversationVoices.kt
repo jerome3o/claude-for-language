@@ -2,7 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.core
 
 /**
  * Port of shared/lesson/voices.ts — the TTS voices a conversation exercise is spoken in:
- * the curated catalogue (Settings → Conversation voices), the enabled pools, the per-dialogue
+ * the curated catalogue (Settings → Listening & voices → Conversation voices), the enabled pools, the per-dialogue
  * rotation and the selection check. Parity-tested against the TypeScript
  * (`parity/fixtures/lesson.ts` → `LessonParityTest`).
  */

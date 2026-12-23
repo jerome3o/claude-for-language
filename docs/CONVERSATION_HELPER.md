@@ -12,7 +12,7 @@ Two places use the same engine:
    "Listening…", a recording dot, an End button — and a word pops up big for 7 s, then fades. Afterwards
    the list of this conversation's words, each with the sentence it was heard in and **+ Add as card**
    (into "From chats") / **⚡ Study it today** / **↑ Up next** for a word he already has. Past
-   conversations at `/conversation/history[/:id]`. Entry: More → Practice "💬 Conversation helper (beta)".
+   conversations at `/conversation/history[/:id]`. Entry: More → Claude & tools → Experiments → "Conversation helper".
 2. **Video calls**: ⋯ → 🔔 Word pop-ups (per device, off by default) — see "In a video call" below.
 
 ## Transcription

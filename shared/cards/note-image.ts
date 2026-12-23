@@ -39,7 +39,7 @@ export function noteImageSides(cardType: string): { front: boolean; back: boolea
 }
 
 /**
- * Does this side of this card show a picture? `enabled` = Settings → Study → "Show pictures on
+ * Does this side of this card show a picture? `enabled` = Settings → Cards & answers → "Show pictures on
  * cards" (per device, on by default); `imageKey` = the note's picture (null = none).
  */
 export function showNoteImage(cardType: string, side: CardSide, enabled: boolean, imageKey: string | null | undefined): boolean {

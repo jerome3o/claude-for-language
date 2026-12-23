@@ -12,7 +12,7 @@ no account, no app, nothing installed.
 
 ## The flow
 
-1. **Start** — More → Practice → **🤝 Games in person** (`/in-person`; also a row on the Video calls page). **🎲 Pick a
+1. **Start** — More → Games & practice → **🤝 Games in person** (`/in-person`; also a row on the Video calls page). **🎲 Pick a
    game** opens the same games menu as in a call (categories, ★, search; no Review together — it needs a tutor and a
    student). The setup sheet says who plays what ("You play Caller; they play Restaurant staff"), with **🎙 Record the
    audio on this phone** (on by default, remembered) → **Start · show the QR code**. The microphone is asked for from

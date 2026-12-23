@@ -20,7 +20,7 @@ object StackRevisions {
     /** The count as the stack sees it (Prefs keeps it). */
     val state = MutableStateFlow(HomeworkStack.REVISIONS_DEFAULT)
 
-    /** Settings → Study → "Revisions in the homework stack a day". */
+    /** Settings → Lessons & homework → "Revisions in the homework stack a day". */
     fun save(app: LabApp, perDay: Int) {
         if (!HomeworkStack.isRevisionsChoice(perDay)) return
         app.prefs.stackRevisionsADay = perDay

@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import org.junit.Test
 
-/** Settings → Chat e-mails (docs/CHAT.md "E-mail opt-out"). */
+/** Settings → Notifications → Chat e-mails (docs/CHAT.md "E-mail opt-out"). */
 class ChatEmailsScreenshots : LabScreenshotTest() {
     @Test fun on() = shoot("settings-chat-emails-on") { Box(Modifier.padding(16.dp)) { ChatEmailsSection(on = true, note = null, onChange = {}) } }
 

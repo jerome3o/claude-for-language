@@ -690,7 +690,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     }
 
     /**
-     * Settings / More → Sign out (asked first when [unsyncedCounts] isn't empty). Never loses work:
+     * Settings → Account & backup → Sign out (asked first when [unsyncedCounts] isn't empty). Never loses work:
      *  - everything uploaded → this account's database, staged files and settings go, but the
      *    AUDIO CACHE stays (files keyed by R2 key: the same person signing back in doesn't
      *    re-download ~1 GB; a different account clears it, [clearForNewAccount]);

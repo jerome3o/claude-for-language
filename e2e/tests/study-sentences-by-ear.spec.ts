@@ -7,7 +7,7 @@ import { skipFirstCardExplainer } from './fixtures/explainer';
  * taps ▶ Tap to listen (never by itself) with no text on screen, he gives the meaning in English (voice-first box: ✏️ Type or 🎤 Say it),
  * the lesson answer check judges the meaning (the E2E stand-in, services/answer-check-fake.ts), the
  * Chinese / pinyin / English show at once with the verdict under them, and the attempt goes into the
- * sentence history as mode listen. Settings → Study → "Sentences by ear in Hard mode" off = read again.
+ * sentence history as mode listen. Settings → Cards & answers → "Sentences by ear in Hard mode" off = read again.
  */
 test.use({
   permissions: ['microphone'],
@@ -287,7 +287,7 @@ test('said back in Chinese with a pause: the recogniser\'s 。 is nothing — ri
 test('settings: "Sentences by ear in Hard mode" off → the round reads and translates', async ({ page, request }) => {
   test.setTimeout(150_000);
   const { token, deck, note } = await seedBankNote(request);
-  await page.goto(`/settings?session_token=${token}`);
+  await page.goto(`/settings/cards?session_token=${token}`);
   const toggle = page.getByTestId('sentences-by-ear-toggle');
   await expect(toggle).toBeChecked({ timeout: 30000 });
   await toggle.scrollIntoViewIfNeeded();

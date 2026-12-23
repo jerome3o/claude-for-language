@@ -87,7 +87,7 @@ stay current** — no mass remake.
 ### Listening speed (Dec 2026)
 
 Jerome: "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding it up a
-little over time." Settings → Study → **Listening speed**: how fast every STORED card clip plays on the device, as a
+little over time." Settings → Listening & voices → **Listening speed**: how fast every STORED card clip plays on the device, as a
 **fraction of natural speech** (not a multiplier, because clips are made at different rates: 0.6, 0.8, or a sentence's
 picked speed). Free, instant, offline: nothing is regenerated.
 
@@ -260,7 +260,7 @@ Jerome tried every voice in the 🔁 New audio picker and wanted two **gone from
 - **Offered nowhere**: not in `MINIMAX_POOL_VOICES` (the pool card on `/admin/audio` and the 🔁 New audio picker's
   chips — both apps read the chips from `GET /api/sentences/:id/audio-choices`, the Lab has no copy), not in
   `MINIMAX_VOICES` (the role dropdowns), not in the conversation catalogue (`shared/lesson/voices.ts` /
-  Lab `ConversationVoices.kt`: Settings → Conversation voices, conversation rotation, chat read-aloud, role-play persona
+  Lab `ConversationVoices.kt`: Settings → Listening & voices → Conversation voices, conversation rotation, chat read-aloud, role-play persona
   voices, clips), not in the card "Regenerate audio" voice lists (web `MINIMAX_VOICES` in `frontend/src/types.ts`,
   Lab `CardExtrasLogic.kt` / `ChatApi.kt`), not in `DATES_VOICES` (→ Kind-hearted Auntie) nor the audio lessons'
   MiniMax speakers (→ Kind-hearted Auntie + Presenter female). The default female conversation / chat voice is now
@@ -386,7 +386,7 @@ new clips on the next play / prefetch and old ones age out of the LRU cache.
 trial; `components/lesson/ConversationAudioSheet.tsx`, Lab: the same sheet): speed chips, a voice
 per speaker (Automatic + the provider's voices), delivery, **Regenerate audio** (every line made
 again, then played). Applies on the device at once and PUTs the change; offline the controls are
-off with "needs internet" and playback uses what is cached. Settings → Conversation voices has the
+off with "needs internet" and playback uses what is cached. Settings → Listening & voices → Conversation voices has the
 speed + delivery too. Analytics: `lesson.conversation_audio_*`.
 
 ## Why this exists

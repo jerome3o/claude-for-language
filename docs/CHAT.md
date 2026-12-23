@@ -281,7 +281,7 @@ ALTER TABLE users ADD COLUMN email_chat_messages INTEGER NOT NULL DEFAULT 1;  --
 - `POST /api/email/unsubscribe?t=` (also the one-click target, body `List-Unsubscribe=One-Click`) / `POST /api/email/resubscribe?t=`
   → `{ email_chat_messages }` with `Accept: application/json`, else the page. 400 bad token, 404 unknown account.
 - Signed in: `PUT /api/profile/email-prefs { email_chat_messages: boolean }`; the value is on `/api/auth/me`.
-  Web: Settings → Notifications → **Chat e-mails** checkbox. Lab: Settings → **Chat e-mails** toggle (cached on the device).
+  Web: Settings → Notifications → **Chat e-mails** checkbox. Lab: Settings → Notifications → **Chat e-mails** toggle (cached on the device).
 
 ---
 
@@ -633,7 +633,7 @@ threads" below), merged by ONE pure rule — `mergeInbox` in `shared/claude/inbo
   same message opened again reuses its thread (200), back returns to the chat; the study card's ⋯ → Sentence
   coach (`?draft=`, waiting on ✏️ Check / 🔍 Explain in the box) and ✎ Check on "You said" (`?text=&intent=check`)
   open `/chats/claude/new?…&source=study_card` with "← Back to your card" under the header (the card is kept as
-  it was — today is the session). More → "✦ Ask Claude / Coach" → `/chats?compose=1`. A mistake lesson's ← goes
+  it was — today is the session). More → Claude & tools → "✦ Ask Claude / Coach" → `/chats?compose=1`. A mistake lesson's ← goes
   back to its thread. Old builds keep `/api/coach/*` (it is the thread store).
 - **Analytics**: `chats.open { kind }`, `chats.context_info { context_kind, action: show | open }`,
   `chats.compose_send { intent, offline, spoken }` (+ `claude.message_send`); `chat.inbox_open`
@@ -752,7 +752,7 @@ the chat, a new answer plays once by itself.
 **UI**
 - Chats with a person only (a Claude role-play chat's replies are spoken already: no toggle there).
 - Chat header ⋯ → **🎧 Listening mode** (a checkbox item; on → off), and while on **🙈 Hide all messages**.
-  Settings → Chat → **Listening mode in new chats** (the default). The header subtitle shows "🎧 Listening mode".
+  Settings → Claude & chat → **Listening mode in new chats** (the default). The header subtitle shows "🎧 Listening mode".
 - A hidden bubble: the normal received bubble (same size class, grey), the text replaced by 🎧 + 24 bars
   (`listeningBars(id)`, stable per message) + the duration (`formatListeningDuration` of the clip, else
   `~estimateSpeechSeconds(text)`), and the hint "Tap to listen · hold to reveal". Time / reply quote / reactions as usual.
@@ -799,7 +799,7 @@ ALTER TABLE users ADD COLUMN chat_auto_check INTEGER;   -- NULL = default (on fo
   (+ card) · More natural · **+ Add as flashcard** (the add-card sheet with `card`) · **Ask Claude about this** (Discuss
   with Claude). Built from the stored result, so it works offline.
 - **Setting**: `PUT /api/profile/chat-prefs { chat_auto_check: true | false | null }`; `/api/auth/me` → `chat_auto_check`
-  (null = default). Settings → Chat → "Check my Chinese automatically" shows `autoCheckSettingShown` (on unless a tutor account).
+  (null = default). Settings → Claude & chat → "Check my Chinese automatically" shows `autoCheckSettingShown` (on unless a tutor account).
 - E2E seam: `POST /api/test/chat-auto-check { message_id, result? }` runs the real store + broadcast with a canned answer.
 
 # Chat ↔ Coach (migration 0114_coach_background.sql)
@@ -1267,7 +1267,7 @@ rule in SQL, `tutorVisibleSql`), routes `routes/claude-tutor-view.ts`.
 
 - **The account's choice** `users.claude_tutor_visibility`: `card_only` (NULL — the default: the questions asked on a
   study card, what tutors always saw), `all` (every chat — card questions, role-plays, readers, exercises, plain chats),
-  `none`. Learner Settings → Chat → "✦ Your tutor can see your chats with Claude" (web `ChatSettingsSection.tsx`, Lab
+  `none`. Learner Settings → Claude & chat → "✦ Your tutor can see your chats with Claude" (web `ChatSettingsSection.tsx`, Lab
   `ui/chat/ClaudeTutorVisibilitySettings.kt`; not for a tutor account); `PUT /api/profile/claude-tutor-visibility
   { claude_tutor_visibility: 'card_only' | 'all' | 'none' | null }`, on `/api/auth/me`.
 - **One chat's own choice** `coach_conversations.tutor_visible` (migration 0144): the thread ⋯ → **👁 Share with my
@@ -1617,7 +1617,7 @@ text (`pages/CoachEntry.tsx` `coachEntryTarget`). **The Coach page is gone (Nov 
 auto-check IS the ✏️ Check analysis (201, no Claude call, `chatMessageCheckSeed` in `services/coach-replies.ts`), the same
 message opened the same way again reuses the thread (200), back returns to the chat; the study card's ⋯ → Sentence coach /
 ✎ Check on "You said" open `/chats/claude/new?draft=|text=&intent=check&source=study_card` (web `pages/ClaudeThreadPage.tsx`
-"← Back to your card", Lab `ClaudeThreadRoute` `BackToCardButton`) and the card comes back as it was. More → "✦ Ask Claude /
+"← Back to your card", Lab `ClaudeThreadRoute` `BackToCardButton`) and the card comes back as it was. More → Claude & tools → "✦ Ask Claude /
 Coach" opens the box. The thread view's composer (a new general chat) offers buttons by what is in the box (`coachButtons` in `shared/coach/actions.ts`, Lab port
 `core/…/CoachActions.kt`, parity-tested): Chinese or mixed → **✏️ Check my sentence** (`coachSentence`: correction + 1–3
 sentence critique + up to 2 alternatives) and **🔍 Explain** (instead of Google Translate: `explainSentenceBriefly`, the

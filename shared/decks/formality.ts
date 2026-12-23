@@ -1,5 +1,5 @@
 /**
- * "Everyday words before formal ones" (Settings → New cards, new-card-order.ts `everyday_first`):
+ * "Everyday words before formal ones" (Settings → Study, new-card-order.ts `everyday_first`):
  * how formal a note's word is, in three classes — everyday < neutral < formal. Inside each tier
  * of "Order new cards by" (and inside a deck in the fallback) the everyday words come before the
  * neutral ones and the formal ones last, BEFORE "Most common first" ranks them: the frequency

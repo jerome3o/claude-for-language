@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { QueueCounts } from '../../types';
@@ -31,7 +32,7 @@ function PausedLine({ reviewLoad }: { reviewLoad?: ReviewLoadState | null }) {
     <div className="home-paused" data-testid="home-new-paused">
       <span className="home-paused-label"><span aria-hidden="true">⏸</span> {label}</span>
       <span className="home-paused-detail">
-        {PAUSED_NEW_CARDS_DETAIL} <Link to="/settings">Change</Link>
+        {PAUSED_NEW_CARDS_DETAIL} <Link to={settingsPath('study', 'new-cards')}>Change</Link>
       </span>
     </div>
   );

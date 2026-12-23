@@ -17,7 +17,7 @@ object ToneCheckStore {
     val mode = MutableStateFlow(ToneCheck.DEFAULT)
 
     /**
-     * Settings → Study → "Tone check": Prefs at once (offline too), then the idempotent `PUT /api/profile/tone-check`
+     * Settings → Cards & answers → "Tone check": Prefs at once (offline too), then the idempotent `PUT /api/profile/tone-check`
      * through the Outbox. The default (fussy) is stored as NULL.
      */
     fun save(app: LabApp, next: String) {

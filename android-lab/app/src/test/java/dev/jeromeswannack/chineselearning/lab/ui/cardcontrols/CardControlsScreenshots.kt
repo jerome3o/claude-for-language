@@ -70,13 +70,13 @@ class CardControlsScreenshots : LabScreenshotTest() {
 
     @Test fun settingsAndHub() = shoot("card-controls-09-settings-hub") {
         Column(Modifier.fillMaxSize().background(Lab.colors.background).padding(16.dp)) {
-            CardControlsSettingsView(on = true, suspended = 2, snoozed = 3, onToggle = {}, onOpen = {})
+            CardControlsSettingsView(on = true, onToggle = {})
             Box(Modifier.padding(top = 24.dp)) { HubCardControlsView(hubRows, today, null, onRelease = {}, onHold = { _, _ -> }) }
         }
     }
     @Test fun settingsAndHubDark() = shoot("card-controls-10-settings-hub-dark", dark = true) {
         Column(Modifier.fillMaxSize().background(Lab.colors.background).padding(16.dp)) {
-            CardControlsSettingsView(on = false, suspended = 0, snoozed = 0, onToggle = {}, onOpen = {})
+            CardControlsSettingsView(on = false, onToggle = {})
             Box(Modifier.padding(top = 24.dp)) { HubCardControlsView(hubRows, today, "Back in study.", onRelease = {}, onHold = { _, _ -> }) }
         }
     }

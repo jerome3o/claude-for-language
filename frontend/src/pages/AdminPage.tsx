@@ -8,7 +8,7 @@ import { listAccessRequests, approveAccessRequest, dismissAccessRequest, setUser
 import type { AccessRequest, Invite } from '../types/invites';
 import { InviteList } from '../components/invites/InviteList';
 import { AdminUserSheet } from '../components/admin/AdminUserSheet';
-import { NavRow } from './MorePage';
+import { NavRow } from '../components/nav/NavRow';
 import './MorePage.css';
 import './AdminPage.css';
 import { track } from '../services/analytics';

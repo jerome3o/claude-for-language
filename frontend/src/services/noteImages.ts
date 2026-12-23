@@ -129,7 +129,7 @@ export function pollNoteImage(noteId: string, onUpdate: (v: NoteImageView) => vo
   };
 }
 
-// ---------- "Show pictures on cards" (Settings → Study, per device, on by default) ----------
+// ---------- "Show pictures on cards" (Settings → Cards & answers, per device, on by default) ----------
 
 const PREF_KEY = 'card-pictures-v1';
 const listeners = new Set<() => void>();

@@ -1,7 +1,7 @@
 # Word frequency list
 
 `word-freq.txt` is the word and character frequency list behind **Most common first**
-(Settings → New cards → Order new cards by; `shared/decks/new-card-order.ts`,
+(Settings → Study → Order new cards by; `shared/decks/new-card-order.ts`,
 format and ranking in `shared/decks/frequency.ts`).
 
 - **Source:** [wordfreq](https://github.com/rspeer/wordfreq) `large_zh` by Robyn Speer and contributors.

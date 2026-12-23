@@ -7,7 +7,7 @@ import kotlinx.serialization.json.booleanOrNull
 import java.util.PriorityQueue
 
 /*
- * "Order new cards by" (Settings → New cards): WHICH brand-new (primary, blue) words the daily
+ * "Order new cards by" (Settings → Study): WHICH brand-new (primary, blue) words the daily
  * budget introduces first. Port of shared/decks/new-card-order.ts + shared/decks/frequency.ts,
  * parity-tested through android-lab/parity/fixtures/new-card-order.ts (and the study-queue
  * vectors). See new-card-order.ts for the rules: tiers new characters → new words → (sentences

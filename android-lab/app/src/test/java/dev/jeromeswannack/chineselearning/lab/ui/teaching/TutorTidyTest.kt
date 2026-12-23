@@ -36,9 +36,9 @@ class TutorTidyTest {
     @Test fun moreHasNoHomeworkLibraryOrMaterials() {
         val tutor = NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true)
         compose.setContent {
-            LabTheme { MoreScreen(MoreUi(userName = "Minghui Wang", email = "m@example.com", role = tutor, sync = SyncStatus()), MoreActions()) }
+            LabTheme { MoreScreen(MoreUi(userName = "Minghui Wang", email = "m@example.com", role = tutor), MoreActions()) }
         }
-        compose.onNodeWithText("Lesson Library").assertExists()
+        compose.onNodeWithText("Lesson library").assertExists()
         compose.onNodeWithText("Homework library").assertDoesNotExist()
         compose.onNodeWithText("Lesson materials").assertDoesNotExist()
     }

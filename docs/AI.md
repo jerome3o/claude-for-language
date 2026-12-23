@@ -46,7 +46,7 @@ Uses Anthropic Claude API for several features:
      `answer_clip_ready: false`, a tap before it is done makes / finds it through `/api/practice/tts`). Rules `shared/study/askClaude.ts` (Lab core `AskClaude.kt`, parity-tested); Lab
      `ui/study/AskListening.kt`.
    - Questions and answers live in the card's Claude thread (the one store; `note_questions` is frozen)
-   - Listed (each opening the thread) in the card hub, the deck page's History modal and More → Claude conversations
+   - Listed (each opening the thread) in the card hub, the deck page's History modal and More → Claude & tools → Claude conversations
 
 ### Calling Gemini (read before adding a Gemini call)
 Every Gemini call goes through `geminiGenerateContent` (`worker/src/services/gemini.ts`) with a model LIST —
@@ -276,7 +276,7 @@ Deterministic pills under the meaning (and in the explorer's Word view): part of
 register, measure word, HSK level, how common, traditional form — from `shared/data/word-tags/word-tags.txt`
 (CC-CEDICT + HanLP + jieba + complete-hsk-vocabulary + the curated lists in `shared/cards/word-tags-curated.ts`;
 README there has sources and licences). Rebuild with `npm run build:word-tags`. Lab: `core/…/cards/WordTags.kt`
-over the same file, parity-tested. Settings → Study → "Word tags on the answer" (on by default, per device).
+over the same file, parity-tested. Settings → Cards & answers → "Word tags on the answer" (on by default, per device).
 No transitivity from the lexicon: HanLP's `vi` is wrong too often (喜欢). **An HSK word is never "Rare"**
 (`frequencyTier(rank, kind, hsk)`, `hskLevel(lexicon, text)`): the word-freq list counts mostly written text; the same
 rule drives the explorer's grey decals (web `useDecalIndex`, Lab `shippedDecals`), so a card and a tile agree.

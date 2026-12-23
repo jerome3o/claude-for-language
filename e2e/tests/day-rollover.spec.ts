@@ -41,7 +41,7 @@ test('Settings → Study → New day starts at: default 4 am, saved, validated',
   await api(request, '/api/profile/day-rollover', { method: 'PUT', token, data: { day_rollover_hour: 7 }, expectStatus: 400 });
   await api(request, '/api/profile/day-rollover', { method: 'PUT', token, data: { day_rollover_hour: 'x' }, expectStatus: 400 });
 
-  await page.goto(`/settings?session_token=${token}`);
+  await page.goto(`/settings/study?session_token=${token}`);
   const picker = page.getByTestId('day-rollover');
   await expect(picker).toBeVisible({ timeout: 30_000 });
   await expect(picker.getByTestId('day-rollover-4')).toHaveAttribute('aria-checked', 'true');
@@ -72,7 +72,7 @@ test('the study day on the device: 00:30 with a 4 am rollover is still yesterday
   const auth = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
   // The browser clock: 00:30 local on 11 Nov 2026.
   await page.clock.setFixedTime(new Date(2026, 10, 11, 0, 30));
-  await page.goto(`/settings?session_token=${auth.session_token}`);
+  await page.goto(`/settings/study?session_token=${auth.session_token}`);
   await expect(page.getByTestId('day-rollover')).toBeVisible({ timeout: 30_000 });
   const keys = await page.evaluate(async () => {
     const mod = await import('/src/services/studyDay.ts');

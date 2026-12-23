@@ -1,11 +1,10 @@
 /**
- * Settings → Chat: "Check my Chinese automatically" (docs/CHAT.md "Auto-check").
+ * Settings → Claude & chat: "Check my Chinese automatically" (docs/CHAT.md "Auto-check").
  * On by default for learners; a tutor account can switch it on for itself.
- * Then, for a learner, "Your tutor can see": which of his chats with Claude his tutor may read
+ * And, for a learner, "Your tutor can see": which of his chats with Claude his tutor may read
  * (shared/claude/visibility.ts — card questions by default, all, or none; one chat's ⋯ overrides it).
  */
 
-import { isTutorApp } from '@shared/nav/appMode';
 import { useEffect, useState } from 'react';
 import { autoCheckSettingShown } from '@shared/chats/autoCheck';
 import { useAuth } from '../contexts/AuthContext';
@@ -36,8 +35,7 @@ export function ChatSettingsSection() {
   };
 
   return (
-    <div className="settings-section" data-testid="chat-settings">
-      <h2>Chat</h2>
+    <div data-testid="chat-settings">
       <label className="settings-toggle-row" data-testid="chat-auto-check-toggle">
         <input type="checkbox" checked={on} onChange={(e) => void toggle(e.target.checked)} />
         <span>Check my Chinese automatically</span>
@@ -48,7 +46,6 @@ export function ChatSettingsSection() {
           : 'Off — use “Check my Chinese” on a message or the ✓ in the message box when you want a check.'}
       </p>
       {note && <p className="settings-section-desc" role="status">{note}</p>}
-      {!isTutorApp(user?.role, user?.app_mode) && <ClaudeTutorVisibilitySetting />}
     </div>
   );
 }

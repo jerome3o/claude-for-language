@@ -26,7 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
-/** The ⚙︎ Audio sheet on a conversation (MiniMax, a voice list open, Azure, offline) and Settings → Conversation voices' speed + delivery. */
+/** The ⚙︎ Audio sheet on a conversation (MiniMax, a voice list open, Azure, offline) and Settings → Listening & voices → Conversation voices' speed + delivery. */
 class ConversationAudioScreenshots : LabScreenshotTest() {
     private val ex = LessonSamples.conversation
 

@@ -9,7 +9,7 @@ import dev.jeromeswannack.chineselearning.lab.core.HardMode
 
 /**
  * Hard mode's moments, felt (core [HardMode] `StudyFeel`: success · round_right · round_done · nearly · miss;
- * the web's services/studyFeel.ts). Haptics follow More / Settings → Haptics, sounds the app's sound switch.
+ * the web's services/studyFeel.ts). Haptics follow More / Settings → App → Haptics, sounds the app's sound switch.
  */
 fun interface StudyFeelPlayer {
     fun play(feel: String)

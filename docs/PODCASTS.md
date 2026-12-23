@@ -8,7 +8,7 @@ first, then check yourself: a tap on the segment uncovers the Chinese, then the 
 English, and 🎤 practises saying it. Words go to your decks from the word chips (the language
 explorer), and a stretch of an episode can become a mini lesson.
 
-**Lab app only for now** (More → Practice → 🎙 Podcasts). The web app has no podcast screens
+**Lab app only for now** (More → Games & practice → 🎙 Podcasts). The web app has no podcast screens
 yet — `android-lab/PARITY.md` row "Podcasts". The API below is shared, so a web version only
 needs screens.
 

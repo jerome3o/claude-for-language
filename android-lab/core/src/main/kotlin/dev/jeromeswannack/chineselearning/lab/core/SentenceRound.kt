@@ -304,7 +304,7 @@ object SentenceRound {
 
     // --- Sentences by ear: the listen exercise (docs/STUDY_SESSION.md "Sentences by ear") ---------------
 
-    /** `SENTENCES_BY_EAR_TITLE` / `_HINT` / `_DEFAULT`: Settings → Study, next to Hard mode (per device, ON by default). */
+    /** `SENTENCES_BY_EAR_TITLE` / `_HINT` / `_DEFAULT`: Settings → Cards & answers, next to Hard mode (per device, ON by default). */
     const val BY_EAR_TITLE = "Sentences by ear in Hard mode"
     const val BY_EAR_HINT = "In the Sentence round, hear a sentence and say what it means in English instead of reading it aloud. Off: read and translate only."
     const val BY_EAR_DEFAULT = true

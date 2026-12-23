@@ -28,7 +28,7 @@ data class HomeworkEmailPrefsBody(val email_homework: Boolean)
 @Serializable
 data class HomeworkEmailPrefsResult(val email_homework: Boolean = true)
 
-/** Settings → Homework e-mails (web: NotificationsSection → "Homework e-mails"; docs/HOMEWORK.md §12). */
+/** Settings → Notifications → Homework e-mails (web: NotificationsSection → "Homework e-mails"; docs/HOMEWORK.md §12). */
 suspend fun Api.setHomeworkEmails(on: Boolean): HomeworkEmailPrefsResult =
     put("/api/profile/email-prefs", HomeworkEmailPrefsBody(on))
 
@@ -36,7 +36,7 @@ suspend fun Api.setHomeworkEmails(on: Boolean): HomeworkEmailPrefsResult =
 @Composable
 fun HomeworkEmailsSection(on: Boolean, note: String?, onChange: (Boolean) -> Unit) {
     SettingsSection("Homework e-mails", "An e-mail when your tutor sends homework, and the evening before it's due.") {
-        ToggleRow("📚", "E-mail me about homework", on, onChange = onChange)
+        ToggleRow("📚", "E-mail me", on, onChange = onChange)
         Text(
             if (on) "When your tutor sends homework, and a reminder around 6 pm the evening before it's due (only if it isn't done yet). Every one has a “Turn off homework emails” link."
             else "Off — no homework e-mails. Your homework is still on Home and in Homework.",

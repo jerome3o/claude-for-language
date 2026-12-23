@@ -6,7 +6,7 @@ starting to get a lot of word collisions." He asked for quick-fire questions —
 was — built from the words in HIS vocabulary that differ mainly or only by tone, plus a sentence variant where the
 context doesn't give the answer away.
 
-Web `/practice/tones` (More → Practice → 🎧 Tone ear) and the Lab app (the same path, native; More → Practice).
+Web `/practice/tones` (More → Games & practice → 🎧 Tone ear) and the Lab app (the same path, native; More → Practice).
 Immersive: the round has its own chrome; the web's floating feedback button is hidden there (`hidesFeedbackFab`).
 Not in calls: the pair-finding logic is a pure shared module so a later in-call game can reuse it.
 

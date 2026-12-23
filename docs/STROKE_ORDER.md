@@ -5,7 +5,7 @@ practice writing characters in the app?"* This is the research and the preview t
 the student draws a character stroke by stroke and every stroke is checked **as it is drawn** —
 the right stroke, in the right order, in the right direction.
 
-**Where to try it:** More → Practice → **Write characters (preview)** (`/practice/strokes`,
+**Where to try it:** More → Games & practice → **Write characters (preview)** (`/practice/strokes`,
 `?text=你好` deep-links a word), or on the back of any study card **⋯ → Write it**. Works in the
 web app, the installed PWA and the hybrid Android app (it loads the same site), and natively in the
 Lab app (`/practice/strokes`, `ui/strokes/` — see the end).

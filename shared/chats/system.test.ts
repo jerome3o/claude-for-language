@@ -27,7 +27,7 @@ describe('systemMessageView', () => {
     expect(systemMessageText(back, sender(null))).toBe("📚 You set your student's new cards back to the usual 3 a day (no extra cards)");
     expect(systemMessageText(msg, student(null))).toBe('📚 Your tutor set your new cards to 2 a day (+5 extra)');
     // The student can open where it lives; the tutor opens his page at the Daily new cards row.
-    expect(systemMessageView(msg, student())!.action).toEqual({ label: 'See in Settings', path: '/settings' });
+    expect(systemMessageView(msg, student())!.action).toEqual({ label: 'See in Settings', path: '/settings/study?focus=new-cards' });
     const tutorAction = systemMessageView(msg, sender())!.action!;
     expect(tutorAction).toEqual({ label: 'See their daily cards', path: '/connections/rel-1', section: 'long-term' });
     expect(systemActionHref(tutorAction)).toBe('/connections/rel-1#long-term');

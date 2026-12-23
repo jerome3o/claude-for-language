@@ -2,7 +2,7 @@
  * The voices this account's conversation exercises are spoken in, cached on
  * the device so a conversation resolves the same voices offline (and the
  * prefetched clips are the ones it plays). The server copy is per account
- * (`GET/PUT /api/conversation-voices`, Settings → Conversation voices) and
+ * (`GET/PUT /api/conversation-voices`, Settings → Listening & voices → Conversation voices) and
  * arrives on `/api/auth/me` as `conversation_voices`.
  */
 import { conversationVoicesFor, type ConversationExerciseSpec } from '@shared/lesson';

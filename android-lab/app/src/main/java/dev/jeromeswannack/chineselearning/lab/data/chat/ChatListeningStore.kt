@@ -93,7 +93,7 @@ object ChatListeningStore {
         flush(app)
     }
 
-    /** Settings → "Listening mode in new chats". */
+    /** Settings → Claude & chat → "Listening mode in new chats". */
     suspend fun setDefault(app: LabApp, on: Boolean) {
         Analytics.track("chat.listening_mode", mapOf("scope" to "default", "on" to on))
         lock.withLock {

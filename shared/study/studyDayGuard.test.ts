@@ -37,7 +37,7 @@ const KT_PATTERNS: RegExp[] = [
 const ALLOWED: Record<string, [number, string]> = {
   // TypeScript
   'frontend/src/services/studyDay.ts': [1, 'date-key arithmetic on a study-day key (T12:00Z)'],
-  'frontend/src/pages/SettingsPage.tsx': [1, 'the backup file name'],
+  'frontend/src/pages/settings/sections.tsx': [1, 'the backup file name'],
   'frontend/src/pages/ChatPage.tsx': [2, 'chat day separators (calendar days)'],
   'frontend/src/pages/tutor/tutor-shared.tsx': [2, 'tutor-side "Today / Yesterday" of a timestamp'],
   'shared/chats/bubbles.ts': [1, 'chat day pills at a fixed offset'],

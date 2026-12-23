@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { getMyRelationships } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '../../db/database';
-import { NavRow, NavSection } from '../../pages/MorePage';
+import { NavRow, NavSection } from '../nav/NavRow';
 import './TutorHome.css';
 
 /**

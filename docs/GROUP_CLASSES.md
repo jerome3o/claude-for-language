@@ -2,7 +2,7 @@
 
 Minghui asked: *"Would it be possible for the teacher to teach group classes (e.g. 4–6 students)?"*
 This is a **throw-away-able prototype** to find out what that would take. It is clearly labelled
-🧪, reachable only from **More → Teaching → 🧪 Group class (prototype)** (tutor accounts, accounts with
+🧪, reachable only from **More → Teaching → Experiments → 🧪 Group class** (tutor accounts, accounts with
 students, admins), touches no 1:1 or student-facing flow, and can be switched off with the worker
 var `GROUP_CLASSES = "off"` (every `/api/groups*` and `/api/group-sessions*` route then answers 404).
 No Lab app work (`android-lab/PARITY.md` → "Not native").

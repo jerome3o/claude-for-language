@@ -5,7 +5,7 @@
  * answer box as it is spoken (confirmed text + the provisional tail); ⏹ stops it and the final text
  * goes to the REVIEW step (`phase: 'review'`): the learner sees what he said and picks 🔁 Retry
  * (`retake`, a new take replaces this one), ✏️ Edit (`edit`, the text goes into the box — checked as
- * typed once changed) or ✓ Submit (`submit`, checked in spoken mode). Settings → "Skip the review —
+ * typed once changed) or ✓ Submit (`submit`, checked in spoken mode). Settings → Cards & answers → "Skip the review —
  * submit spoken answers as soon as I stop" (`skipReview`, off by default) checks it at once instead.
  *
  * The fallback is the read card's: live missing / failing / empty → the take is uploaded to
@@ -100,7 +100,7 @@ export interface SpokenAnswerDeps {
   createLive(onUpdate: (finalText: string, partialText: string) => void): LiveLike | null;
   upload(take: Blob, liveError: string | null): Promise<TranscriptionResult>;
   isOnline(): boolean;
-  /** Settings → "Skip the review — submit spoken answers as soon as I stop" (off by default). */
+  /** Settings → Cards & answers → "Skip the review — submit spoken answers as soon as I stop" (off by default). */
   skipReview(): boolean;
   /**
    * The transcript as shown and used (`tidySpokenTranscript` against the card's answer: a word card

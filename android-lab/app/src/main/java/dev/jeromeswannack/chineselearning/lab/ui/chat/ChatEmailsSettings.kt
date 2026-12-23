@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class EmailPrefsBody(val email_chat_messages: Boolean)
 
-/** Settings → Chat e-mails (web: NotificationsSection → "Chat e-mails"; docs/CHAT.md "E-mail opt-out"). */
+/** Settings → Notifications → Chat e-mails (web: NotificationsSection → "Chat e-mails"; docs/CHAT.md "E-mail opt-out"). */
 suspend fun Api.setChatEmails(on: Boolean): EmailPrefsBody = put("/api/profile/email-prefs", EmailPrefsBody(on))
 
 /** Stateless for screenshots. */

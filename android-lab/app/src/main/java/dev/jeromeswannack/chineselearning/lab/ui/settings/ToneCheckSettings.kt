@@ -31,7 +31,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study → "Tone check" (web components/settings/ToneCheckSetting.tsx; core ToneCheck): per account, Fussy
+ * Settings → Cards & answers → "Tone check" (web components/settings/ToneCheckSetting.tsx; core ToneCheck): per account, Fussy
  * by default. How a spoken answer's tones are judged — Fussy (a tone that doesn't sound native makes it wrong), Normal
  * (only a clearly wrong one) or Off (what was heard alone). Saved on the phone at once (offline too) and on the server
  * through the Outbox.

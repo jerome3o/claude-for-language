@@ -169,7 +169,7 @@ class ChatsViewModel(private val app: LabApp) : ViewModel() {
 
     fun setDraft(s: String) = local.update { it.copy(draft = s, sendError = null) }
 
-    /** `?compose=1` / `?text=` (More → Ask Claude, `/coach`, a sentence handed over) or ✏️ → ✦ Claude: the box, typing. */
+    /** `?compose=1` / `?text=` (More → Claude & tools → Ask Claude, `/coach`, a sentence handed over) or ✏️ → ✦ Claude: the box, typing. */
     fun compose(text: String? = null) = local.update {
         it.copy(draft = text?.takeIf { t -> t.isNotBlank() } ?: it.draft, composeRequest = it.composeRequest + 1, picker = false)
     }
