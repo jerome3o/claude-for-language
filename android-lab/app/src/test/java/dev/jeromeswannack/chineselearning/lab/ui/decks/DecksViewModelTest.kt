@@ -73,6 +73,9 @@ class DecksViewModelTest {
         assertEquals(listOf("d2", "d3", "d1"), vm.ui.value.decks.map { it.id })
         await("request") { f.server.requestCount == 1 }
         assertEquals("/api/decks/reorder", f.server.takeRequest().path)
+        // The reply is still being written to Room: closing the database under it throws in the NEXT runTest
+        // (CI: PassHardModeTest failed with UncaughtExceptionsBeforeTest).
+        await("the write is saved") { f.afterWrites == 1 }
     }
 
     @Test fun searchFindsTonelessPinyinLocallyWithoutAskingTheServer() {
