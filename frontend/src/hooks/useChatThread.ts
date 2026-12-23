@@ -219,6 +219,8 @@ export function useChatThread(
   /** This device's copy has been looked at: only then is it known what to ask the server for. */
   const restored = useRef(false);
   const olderChain = useRef<Promise<unknown>>(Promise.resolve());
+  /** A page asked for by scrolling up is on its way. */
+  const scrolling = useRef(false);
 
   const setWin = useCallback((f: (w: ChatWindow) => ChatWindow) => {
     const next = f(winRef.current);
@@ -275,7 +277,6 @@ export function useChatThread(
       const run = async (): Promise<boolean> => {
         const first = winRef.current.messages[0];
         if (!id || convRef.current !== id || !first || !winRef.current.has_older) return false;
-        if (!quiet) setLoadingOlder(true);
         try {
           const page = await getMessagesPage(id, { limit, before: first });
           if (convRef.current !== id) return false;
@@ -284,13 +285,16 @@ export function useChatThread(
           return true;
         } catch {
           return false; // offline or a hiccup — scrolling up asks again
-        } finally {
-          if (!quiet && convRef.current === id) setLoadingOlder(false);
         }
       };
       const next = olderChain.current.then(run, run);
       olderChain.current = next;
-      return next;
+      if (quiet) return next;
+      // Said at once: it may first have to wait for the quiet fill.
+      setLoadingOlder(true);
+      return next.finally(() => {
+        if (convRef.current === id && olderChain.current === next) setLoadingOlder(false);
+      });
     },
     [meId, setWin],
   );
@@ -500,7 +504,12 @@ export function useChatThread(
   const pinned = useMemo(() => pinnedInThread(win), [win]);
 
   const loadOlder = useCallback(() => {
-    if (openedRef.current && winRef.current.has_older) void fetchOlder(CHAT_OLDER_PAGE_SIZE);
+    // Called on every scroll near the top: one page at a time.
+    if (scrolling.current || !openedRef.current || !winRef.current.has_older) return;
+    scrolling.current = true;
+    void fetchOlder(CHAT_OLDER_PAGE_SIZE).finally(() => {
+      scrolling.current = false;
+    });
   }, [fetchOlder]);
   const loadOlderUntil = useCallback<ChatThread['loadOlderUntil']>(
     async (done) => {

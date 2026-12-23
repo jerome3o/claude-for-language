@@ -791,10 +791,20 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     }
 
     /** One older page on top of the list. False when there is none, or it couldn't be fetched. */
-    private suspend fun fetchOlder(count: Int, quiet: Boolean = false): Boolean = olderLock.withLock {
+    private suspend fun fetchOlder(count: Int, quiet: Boolean = false): Boolean {
+        if (quiet) return fetchOlderPage(count)
+        // Said at once: it may first have to wait for the quiet fill.
+        _ui.update { it.copy(loadingOlder = true) }
+        try {
+            return fetchOlderPage(count)
+        } finally {
+            _ui.update { it.copy(loadingOlder = false) }
+        }
+    }
+
+    private suspend fun fetchOlderPage(count: Int): Boolean = olderLock.withLock {
         val first = _ui.value.messages.firstOrNull() ?: return@withLock false
         if (!_ui.value.hasOlder) return@withLock false
-        if (!quiet) _ui.update { it.copy(loadingOlder = true) }
         try {
             val page = api.chatPage(convId, count, before = first)
             setWindow { ChatThread.applyOlder(it, page.page(), first.id, ChatMessageOps) }
@@ -805,8 +815,6 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             throw e
         } catch (e: Exception) {
             false
-        } finally {
-            if (!quiet) _ui.update { it.copy(loadingOlder = false) }
         }
     }
 

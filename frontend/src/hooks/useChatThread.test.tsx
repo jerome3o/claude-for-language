@@ -105,7 +105,7 @@ describe('useChatThread', () => {
     });
     await open();
     expect(shown()[0]).toBe('m701'); // the quiet fill
-    await act(async () => { thread.loadOlder(); });
+    await act(async () => { for (let i = 0; i < 20; i++) thread.loadOlder(); }); // every scroll event near the top
     await settle();
     expect(shown()[0]).toBe('m601');
     let found = false;

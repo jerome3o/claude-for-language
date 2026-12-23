@@ -29,8 +29,10 @@ class ChatOlderComposeTest {
     @get:Rule val compose = createComposeRule()
 
     // All on one day, so the day pill at the top moves up with every older page.
-    private fun msg(n: Int) = ChatMessageDto("m$n", sender_id = if (n % 7 < 4) "t1" else "me", sender = ChatSenderDto("t1", "王老师"), content = "句子 $n", created_at = Instant.parse("2026-12-20T02:00:00Z").plusSeconds(n * 240L).toString())
+    private fun msg(n: Int) = ChatMessageDto("m$n", sender_id = if (n % 7 < 4) "t1" else "me", sender = ChatSenderDto("t1", "王老师"), content = "Line $n", created_at = Instant.parse("2026-12-20T02:00:00Z").plusSeconds(n * 240L).toString())
     private fun ui(from: Int, to: Int, older: Boolean) = ChatUi(loading = false, otherName = "王老师", myId = "me", messages = (from..to).map(::msg), hasOlder = older)
+
+    private fun line(n: Int) = compose.onNodeWithText("Line $n", substring = true, useUnmergedTree = true)
 
     @Test fun scrollingUpAsksForOlderMessages_andTheListKeepsItsPlace() {
         var state by mutableStateOf(ui(101, 140, older = true))
@@ -42,21 +44,21 @@ class ChatOlderComposeTest {
         assertTrue(asked > 0)
 
         // At the very top: the day pill is the first row, and its day grows above it.
-        val before = compose.onNodeWithText("句子 101").getUnclippedBoundsInRoot().top
+        val before = line(101).getUnclippedBoundsInRoot().top
         compose.runOnIdle { state = ui(41, 140, older = false) }
         compose.waitForIdle()
-        val after = compose.onNodeWithText("句子 101").getUnclippedBoundsInRoot().top
+        val after = line(101).getUnclippedBoundsInRoot().top
         assertTrue(abs((after - before).value) < 2f, "$before → $after")
-        compose.onNodeWithText("句子 100").assertExists() // right above it now
+        line(100).assertExists() // right above it now
     }
 
     @Test fun atTheEndNothingMovesEither() {
         var state by mutableStateOf(ui(101, 140, older = true))
         compose.setContent { LabTheme { ChatScreen(state, ChatActions()) } }
         compose.waitForIdle()
-        val before = compose.onNodeWithText("句子 140").getUnclippedBoundsInRoot().top
+        val before = line(140).getUnclippedBoundsInRoot().top
         compose.runOnIdle { state = ui(41, 140, older = false) } // the quiet fill
         compose.waitForIdle()
-        assertTrue(abs((compose.onNodeWithText("句子 140").getUnclippedBoundsInRoot().top - before).value) < 2f)
+        assertTrue(abs((line(140).getUnclippedBoundsInRoot().top - before).value) < 2f)
     }
 }
