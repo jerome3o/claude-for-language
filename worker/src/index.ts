@@ -92,6 +92,8 @@ import { normalizeHanzi } from '@shared/import/parse';
 import { generatePracticeSession } from './services/practice';
 import type { PracticeSessionContent, GrammarPoint } from './services/practice';
 import { generateStory, generatePageImage, getDailyStoryLens } from './services/graded-reader';
+import { pickStoryDecks, resolveStoryWords, retriesAsDueWords, storyGlossary } from './services/story-words';
+import { fakeStory, fakeStoryWordsClient } from './services/graded-reader-fake';
 import { fixSpecPinyin, logPinyinFixes, pinyinSources, type PinyinFix } from './services/pinyin-check';
 import { createCustomLessonFromSpec, updateCustomLessonFromSpec } from './services/custom-lesson';
 import askClaudeRoutes from './routes/ask-claude';
@@ -3427,7 +3429,9 @@ app.get('/api/readers/:id', async (c) => {
 
 // Generate a new graded reader (async - returns immediately with status='generating').
 // Two sources:
-// - 'decks' (default): story restricted to learned vocabulary of the given decks
+// - 'decks' (default): story from the learned vocabulary of the given decks; no / empty deck_ids =
+//   everything the user has learned. Too few learned words is not an error: the consumer then writes
+//   with the level's common words (services/story-words.ts).
 // - 'due_cards': the client sends note_ids of today's due cards; the story is
 //   written from the learner's full vocabulary and features the due words
 //   best-effort (natural story > full coverage)
@@ -3437,8 +3441,11 @@ app.post('/api/readers/generate', async (c) => {
   if (position !== undefined && position !== null && !isReaderQueuePlacement(position)) {
     return c.json({ error: "position must be 'top' or 'bottom'" }, 400);
   }
+  if (topic !== undefined && topic !== null && typeof topic !== 'string') {
+    return c.json({ error: 'Say in words what the story should be about.' }, 400);
+  }
 
-  if (!c.env.ANTHROPIC_API_KEY) {
+  if (!c.env.ANTHROPIC_API_KEY && c.env.E2E_TEST_MODE !== 'true') {
     return c.json({ error: 'AI generation is not configured' }, 500);
   }
   let readerFolderId: string | null;
@@ -3473,21 +3480,11 @@ app.post('/api/readers/generate', async (c) => {
         }, 400);
       }
     } else {
-      if (!deck_ids || !Array.isArray(deck_ids) || deck_ids.length === 0) {
-        return c.json({ error: 'deck_ids is required and must be a non-empty array' }, 400);
-      }
-      // Get learned vocabulary from the specified decks
-      vocabulary = await db.getLearnedVocabulary(c.env.DB, userId, deck_ids);
-      sourceDeckIds = deck_ids;
+      const picked = pickStoryDecks(deck_ids);
+      if ('error' in picked) return c.json({ error: picked.error }, 400);
+      vocabulary = await db.getLearnedVocabulary(c.env.DB, userId, picked.deckIds);
+      sourceDeckIds = picked.deckIds ?? await db.getUserDeckIds(c.env.DB, userId);
       mode = undefined;
-
-      if (vocabulary.length < 5) {
-        return c.json({
-          error: 'Not enough learned vocabulary. Please study more cards first.',
-          vocabulary_count: vocabulary.length,
-          minimum_required: 5
-        }, 400);
-      }
     }
 
     console.log('[Readers] Creating pending reader with', vocabulary.length, 'vocabulary items (source:', source, ')');
@@ -3556,8 +3553,8 @@ app.post('/api/readers/:id/retry', async (c) => {
   const daily = await db.isDailyReader(c.env.DB, userId, readerId);
   // 'due_cards' mode treats vocabulary_used as target words merged with the
   // full learned vocabulary, so it is always safe for a daily reader; manual
-  // readers built from due words are the ones with no source decks.
-  const dueMode = daily || reader.source_deck_ids.length === 0;
+  // readers built from due words are the ones with words but no source decks.
+  const dueMode = retriesAsDueWords(reader, daily);
 
   await db.resetReaderForRetry(c.env.DB, readerId);
   await c.env.STORY_QUEUE.send({
@@ -6241,18 +6238,8 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           if (!pendingReader) {
             throw new Error(`Reader not found for story generation: ${readerId}`);
           }
-          let vocabulary = pendingReader.vocabulary_used;
-          let targetVocabulary: VocabularyItem[] | undefined;
-
-          if (mode === 'due_cards') {
-            // vocabulary_used holds the TARGET words (today's due cards).
-            // The story itself may use the learner's full learned vocabulary,
-            // so it stays natural instead of contorting around ~30 words.
-            targetVocabulary = vocabulary;
-            const learned = await db.getLearnedVocabulary(env.DB, pendingReader.user_id);
-            const seen = new Set(learned.map(v => v.hanzi));
-            vocabulary = [...learned, ...targetVocabulary.filter(v => !seen.has(v.hanzi))];
-          }
+          // Which words it is written with: only known ones, or (too few of them) the level's common words.
+          const words = await resolveStoryWords(env.DB, pendingReader, { mode, anchorLessonNotes });
 
           // Lesson notes: daily readers (anchorLessonNotes) rotate a FOCUS
           // note by day — notes change a few times a week but a story is
@@ -6292,13 +6279,16 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           // Generate the story using Claude with tool use. Daily readers
           // anchor on the lesson notes when there are any — the tutor's
           // recent material is the story's foundation, due words secondary.
-          const story = await generateStory(
+          // E2E_TEST_MODE: the stand-in story, checked first (services/graded-reader-fake.ts).
+          const e2e = env.E2E_TEST_MODE === 'true';
+          const story = e2e ? fakeStory() : await generateStory(
             env.ANTHROPIC_API_KEY,
-            vocabulary,
+            words.vocabulary,
             topic,
             difficulty,
             {
-              targetVocabulary,
+              words: words.mode,
+              targetVocabulary: words.targetVocabulary,
               lessonNotes: lessonNotes || undefined,
               anchorOnLessonNotes: Boolean(anchorLessonNotes && lessonNotes),
               lens,
@@ -6328,7 +6318,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           console.log('[Queue] Pages added:', pages.length);
 
           // Queue image generation for each page
-          if (env.GEMINI_API_KEY && env.IMAGE_QUEUE) {
+          if (env.GEMINI_API_KEY && env.IMAGE_QUEUE && !e2e) {
             const pagesWithPrompts = pages.filter(p => p.image_prompt);
             console.log('[Queue] Queueing', pagesWithPrompts.length, 'images for generation');
 
@@ -6351,8 +6341,14 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           // Word chips for every page (Haiku, a few seconds; failures leave the
           // page for the clients' lazy backfill — services/reader-words.ts).
           try {
-            const segmented = await segmentReader(env.DB, env.ANTHROPIC_API_KEY, readerId, { pinyin: pinyinSources(env) });
+            const segmented = await segmentReader(env.DB, env.ANTHROPIC_API_KEY, readerId, {
+              pinyin: pinyinSources(env),
+              ...(e2e ? { client: fakeStoryWordsClient() } : {}),
+            });
             console.log('[Queue] Word chips made for', segmented.length, 'of', pages.length, 'pages');
+            // A level story's glossary is the words it uses (until now: the few the learner knew).
+            const glossary = words.mode === 'level' ? storyGlossary(segmented) : [];
+            if (glossary.length) await db.setReaderVocabulary(env.DB, readerId, glossary);
           } catch (err) {
             console.error('[Queue] Word chips failed for reader:', readerId, err);
           }

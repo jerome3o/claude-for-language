@@ -1164,7 +1164,7 @@ export interface GradedReaderWithPages extends GradedReader {
 }
 
 export interface GenerateReaderRequest {
-  // 'decks' (default): story from learned vocabulary of the given decks.
+  // 'decks' (default): story from learned vocabulary of the given decks; missing / empty = every deck.
   // 'due_cards': story that best-effort features the given notes' words
   // (the client sends the note ids of today's due cards).
   source?: 'decks' | 'due_cards';

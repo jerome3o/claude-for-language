@@ -339,6 +339,8 @@
   padding: 0;
   margin: 1rem 0 0;
   display: grid;
+  /* A long request is cut with "…", never pushes "Open ›" off the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
 }
 

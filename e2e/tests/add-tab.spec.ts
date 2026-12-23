@@ -144,8 +144,7 @@ test('📷 a photo → the Chinese lines as word chips (the subtitle first) → 
 test('📖 Graded reader → a topic → "✓ Making your reader… Open ›"', async ({ page, request }) => {
   test.setTimeout(120_000);
   const user = await seedUser(request, 'reader');
-  // The story generator needs 5+ learned words; a fresh account has none, so the request is answered here
-  // (the endpoint itself is the existing POST /api/readers/generate, covered by the readers specs).
+  // Answered here: what the tab sends. The real endpoint on a new account: reader-new-account.spec.ts.
   let asked: { topic?: string; difficulty?: string; deck_ids?: string[] } | null = null;
   await page.route('**/api/readers/generate', async (route) => {
     asked = route.request().postDataJSON();
@@ -163,7 +162,8 @@ test('📖 Graded reader → a topic → "✓ Making your reader… Open ›"', 
   await sheet.getByTestId('add-content-input-submit').click();
   const result = page.getByTestId('add-result').first();
   await expect(result).toContainText('Making your reader', { timeout: 30_000 });
-  expect(asked).toMatchObject({ topic: '去北京旅行', difficulty: 'beginner' });
+  // No deck list: the server uses every word he has learned.
+  expect(asked).toEqual({ topic: '去北京旅行', difficulty: 'beginner' });
   await shot(page, '07-reader-result');
   await result.getByTestId('add-result-open').click();
   await expect(page).toHaveURL(/\/readers\/reader-e2e$/);

@@ -288,6 +288,10 @@ class ReaderScreenshots : LabScreenshotTest() {
     @Test fun generateDue() = shoot("readers-10-generate-due-cards") {
         GenerateReaderScreen(GenerateUi(decks = decks, dueWords = 23, source = "due_cards"), GenerateActions())
     }
+    /** A new account (docs/READERS.md "Known words or the level's words"). */
+    @Test fun generateNoDecks() = shoot("readers-36-generate-no-decks") {
+        GenerateReaderScreen(GenerateUi(decks = emptyList(), dueWords = 0, topic = "My first day at work", difficulty = "elementary"), GenerateActions())
+    }
     /** Page 1's word chips as the server makes them (shared/reader/words.ts). */
     private val words = listOf(
         ReaderWordDto("小明", "Xiǎomíng", "Xiaoming"),

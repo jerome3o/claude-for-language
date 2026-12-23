@@ -40,7 +40,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 data class DeckChoice(val id: String, val name: String, val description: String?)
 
 data class GenerateUi(
-    val decks: List<DeckChoice> = emptyList(),
+    /** The decks on this phone; null while they are read. */
+    val decks: List<DeckChoice>? = null,
     /** Words due today (from the offline study queue); null while counting. */
     val dueWords: Int? = null,
     val source: String = "decks",
@@ -51,7 +52,9 @@ data class GenerateUi(
     val error: String? = null,
     val online: Boolean = true,
 ) {
-    val canGenerate: Boolean get() = !submitting && online && if (source == "decks") selected.isNotEmpty() else (dueWords ?: 0) > 0
+    val noDecks: Boolean get() = decks?.isEmpty() == true
+    /** No deck picked = every deck; no decks at all = common words of the level. */
+    val canGenerate: Boolean get() = !submitting && online && (source == "decks" || (dueWords ?: 0) > 0)
 }
 
 class GenerateActions(
@@ -88,18 +91,22 @@ fun GenerateReaderScreen(ui: GenerateUi, actions: GenerateActions) {
         footer = { PrimaryPill(if (ui.submitting) "Starting…" else "Generate Story", Modifier.weight(1f).height(58.dp), enabled = ui.canGenerate, onClick = actions.onGenerate) },
     ) {
         item {
-            Text("Create an AI-generated story using vocabulary from your decks. The story will only use words you've already learned.", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
+            Text("Claude writes a short story at the level you pick. It keeps to the words you've already learned. Until you know enough of them, it also uses common everyday words of that level.", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
         }
-        item { SectionHeader("Vocabulary source") }
-        item {
+        if (ui.noDecks) item {
+            Text("There are no decks on this phone yet. The story uses the words you've learned, or common everyday words of the level you pick.", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.ink)
+        }
+        if (!ui.noDecks) item { SectionHeader("Vocabulary source") }
+        if (!ui.noDecks) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OptionRow("From decks", "Uses only words you've already learned from the selected decks", ui.source == "decks", radio = true) { actions.onSource("decks") }
+                OptionRow("From decks", "Uses the words you've learned in the decks you pick", ui.source == "decks", radio = true) { actions.onSource("decks") }
                 val dueDesc = ui.dueWords?.let { n -> "Weaves your $n due word${if (n == 1) "" else "s"} into a natural story (best effort — realism over coverage)" }
                     ?: "Weaves the words due for review today into a natural story"
                 OptionRow("From today's due cards", dueDesc, ui.source == "due_cards", radio = true) { actions.onSource("due_cards") }
             }
         }
-        if (ui.source == "decks") {
+        val decks = ui.decks.orEmpty()
+        if (ui.source == "decks" && decks.isNotEmpty()) {
             item {
                 SectionHeader("Select decks", trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -108,12 +115,17 @@ fun GenerateReaderScreen(ui: GenerateUi, actions: GenerateActions) {
                     }
                 })
             }
-            if (ui.decks.isEmpty()) item { Text("No decks available. Create a deck first.", color = Lab.colors.muted) }
-            items(ui.decks.size) { i ->
-                val d = ui.decks[i]
+            items(decks.size) { i ->
+                val d = decks[i]
                 OptionRow(d.name, d.description, d.id in ui.selected, radio = false) { actions.onToggleDeck(d.id) }
             }
-            if (ui.selected.isNotEmpty()) item { Text("${ui.selected.size} deck${if (ui.selected.size > 1) "s" else ""} selected", fontSize = 13.sp, color = Lab.colors.muted) }
+            item {
+                val picked = ui.selected.size
+                Text(
+                    if (picked > 0) "$picked deck${if (picked > 1) "s" else ""} selected" else "No deck selected: the story uses the words from all of them",
+                    fontSize = 13.sp, color = Lab.colors.muted,
+                )
+            }
         }
         item { SectionHeader("Topic (optional)") }
         item {
@@ -127,7 +139,7 @@ fun GenerateReaderScreen(ui: GenerateUi, actions: GenerateActions) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        item { Text("Leave blank to let AI choose a topic based on your vocabulary", fontSize = 13.sp, color = Lab.colors.muted) }
+        item { Text("Leave blank and Claude chooses one", fontSize = 13.sp, color = Lab.colors.muted) }
         item { SectionHeader("Difficulty") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

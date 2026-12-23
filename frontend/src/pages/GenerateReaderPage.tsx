@@ -49,7 +49,8 @@ export function GenerateReaderPage() {
         });
       }
       return generateGradedReader({
-        deckIds: selectedDeckIds,
+        // None picked = every deck.
+        deckIds: selectedDeckIds.length ? selectedDeckIds : undefined,
         topic: topic || undefined,
         difficulty,
       });
@@ -91,19 +92,30 @@ export function GenerateReaderPage() {
     return <Loading />;
   }
 
-  const decks = decksQuery.data || [];
+  // `undefined` = couldn't be loaded, which is not the same as having none.
+  const decks = decksQuery.data;
+  const noDecks = decks?.length === 0;
 
   return (
     <div className="page">
       <div className="container" style={{ maxWidth: '600px' }}>
         <h1 className="mb-2">Generate Graded Reader</h1>
         <p className="text-light mb-4">
-          Create an AI-generated story using vocabulary from your decks. The story will only use
-          words you've already learned.
+          Claude writes a short story at the level you pick. It keeps to the words you've already
+          learned. Until you know enough of them, it also uses common everyday words of that level.
         </p>
 
         <form onSubmit={handleGenerate}>
+          {noDecks && (
+            <div className="card mb-4" data-testid="gen-no-decks">
+              <p style={{ margin: 0 }}>
+                You have no decks yet, so the story uses common everyday words of the level you pick.
+              </p>
+            </div>
+          )}
+
           {/* Source Selection */}
+          {!noDecks && (
           <div className="card mb-4">
             <h3 style={{ margin: '0 0 0.75rem 0' }}>Story Source</h3>
             <div className="flex flex-col gap-2">
@@ -111,7 +123,7 @@ export function GenerateReaderPage() {
                 {
                   value: 'decks' as ReaderSource,
                   label: 'From decks',
-                  description: "Uses only words you've already learned from the selected decks",
+                  description: "Uses the words you've learned in the decks you pick",
                 },
                 {
                   value: 'due_cards' as ReaderSource,
@@ -142,9 +154,10 @@ export function GenerateReaderPage() {
               ))}
             </div>
           </div>
+          )}
 
           {/* Deck Selection */}
-          {source === 'decks' && (
+          {source === 'decks' && !noDecks && (
           <div className="card mb-4">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h3 style={{ margin: 0 }}>Select Decks</h3>
@@ -166,8 +179,8 @@ export function GenerateReaderPage() {
               </div>
             </div>
 
-            {decks.length === 0 ? (
-              <p className="text-light">No decks available. Create a deck first.</p>
+            {!decks ? (
+              <p className="text-light" style={{ margin: 0 }}>Couldn't load your decks. The story will use the words you've learned in all of them.</p>
             ) : (
               <div className="flex flex-col gap-2">
                 {decks.map((deck) => (
@@ -193,9 +206,11 @@ export function GenerateReaderPage() {
               </div>
             )}
 
-            {selectedDeckIds.length > 0 && (
+            {decks && (
               <p className="text-light mt-2" style={{ fontSize: '0.875rem' }}>
-                {selectedDeckIds.length} deck{selectedDeckIds.length > 1 ? 's' : ''} selected
+                {selectedDeckIds.length > 0
+                  ? `${selectedDeckIds.length} deck${selectedDeckIds.length > 1 ? 's' : ''} selected`
+                  : 'No deck selected: the story uses the words from all of them'}
               </p>
             )}
           </div>
@@ -213,7 +228,7 @@ export function GenerateReaderPage() {
               style={{ marginBottom: '0.5rem' }}
             />
             <p className="text-light" style={{ fontSize: '0.75rem', margin: 0 }}>
-              Leave blank to let AI choose a topic based on your vocabulary
+              Leave blank and Claude chooses one
             </p>
           </div>
 
@@ -258,7 +273,7 @@ export function GenerateReaderPage() {
               className="btn btn-primary btn-lg btn-block"
               disabled={
                 generateMutation.isPending ||
-                (source === 'decks' ? selectedDeckIds.length === 0 : !dueWordCount)
+                (source === 'due_cards' && !dueWordCount)
               }
             >
               {generateMutation.isPending ? (
@@ -274,11 +289,6 @@ export function GenerateReaderPage() {
             </button>
           </div>
 
-          {source === 'decks' && selectedDeckIds.length === 0 && (
-            <p className="text-light text-center mt-2" style={{ fontSize: '0.875rem' }}>
-              Select at least one deck to continue
-            </p>
-          )}
           {source === 'due_cards' && dueWordCount === 0 && (
             <p className="text-light text-center mt-2" style={{ fontSize: '0.875rem' }}>
               No cards due right now — nothing to build a story from
