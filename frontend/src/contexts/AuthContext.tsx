@@ -278,7 +278,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Messages that arrive while the app is open go into the chats kept on this device.
   const userId = user?.id;
-  useEffect(() => (userId ? startChatThreadSync(userId) : undefined), [userId]);
+  useEffect(() => {
+    if (!userId) return;
+    return startChatThreadSync(userId);
+  }, [userId]);
 
   const signOutLocally = useCallback(() => {
     localStorage.removeItem(SESSION_TOKEN_KEY);
