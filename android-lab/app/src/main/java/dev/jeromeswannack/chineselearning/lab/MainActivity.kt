@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import dev.jeromeswannack.chineselearning.lab.data.AuthExchange
+import dev.jeromeswannack.chineselearning.lab.data.chat.ChatTap
 import dev.jeromeswannack.chineselearning.lab.data.feedback.FeedbackCenter
 import dev.jeromeswannack.chineselearning.lab.data.feedback.FeedbackPrefs
 import dev.jeromeswannack.chineselearning.lab.data.feedback.ShakeWatcher
@@ -35,6 +36,9 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules
 import java.security.SecureRandom
+
+/** A process younger than this was started by the tap that opened it. */
+private const val COLD_START_MS = 10_000L
 
 /**
  * Sign-in gate + the shell (ui/nav/LabShell.kt). Handles two kinds of links:
@@ -166,6 +170,7 @@ class MainActivity : ComponentActivity() {
         // "Go study" entries (the widget, reminder notifications) leave a homework pass, a reader,
         // a lesson… on screen; explicit links (a chat, a call) always open (ui/nav/NavResume.kt).
         val soft = intent?.getBooleanExtra(ShellLinks.EXTRA_SOFT, false) == true
+        val fromNotification = intent?.hasExtra(ShellLinks.EXTRA_NOTIFICATION) == true
         // Usage analytics: opened from one of our notifications (its kind only).
         intent?.getStringExtra(ShellLinks.EXTRA_NOTIFICATION)?.let { kind ->
             app.analytics.track("notification.tapped", mapOf("kind" to kind))
@@ -177,10 +182,22 @@ class MainActivity : ComponentActivity() {
         // short allowlist in ExternalLinks; anything else opens Home.
         val internal = ShellLinks.isInternal(intent, packageName)
         fun allowed(path: String) = if (internal) path else ExternalLinks.safePath(path)
-        ShellLinks.routeExtra(intent)?.let { pending = NavRequest(allowed(it), soft); return }
+        // How long the tapped chat took to show (chat.open's since_tap_ms).
+        fun open(path: String) {
+            if (fromNotification) ChatTap.tapped(path, tapTime())
+            pending = NavRequest(allowed(path), soft)
+        }
+        ShellLinks.routeExtra(intent)?.let { open(it); return }
         val data = intent?.data ?: return
         if (data.scheme != Config.AUTH_REDIRECT_SCHEME) return
-        if (data.host == "auth") handleAuth(data) else deepLinkPath(data)?.let { pending = NavRequest(allowed(it), soft) }
+        if (data.host == "auth") handleAuth(data) else deepLinkPath(data)?.let { open(it) }
+    }
+
+    /** When this intent's tap happened: the process's start when the tap is what started it, else now. */
+    private fun tapTime(): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val started = android.os.Process.getStartElapsedRealtime()
+        return if (now - started in 0..COLD_START_MS) started else now
     }
 
     /**

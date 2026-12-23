@@ -194,7 +194,7 @@ export const ANALYTICS_EVENTS = {
   'homework_stack.explain': e('homework', 'A lesson\'s explanation in the 📚 Homework stack: trigger = button (the card\'s 💡 Explain; the automatic offer after 2 misses was removed Dec 2026), action = opened.', ['trigger', 'action']),
 
   // ── chat ───────────────────────────────────────────────────────────────
-  'chat.open': e('chat', 'Opened a conversation with a person (is_ai = an old Claude practice chat — apps before Nov 2026; those open their Claude thread now: claude.thread_open context_kind practice).', ['is_ai', 'unread']),
+  'chat.open': e('chat', 'Opened a conversation with a person (is_ai = an old Claude practice chat — apps before Nov 2026; those open their Claude thread now: claude.thread_open context_kind practice). How fast (docs/CHAT.md "Opening a chat fast"): first_ms = the chat screen opened → its messages on screen, ready_ms = → caught up with the server (absent when it couldn\'t be reached), cached = the first messages came from the device, notif = opened from a notification, since_tap_ms = that tap (a cold start: the app\'s start) → messages on screen, load = what was fetched (changes | page | reset | failed).', ['is_ai', 'unread', 'first_ms', 'ready_ms', 'cached', 'notif', 'since_tap_ms', 'load']),
   'chat.send': e('chat', 'Sent a message to a person (is_ai = into an old Claude practice chat — apps before Nov 2026; role-plays are Claude threads now: claude.message_send).', ['kind', 'is_ai', 'reply', 'offline']),
   'chat.menu_action': e('chat', 'Chose an item in the message menu (long-press / ⋯).', ['action', 'kind']),
   'chat.reaction': e('chat', 'Reacted to a message.', []),

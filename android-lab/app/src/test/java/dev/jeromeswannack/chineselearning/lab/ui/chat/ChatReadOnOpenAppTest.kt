@@ -27,8 +27,8 @@ import kotlin.test.assertTrue
 /**
  * Opening a chat reads it up to the newest message — a system row included — wired to the real
  * ChatViewModel against a fake server. Jerome (Oct 2026): the newest message of his chat with
- * Minghui was her "📹 started a video call" line; he glanced at the chat for ~1 s, the load (three
- * requests) never reached its read, and the Chats badge said 1 for days.
+ * Minghui was her "📹 started a video call" line; he glanced at the chat for ~1 s, the load
+ * never reached its read, and the Chats badge said 1 for days.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = LabApp::class)
@@ -36,7 +36,7 @@ class ChatReadOnOpenAppTest {
     private lateinit var app: LabApp
     private lateinit var server: MockWebServer
     private val paths = mutableListOf<String>()
-    @Volatile private var slowRelationship = false
+    @Volatile private var slowMessages = false
 
     private val rel = """{"id":"rel1","requester_id":"me","recipient_id":"t1","requester_role":"student","status":"active","recipient":{"id":"t1","name":"明慧"}}"""
     private val list = """[{"id":"c1","relationship_id":"rel1","created_at":"2026-09-01T00:00:00Z","is_ai_conversation":false}]"""
@@ -66,9 +66,9 @@ class ChatReadOnOpenAppTest {
                 synchronized(paths) { paths += "${request.method} $path" }
                 fun ok(body: String) = MockResponse().setBody(body).setHeader("Content-Type", "application/json")
                 return when {
-                    path == "/api/relationships/rel1" -> ok(rel).also { if (slowRelationship) it.setBodyDelay(4, TimeUnit.SECONDS) }
+                    path == "/api/relationships/rel1" -> ok(rel)
                     path == "/api/relationships/rel1/conversations" -> ok(list)
-                    path.startsWith("/api/conversations/c1/messages") -> ok(page)
+                    path.startsWith("/api/conversations/c1/messages") -> ok(page).also { if (slowMessages) it.setBodyDelay(4, TimeUnit.SECONDS) }
                     path == "/api/conversations/c1/read" -> ok("""{"conversation_id":"c1","last_read_at":"2026-10-23T14:00:46.462Z","unread":0}""")
                     else -> MockResponse().setResponseCode(404).setBody("""{"error":"not here"}""")
                 }
@@ -103,13 +103,12 @@ class ChatReadOnOpenAppTest {
     }
 
     @Test fun closingBeforeTheLoadFinishedStillReadsTheChat() {
-        slowRelationship = true
+        slowMessages = true
         val store = ViewModelStore()
         open(store)
-        idle("the load to start") { synchronized(paths) { paths.any { it == "GET /api/relationships/rel1" } } }
+        idle("the load to start") { synchronized(paths) { paths.any { it.startsWith("GET /api/conversations/c1/messages") } } }
         assertTrue(reads().isEmpty())
         store.clear() // back to the Chats tab within a second
         idle("the read on leave") { reads().isNotEmpty() }
-        assertTrue(synchronized(paths) { paths.none { it.startsWith("GET /api/conversations/c1/messages") } }, paths.toString())
     }
 }

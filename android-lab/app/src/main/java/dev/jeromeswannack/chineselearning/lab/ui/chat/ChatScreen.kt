@@ -156,6 +156,8 @@ class ChatActions(
     val onJumpTo: (String) -> Unit = {},
     val onAtBottom: (Boolean) -> Unit = {},
     val onScrollToEnd: () -> Unit = {},
+    /** The top of the list is near: fetch the page before it (docs/CHAT.md "Opening a chat fast"). */
+    val onLoadOlder: () -> Unit = {},
     /** Hold the mic: false when the microphone permission still has to be granted. */
     val onRecordStart: (locked: Boolean) -> Boolean = { false },
     val onRecordLock: () -> Unit = {},
@@ -391,6 +393,9 @@ private fun LazyListState.isAtEnd(): Boolean {
 }
 
 
+/** Rows from the top at which the page before them is fetched. */
+private const val OLDER_AHEAD = 20
+
 @Composable
 private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
     val rows = remember(ui.messages, ui.pending, ui.unreadId, ui.otherReadAt, ui.myId) { ui.rows() }
@@ -431,6 +436,23 @@ private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget)
         val target = if (r.id == ChatViewModel.END) i else (i - 1).coerceAtLeast(0) // a little context above
         if (r.animate) state.animateScrollToItem(target) else state.scrollToItem(target)
     }
+    // Older messages on their way before the top is reached.
+    val onLoadOlder by rememberUpdatedState(actions.onLoadOlder)
+    LaunchedEffect(state, ui.hasOlder, ui.messages.firstOrNull()?.id) {
+        if (ui.hasOlder) snapshotFlow { state.firstVisibleItemIndex < OLDER_AHEAD && state.isScrollInProgress }.collect { near -> if (near) onLoadOlder() }
+    }
+    // They go on top: what is being read stays where it is. (The list keeps its place by the first
+    // visible row's key, but a day pill's key changes when its day grows at the top.)
+    val oldestId = ui.messages.firstOrNull()?.id
+    var lastOldestId by remember { mutableStateOf(oldestId) }
+    if (oldestId != lastOldestId) {
+        lastOldestId = oldestId
+        val visible = state.layoutInfo.visibleItemsInfo
+        val keys = rows.withIndex().associate { (i, r) -> r.key to i }
+        if (visible.isNotEmpty() && visible.first().key !in keys) {
+            visible.firstOrNull { it.key in keys }?.let { v -> state.requestScrollToItem(keys.getValue(v.key as String) + lead, -v.offset) }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("chat-messages"), state = state, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp)) {
             if (ui.offlineHistory) item(key = "offline") { OfflineNotice() }
@@ -450,6 +472,15 @@ private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget)
             }
 
             if (ui.typing) item(key = "typing") { TypingBubble() }
+        }
+        androidx.compose.animation.AnimatedVisibility(ui.loadingOlder, Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = fadeIn(), exit = fadeOut()) {
+            Row(
+                Modifier.clip(CircleShape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).testTag("chat-loading-older"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
+                Text("Older messages", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.padding(start = 8.dp))
+            }
         }
         androidx.compose.animation.AnimatedVisibility(
             ui.newBelow > 0 || !atEnd,

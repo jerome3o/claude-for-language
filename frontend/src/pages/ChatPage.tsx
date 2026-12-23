@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { LiveCallBanner } from '../components/calls/CallBanner';
-import { useParams, Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useParams, Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { practiceChatRedirect } from '@shared/claude/practice';
 import { chatBackTarget } from '../components/chat/chatBack';
 import { getTTSWithCache } from '../services/ttsCache';
 import { speakWithBrowserTTS } from '../services/audioCache';
@@ -49,7 +50,8 @@ import { InlineNotice, describeError } from '../components/chat/InlineNotice';
 import type { Notice } from '../components/chat/InlineNotice';
 import { SpinnerButton } from '../components/chat/SpinnerButton';
 import { ChatNotifyNudge } from '../components/chat/ChatNotifyNudge';
-import { newestCreatedAt, useChatReadMarker } from '../services/chatNotifications';
+import { newestCreatedAt, takeNotificationTap, useChatReadMarker } from '../services/chatNotifications';
+import { readStoredRelationship, storeRelationship } from '../services/chatThreadStore';
 import { useAuth } from '../contexts/AuthContext';
 import { useNetwork } from '../contexts/NetworkContext';
 import { OfflineWarning } from '../components/OfflineWarning';
@@ -392,8 +394,15 @@ export function ChatPage() {
 
   const relationshipQuery = useQuery({
     queryKey: ['relationship', relId],
-    queryFn: () => getRelationship(relId!),
+    queryFn: async () => {
+      const rel = await getRelationship(relId!);
+      if (user) storeRelationship(relId!, user.id, rel);
+      return rel;
+    },
     enabled: !!relId,
+    // The one this device last loaded draws the header and the sides of the bubbles until then.
+    initialData: () => readStoredRelationship<Awaited<ReturnType<typeof getRelationship>>>(relId, user?.id),
+    initialDataUpdatedAt: 0,
   });
   const viewerIsStudent = !!relationshipQuery.data && !!user && getMyRoleInRelationship(relationshipQuery.data, user.id) === 'student';
   const backTo = chatBackTarget(location.state, relId, viewerIsStudent);
@@ -410,6 +419,13 @@ export function ChatPage() {
   // An old conversation id (merged into the pair's one chat by migration 0102 —
   // a notification, an e-mail, a bookmark) → swap to the chat it became, carrying
   // the unsent draft along, so live events and read markers line up.
+  const swapToChat = (toRelId: string, toConvId: string) => {
+    if (!convId) return;
+    const draft = loadDraft(convId);
+    if (draft && !loadDraft(toConvId)) saveDraft(toConvId, draft);
+    saveDraft(convId, '');
+    navigate(`/connections/${toRelId}/chat/${toConvId}${location.search}`, { replace: true, state: location.state });
+  };
   const listedIds = conversationsQuery.data?.map((c) => c.id).join(',');
   useEffect(() => {
     if (wantsNew || !convId || !relId || listedIds === undefined || listedIds.split(',').includes(convId)) return;
@@ -417,15 +433,13 @@ export function ChatPage() {
     getConversation(convId)
       .then((conv) => {
         if (cancelled || !conv || conv.id === convId) return;
-        const draft = loadDraft(convId);
-        if (draft && !loadDraft(conv.id)) saveDraft(conv.id, draft);
-        saveDraft(convId, '');
-        navigate(`/connections/${conv.relationship_id}/chat/${conv.id}${location.search}`, { replace: true, state: location.state });
+        swapToChat(conv.relationship_id, conv.id);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantsNew, convId, relId, listedIds, navigate, location.search, location.state]);
 
   const me = useMemo(
@@ -434,19 +448,28 @@ export function ChatPage() {
   );
   const myId = user?.id ?? '';
 
-  // Old Claude practice chats never reach this page: ChatRoute sends them to their Claude thread.
+  // Old Claude practice chats: ChatRoute sends them to their Claude thread once the conversation list
+  // is in; the messages' own answer may say it first (`movedToClaude`).
   const thread = useChatThread(wantsNew ? undefined : convId, me);
   const messages = thread.messages;
+  useEffect(() => {
+    if (thread.mergedInto && relId) swapToChat(relId, thread.mergedInto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread.mergedInto]);
   const discussReturnId = discussReturn?.ref ?? null;
+  const { loadOlderUntil } = thread;
   useEffect(() => {
     if (!discussReturnId || discussingMessage) return;
     const msg = messages.find((m) => m.id === discussReturnId);
     if (msg) setDiscussingMessage(msg);
-  }, [discussReturnId, messages, discussingMessage]);
+    else if (thread.openedAt !== null) void loadOlderUntil((list) => list.some((m) => m.id === discussReturnId));
+  }, [discussReturnId, messages, discussingMessage, thread.openedAt, loadOlderUntil]);
   const serverMessages = thread.serverMessages;
 
-  // Open + visible: close this chat's notifications and move the read marker (docs/CHAT.md).
-  useChatReadMarker(wantsNew ? undefined : convId, newestCreatedAt(serverMessages));
+  // Open + visible: close this chat's notifications and move the read marker (docs/CHAT.md) — not
+  // before the server said where the marker was: the "New messages" divider goes by that. Leaving
+  // before then still reads the chat (nothing sent yet = everything).
+  useChatReadMarker(wantsNew ? undefined : convId, thread.openedAt !== null ? newestCreatedAt(serverMessages) : null);
 
   const otherUserForTyping = relationshipQuery.data && user ? getOtherUserInRelationship(relationshipQuery.data, user.id) : null;
   const dividerId = useMemo(
@@ -463,7 +486,7 @@ export function ChatPage() {
   readAloudParamsRef.current = readAloudParams;
   const [revealingId, setRevealingId] = useState<string | null>(null);
   // While undecided (the Settings default, never opened since): what was unread when the chat opened hides.
-  const listeningMarker = thread.openedAt !== null ? thread.readMarkerAtOpen : thread.readState.me;
+  const listeningMarker = thread.readMarkerAtOpen;
   const isHidden = (msg: ChatMessage): boolean =>
     !msg.outbox &&
     shouldHideMessage(toListeningMessage(msg), { viewerId: myId, setting: listening.setting, readMarkerAtOpen: listeningMarker, revealed });
@@ -502,29 +525,72 @@ export function ChatPage() {
 
   const showTyping = thread.otherTyping;
 
-  // Analytics: chat.open once per conversation, when the first load has the read marker.
+  // Analytics: chat.open once per conversation, when the server has answered (or couldn't be reached), with
+  // how long it took (docs/CHAT.md "Opening a chat fast").
   const openTrackedRef = useRef<string | null>(null);
+  const openSettled = thread.openedAt !== null || !!thread.error;
   useEffect(() => {
-    if (!convId || thread.openedAt === null || !conversation || openTrackedRef.current === convId) return;
+    if (!convId || !openSettled || openTrackedRef.current === convId) return;
     openTrackedRef.current = convId;
+    const tap = takeNotificationTap(convId);
     const marker = thread.readMarkerAtOpen;
     const unread = serverMessages.filter((m) => m.sender_id !== myId && (!marker || m.created_at > marker)).length;
-    track('chat.open', { unread });
+    const { first_ms, ready_ms, cached, load } = thread.timing;
+    const first = first_ms ?? ready_ms;
+    track('chat.open', {
+      unread,
+      cached,
+      load: load ?? 'failed',
+      notif: !!tap,
+      ...(first !== undefined ? { first_ms: first } : {}),
+      ...(ready_ms !== undefined ? { ready_ms } : {}),
+      ...(tap && first !== undefined ? { since_tap_ms: Math.max(0, Math.round(thread.timing.started_at + first - tap.at)) } : {}),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convId, thread.openedAt, conversation]);
+  }, [convId, openSettled]);
   const trackSend = (kind: 'text' | 'image' | 'voice' | 'file' | 'video') =>
     track('chat.send', { kind, reply: !!replyingTo, offline: !isOnline });
   const scroll = useChatScroll({
     messages,
     myId,
-    ready: thread.openedAt !== null,
+    // This device's copy is on screen before the server answers; its divider may still move then.
+    ready: thread.openedAt !== null || messages.length > 0,
     dividerId,
     resetKey: convId,
     followKey: `${showTyping}`,
-
+    onNearTop: thread.hasOlder ? thread.loadOlder : undefined,
   });
 
-  // Search inside the chat (shared rules: shared/chats/search.ts).
+  /** A quote, a pin: go to that message, fetching back to it when it isn't loaded yet. */
+  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  const jumpTo = (id: string) => {
+    if (scroll.jumpTo(id) || !thread.hasOlder || serverMessages.some((m) => m.id === id)) return;
+    if (!isOnline) {
+      setNotice({ kind: 'error', text: "That message isn't on this device yet. It loads when you're online." });
+      return;
+    }
+    setPendingJump(id);
+    void loadOlderUntil((list) => list.some((m) => m.id === id)).then((found) => {
+      if (found) return;
+      setPendingJump((p) => (p === id ? null : p));
+      setNotice({ kind: 'error', text: "Couldn't load that message." });
+    });
+  };
+  useEffect(() => {
+    if (pendingJump && scroll.jumpTo(pendingJump)) setPendingJump(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingJump, serverMessages]);
+
+  // Search inside the chat (shared rules: shared/chats/search.ts) — the whole history: what isn't here
+  // yet is fetched while the box is open.
+  const searchOpenRef = useRef(searchOpen);
+  searchOpenRef.current = searchOpen;
+  const [searchLoading, setSearchLoading] = useState(false);
+  useEffect(() => {
+    if (!searchOpen || !isOnline) return;
+    setSearchLoading(true);
+    void loadOlderUntil(() => !searchOpenRef.current).finally(() => setSearchLoading(false));
+  }, [searchOpen, isOnline, convId, loadOlderUntil]);
   const searchHits = useMemo(
     () => (searchOpen && searchQuery.trim() ? searchMessages(serverMessages, searchQuery) : []),
     [searchOpen, searchQuery, serverMessages],
@@ -535,13 +601,7 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentHit]);
 
-  const pinned = useMemo(
-    () =>
-      serverMessages
-        .filter((m) => m.pinned_at && !m.deleted_at)
-        .sort((a, b) => ((a.pinned_at || '') < (b.pinned_at || '') ? 1 : -1)),
-    [serverMessages],
-  );
+  const pinned = thread.pinned;
 
   // Word chips for older messages: asked for once they scroll into view (docs/CHAT.md PR 3).
   const serverMessagesRef = useRef(serverMessages);
@@ -838,7 +898,7 @@ export function ChatPage() {
     try {
       await toggleMessageReaction(messageId, emoji);
       track('chat.reaction');
-      queryClient.invalidateQueries({ queryKey: ['messages', convId] });
+      void thread.pollNow();
     } catch (error) {
       console.error('Failed to toggle reaction:', error);
       showError("Couldn't add your reaction.", error);
@@ -1437,15 +1497,20 @@ export function ChatPage() {
     return <Loading message="Opening the chat..." />;
   }
 
-  if (thread.isLoading || relationshipQuery.isLoading) {
+  if (thread.movedToClaude && convId) {
+    const path = practiceChatRedirect(convId, [{ id: convId, is_ai_conversation: true }]);
+    if (path) return <Navigate to={path} replace />;
+  }
+
+  const relationship = relationshipQuery.data;
+  if (thread.isLoading || thread.mergedInto || (!relationship && relationshipQuery.isLoading)) {
     return <Loading />;
   }
 
-  if (thread.error || relationshipQuery.error) {
+  // What this device has of the chat is shown whatever the network does.
+  if (!relationship || (thread.error && messages.length === 0)) {
     return <ErrorMessage message="Failed to load chat" />;
   }
-
-  const relationship = relationshipQuery.data!;
   const otherUser = getOtherUserInRelationship(relationship, user!.id);
   const viewerRole = getMyRoleInRelationship(relationship, user!.id);
   // The person's page and its parts, from the chat (the learner's Tutor tab went, Nov 2026).
@@ -1882,7 +1947,7 @@ export function ChatPage() {
                     className="reply-preview"
                     onClick={(e) => {
                       e.stopPropagation();
-                      scroll.jumpTo(msg.reply_to!.id);
+                      jumpTo(msg.reply_to!.id);
                     }}
                   >
                     <span className="reply-preview-name">{msg.reply_to.sender.id === myId ? 'You' : msg.reply_to.sender.name || 'Unknown'}</span>
@@ -2102,6 +2167,7 @@ export function ChatPage() {
             setSearchIndex(0);
           }}
           count={searchHits.length}
+          loadingOlder={searchLoading && thread.hasOlder}
           index={Math.min(searchIndex, Math.max(0, searchHits.length - 1))}
           onOlder={() => setSearchIndex((i) => Math.min(i + 1, Math.max(0, searchHits.length - 1)))}
           onNewer={() => setSearchIndex((i) => Math.max(0, i - 1))}
@@ -2118,7 +2184,7 @@ export function ChatPage() {
           Tap the messages to make cards from — or pick a quick option below.
         </div>
       ) : (
-        !searchOpen && <PinnedBar pinned={pinned} onJump={(id) => scroll.jumpTo(id)} />
+        !searchOpen && <PinnedBar pinned={pinned} onJump={jumpTo} />
       )}
 
       <ChatNotifyNudge />
@@ -2207,6 +2273,11 @@ export function ChatPage() {
 
       {/* Messages */}
       <div className="chat-messages-wrap">
+        {thread.loadingOlder && (
+          <div className="chat-older-loading" role="status" data-testid="chat-loading-older">
+            <span className="chat-spinner" aria-hidden="true" /> Older messages
+          </div>
+        )}
         <div className="chat-messages" ref={scroll.containerRef} onScroll={scroll.onScroll}>
           {messages.length === 0 ? (
             <div className="chat-empty">

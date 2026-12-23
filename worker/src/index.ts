@@ -114,7 +114,7 @@ import readerEditor from './routes/reader-editor';
 import readerQueueRoutes from './routes/reader-queue';
 import { placeNewReader, readerQueuePositions, withQueuePositions } from './services/reader-queue';
 import { isReaderQueuePlacement } from '@shared/reader/queue';
-import { loadMessageForMember, ChatMessageError } from './services/chat/messages';
+import { loadMessageForMember, touchMessage, ChatMessageError } from './services/chat/messages';
 import { storeAudio, getAudio, deleteAudio, getRecordingKey, ownRecordingKey, generateTTS, parseByteRange, resolveServedRange, classifyMp3, DEFAULT_TTS_SPEED, DEFAULT_MINIMAX_VOICE } from './services/audio';
 import {
   getGoogleAuthUrl,
@@ -4252,6 +4252,7 @@ app.post('/api/messages/:id/check', async (c) => {
       .prepare('UPDATE messages SET check_status = ?, check_feedback = ? WHERE id = ?')
       .bind(result.status, result.feedback, msgId)
       .run();
+    await touchMessage(c.env.DB, msgId);
 
     return c.json(result);
   } catch (error) {
@@ -4328,6 +4329,7 @@ app.put('/api/messages/:id/discussion', async (c) => {
       throw err;
     }
     await saveMessageDiscussion(c.env.DB, msgId, userId, messages);
+    await touchMessage(c.env.DB, msgId); // devices that keep the chat learn it from `?since=`
     // The same discussion in its Claude thread (docs/CHAT.md "Claude threads"; claude-agent/backfill.ts).
     c.executionCtx.waitUntil(
       syncDiscussionThread(c.env.DB, userId, msgId)
@@ -4563,6 +4565,7 @@ app.post('/api/messages/:id/recording', async (c) => {
       .prepare('UPDATE messages SET recording_url = ? WHERE id = ?')
       .bind(key, msgId)
       .run();
+    await touchMessage(c.env.DB, msgId);
 
     return c.json({ recording_url: key });
   } catch (error) {

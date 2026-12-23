@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { chatOpenInFront } from './chatNotifications';
+import { clearStoredThreads, readStoredThread, startChatThreadSync } from './chatThreadStore';
 
 const SW = readFileSync(resolve(__dirname, '../../public/push-sw.js'), 'utf8');
 const ORIGIN = 'https://app.example';
@@ -22,15 +23,16 @@ async function push(data: Record<string, unknown>, clients: FakeClient[]) {
   const listeners: Record<string, (e: unknown) => void> = {};
   const shown: Array<{ title: string; options: Record<string, unknown> }> = [];
   const self = {
+    indexedDB,
     location: { origin: ORIGIN },
     addEventListener: (type: string, fn: (e: unknown) => void) => { listeners[type] = fn; },
     clients: { matchAll: async () => clients },
     registration: { showNotification: async (title: string, options: Record<string, unknown>) => { shown.push({ title, options }); } },
   };
   new Function('self', SW)(self);
-  let done: Promise<unknown> = Promise.resolve();
-  listeners.push({ data: { json: () => data, text: () => '' }, waitUntil: (p: Promise<unknown>) => { done = p; } });
-  await done;
+  const work: Promise<unknown>[] = [];
+  listeners.push({ data: { json: () => data, text: () => '' }, waitUntil: (p: Promise<unknown>) => { work.push(p); } });
+  await Promise.all(work);
   return shown;
 }
 
@@ -80,6 +82,41 @@ describe('push-sw.js chat_message', () => {
     }
     expect(await push(chat, cases[0])).toHaveLength(0);
     expect(await push(chat, cases[1])).toHaveLength(1);
+  });
+});
+
+describe('push-sw.js keeps a whole message for the app (docs/CHAT.md "Opening a chat fast")', () => {
+  const message = { id: 'm1', conversation_id: 'conv1', sender_id: 'tutor', content: '你今天学习了吗？', created_at: '2026-12-20T10:00:00.000Z', sender: { id: 'tutor', name: '王老师', picture_url: null } };
+  const whole = { ...chat, recipient_id: 'me', message };
+
+  it('the chat has it before any request — for its recipient only', async () => {
+    const stop = startChatThreadSync('me');
+    expect(await push(whole, [])).toHaveLength(1);
+    const thread = await readStoredThread('conv1', 'me');
+    expect(thread!.window.messages).toMatchObject([{ id: 'm1', content: '你今天学习了吗？', sender_id: 'tutor' }]);
+    // It says nothing about what came before: the first open still asks for the page.
+    expect(thread!.window.cursor).toBeNull();
+
+    await push({ ...whole, message: { ...message, id: 'm2' }, recipient_id: 'someone-else' }, []);
+    expect((await readStoredThread('conv1', 'me'))!.window.messages.map((m) => m.id)).toEqual(['m1']);
+    expect(await readStoredThread('conv1', 'someone-else')).toBeNull(); // dropped, not kept for later
+    stop();
+    await clearStoredThreads();
+  });
+
+  it('a preview is never kept as a message, and a push still shows when storage fails', async () => {
+    const stop = startChatThreadSync('me');
+    await push({ ...chat, recipient_id: 'me', body: '📷 Photo' }, []);
+    expect(await readStoredThread('conv1', 'me')).toBeNull();
+    const open = indexedDB.open;
+    indexedDB.open = () => { throw new Error('blocked'); };
+    try {
+      expect(await push(whole, [])).toHaveLength(1);
+    } finally {
+      indexedDB.open = open;
+    }
+    stop();
+    await clearStoredThreads();
   });
 });
 

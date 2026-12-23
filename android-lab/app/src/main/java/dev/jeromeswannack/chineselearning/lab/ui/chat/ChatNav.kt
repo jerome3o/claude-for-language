@@ -195,6 +195,7 @@ private fun ChatRoute(nav: LabNav, relId: String, convId: String) {
             onJumpTo = vm::jumpTo,
             onAtBottom = vm::setAtBottom,
             onScrollToEnd = vm::scrollToEnd,
+            onLoadOlder = vm::loadOlder,
             onRecordStart = { locked ->
                 if (has(android.Manifest.permission.RECORD_AUDIO)) { vm.startRecording(locked); true }
                 else { micPermission.launch(android.Manifest.permission.RECORD_AUDIO); false }

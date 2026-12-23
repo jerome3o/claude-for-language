@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { fakeGoogle, makeServiceAccount, UNREGISTERED, SERVER_ERROR } from './fcm-fixture';
-import { chatMessageFcmData, notifyChatRead, notifyNewChatMessage } from '../chat/notify';
+import { chatMessageFcmData, chatMessageWebPush, notifyChatRead, notifyNewChatMessage } from '../chat/notify';
 import { getConversationParticipants } from '../chat/reads';
 import { pushToDevices, MAX_DEVICE_FAILURES } from '../push/devices';
 import { resetFcmTokenCache } from '../push/fcm';
@@ -96,6 +96,9 @@ describe('chat notifications', () => {
     expect(good.json.message.android).toEqual({ priority: 'HIGH', ttl: '86400s', collapse_key: 'conv-1' });
     expect(good.json.message.data).toEqual({
       type: 'chat_message',
+      // The whole message, for its recipient: the phone may show it before any request.
+      recipient_id: STUDENT,
+      whole: '1',
       conversation_id: 'conv-1',
       relationship_id: 'rel-1',
       message_id: 'msg-1',
@@ -125,6 +128,8 @@ describe('chat notifications', () => {
       tag: 'chat-conv-1',
       conversation_id: 'conv-1',
       relationship_id: 'rel-1',
+      recipient_id: STUDENT,
+      message: expect.objectContaining({ id: 'msg-1', sender_id: TUTOR, content: '明天上课吗？', created_at: '2026-10-02T09:00:00.000Z' }),
     });
     expect(opts).toMatchObject({ ttl: 86400, urgency: 'high' });
 
@@ -170,6 +175,35 @@ describe('chat notifications', () => {
   it('a long message is cut for FCM', () => {
     const data = chatMessageFcmData(message({ content: '字'.repeat(1500) }), 'rel-1');
     expect(data.content).toHaveLength(1000);
+  });
+
+  it('only the whole message is ever marked as one: never a preview, a hidden or a cut-off text', () => {
+    const fcm = (m: MessageWithSender, preview?: string, album: { id: string; count: number } | null = null) => chatMessageFcmData(m, 'rel-1', preview, album, STUDENT).whole;
+    const web = (m: MessageWithSender, preview?: string) => (chatMessageWebPush(m, 'rel-1', preview, STUDENT) as { message?: unknown }).message;
+    const photo = { kind: 'image', width: 10, height: 10, bytes: 1, mime: 'image/png' } as MessageWithSender['attachment'];
+    expect(fcm(message())).toBe('1');
+    expect(web(message())).toBeTruthy();
+    for (const [m, preview] of [
+      [message(), '🎧 New message'], // listening mode hides it
+      [message({ content: '字'.repeat(1001) }), undefined], // cut for the push
+      [message({ content: '', attachment: photo }), undefined],
+      [message({ content: '看', attachment: photo }), undefined],
+      [message({ content: '📷 Photo', attachment: photo }), undefined], // a caption that reads like the preview
+      [message({ system_kind: 'call_started' }), undefined],
+      [message({ album_id: 'a1' }), undefined],
+      [message({ reply_to_message_id: 'm0' }), undefined], // the quote isn't in the push
+      [message({ forwarded_from: 'm0' }), undefined],
+      [message({ deleted_at: '2026-10-02T09:01:00.000Z', content: '' }), undefined],
+    ] as [MessageWithSender, string | undefined][]) {
+      expect(fcm(m, preview), JSON.stringify([m, preview])).toBeUndefined();
+      expect(web(m, preview)).toBeUndefined();
+    }
+    // Without knowing whose it is, nothing is marked.
+    expect(chatMessageFcmData(message(), 'rel-1').whole).toBeUndefined();
+    // A Web Push holds less: 600 characters.
+    expect(web(message({ content: '字'.repeat(600) }))).toBeTruthy();
+    expect(web(message({ content: '字'.repeat(601) }))).toBeUndefined();
+    expect(new TextEncoder().encode(JSON.stringify(chatMessageWebPush(message({ content: '字'.repeat(600) }), 'rel-1', undefined, STUDENT))).length).toBeLessThan(3900);
   });
 
   it('a message to Claude (role-play chat) goes to nobody but the sender’s other devices', async () => {

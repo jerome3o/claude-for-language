@@ -1,5 +1,6 @@
 import { autoCheckText, parseAutoCheck } from '@shared/chats/autoCheck';
 import type { SystemKind } from '@shared/chats/system';
+import { CHAT_MAX_PAGE_SIZE, compareThreadMessages } from '@shared/chats/thread';
 import { copyDeckForUser } from './content';
 import type { HomeworkPriority } from '@shared/decks';
 import { CARD_STANDARD } from '@shared/cards';
@@ -337,14 +338,9 @@ type MessageRow = {
   has_discussion: number;
 };
 
-/** Messages as the chat shows them (sender, reply, reactions), filtered by `where` (params after the viewer id). */
-async function queryMessages(
-  db: D1Database,
-  viewerId: string,
-  where: string,
-  params: string[],
-): Promise<MessageWithSender[]> {
-  const query = `
+/** The chat's message SELECT (sender, reply), filtered by `where`; the first parameter is the viewer's id. */
+function messagesSql(where: string): string {
+  return `
     SELECT m.id, m.conversation_id, m.sender_id, m.content, m.created_at,
            m.check_status, m.check_feedback, m.recording_url, m.reply_to_message_id,
            m.translation, m.segmentation, m.client_id,
@@ -363,68 +359,79 @@ async function queryMessages(
     WHERE ${where}
     ORDER BY m.created_at ASC
   `;
-  const result = await db.prepare(query).bind(viewerId, ...params).all<MessageRow>();
+}
+
+/** Messages as the chat shows them (sender, reply, reactions), filtered by `where` (params after the viewer id). */
+async function queryMessages(
+  db: D1Database,
+  viewerId: string,
+  where: string,
+  params: string[],
+): Promise<MessageWithSender[]> {
+  const result = await db.prepare(messagesSql(where)).bind(viewerId, ...params).all<MessageRow>();
 
   // Collect message IDs to fetch reactions in bulk
   const messageIds = result.results.map(r => r.id);
   const reactionsMap = await getReactionsForMessages(db, messageIds);
+  return result.results.map((row) => messageFromRow(row, viewerId, reactionsMap));
+}
 
-  return result.results.map(row => {
-    const deleted = !!row.deleted_at;
-    const attachment = deleted ? null : publicAttachment(parseStoredAttachment(row.attachment));
-    const content = deleted ? '' : row.content;
-    // Word chips only while they still match the text (an edit makes them stale).
-    const words = deleted ? null : parseStoredWords(row.words, { content, attachment });
-    return {
-      id: row.id,
-      conversation_id: row.conversation_id,
-      sender_id: row.sender_id,
-      content: deleted ? '' : row.content,
-      created_at: row.created_at,
-      check_status: row.check_status as Message['check_status'],
-      check_feedback: row.check_feedback,
-      recording_url: deleted ? null : row.recording_url,
-      reply_to_message_id: row.reply_to_message_id,
-      translation: deleted ? null : row.translation,
-      segmentation: deleted ? null : row.segmentation,
-      client_id: row.client_id ?? null,
-      updated_at: row.updated_at ?? null,
-      edited_at: row.edited_at ?? null,
-      deleted_at: row.deleted_at ?? null,
-      attachment,
-      media_url: attachment ? chatMediaUrl(row.id) : null,
-      pinned_at: row.pinned_at ?? null,
-      pinned_by: row.pinned_by ?? null,
-      forwarded_from: row.forwarded_from ?? null,
-      album_id: row.album_id ?? null,
-      album_index: row.album_index ?? null,
-      words: words?.words ?? null,
-      words_source: words?.source ?? null,
-      correction: deleted ? null : parseCorrection(row.correction),
-      // The background check is the sender's own (docs/CHAT.md "Auto-check"); never shown to the other person.
-      auto_check: deleted || row.sender_id !== viewerId ? null : parseAutoCheck(row.auto_check, autoCheckText({ content: row.content, attachment })),
+/** One row of `messagesSql` as `viewerId` sees it. */
+function messageFromRow(row: MessageRow, viewerId: string, reactionsMap: Map<string, MessageReaction[]>): MessageWithSender {
+  const deleted = !!row.deleted_at;
+  const attachment = deleted ? null : publicAttachment(parseStoredAttachment(row.attachment));
+  const content = deleted ? '' : row.content;
+  // Word chips only while they still match the text (an edit makes them stale).
+  const words = deleted ? null : parseStoredWords(row.words, { content, attachment });
+  return {
+    id: row.id,
+    conversation_id: row.conversation_id,
+    sender_id: row.sender_id,
+    content: deleted ? '' : row.content,
+    created_at: row.created_at,
+    check_status: row.check_status as Message['check_status'],
+    check_feedback: row.check_feedback,
+    recording_url: deleted ? null : row.recording_url,
+    reply_to_message_id: row.reply_to_message_id,
+    translation: deleted ? null : row.translation,
+    segmentation: deleted ? null : row.segmentation,
+    client_id: row.client_id ?? null,
+    updated_at: row.updated_at ?? null,
+    edited_at: row.edited_at ?? null,
+    deleted_at: row.deleted_at ?? null,
+    attachment,
+    media_url: attachment ? chatMediaUrl(row.id) : null,
+    pinned_at: row.pinned_at ?? null,
+    pinned_by: row.pinned_by ?? null,
+    forwarded_from: row.forwarded_from ?? null,
+    album_id: row.album_id ?? null,
+    album_index: row.album_index ?? null,
+    words: words?.words ?? null,
+    words_source: words?.source ?? null,
+    correction: deleted ? null : parseCorrection(row.correction),
+    // The background check is the sender's own (docs/CHAT.md "Auto-check"); never shown to the other person.
+    auto_check: deleted || row.sender_id !== viewerId ? null : parseAutoCheck(row.auto_check, autoCheckText({ content: row.content, attachment })),
+    sender: {
+      id: row.u_id,
+      name: row.u_name,
+      picture_url: row.u_picture,
+    },
+    reply_to: row.reply_id ? {
+      id: row.reply_id,
+      // A reply to a deleted message shows "deleted", never the old text.
+      content: row.reply_deleted_at ? '' : row.reply_content!,
+      deleted_at: row.reply_deleted_at ?? null,
       sender: {
-        id: row.u_id,
-        name: row.u_name,
-        picture_url: row.u_picture,
+        id: row.reply_sender_id!,
+        name: row.reply_sender_name,
+        picture_url: row.reply_sender_picture,
       },
-      reply_to: row.reply_id ? {
-        id: row.reply_id,
-        // A reply to a deleted message shows "deleted", never the old text.
-        content: row.reply_deleted_at ? '' : row.reply_content!,
-        deleted_at: row.reply_deleted_at ?? null,
-        sender: {
-          id: row.reply_sender_id!,
-          name: row.reply_sender_name,
-          picture_url: row.reply_sender_picture,
-        },
-      } : null,
-      reactions: reactionsMap.get(row.id) || [],
-      has_discussion: row.has_discussion === 1,
-      system_kind: row.system_kind ?? null,
-      system_data: row.system_kind ? parseSystemData(row.system_data) : null,
-    };
-  });
+    } : null,
+    reactions: reactionsMap.get(row.id) || [],
+    has_discussion: row.has_discussion === 1,
+    system_kind: row.system_kind ?? null,
+    system_data: row.system_kind ? parseSystemData(row.system_data) : null,
+  };
 }
 
 /** `messages.system_data` (JSON object), or null when missing / malformed. */
@@ -494,6 +501,163 @@ export async function getMessages(
     .first<{ latest: string | null }>();
 
   return { messages, latest_timestamp: latestRow?.latest ?? null };
+}
+
+/** Most messages a windowed request may ask for. */
+export const MESSAGES_LIMIT_MAX = CHAT_MAX_PAGE_SIZE;
+/** The newest page grows to hold everything unread ("New messages" divider), up to this many messages. */
+export const UNREAD_PAGE_MAX = 200;
+
+export interface MessagesPageQuery {
+  limit: number;
+  /** Changes since this time (a page of the newest messages instead when there are more than `limit`: `reset`). */
+  since?: string | null;
+  /** The page before this message: its `created_at` and id. */
+  before?: { created_at: string; id: string } | null;
+}
+
+export interface MessagesPage {
+  messages: MessageWithSender[];
+  /** The next `?since=` cursor; null on an older page (it says nothing about what is newer). */
+  latest_timestamp: string | null;
+  read_state: { me: string | null; other: string | null };
+  /** The chat that answered (an id merged into another chat answers as that chat). */
+  conversation_id: string;
+  is_ai: boolean;
+  /** There are messages older than this page's first (absent on a plain `?since=` answer). */
+  has_older?: boolean;
+  /** Every pinned message of the chat (the newest page only). */
+  pinned?: MessageWithSender[];
+  /** `since` had more than `limit` changes: this is the newest page. */
+  reset?: boolean;
+}
+
+interface ConversationAccess {
+  id: string;
+  is_ai: boolean;
+  me_read_at: string | null;
+  other_read_at: string | null;
+}
+
+/**
+ * The conversation `userId` may read, with both read markers — ONE query — or null: only a person
+ * of the conversation's ACTIVE relationship (the rule of `getConversationById`). A merged-away id
+ * answers as the chat it was merged into.
+ */
+async function getConversationAccess(db: D1Database, conversationId: string, userId: string): Promise<ConversationAccess | null> {
+  const read = (id: string) =>
+    db
+      .prepare(
+        `SELECT c.id, c.merged_into, COALESCE(c.is_ai_conversation, 0) AS is_ai,
+                (SELECT last_read_at FROM conversation_reads WHERE conversation_id = c.id AND user_id = ?1) AS me_read_at,
+                (SELECT last_read_at FROM conversation_reads WHERE conversation_id = c.id
+                    AND user_id = CASE WHEN r.requester_id = ?1 THEN r.recipient_id ELSE r.requester_id END) AS other_read_at
+           FROM conversations c
+           JOIN tutor_relationships r ON r.id = c.relationship_id
+          WHERE c.id = ?2 AND r.status = 'active' AND (r.requester_id = ?1 OR r.recipient_id = ?1)`,
+      )
+      .bind(userId, id)
+      .first<{ id: string; merged_into: string | null; is_ai: number; me_read_at: string | null; other_read_at: string | null }>();
+  let row = await read(conversationId);
+  if (row?.merged_into) {
+    const target = await resolveConversationId(db, row.merged_into);
+    row = target ? await read(target) : null;
+  }
+  return row ? { id: row.id, is_ai: !!row.is_ai, me_read_at: row.me_read_at ?? null, other_read_at: row.other_read_at ?? null } : null;
+}
+
+type ReactionRow = { message_id: string; emoji: string; user_id: string; name: string | null };
+
+/**
+ * A bounded part of a conversation (docs/CHAT.md "Opening a chat fast"), in two trips to D1: the
+ * access check, then everything else in one batch — one transaction, so `latest_timestamp` never
+ * runs ahead of the messages beside it. Null = no such chat for this person.
+ *
+ *  - `limit` alone: the newest messages, grown to hold everything unread (≤ UNREAD_PAGE_MAX) and the
+ *    whole photo album its first message belongs to; with every pinned message of the chat;
+ *  - `before`: the page before that message;
+ *  - `since`: what was created or changed after it, or the newest page (`reset`) when that is more.
+ */
+export async function getMessagesPage(db: D1Database, conversationId: string, userId: string, q: MessagesPageQuery): Promise<MessagesPage | null> {
+  const access = await getConversationAccess(db, conversationId, userId);
+  if (!access) return null;
+  const conv = access.id;
+  const base = {
+    read_state: { me: access.me_read_at, other: access.other_read_at },
+    conversation_id: conv,
+    is_ai: access.is_ai,
+  };
+  const limit = Math.min(MESSAGES_LIMIT_MAX, Math.max(1, Math.floor(q.limit)));
+
+  // `ids` picks the messages; the reactions use the same pick (no list of ids to bind).
+  const messagesOf = (ids: string, params: (string | number)[]) => [
+    db.prepare(messagesSql(`m.id IN (${ids})`)).bind(userId, ...params),
+    db
+      .prepare(
+        `SELECT mr.message_id, mr.emoji, mr.user_id, u.name FROM message_reactions mr JOIN users u ON mr.user_id = u.id
+          WHERE mr.message_id IN (${ids}) ORDER BY mr.created_at ASC`,
+      )
+      .bind(...params),
+  ];
+  const latest = db.prepare('SELECT MAX(COALESCE(updated_at, created_at)) AS latest FROM messages WHERE conversation_id = ?').bind(conv);
+  const read = (rows: unknown, reactions: unknown): MessageWithSender[] => {
+    const map = groupReactions((reactions as D1Result<ReactionRow>).results ?? []);
+    return ((rows as D1Result<MessageRow>).results ?? []).map((r) => messageFromRow(r, userId, map)).sort(compareThreadMessages);
+  };
+  const latestOf = (r: unknown) => (r as D1Result<{ latest: string | null }>).results?.[0]?.latest ?? null;
+
+  if (q.since) {
+    // One more than the limit tells "too many".
+    const ids = `SELECT id FROM messages WHERE conversation_id = ? AND (created_at > ? OR updated_at > ?) LIMIT ?`;
+    const [rows, reactions, newest] = await db.batch([...messagesOf(ids, [conv, q.since, q.since, limit + 1]), latest]);
+    const messages = read(rows, reactions);
+    if (messages.length <= limit) return { ...base, messages, latest_timestamp: latestOf(newest) };
+  }
+
+  const before = q.since ? null : q.before ?? null;
+  const older = before ? 'AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
+  const olderParams = before ? [before.created_at, before.created_at, before.id] : [];
+  // Everything after my read marker belongs on the newest page, so the divider has its place.
+  const size = before
+    ? '?'
+    : `MAX(?, MIN(${UNREAD_PAGE_MAX}, (SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND created_at > ?)))`;
+  const sizeParams = before ? [limit] : [limit, conv, access.me_read_at ?? ''];
+  const ids = `SELECT id FROM messages WHERE conversation_id = ? ${older} ORDER BY created_at DESC, id DESC LIMIT ${size}`;
+  const out = await db.batch([
+    ...messagesOf(ids, [conv, ...olderParams, ...sizeParams]),
+    db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? ${older}`).bind(conv, ...olderParams),
+    ...(before
+      ? []
+      : [latest, ...messagesOf('SELECT id FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL', [conv])]),
+  ]);
+  let messages = read(out[0], out[1]);
+  let hasOlder = Number((out[2] as D1Result<{ n: number }>).results?.[0]?.n ?? 0) > messages.length;
+
+  // A photo album is one bubble: the page never starts in the middle of one.
+  const first = messages[0];
+  if (hasOlder && first?.album_id) {
+    const rest = `SELECT id FROM messages WHERE conversation_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))
+                    AND created_at >= (SELECT MIN(created_at) FROM messages WHERE conversation_id = ? AND album_id = ? AND sender_id = ?)`;
+    const params = [conv, first.created_at, first.created_at, first.id, conv, first.album_id, first.sender_id];
+    const [rows, reactions, left] = await db.batch([
+      ...messagesOf(rest, params),
+      db
+        .prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND created_at < (SELECT MIN(created_at) FROM messages WHERE conversation_id = ? AND album_id = ? AND sender_id = ?)')
+        .bind(conv, conv, first.album_id, first.sender_id),
+    ]);
+    messages = [...read(rows, reactions), ...messages];
+    hasOlder = Number((left as D1Result<{ n: number }>).results?.[0]?.n ?? 0) > 0;
+  }
+
+  if (before) return { ...base, messages, latest_timestamp: null, has_older: hasOlder };
+  return {
+    ...base,
+    messages,
+    latest_timestamp: latestOf(out[3]),
+    has_older: hasOlder,
+    pinned: read(out[4], out[5]),
+    ...(q.since ? { reset: true } : {}),
+  };
 }
 
 /** The message this sender already sent with this idempotency key, if any. */
@@ -650,12 +814,11 @@ async function getReactionsForMessages(
   db: D1Database,
   messageIds: string[]
 ): Promise<Map<string, MessageReaction[]>> {
-  const result = new Map<string, MessageReaction[]>();
-  if (messageIds.length === 0) return result;
+  if (messageIds.length === 0) return new Map();
 
   // D1 binds at most 100 parameters a statement: a chat's full load lists every message, so
   // the ids go in batches (one IN (…) of them all broke every chat past 100 messages, Nov 2026).
-  const rowsOut: { message_id: string; emoji: string; user_id: string; name: string | null }[] = [];
+  const rowsOut: ReactionRow[] = [];
   for (let i = 0; i < messageIds.length; i += REACTION_ID_BATCH) {
     const batch = messageIds.slice(i, i + REACTION_ID_BATCH);
     const rows = await db
@@ -667,12 +830,17 @@ async function getReactionsForMessages(
         ORDER BY mr.created_at ASC
       `)
       .bind(...batch)
-      .all<{ message_id: string; emoji: string; user_id: string; name: string | null }>();
+      .all<ReactionRow>();
     rowsOut.push(...rows.results);
   }
 
-  // Group by message_id, then by emoji (each message's rows come from one batch, in time order)
-  for (const row of rowsOut) {
+  return groupReactions(rowsOut);
+}
+
+/** Group by message_id, then by emoji (each message's rows come together, in time order). */
+function groupReactions(rows: readonly ReactionRow[]): Map<string, MessageReaction[]> {
+  const result = new Map<string, MessageReaction[]>();
+  for (const row of rows) {
     if (!result.has(row.message_id)) {
       result.set(row.message_id, []);
     }

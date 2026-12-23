@@ -1,77 +1,13 @@
 /**
  * Pure rules for one chat thread (docs/CHAT.md PR 2 "Client behaviour"):
- * merging server messages by id, the poll cursor, the read receipt under my
- * newest message, the "New messages" divider, image bubble sizing and the
+ * the read receipt under my newest message, the "New messages" divider, image bubble sizing and the
  * conversation-list preview. Unit-tested in chatThread.test.ts.
  */
 import { systemMessageText } from '@shared/chats/system';
+import { advanceCursor, mergeMessages, messageVersion, type ThreadMessage } from '@shared/chats/thread';
 
-export interface ThreadMessage {
-  id: string;
-  sender_id: string;
-  created_at: string;
-  updated_at?: string | null;
-  client_id?: string | null;
-  deleted_at?: string | null;
-}
-
-/** A message's version: its last change, else its creation (ISO strings compare as strings). */
-export function messageVersion(m: ThreadMessage): string {
-  return m.updated_at && m.updated_at > m.created_at ? m.updated_at : m.created_at;
-}
-
-function byTime(a: ThreadMessage, b: ThreadMessage): number {
-  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
-/**
- * Merge incoming server messages into the thread by id: a newer (or equal)
- * version replaces the one held, an older one (a slow poll racing a live
- * `message_updated`) is ignored. Oldest first. Returns `prev` itself when
- * nothing changed, so React can skip the render.
- */
-export function mergeMessages<T extends ThreadMessage>(prev: readonly T[], incoming: readonly T[]): T[] {
-  if (incoming.length === 0) return prev as T[];
-  const index = new Map<string, number>();
-  prev.forEach((m, i) => index.set(m.id, i));
-  let next: T[] | null = null;
-  let needsSort = false;
-  for (const m of incoming) {
-    if (!m || !m.id) continue;
-    const i = index.get(m.id);
-    if (i === undefined) {
-      next = next ?? prev.slice();
-      const last = next[next.length - 1];
-      if (last && byTime(last, m) > 0) needsSort = true;
-      index.set(m.id, next.length);
-      next.push(m);
-      continue;
-    }
-    const held = (next ?? prev)[i];
-    if (messageVersion(m) < messageVersion(held)) continue;
-    if (held === m) continue;
-    next = next ?? prev.slice();
-    next[i] = m;
-  }
-  if (!next) return prev as T[];
-  if (needsSort) next.sort(byTime);
-  return next;
-}
-
-/** The poll cursor only moves forward. */
-export function advanceCursor(current: string | null, candidate: string | null | undefined): string | null {
-  if (!candidate) return current;
-  if (!current || candidate > current) return candidate;
-  return current;
-}
-
-/** The newest version among messages, as a cursor (`latest_timestamp` fallback). */
-export function newestVersion(messages: readonly ThreadMessage[]): string | null {
-  let out: string | null = null;
-  for (const m of messages) out = advanceCursor(out, messageVersion(m));
-  return out;
-}
+// Merging, the cursor and what a device keeps of a chat: shared/chats/thread.ts (both apps).
+export { advanceCursor, mergeMessages, messageVersion, type ThreadMessage };
 
 /** Client ids the server already holds (from my messages) — their outbox bubbles go away. */
 export function deliveredClientIds(messages: readonly ThreadMessage[], myId: string): Set<string> {

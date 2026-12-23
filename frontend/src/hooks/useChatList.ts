@@ -14,6 +14,7 @@ import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getChatList } from '../api/chat';
 import { useAuth } from '../contexts/AuthContext';
+import { catchUpUnread } from '../services/chatThreadStore';
 import { chatLive } from '../services/chatLive';
 import {
   applyIncomingMessage,
@@ -87,7 +88,10 @@ export function useChatList({ live = false }: { live?: boolean } = {}) {
   });
 
   useEffect(() => {
-    if (userId && query.data && !query.isPlaceholderData) writeChatListCache(userId, query.data);
+    if (!userId || !query.data || query.isPlaceholderData) return;
+    writeChatListCache(userId, query.data);
+    // Unread messages onto this device, so the chat opens with them (docs/CHAT.md "Opening a chat fast").
+    void catchUpUnread(query.data.conversations, userId);
   }, [userId, query.data, query.isPlaceholderData]);
 
   useEffect(() => {

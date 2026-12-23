@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -28,6 +30,9 @@ object ChatInboxCheck {
     /** The next `since` overlaps the last answer a little (clock / commit races); dedupe absorbs it. */
     const val OVERLAP_MS = 2 * 60 * 1000L
 
+    /** At most this many chats are brought up to date per check (the newest). */
+    const val MAX_CATCH_UPS = 5
+
     data class Result(val posted: Int, val cleared: Int)
 
     suspend fun run(
@@ -46,6 +51,14 @@ object ChatInboxCheck {
             // Listening mode: "🎧 New message" instead of a hidden message's text (the cached setting).
             val chat = IncomingChat.fromInbox(m).let { c -> if (cache == null) c else ChatListeningStore.masked(cache, c, m.content, m.attachment_kind, null, myId, systemKind = m.system_kind) }
             if (ChatNotifier.notifyIncoming(ctx, chat, myId, avatar)) posted++
+        }
+        // The messages themselves onto the phone (docs/CHAT.md "Opening a chat fast"): the inbox carries
+        // previews, so each chat that is behind fetches what it hasn't got.
+        (ctx.applicationContext as? LabApp)?.let { app ->
+            for ((conv, list) in inbox.messages.groupBy { it.conversation_id }.entries.toList().takeLast(MAX_CATCH_UPS)) {
+                val cursor = ChatThreads.read(app, conv)?.cursor
+                if (cursor == null || list.any { it.created_at > cursor }) runCatching { ChatThreads.catchUp(app, conv, api) }
+            }
         }
         val unread = inbox.conversations.filter { it.unread > 0 }.map { it.conversation_id }.toSet()
         val asOf = inbox.server_time ?: Js.toIsoString(nowMs)
@@ -81,6 +94,15 @@ class ChatCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
     companion object {
         private const val NAME = "lab-chat-check"
+        private const val SOON = "lab-chat-check-soon"
+
+        /** Once, as soon as there is a network: a push arrived whose message couldn't be fetched. */
+        fun soon(context: Context) {
+            val request = OneTimeWorkRequestBuilder<ChatCheckWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(SOON, ExistingWorkPolicy.REPLACE, request)
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<ChatCheckWorker>(15, TimeUnit.MINUTES)

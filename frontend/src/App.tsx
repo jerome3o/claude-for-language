@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { startAnalytics, track, trackScreen } from './services/analytics';
+import { noteNotificationTap } from './services/chatNotifications';
 import { BUILD_TIME } from './utils/appUpdates';
 import { BrowserRouter, Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -243,6 +244,7 @@ function AnalyticsListener() {
       const kind = url.searchParams.get('notif');
       if (kind) {
         track('notification.tapped', { kind });
+        if (kind === 'chat_message' || kind === 'chat_correction') noteNotificationTap(url.pathname, 0); // the tap started the app
         url.searchParams.delete('notif');
         window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
       }

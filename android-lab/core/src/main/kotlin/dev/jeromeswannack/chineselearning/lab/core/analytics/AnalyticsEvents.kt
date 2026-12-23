@@ -143,7 +143,7 @@ object AnalyticsEvents {
         ev("homework_stack.open", "homework", listOf("exercises", "lessons", "revisions", "resumed", "from")),
         ev("homework_stack.answer", "homework", listOf("exercise_type", "right", "again", "revision", "left", "lesson_done")),
         ev("homework_stack.explain", "homework", listOf("trigger", "action")),
-        ev("chat.open", "chat", listOf("is_ai", "unread")),
+        ev("chat.open", "chat", listOf("is_ai", "unread", "first_ms", "ready_ms", "cached", "notif", "since_tap_ms", "load")),
         ev("chat.send", "chat", listOf("kind", "is_ai", "reply", "offline")),
         ev("chat.menu_action", "chat", listOf("action", "kind")),
         ev("chat.reaction", "chat", emptyList()),

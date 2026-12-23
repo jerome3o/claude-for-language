@@ -107,10 +107,31 @@ data class ChatAttachmentDto(
 data class ReadStateDto(val me: String? = null, val other: String? = null)
 
 @Serializable
-data class MessagesDto(val messages: List<ChatMessageDto> = emptyList(), val latest_timestamp: String? = null, val read_state: ReadStateDto? = null)
+data class MessagesDto(
+    val messages: List<ChatMessageDto> = emptyList(),
+    /** The next `?since=` cursor (null on an older page). */
+    val latest_timestamp: String? = null,
+    val read_state: ReadStateDto? = null,
+    // ---- a bounded page (docs/CHAT.md "Opening a chat fast"); an older server leaves these out and sends everything ----
+    /** There are messages older than this page's first. */
+    val has_older: Boolean = false,
+    /** Every pinned message of the chat (the newest page only). */
+    val pinned: List<ChatMessageDto> = emptyList(),
+    /** `since` had more changes than the limit: this is the newest page instead. */
+    val reset: Boolean = false,
+    /** The chat that answered: another id than the one asked for = it was merged into that chat. */
+    val conversation_id: String? = null,
+    /** An old Claude practice chat (it lives in its Claude thread now). */
+    val is_ai: Boolean = false,
+)
 
-suspend fun Api.chatMessages(conversationId: String, since: String? = null): MessagesDto =
-    get("/api/conversations/${enc(conversationId)}/messages" + (since?.let { "?since=${enc(it)}" } ?: ""))
+/** At most [limit] messages: the newest, what changed [since], or the ones before [before]. */
+suspend fun Api.chatPage(conversationId: String, limit: Int, since: String? = null, before: ChatMessageDto? = null): MessagesDto =
+    get(
+        "/api/conversations/${enc(conversationId)}/messages?limit=$limit" +
+            (since?.let { "&since=${enc(it)}" } ?: "") +
+            (before?.let { "&before=${enc(it.created_at)}&before_id=${enc(it.id)}" } ?: ""),
+    )
 
 @Serializable
 data class SendMessageBody(val content: String, val reply_to_message_id: String? = null, val client_id: String? = null)

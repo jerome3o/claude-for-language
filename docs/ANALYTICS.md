@@ -391,7 +391,7 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 
 | Event | Props | Meaning |
 |---|---|---|
-| `chat.open` | `is_ai`, `unread` | Opened a conversation. |
+| `chat.open` | `is_ai`, `unread`, `first_ms`, `ready_ms`, `cached`, `notif`, `since_tap_ms`, `load` | Opened a conversation, and how long it took (docs/CHAT.md "Opening a chat fast"). |
 | `chat.send` | `kind`, `is_ai`, `reply`, `offline` | Sent a message. |
 | `chat.menu_action` | `action`, `kind` | Chose an item in the message menu (long-press / ⋯). |
 | `chat.reaction` | — | Reacted to a message. |

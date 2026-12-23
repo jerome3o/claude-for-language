@@ -1210,6 +1210,20 @@ export interface MessagesResponse {
   read_state?: ChatReadState;
 }
 
+/** A bounded part of a chat (docs/CHAT.md "Opening a chat fast"); an older server leaves the extras out and sends everything. */
+export interface MessagesPageResponse extends MessagesResponse {
+  /** There are messages older than this page's first. */
+  has_older?: boolean;
+  /** Every pinned message of the chat (the newest page only). */
+  pinned?: MessageWithSender[];
+  /** `since` had more changes than `limit`: this is the newest page instead. */
+  reset?: boolean;
+  /** The chat that answered: another id than the one asked for = it was merged into that chat. */
+  conversation_id?: string;
+  /** An old Claude practice chat (it lives in its Claude thread now). */
+  is_ai?: boolean;
+}
+
 export interface MarkReadResponse {
   conversation_id: string;
   last_read_at: string;
@@ -1224,16 +1238,18 @@ export async function markConversationRead(conversationId: string, upTo?: string
   });
 }
 
-export async function getMessages(
+/** At most `limit` messages: the newest, what changed `since`, or the ones before `before`. */
+export async function getMessagesPage(
   conversationId: string,
-  since?: string
-): Promise<MessagesResponse> {
-  const params = new URLSearchParams();
-  if (since) params.set('since', since);
-  const query = params.toString();
-  return fetchJSON<MessagesResponse>(
-    `/conversations/${conversationId}/messages${query ? `?${query}` : ''}`
-  );
+  q: { limit: number; since?: string; before?: { id: string; created_at: string } },
+): Promise<MessagesPageResponse> {
+  const params = new URLSearchParams({ limit: String(q.limit) });
+  if (q.since) params.set('since', q.since);
+  if (q.before) {
+    params.set('before', q.before.created_at);
+    params.set('before_id', q.before.id);
+  }
+  return fetchJSON<MessagesPageResponse>(`/conversations/${conversationId}/messages?${params.toString()}`);
 }
 
 export async function sendMessage(
