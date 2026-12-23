@@ -288,6 +288,10 @@ class StudyViewModel(
     }
     // ---- end Package B ----
 
+    // Declared above `init`, which starts `load` on Main.immediate: that can reach `present` (it stops a running take)
+    // before anything declared below has been set — a lazy's own delegate included — and crashed the session start.
+    val recorder: VoiceRecorder by lazy { newRecorder?.invoke(viewModelScope) ?: VoiceRecorder(app, viewModelScope) }
+
     init {
         viewModelScope.launch { app.online.collect { online -> _ui.update { it.copy(online = online) }; onConnectivity() } }
         viewModelScope.launch { studyPrefs.forcedOffline.collect { f -> _ui.update { it.copy(forcedOffline = f) }; onConnectivity() } }
@@ -1243,9 +1247,6 @@ class StudyViewModel(
 
     // ---------------- my recording ----------------
 
-    // Lazy: `init` (above) starts `load` on Main.immediate, which can reach `present` (it stops a running take)
-    // before a plain initializer down here has run — a null recorder there crashed the session start.
-    val recorder: VoiceRecorder by lazy { newRecorder?.invoke(viewModelScope) ?: VoiceRecorder(app, viewModelScope) }
     /** The current card's finished take (deleted when the card goes without a rating). */
     private var take: java.io.File? = null
     private var takeJob: Job? = null
