@@ -2362,11 +2362,6 @@ export async function updateReaderStatus(
   `).bind(status, status === 'failed' ? (errorMessage ?? null) : null, readerId).run();
 }
 
-/** Replace a reader's word list (`vocabulary_used`). */
-export async function setReaderVocabulary(db: D1Database, readerId: string, vocabulary: VocabularyItem[]): Promise<void> {
-  await db.prepare('UPDATE graded_readers SET vocabulary_used = ? WHERE id = ?').bind(JSON.stringify(vocabulary), readerId).run();
-}
-
 /**
  * Delete a graded reader and all its pages
  */

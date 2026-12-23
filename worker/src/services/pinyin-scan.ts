@@ -19,7 +19,7 @@
 import type { PinyinFix, PinyinWarning } from '@shared/pinyin/fixes';
 import { pinyinFixSummary } from '@shared/pinyin/fixes';
 import { checkSpecPinyin, type PinyinReadingSources } from './pinyin-check';
-import { fixReaderWordsPinyin, WORDS_PINYIN_CHECK_VERSION } from './reader-words';
+import { readerChipPinyin, WORDS_PINYIN_CHECK_VERSION } from './reader-words';
 import { parseReaderWords, type ReaderWord } from '@shared/reader/words';
 
 export const PINYIN_SCAN_KINDS = ['lesson', 'library', 'reader'] as const;
@@ -156,7 +156,7 @@ export async function scanContentPinyin(
       for (const [i, p] of own.entries()) {
         const parsed = parseReaderWords(p.words, p.content_chinese);
         if (!parsed) continue;
-        const r = await fixReaderWordsPinyin(parsed, sources);
+        const r = await readerChipPinyin(parsed, p.content_pinyin, sources);
         if (!r.fixes.length) continue;
         chipWords.set(i, r.words);
         for (const f of r.fixes) {

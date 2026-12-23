@@ -4,6 +4,9 @@ import { alignReaderWords, parseReaderWords, type ReaderWord, type ReaderWordExp
 import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import { checkAuthoredPinyin, fixSpecPinyin, type PinyinReadingSources } from './pinyin-check';
+import { settleChipPinyin } from './chip-pinyin';
+import { storyGlossary } from './story-words';
+import { fullWidthPunctuation } from '@shared/chinese/punctuation';
 
 /**
  * Reader word chips (shared/reader/words.ts): every graded-reader page gets
@@ -25,11 +28,11 @@ import { checkAuthoredPinyin, fixSpecPinyin, type PinyinReadingSources } from '.
  * character per segment, and an answer covering too little of the page is
  * retried before it is accepted.
  *
- * Every segment's pinyin then goes through the deterministic pinyin check
- * (`fixReaderWordsPinyin`: services/pinyin-check.ts — only a syllable no
- * reading of its character allows is replaced, 吴侬软语 "wúnóngkuǎnyǔ" →
- * "wúnóngruǎnyǔ") and the 一 / 不 rule over the whole page. Words stored
- * before this (Nov 2026) are corrected lazily by the backfill
+ * Every segment's pinyin is then settled without the model (`readerChipPinyin`):
+ * the page's own pinyin line decides, else the deterministic check (only a
+ * syllable no reading of its character allows is replaced, 吴侬软语
+ * "wúnóngkuǎnyǔ" → "wúnóngruǎnyǔ"). Words stored before this version of the
+ * check are corrected lazily by the backfill
  * (`reader_pages.words_checked`, migration 0148) and come back to the devices
  * in its `pages`; a shared copy is checked as it is copied.
  */
@@ -40,9 +43,16 @@ export const MIN_COVERAGE = 0.85;
 const ATTEMPTS = 2;
 /** Pages segmented per backfill call; the client calls again while `remaining` > 0. */
 export const BACKFILL_LIMIT = 12;
-const CONCURRENCY = 4;
+/**
+ * Pages split at the same time. Four at once lost half of them: on the first real level story pages 3, 4, 5, 7 and 9 of
+ * 10 got no answer from the API (23 Dec 2026; two imports that day the same), as if only two calls were let through.
+ */
+const CONCURRENCY = 2;
+/** Pages that failed are tried again after these waits (a caller with time to spare gives more). */
+const RETRY_WAITS_MS = [1_500];
+export const PATIENT_RETRY_WAITS_MS = [2_000, 10_000, 30_000];
 /** Version of the pinyin check stored with a page's words (`reader_pages.words_checked`). */
-export const WORDS_PINYIN_CHECK_VERSION = 1;
+export const WORDS_PINYIN_CHECK_VERSION = 2;
 /** Pages with older words whose pinyin one backfill call checks. */
 export const PINYIN_REPAIR_LIMIT = 200;
 
@@ -92,11 +102,23 @@ export async function fixReaderWordsPinyin(
   return { words: out, fixes };
 }
 
-/** A page's stored words (JSON) with their pinyin checked; the same string when nothing needed fixing or they don't parse. */
-export async function checkedWordsJson(words: string | null, text: string, sources: PinyinReadingSources = {}): Promise<string | null> {
+/** A page's chips with their pinyin settled: the page's line first (chip-pinyin.ts); without one, the 一 / 不 rule too. */
+export async function readerChipPinyin(
+  words: readonly ReaderWord[],
+  pagePinyin: string | null | undefined,
+  sources: PinyinReadingSources = {},
+): Promise<{ words: ReaderWord[]; fixes: ReaderWordPinyinFix[] }> {
+  const settled = (await settleChipPinyin(words, pagePinyin, sources)).words;
+  const done = pagePinyin?.trim() ? settled : (await fixReaderWordsPinyin(settled, sources)).words;
+  const fixes = done.flatMap((w, index) => (w.pinyin !== words[index].pinyin ? [{ index, text: w.text, before: words[index].pinyin, after: w.pinyin }] : []));
+  return { words: done, fixes };
+}
+
+/** A page's stored words (JSON) with their pinyin settled; the same string when nothing needed fixing or they don't parse. */
+export async function checkedWordsJson(words: string | null, text: string, pagePinyin: string | null | undefined, sources: PinyinReadingSources = {}): Promise<string | null> {
   const parsed = parseReaderWords(words, text);
   if (!parsed) return words;
-  const { fixes, words: fixed } = await fixReaderWordsPinyin(parsed, sources);
+  const { fixes, words: fixed } = await readerChipPinyin(parsed, pagePinyin, sources);
   return fixes.length ? JSON.stringify(fixed) : words;
 }
 
@@ -141,7 +163,7 @@ type Client = Pick<Anthropic, 'messages'>;
 export async function segmentReaderText(
   apiKey: string,
   text: string,
-  opts: { client?: Client; sleep?: (ms: number) => Promise<void>; pinyin?: PinyinReadingSources } = {},
+  opts: { client?: Client; sleep?: (ms: number) => Promise<void>; pinyin?: PinyinReadingSources; pagePinyin?: string | null } = {},
 ): Promise<ReaderWord[]> {
   let tries = 0;
   const words = await structuredCall({
@@ -168,18 +190,19 @@ export async function segmentReaderText(
       return words;
     },
   });
-  return (await fixReaderWordsPinyin(words, opts.pinyin)).words;
+  return (await readerChipPinyin(words, opts.pagePinyin, opts.pinyin)).words;
 }
 
 interface PageRow {
   id: string;
   reader_id: string;
   content_chinese: string;
+  content_pinyin: string | null;
   words: string | null;
   words_checked?: number | null;
 }
 
-type SegmentOpts = { client?: Client; sleep?: (ms: number) => Promise<void>; pinyin?: PinyinReadingSources };
+type SegmentOpts = { client?: Client; sleep?: (ms: number) => Promise<void>; pinyin?: PinyinReadingSources; retryWaitsMs?: readonly number[] };
 
 export interface PageWords {
   id: string;
@@ -208,7 +231,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out;
 }
 
-/** Segment and store the given pages (those that need it); failures are logged and skipped. */
+/** Segment and store the given pages (those that need it); the ones that fail are tried again, then logged and skipped. */
 export async function segmentPages(
   db: D1Database,
   apiKey: string | undefined,
@@ -217,17 +240,74 @@ export async function segmentPages(
 ): Promise<PageWords[]> {
   if (!apiKey && !opts.client) return [];
   const todo = pages.filter((p) => p.content_chinese.trim() && !parseReaderWords(p.words, p.content_chinese));
-  const done = await mapLimit(todo, CONCURRENCY, async (page) => {
-    try {
-      const words = await segmentReaderText(apiKey ?? '', page.content_chinese, opts);
-      await storeWords(db, page, words);
-      return { id: page.id, reader_id: page.reader_id, words };
-    } catch (err) {
-      console.error('[reader-words] segmenting page failed:', page.id, err instanceof Error ? err.message : err);
-      return null;
-    }
-  });
-  return done.filter((x): x is PageWords => x !== null);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const done = new Map<string, PageWords>();
+  const waits = opts.retryWaitsMs ?? RETRY_WAITS_MS;
+  for (let round = 0; round <= waits.length; round++) {
+    const left = todo.filter((p) => !done.has(p.id));
+    if (!left.length) break;
+    if (round > 0) await sleep(waits[round - 1]);
+    await mapLimit(left, CONCURRENCY, async (page) => {
+      try {
+        const words = await segmentReaderText(apiKey ?? '', page.content_chinese, { ...opts, pagePinyin: page.content_pinyin });
+        await storeWords(db, page, words);
+        done.set(page.id, { id: page.id, reader_id: page.reader_id, words });
+      } catch (err) {
+        console.error(`[reader-words] page failed (round ${round + 1} of ${waits.length + 1}):`, page.id, err instanceof Error ? err.message : err);
+      }
+    });
+  }
+  const pageDone = todo.flatMap((p) => done.get(p.id) ?? []);
+  for (const readerId of new Set(pageDone.map((p) => p.reader_id))) await refreshGlossary(db, readerId);
+  return pageDone;
+}
+
+/**
+ * The word list of a level story follows its chips (`glossary_auto`, migration 0200): rebuilt from every page that has
+ * chips whenever some arrive or change. Any other list — known words, hand-written, changed by a person — is left alone.
+ */
+export async function refreshGlossary(db: D1Database, readerId: string): Promise<void> {
+  try {
+    const pages = await db
+      .prepare('SELECT p.content_chinese, p.words FROM reader_pages p JOIN graded_readers r ON r.id = p.reader_id WHERE r.id = ? AND r.glossary_auto = 1 ORDER BY p.page_number')
+      .bind(readerId)
+      .all<{ content_chinese: string; words: string | null }>();
+    const glossary = storyGlossary((pages.results ?? []).map((p) => ({ words: parseReaderWords(p.words, p.content_chinese) ?? [] })));
+    if (!glossary.length) return;
+    const json = JSON.stringify(glossary);
+    await db.prepare('UPDATE graded_readers SET vocabulary_used = ? WHERE id = ? AND glossary_auto = 1 AND vocabulary_used != ?').bind(json, readerId, json).run();
+  } catch (err) {
+    console.error('[reader-words] word list not refreshed for reader:', readerId, err instanceof Error ? err.message : err);
+  }
+}
+
+const MARK = '[,;:!?]';
+const HALF_WIDTH = [`*[一-鿿]${MARK}*`, `*[一-鿿][”’」』）]${MARK}*`];
+
+/**
+ * Hourly: half-width punctuation in GENERATED stories ("下雨了,她") made full-width, with the page's chips. One character
+ * for one character, so no word, pinyin or edit is touched; hand-written and imported readers are left as typed.
+ */
+export async function repairStoryPunctuation(db: D1Database, limit = 200): Promise<number> {
+  const rows = await db
+    .prepare(`SELECT p.id, p.content_chinese, p.words FROM reader_pages p JOIN graded_readers r ON r.id = p.reader_id
+              WHERE r.creator_role = 'student' AND r.status != 'generating' AND (p.content_chinese GLOB ? OR p.content_chinese GLOB ?) LIMIT ?`)
+    .bind(...HALF_WIDTH, limit)
+    .all<{ id: string; content_chinese: string; words: string | null }>();
+  const stmts: D1PreparedStatement[] = [];
+  for (const row of rows.results ?? []) {
+    const text = fullWidthPunctuation(row.content_chinese);
+    if (text === row.content_chinese) continue;
+    const parsed = parseReaderWords(row.words, row.content_chinese);
+    let at = 0;
+    const words = parsed?.map((w) => ({ ...w, text: text.slice(at, (at += w.text.length)) }));
+    stmts.push(
+      db.prepare('UPDATE reader_pages SET content_chinese = ?, words = ? WHERE id = ? AND content_chinese = ?')
+        .bind(text, words ? JSON.stringify(words) : row.words, row.id, row.content_chinese),
+    );
+  }
+  if (stmts.length) await db.batch(stmts);
+  return stmts.length;
 }
 
 /** Segment every page of one reader that needs it (story generation, editor save, import). */
@@ -238,7 +318,7 @@ export async function segmentReader(
   opts: SegmentOpts = {},
 ): Promise<PageWords[]> {
   const rows = await db
-    .prepare('SELECT id, reader_id, content_chinese, words FROM reader_pages WHERE reader_id = ? ORDER BY page_number ASC')
+    .prepare('SELECT id, reader_id, content_chinese, content_pinyin, words FROM reader_pages WHERE reader_id = ? ORDER BY page_number ASC')
     .bind(readerId)
     .all<PageRow>();
   return segmentPages(db, apiKey, rows.results ?? [], opts);
@@ -257,7 +337,7 @@ async function repairStoredWordsPinyin(db: D1Database, rows: PageRow[], sources:
   const stmts: D1PreparedStatement[] = [];
   for (const page of batch) {
     const words = parseReaderWords(page.words, page.content_chinese)!;
-    const { words: fixed, fixes } = await fixReaderWordsPinyin(words, sources);
+    const { words: fixed, fixes } = await readerChipPinyin(words, page.content_pinyin, sources);
     if (fixes.length) {
       pages.push({ id: page.id, reader_id: page.reader_id, words: fixed });
       stmts.push(
@@ -270,6 +350,7 @@ async function repairStoredWordsPinyin(db: D1Database, rows: PageRow[], sources:
     }
   }
   if (stmts.length) await db.batch(stmts);
+  for (const readerId of new Set(batch.map((p) => p.reader_id))) await refreshGlossary(db, readerId);
   if (pages.length) console.log(`[reader-words] pinyin corrected on ${pages.length} stored page(s)`);
   return { pages, left: stale.length - batch.length };
 }
@@ -292,7 +373,7 @@ export async function backfillReaderWords(
   const limit = Math.max(1, Math.min(BACKFILL_LIMIT, opts.limit ?? BACKFILL_LIMIT));
   const rows = await db
     .prepare(`
-      SELECT p.id, p.reader_id, p.content_chinese, p.words, p.words_checked
+      SELECT p.id, p.reader_id, p.content_chinese, p.content_pinyin, p.words, p.words_checked
       FROM reader_pages p JOIN graded_readers r ON r.id = p.reader_id
       WHERE r.user_id = ?
       ORDER BY (r.id = ?) DESC, r.created_at DESC, p.page_number ASC

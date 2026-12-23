@@ -59,7 +59,7 @@ describe('shareReader', () => {
 
     const readerInsert = db.getQueries().find((q) => q.sql.includes('INSERT INTO graded_readers'));
     expect(readerInsert?.params).toEqual([
-      result.share.target_reader_id, 'student-1', '小猫找家', 'The Kitten Finds a Home', 'beginner', 'pets', reader.vocabulary_used,
+      result.share.target_reader_id, 'student-1', '小猫找家', 'The Kitten Finds a Home', 'beginner', 'pets', reader.vocabulary_used, 0,
     ]);
     expect(readerInsert?.sql).toContain("'ready', 1, 'tutor'");
 

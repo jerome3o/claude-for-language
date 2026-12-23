@@ -19,6 +19,12 @@ vi.mock('../../services/graded-reader', async (importOriginal) => ({
   },
 }));
 
+// Word chips: only the E2E stand-in's; these tests never call the network.
+vi.mock('../../services/reader-words', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/reader-words')>();
+  return { ...actual, segmentReader: async (...args: Parameters<typeof actual.segmentReader>) => (args[3]?.client ? actual.segmentReader(...args) : []) };
+});
+
 import worker from '../../index';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { createSession } from '../../services/auth';

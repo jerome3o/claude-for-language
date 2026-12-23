@@ -128,8 +128,8 @@ describe('reader editor routes', () => {
       expect(meta?.params.slice(0, 4)).toEqual(['长春的冬天', 'Changchun Winter', 'beginner', null]);
 
       const updates = queries.filter(q => q.sql.includes('UPDATE reader_pages'));
-      // params: page_number, chinese, pinyin, english, image_prompt, image_url, id, reader_id
-      expect(updates.map(q => [q.params[0], q.params[6], q.params[5]])).toEqual([
+      // params: page_number, chinese, pinyin (compared), pinyin, english, image_prompt, image_url, id, reader_id
+      expect(updates.map(q => [q.params[0], q.params[7], q.params[6]])).toEqual([
         [1, 'p2', 'reader-images/p2.png'],
         [2, 'p1', null],
       ]);

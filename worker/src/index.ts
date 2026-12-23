@@ -93,7 +93,8 @@ import { normalizeHanzi } from '@shared/import/parse';
 import { generatePracticeSession } from './services/practice';
 import type { PracticeSessionContent, GrammarPoint } from './services/practice';
 import { generateStory, generatePageImage, getDailyStoryLens } from './services/graded-reader';
-import { pickStoryDecks, resolveStoryWords, retriesAsDueWords, storyGlossary } from './services/story-words';
+import { pickStoryDecks, resolveStoryWords, retriesAsDueWords } from './services/story-words';
+import { chinesePunctuation } from '@shared/chinese/punctuation';
 import { fakeStory, fakeStoryWordsClient } from './services/graded-reader-fake';
 import { TIMED_OUT_MESSAGE, atMost, handleReaderPicture, healWrittenReaders, markReadyIfWritten, waitForQueuedPicture } from './services/reader-pictures';
 import { fixSpecPinyin, logPinyinFixes, pinyinSources, type PinyinFix } from './services/pinyin-check';
@@ -157,7 +158,7 @@ import homeworkRemovalRoutes from './routes/homework-removal';
 import materialsRoutes from './routes/materials';
 import readerWordsRoutes from './routes/reader-words';
 import charsRoutes from './routes/chars';
-import { segmentReader } from './services/reader-words';
+import { segmentReader, PATIENT_RETRY_WAITS_MS, repairStoryPunctuation } from './services/reader-words';
 import wordImportRoutes from './routes/word-import';
 import callsRoutes, { mountCallSocket } from './routes/calls';
 import guestLinkRoutes, { mountGuestCallPublic } from './routes/guest-calls';
@@ -6117,6 +6118,13 @@ export default {
       } catch (err) {
         console.error('[cron] reader heal failed:', err);
       }
+      // Half-width commas in generated stories (services/reader-words.ts).
+      try {
+        const pages = await repairStoryPunctuation(env.DB);
+        if (pages) console.log(JSON.stringify({ type: 'cron', job: 'reader_punctuation', pages }));
+      } catch (err) {
+        console.error('[cron] reader punctuation failed:', err);
+      }
       // Example sentences written before the pinyin check (services/sentence-pinyin.ts): every run
       // (hourly) checks a bounded batch of anyone's rows until none are left; idempotent.
       try {
@@ -6332,10 +6340,15 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
 
           console.log('[Queue] Story generated:', story.title_english, 'with', story.pages.length, 'pages');
 
-          // Update reader title now that we have the real title
+          // Chinese text gets Chinese punctuation ("下雨了,她" → "下雨了，她").
+          story.title_chinese = chinesePunctuation(story.title_chinese);
+          for (const page of story.pages) page.content_chinese = chinesePunctuation(page.content_chinese);
+
+          // Update reader title now that we have the real title. A level story's word list follows its chips
+          // (services/reader-words.ts refreshGlossary); until they are made it holds the few the learner knew.
           await env.DB.prepare(`
-            UPDATE graded_readers SET title_chinese = ?, title_english = ? WHERE id = ?
-          `).bind(story.title_chinese, story.title_english, readerId).run();
+            UPDATE graded_readers SET title_chinese = ?, title_english = ?, glossary_auto = ? WHERE id = ?
+          `).bind(story.title_chinese, story.title_english, words.mode === 'level' ? 1 : 0, readerId).run();
 
           // A syllable its character can't have is corrected before the pages are stored.
           logPinyinFixes('generated reader', await fixSpecPinyin({ pages: story.pages }, pinyinSources(env)));
@@ -6370,12 +6383,10 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           const chips = (async () => {
             const segmented = await segmentReader(env.DB, env.ANTHROPIC_API_KEY, readerId, {
               pinyin: pinyinSources(env),
+              retryWaitsMs: PATIENT_RETRY_WAITS_MS,
               ...(e2e ? { client: fakeStoryWordsClient() } : {}),
             });
             console.log('[Queue] Word chips made for', segmented.length, 'of', pages.length, 'pages');
-            // A level story's glossary is the words it uses (until now: the few the learner knew).
-            const glossary = words.mode === 'level' ? storyGlossary(segmented) : [];
-            if (glossary.length) await db.setReaderVocabulary(env.DB, readerId, glossary);
           })().catch((err) => console.error('[Queue] Word chips failed for reader:', readerId, err));
 
           // Ready: the text is saved. The chips usually make it too, but never hold it up.

@@ -41,6 +41,12 @@ function samePrompt(a: string | null | undefined, b: string | null | undefined):
   return (a ?? '').trim() === (b ?? '').trim();
 }
 
+type Vocab = ReadonlyArray<{ hanzi: string; pinyin?: string; english?: string }> | null | undefined;
+function sameWords(a: Vocab, b: Vocab): boolean {
+  const key = (v: Vocab) => JSON.stringify((v ?? []).map((w) => [w.hanzi.trim(), (w.pinyin ?? '').trim(), (w.english ?? '').trim()]));
+  return key(a) === key(b);
+}
+
 /**
  * Replace a reader's meta and pages from a (validated, normalised) spec.
  * `existing` is the reader as currently stored (ownership already checked).
@@ -52,13 +58,16 @@ export async function applyReaderSpec(
 ): Promise<ApplyReaderSpecResult> {
   await db.prepare(`
     UPDATE graded_readers
-    SET title_chinese = ?, title_english = ?, difficulty_level = ?, topic = ?, vocabulary_used = ?
+    SET title_chinese = ?, title_english = ?, difficulty_level = ?, topic = ?,
+      glossary_auto = CASE WHEN ? THEN glossary_auto ELSE 0 END, vocabulary_used = ?
     WHERE id = ?
   `).bind(
     spec.title_chinese,
     spec.title_english,
     spec.difficulty_level,
     spec.topic ?? null,
+    // A word list someone changed is theirs from now on (migration 0200).
+    sameWords(existing.vocabulary_used, spec.vocabulary_used) ? 1 : 0,
     JSON.stringify(spec.vocabulary_used ?? []),
     existing.id,
   ).run();
@@ -82,9 +91,10 @@ export async function applyReaderSpec(
       if (!keepImage && current.image_url) removedImageKeys.push(current.image_url);
       await db.prepare(`
         UPDATE reader_pages
-        SET page_number = ?, content_chinese = ?, content_pinyin = ?, content_english = ?, image_prompt = ?, image_url = ?
+        SET page_number = ?, content_chinese = ?, words_checked = CASE WHEN content_pinyin = ? THEN words_checked ELSE 0 END,
+          content_pinyin = ?, content_english = ?, image_prompt = ?, image_url = ?
         WHERE id = ? AND reader_id = ?
-      `).bind(pageNumber, page.content_chinese, page.content_pinyin ?? '', page.content_english ?? '', prompt, imageUrl, current.id, existing.id).run();
+      `).bind(pageNumber, page.content_chinese, page.content_pinyin ?? '', page.content_pinyin ?? '', page.content_english ?? '', prompt, imageUrl, current.id, existing.id).run();
       if (!imageUrl && prompt) imageJobs.push({ pageId: current.id, imagePrompt: prompt });
       pages.push({ ...current, page_number: pageNumber, content_chinese: page.content_chinese, content_pinyin: page.content_pinyin ?? '', content_english: page.content_english ?? '', image_prompt: prompt, image_url: imageUrl });
     } else {
