@@ -2176,16 +2176,27 @@ async function withReaderPages(
 }
 
 /**
- * Update a reader page's image URL
+ * Update a reader page's image URL — and give the same picture to copies sent to students before it was drawn
+ * (same place, same scene, no picture of their own yet).
  */
 export async function updateReaderPageImage(
   db: D1Database,
   pageId: string,
   imageUrl: string
 ): Promise<void> {
-  await db.prepare(`
-    UPDATE reader_pages SET image_url = ? WHERE id = ?
-  `).bind(imageUrl, pageId).run();
+  await db.batch([
+    db.prepare('UPDATE reader_pages SET image_url = ? WHERE id = ?').bind(imageUrl, pageId),
+    db.prepare(`
+      UPDATE reader_pages SET image_url = ?
+      WHERE image_url IS NULL AND id IN (
+        SELECT copy.id FROM reader_pages src
+        JOIN shared_readers sr ON sr.source_reader_id = src.reader_id
+        JOIN reader_pages copy ON copy.reader_id = sr.target_reader_id
+          AND copy.page_number = src.page_number AND copy.image_prompt = src.image_prompt
+        WHERE src.id = ?
+      )
+    `).bind(imageUrl, pageId),
+  ]);
 }
 
 /**
@@ -2295,12 +2306,13 @@ export async function addReaderPages(
   }>
 ): Promise<ReaderPage[]> {
   const createdPages: ReaderPage[] = [];
+  const inserts: D1PreparedStatement[] = [];
 
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
     const pageId = generateId();
 
-    await db.prepare(`
+    inserts.push(db.prepare(`
       INSERT INTO reader_pages (
         id, reader_id, page_number, content_chinese, content_pinyin,
         content_english, image_url, image_prompt
@@ -2315,7 +2327,7 @@ export async function addReaderPages(
       page.content_english,
       page.image_url,
       page.image_prompt
-    ).run();
+    ));
 
     createdPages.push({
       id: pageId,
@@ -2329,6 +2341,8 @@ export async function addReaderPages(
     });
   }
 
+  // One batch, so a story has all of its pages or none (services/reader-pictures.ts relies on it).
+  if (inserts.length) await db.batch(inserts);
   return createdPages;
 }
 

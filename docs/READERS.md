@@ -34,6 +34,20 @@ the few known words until the word chips are made, then the words the story uses
 glossary, the Quizlet CSV and the Anki export are right; a count of 0 is not shown. **The daily story is unchanged**: it
 needs 5 learned words, keeps to known words, and is only offered to someone who studies. E2E: `graded-reader-fake.ts`.
 
+### Ready when the text is saved (Dec 2026)
+A generated story is `ready` as soon as its pages are stored (one batch: all or none); word chips are waited for at most
+20 s. It used to wait for every picture, so ONE failed picture left a fully written story on "generating" for good.
+`services/reader-pictures.ts`:
+- **Pictures arrive afterwards, or never** (`handleReaderPicture`, image-generation-queue): 3 attempts (60 s, 120 s apart),
+  then the page stays without one. Skipped when the page has a picture, is gone, or its scene was rewritten. Opening a page
+  without one still asks for it (`…/generate-image`); for a story under 10 minutes old that call first waits up to 15 s for
+  the queue's picture, so it isn't drawn and paid for twice.
+- **A copy sent to a student early** gets the same pictures: `updateReaderPageImage` writes the key to copies' pages with the
+  same place and scene and no picture of their own.
+- **Healing**: the hourly cron (`healWrittenReaders`) makes a story ready when its text is there but it says "generating" or
+  "timed out after 30 minutes"; today's story is checked on read too. One older than a day goes to the end of "Up next".
+- A queue delivery repeated after the text was saved never writes the story twice.
+
 ### Graded readers & reader editor (`worker/src/routes/reader-editor.ts`, mounted at `/api`)
 Readers (`graded_readers` + `reader_pages`, per-user) are generated on `story-generation-queue`
 (`services/graded-reader.ts`) or written by hand. The **reader editor** (`/readers/:id/edit`,

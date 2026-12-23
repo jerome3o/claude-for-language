@@ -94,6 +94,7 @@ import type { PracticeSessionContent, GrammarPoint } from './services/practice';
 import { generateStory, generatePageImage, getDailyStoryLens } from './services/graded-reader';
 import { pickStoryDecks, resolveStoryWords, retriesAsDueWords, storyGlossary } from './services/story-words';
 import { fakeStory, fakeStoryWordsClient } from './services/graded-reader-fake';
+import { TIMED_OUT_MESSAGE, atMost, handleReaderPicture, healWrittenReaders, markReadyIfWritten, waitForQueuedPicture } from './services/reader-pictures';
 import { fixSpecPinyin, logPinyinFixes, pinyinSources, type PinyinFix } from './services/pinyin-check';
 import { createCustomLessonFromSpec, updateCustomLessonFromSpec } from './services/custom-lesson';
 import askClaudeRoutes from './routes/ask-claude';
@@ -3620,6 +3621,9 @@ app.post('/api/readers/:readerId/pages/:pageId/generate-image', async (c) => {
   }
 
   try {
+    // A new story's pictures are still being drawn in the background: take that one when it comes.
+    const queued = c.env.IMAGE_QUEUE && c.env.E2E_TEST_MODE !== 'true' ? await waitForQueuedPicture(c.env.DB, reader, pageId) : null;
+    if (queued) return c.json({ image_url: queued });
     console.log('[Image] On-demand generation for page:', pageId);
     const imageUrl = await generatePageImage(
       c.env.GEMINI_API_KEY,
@@ -5350,7 +5354,8 @@ async function getDailyReaderStatus(
 
   if (isStuckGenerating) {
     console.log('[getDailyReaderStatus] Reader stuck generating > 30 min, marking failed:', existing.reader_id);
-    const timeoutMsg = 'Generation timed out after 30 minutes';
+    if (await markReadyIfWritten(c.env.DB, existing.reader_id)) return { ...existing, status: 'ready', error_message: null };
+    const timeoutMsg = TIMED_OUT_MESSAGE;
     await db.updateReaderStatus(c.env.DB, existing.reader_id, 'failed', timeoutMsg);
     return { ...existing, status: 'failed', error_message: timeoutMsg };
   }
@@ -5391,7 +5396,8 @@ async function startDailyReader(
     if (!isStuckGenerating) return existing;
 
     console.log('[startDailyReader] Reader stuck generating > 30 min, marking failed:', existing.reader_id);
-    await db.updateReaderStatus(c.env.DB, existing.reader_id, 'failed', 'Generation timed out after 30 minutes');
+    if (await markReadyIfWritten(c.env.DB, existing.reader_id)) return { ...existing, status: 'ready', error_message: null };
+    await db.updateReaderStatus(c.env.DB, existing.reader_id, 'failed', TIMED_OUT_MESSAGE);
   }
 
   // Check vocabulary before reserving a slot, so we never leave a phantom
@@ -6089,6 +6095,13 @@ export default {
           console.error(`[cron] ${format} re-render queueing failed:`, err);
         }
       }
+      // Stories whose text is written but that never became ready (services/reader-pictures.ts).
+      try {
+        const healed = await healWrittenReaders(env.DB, event.scheduledTime || Date.now());
+        if (healed) console.log(JSON.stringify({ type: 'cron', job: 'reader_heal', healed }));
+      } catch (err) {
+        console.error('[cron] reader heal failed:', err);
+      }
       // Example sentences written before the pinyin check (services/sentence-pinyin.ts): every run
       // (hourly) checks a bounded batch of anyone's rows until none are left; idempotent.
       try {
@@ -6238,6 +6251,12 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           if (!pendingReader) {
             throw new Error(`Reader not found for story generation: ${readerId}`);
           }
+          // Delivered again after its text was stored (the first run died late): never write it twice.
+          if (pendingReader.pages.length > 0) {
+            await markReadyIfWritten(env.DB, readerId);
+            message.ack();
+            continue;
+          }
           // Which words it is written with: only known ones, or (too few of them) the level's common words.
           const words = await resolveStoryWords(env.DB, pendingReader, { mode, anchorLessonNotes });
 
@@ -6317,30 +6336,23 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
 
           console.log('[Queue] Pages added:', pages.length);
 
-          // Queue image generation for each page
-          if (env.GEMINI_API_KEY && env.IMAGE_QUEUE && !e2e) {
-            const pagesWithPrompts = pages.filter(p => p.image_prompt);
-            console.log('[Queue] Queueing', pagesWithPrompts.length, 'images for generation');
-
-            const imageMessages = pagesWithPrompts.map(page => ({
-              body: {
-                readerId: readerId,
-                pageId: page.id,
-                imagePrompt: page.image_prompt!,
-                totalPages: pagesWithPrompts.length,
-              }
-            }));
-            await env.IMAGE_QUEUE.sendBatch(imageMessages);
-            console.log('[Queue] Image generation queued for reader:', readerId);
-          } else {
-            // No image generation configured, mark as ready immediately
-            await db.updateReaderStatus(env.DB, readerId, 'ready');
-            console.log('[Queue] Reader ready (no image generation):', readerId);
+          // Pictures are drawn on their own queue and arrive after the story is ready; one that can't be queued or
+          // drawn leaves its page without one (services/reader-pictures.ts).
+          const pagesWithPrompts = pages.filter(p => p.image_prompt);
+          if (env.GEMINI_API_KEY && env.IMAGE_QUEUE && !e2e && pagesWithPrompts.length) {
+            try {
+              await env.IMAGE_QUEUE.sendBatch(pagesWithPrompts.map(page => ({
+                body: { readerId, pageId: page.id, imagePrompt: page.image_prompt!, totalPages: pagesWithPrompts.length },
+              })));
+              console.log('[Queue] Queued', pagesWithPrompts.length, 'pictures for reader:', readerId);
+            } catch (err) {
+              console.error('[Queue] Pictures could not be queued for reader:', readerId, err);
+            }
           }
 
           // Word chips for every page (Haiku, a few seconds; failures leave the
           // page for the clients' lazy backfill — services/reader-words.ts).
-          try {
+          const chips = (async () => {
             const segmented = await segmentReader(env.DB, env.ANTHROPIC_API_KEY, readerId, {
               pinyin: pinyinSources(env),
               ...(e2e ? { client: fakeStoryWordsClient() } : {}),
@@ -6349,9 +6361,13 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             // A level story's glossary is the words it uses (until now: the few the learner knew).
             const glossary = words.mode === 'level' ? storyGlossary(segmented) : [];
             if (glossary.length) await db.setReaderVocabulary(env.DB, readerId, glossary);
-          } catch (err) {
-            console.error('[Queue] Word chips failed for reader:', readerId, err);
-          }
+          })().catch((err) => console.error('[Queue] Word chips failed for reader:', readerId, err));
+
+          // Ready: the text is saved. The chips usually make it too, but never hold it up.
+          await atMost(chips, 20_000);
+          await db.updateReaderStatus(env.DB, readerId, 'ready');
+          console.log('[Queue] Reader ready:', readerId);
+          await chips;
 
           message.ack();
         } catch (err) {
@@ -6359,7 +6375,9 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           console.error('[Queue] Story generation failed for reader:', readerId, err);
           // Mark as failed with the reason so the frontend can show it, and
           // don't retry (story generation is expensive)
-          await db.updateReaderStatus(env.DB, readerId, 'failed', errMsg);
+          // — unless the text was already saved: then it is a story to read, whatever went wrong after.
+          const written = await markReadyIfWritten(env.DB, readerId).catch(() => false);
+          if (!written) await db.updateReaderStatus(env.DB, readerId, 'failed', errMsg);
           message.ack(); // Don't retry, mark as failed instead
         }
       }
@@ -6413,59 +6431,14 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           continue;
         }
 
-        const { readerId, pageId, imagePrompt } = message.body as ImageGenerationMessage;
-        console.log('[Queue] Processing image for page:', pageId, 'reader:', readerId);
-
-        try {
-          // Generate the image
-          const imageUrl = await generatePageImage(
-            env.GEMINI_API_KEY,
-            imagePrompt,
-            pageId,
-            env.AUDIO_BUCKET
-          );
-
-          if (imageUrl) {
-            // Update the page with the image URL
-            await db.updateReaderPageImage(env.DB, pageId, imageUrl);
-            console.log('[Queue] Image generated for page:', pageId);
-          } else {
-            console.error('[Queue] Image generation returned null for page:', pageId);
-          }
-
-          // Check if all images are done (or reader has been generating too long)
-          const reader = await db.getGradedReaderById(env.DB, readerId);
-          if (reader) {
-            const pagesWithImages = reader.pages.filter(p => p.image_url).length;
-            const pagesNeedingImages = reader.pages.filter(p => p.image_prompt).length;
-            const readerAge = Date.now() - new Date(reader.created_at).getTime();
-
-            console.log('[Queue] Progress for reader', readerId, ':', pagesWithImages, '/', pagesNeedingImages);
-
-            // Mark ready when all images are done, or give up after 20 min with partial images
-            if (pagesWithImages >= pagesNeedingImages || readerAge > 20 * 60 * 1000) {
-              await db.updateReaderStatus(env.DB, readerId, 'ready');
-              console.log('[Queue] Reader ready:', readerId, pagesWithImages < pagesNeedingImages ? '(partial images - timeout)' : '');
-            }
-          }
-
+        const picture = message.body as ImageGenerationMessage;
+        const outcome = await handleReaderPicture(env, picture, message.attempts);
+        if (outcome.action === 'retry') {
+          console.warn('[Queue] Reader picture failed, retrying in', outcome.delaySeconds, 's:', picture.pageId);
+          message.retry({ delaySeconds: outcome.delaySeconds });
+        } else {
+          console.log('[Queue] Reader picture', outcome.result, picture.pageId);
           message.ack();
-        } catch (err) {
-          console.error('[Queue] Image generation failed for page:', pageId, err);
-
-          // If the reader has been generating for > 20 min, give up and mark ready with partial images
-          const reader = await db.getGradedReaderById(env.DB, readerId).catch(() => null);
-          if (reader) {
-            const readerAge = Date.now() - new Date(reader.created_at).getTime();
-            if (readerAge > 20 * 60 * 1000) {
-              console.log('[Queue] Reader stuck too long, marking ready with partial images:', readerId);
-              await db.updateReaderStatus(env.DB, readerId, 'ready');
-              message.ack();
-              continue;
-            }
-          }
-
-          message.retry();
         }
       }
     } else if (queueName === 'quest-generation-queue') {

@@ -276,7 +276,7 @@ pasted into the descriptions plus the pure helpers (trimming, note normalisation
 | Tool | Description |
 |------|-------------|
 | `list_readers` | The user's graded readers, trimmed (id, titles, difficulty, topic, status, page_count, creator_role, folder, `queue_position` in the reader queue); `status` filter |
-| `get_reader` | One reader as a full `ReaderSpec` (page ids + image urls); poll while `generating` |
+| `get_reader` | One reader as a full `ReaderSpec` (page ids + image urls); poll while `generating` (`ready` = the text is saved; pictures may still arrive) |
 | `create_reader` | New reader from a hand-written `ReaderSpec` (`POST /api/readers/import`); `queue_position: 'top' \| 'bottom'` = its place in the reader queue (default top) |
 | `update_reader` | Whole-reader replace (`PUT /api/readers/:id/spec`); keeping page `id`s keeps illustrations whose prompt is unchanged |
 | `generate_reader` | Queue a Claude-written story (`POST /api/readers/generate`) from the learned vocabulary of `deck_ids`, or of every deck when left out; with too few learned words, in common words of the level (docs/READERS.md); returns id + `generating`; `queue_position: 'top' \| 'bottom'` |
