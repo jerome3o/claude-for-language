@@ -13,6 +13,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { StructuredCallError } from '../services/structured-call';
+import { touchMessage } from '../services/chat/messages';
 
 type Ctx = { Bindings: Env };
 const app = new Hono<Ctx>();
@@ -82,6 +83,7 @@ app.post('/messages/:id/translate', async (c) => {
       .prepare('UPDATE messages SET translation = ? WHERE id = ? AND content = ? AND translation IS NULL')
       .bind(translation, msgId, message.content)
       .run();
+    await touchMessage(c.env.DB, msgId); // devices that keep the chat learn it from `?since=`
     return c.json({ translation });
   } catch (error) {
     if (error instanceof TranslateAccessError) return c.json({ error: error.message }, error.status);
@@ -106,6 +108,7 @@ app.post('/messages/:id/translate-segmented', async (c) => {
       .prepare('UPDATE messages SET translation = COALESCE(translation, ?), segmentation = ? WHERE id = ? AND content = ?')
       .bind(result.translation, result.segmented ? JSON.stringify(result.segmentation) : message.segmentation, msgId, message.content)
       .run();
+    await touchMessage(c.env.DB, msgId);
     return c.json({ translation: result.translation, segmentation: result.segmentation });
   } catch (error) {
     if (error instanceof TranslateAccessError) return c.json({ error: error.message }, error.status);

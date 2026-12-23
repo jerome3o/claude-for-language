@@ -137,7 +137,7 @@ object ChatPair {
             }
         }
         runCatching { ChatNotifier.cancel(app, old) }
-        runCatching { app.cache.delete("chat/$old/messages") }
+        runCatching { ChatThreads.delete(app, old) }
     }
 
     /**

@@ -79,6 +79,9 @@ class LabPlatform(private val db: LabDatabase, private val api: Api, filesDir: F
         }
     }
 
-    /** Sign-out: drop staged upload files (the tables go with db.clearAllTables()). */
-    fun clearFiles() = outbox.clearFiles()
+    /** Sign-out: drop staged upload files and the cached documents kept as files (the tables go with db.clearAllTables()). */
+    suspend fun clearFiles() {
+        outbox.clearFiles()
+        cache.clearFiles()
+    }
 }

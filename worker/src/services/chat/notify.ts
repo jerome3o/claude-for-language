@@ -28,6 +28,8 @@ import { albumSummary, claimAlbumNotification, type AlbumParams } from './albums
 /** FCM data values are capped well below FCM's 4 KB payload limit. */
 export const FCM_CONTENT_MAX = 1000;
 const PREVIEW_MAX = 100;
+/** A Web Push payload holds ~4 KB in all; a longer message is fetched when the chat opens. */
+export const WEB_PUSH_MESSAGE_MAX = 600;
 
 export interface ChatNotifyDeps {
   /** Fetch used for FCM (tests). */
@@ -42,14 +44,39 @@ export function chatUrl(relationshipId: string, conversationId: string): string 
   return `/connections/${relationshipId}/chat/${conversationId}`;
 }
 
+/**
+ * Is `text` (what the push shows) the message itself, all of it? Then the device may keep it as the
+ * message and show it before any request (docs/CHAT.md "Opening a chat fast"). Never for a preview:
+ * a photo / voice / file line, an album, a system line, "🎧 New message" (listening mode), a cut-off
+ * text — nor for a reply or a forward, whose quote / label the push doesn't carry.
+ */
+export function pushIsWholeMessage(message: MessageWithSender, text: string, max: number): boolean {
+  return (
+    text === message.content &&
+    text.length <= max &&
+    text.trim() !== '' &&
+    !message.deleted_at &&
+    !message.attachment &&
+    !message.system_kind &&
+    !message.album_id &&
+    !message.reply_to_message_id &&
+    !message.forwarded_from
+  );
+}
+
 /** The FCM data payload for a new message (all values strings once sent). */
 export function chatMessageFcmData(
   message: MessageWithSender,
   relationshipId: string,
   preview: string = previewOf(message),
   album: { id: string; count: number } | null = null,
+  recipientId: string | null = null,
 ): Record<string, string> {
   return {
+    // Whose message this is: a phone where someone else has signed in since keeps nothing of it.
+    ...(recipientId ? { recipient_id: recipientId } : {}),
+    // `content` is the whole message, not a preview.
+    ...(recipientId && pushIsWholeMessage(message, preview, FCM_CONTENT_MAX) ? { whole: '1' } : {}),
     // A photo album's ONE notification (docs/CHAT.md "Photo albums"): the app keys its line by album.
     ...(album ? { album_id: album.id, album_count: String(album.count) } : {}),
     type: 'chat_message',
@@ -74,7 +101,7 @@ function previewOf(message: MessageWithSender): string {
   return messagePreviewText(message);
 }
 
-export function chatMessageWebPush(message: MessageWithSender, relationshipId: string, text: string = previewOf(message)) {
+export function chatMessageWebPush(message: MessageWithSender, relationshipId: string, text: string = previewOf(message), recipientId: string | null = null) {
   const preview = text.length > PREVIEW_MAX ? text.slice(0, PREVIEW_MAX) + '…' : text;
   return {
     type: 'chat_message' as const,
@@ -84,6 +111,20 @@ export function chatMessageWebPush(message: MessageWithSender, relationshipId: s
     tag: `chat-${message.conversation_id}`,
     conversation_id: message.conversation_id,
     relationship_id: relationshipId,
+    // The message itself, when the push can hold all of it: the service worker keeps it on the device.
+    ...(recipientId && pushIsWholeMessage(message, text, WEB_PUSH_MESSAGE_MAX)
+      ? {
+          recipient_id: recipientId,
+          message: {
+            id: message.id,
+            conversation_id: message.conversation_id,
+            sender_id: message.sender_id,
+            content: message.content,
+            created_at: message.created_at,
+            sender: message.sender,
+          },
+        }
+      : {}),
   };
 }
 
@@ -175,12 +216,12 @@ export async function notifyNewChatMessage(
     live,
     // 2. FCM to the recipient's native apps (never the sender's).
     recipientIsHuman
-      ? step('fcm', () => pushToDevices(env, [recipientId], chatMessageFcmData(message, relationshipId, content, albumNote), { collapseKey: message.conversation_id, ttlSeconds: 86400 }, deps.fetcher))
+      ? step('fcm', () => pushToDevices(env, [recipientId], chatMessageFcmData(message, relationshipId, content, albumNote, recipientId), { collapseKey: message.conversation_id, ttlSeconds: 86400 }, deps.fetcher))
       : Promise.resolve(),
     // 3. Web Push to the recipient's browsers.
     recipientIsHuman
       ? step('web push', () =>
-          (deps.webPush ?? pushToUsers)(env, [recipientId], chatMessageWebPush(message, relationshipId, content), {
+          (deps.webPush ?? pushToUsers)(env, [recipientId], chatMessageWebPush(message, relationshipId, content, recipientId), {
             ttl: 86400,
             urgency: 'high',
             topic: `chat${message.conversation_id.replace(/[^A-Za-z0-9]/g, '').slice(0, 28)}`,

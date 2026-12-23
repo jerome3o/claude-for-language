@@ -123,7 +123,7 @@ class ChatRichTest {
         val msgs = listOf(m("1", "2026-10-02T10:00:00.000Z"), m("2", "2026-10-02T10:01:00.000Z", "me"), m("3", "2026-10-02T10:02:00.000Z"), m("4", "2026-10-02T10:03:00.000Z"))
         assertEquals("3", ChatRich.firstUnreadId(msgs, "me", "2026-10-02T10:00:00.000Z"))
         assertNull(ChatRich.firstUnreadId(msgs, "me", "2026-10-02T10:03:00.000Z"))
-        assertEquals("1", ChatRich.firstUnreadId(msgs, "me", null))
+        assertNull("never opened: no divider, like the web", ChatRich.firstUnreadId(msgs, "me", null))
         val now = java.time.Instant.parse("2026-10-02T12:00:00Z").toEpochMilli()
         val rows = ChatRows.build(msgs, listOf(PendingBubble("p", "text", "hi", now)), "3", "me", "2026-10-02T10:01:00.000Z", now, 0)
         assertEquals(listOf("d-1", "1", "2", "unread", "3", "4", "p-p"), rows.map { it.key })

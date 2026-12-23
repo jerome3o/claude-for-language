@@ -150,6 +150,17 @@ describe('logout', () => {
     expect(db.rows<{ mcp_revoked_at: number | null }>("SELECT mcp_revoked_at FROM users WHERE id = 'u2'")[0].mcp_revoked_at).toBeNull();
   });
 
+  it('sign out of all devices stops the account’s pushes everywhere, nobody else’s', async () => {
+    for (const u of ['u1', 'u2']) {
+      db.raw.run('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, vapid_key) VALUES (?, ?, ?, ?, ?, ?)', [`s-${u}`, u, `https://fcm.googleapis.com/${u}`, 'p', 'a', 'v']);
+      db.raw.run('INSERT INTO device_push_tokens (id, user_id, token, platform, app) VALUES (?, ?, ?, ?, ?)', [`d-${u}`, u, `token-${u}`, 'android', 'lab']);
+    }
+    const a = await createSession(db, 'u1');
+    expect((await appFor(db)('/api/auth/logout-all', { method: 'POST', headers: { Authorization: `Bearer ${a.id}` } })).status).toBe(200);
+    expect(db.rows<{ user_id: string }>('SELECT user_id FROM push_subscriptions').map((r) => r.user_id)).toEqual(['u2']);
+    expect(db.rows<{ user_id: string }>('SELECT user_id FROM device_push_tokens').map((r) => r.user_id)).toEqual(['u2']);
+  });
+
   it('sign out of all devices needs a valid session', async () => {
     const call = appFor(db);
     expect((await call('/api/auth/logout-all', { method: 'POST' })).status).toBe(401);

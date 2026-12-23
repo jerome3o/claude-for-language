@@ -20,7 +20,6 @@ import dev.jeromeswannack.chineselearning.lab.data.api.SuggestedCard
 import dev.jeromeswannack.chineselearning.lab.data.api.TranslateCardDto
 import dev.jeromeswannack.chineselearning.lab.data.api.addChatNote
 
-import dev.jeromeswannack.chineselearning.lab.data.api.chatMessages
 import dev.jeromeswannack.chineselearning.lab.data.api.checkChatMessage
 import dev.jeromeswannack.chineselearning.lab.data.api.conversationTts
 import dev.jeromeswannack.chineselearning.lab.data.api.chatConversations
@@ -38,6 +37,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.translateMessage
 
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.api.markChatRead
+import dev.jeromeswannack.chineselearning.lab.data.api.isChatGone
 import dev.jeromeswannack.chineselearning.lab.data.api.liveCalls
 import dev.jeromeswannack.chineselearning.lab.data.api.startCall
 import dev.jeromeswannack.chineselearning.lab.core.ChatSearch
@@ -73,7 +73,15 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatActions as ChatWrites
+import dev.jeromeswannack.chineselearning.lab.core.chat.ChatThread
+import dev.jeromeswannack.chineselearning.lab.data.api.MessagesDto
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatMediaStore
+import dev.jeromeswannack.chineselearning.lab.data.chat.ChatMessageOps
+import dev.jeromeswannack.chineselearning.lab.data.chat.ChatTap
+import dev.jeromeswannack.chineselearning.lab.data.chat.ChatThreads
+import dev.jeromeswannack.chineselearning.lab.data.chat.ChatWindow
+import dev.jeromeswannack.chineselearning.lab.data.chat.page
+import dev.jeromeswannack.chineselearning.lab.data.api.chatPage
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatClips
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatReadAloud
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatListeningStore
@@ -90,6 +98,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.connections.ConnectionsKeys
 import dev.jeromeswannack.chineselearning.lab.ui.study.CardTools
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -216,10 +225,20 @@ data class VoicePlayback(val id: String, val positionMs: Long, val durationMs: L
 const val PREVIEW_ID = "preview"
 
 /** 🔍 in the header: the query, the matches (newest first, shared ChatSearch) and which one is shown. */
-data class ChatSearchUi(val query: String = "", val results: List<String> = emptyList(), val index: Int = 0) {
+data class ChatSearchUi(
+    val query: String = "",
+    val results: List<String> = emptyList(),
+    val index: Int = 0,
+    /** The rest of the history is still coming (the search looks through all of it). */
+    val loadingOlder: Boolean = false,
+) {
     val current: String? get() = results.getOrNull(index)
-    /** "3 of 12" (1 = the newest match). */
-    val label: String get() = if (query.isBlank()) "" else if (results.isEmpty()) "No results" else "${index + 1} of ${results.size}"
+    /** "3 of 12" (1 = the newest match); "…" while older messages are still coming. */
+    val label: String get() = when {
+        query.isBlank() -> ""
+        results.isEmpty() -> if (loadingOlder) "Searching…" else "No results"
+        else -> "${index + 1} of ${results.size}" + if (loadingOlder) "…" else ""
+    }
 }
 
 /** Ask the list to bring a message into view ([nonce] makes a repeat request count). */
@@ -252,8 +271,20 @@ data class ChatUi(
     /** 'tutor' | 'student' — my role in the relationship (toolsForMessage). */
     val viewerRole: String = "student",
     val messages: List<ChatMessageDto> = emptyList(),
+    /** Pinned messages older than the oldest one in [messages] (the pinned bar shows them too). */
+    val pinnedOlder: List<ChatMessageDto> = emptyList(),
+    /** The server has messages older than [messages] (docs/CHAT.md "Opening a chat fast"): scrolling up fetches them. */
+    val hasOlder: Boolean = false,
+    val loadingOlder: Boolean = false,
     /** Showing the copy on this phone (from when?) because the refresh couldn't run. */
     val offlineHistory: Boolean = false,
+    /**
+     * The server hasn't said (or couldn't say, the last time) that this is all there is: messages may be
+     * missing, in the middle too — a push carried the last one, not the ones before it.
+     */
+    val behind: Boolean = false,
+    /** The server says this chat isn't there for me (any more): nothing of it is shown or kept. */
+    val gone: Boolean = false,
     val online: Boolean = true,
     val draft: String = "",
     val replyingTo: ChatMessageDto? = null,
@@ -340,7 +371,7 @@ data class ChatUi(
     /** "🕓 1 message waiting for a connection" / "🕓 Sending 2 messages…" while this chat's outbox holds sends. */
     val queueLabel: String? get() = ChatRound3.queueLabel(pending, online)
 
-    val pinned: List<ChatMessageDto> get() = ChatRich.pinned(messages)
+    val pinned: List<ChatMessageDto> get() = ChatRich.pinned(pinnedOlder + messages)
 
     fun rows(): List<ChatRow> = ChatRows.build(messages, pending, unreadId, myId, otherReadAt)
 
@@ -430,8 +461,12 @@ data class ChatUi(
  * (`?since=`, which also returns edited messages — merged by id) runs only while the socket is down
  * (3 s) and once after every reconnect. Sends are optimistic and go through the Outbox with a
  * client_id (text, photos, voice), so they survive leaving the chat, offline and process death;
- * the server's copy replaces the bubble by client_id. The last copy is cached so the history
- * opens offline.
+ * the server's copy replaces the bubble by client_id.
+ *
+ * Opening (docs/CHAT.md "Opening a chat fast"): the phone's copy at once (ChatThreads — a pushed
+ * message is already in it), then only what changed since; with no copy, one bounded page. The
+ * relationship and the conversation list load beside it, never before it. Older messages come a
+ * page at a time ([loadOlder]), and all of them for a search or a jump.
  */
 class ChatViewModel(private val app: LabApp, private val relId: String, private val convId: String) : ViewModel(), dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private val _ui = MutableStateFlow(ChatUi())
@@ -441,7 +476,24 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     private val api get() = app.repo.api
     private val cards = CardTools(app)
     private val media = ChatMediaStore.of(app)
+    /** Everything created or changed up to here is in [ChatUi.messages] (the `?since=` cursor); null = the server hasn't answered yet. */
     private var lastTimestamp: String? = null
+    /** The first answer of this visit is in: the divider is placed, the chat is read. */
+    private var opened = false
+    /** The phone's copy has been looked at: only then is it known what to ask the server for. */
+    private var restored = false
+    private var syncing = false
+    private var syncAgain = false
+    private var headerJob: Job? = null
+    private var headerLoaded = false
+    private var olderJob: Job? = null
+    private var searchJob: Job? = null
+    private val olderLock = kotlinx.coroutines.sync.Mutex()
+    /** `chat.open`'s timings. */
+    private val openedAtMs = android.os.SystemClock.elapsedRealtime()
+    private val tappedAtMs = ChatTap.take(convId, openedAtMs)
+    private var firstShownMs: Long? = null
+    private var firstFromPhone = false
     private var pollJob: Job? = null
     private var player: MediaPlayer? = null
     private var progressJob: Job? = null
@@ -454,6 +506,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     private val typingOut = TypingThrottle()
     private var typingJob: Job? = null
     private var highlightJob: Job? = null
+    private var jumpJob: Job? = null
     private var scrollNonce = 0
     private var atBottom = true
     private var recorder: ChatVoiceRecorder? = null
@@ -464,7 +517,6 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     private val delivered = LinkedHashMap<String, PendingBubble>()
     private val discarded = HashSet<String>()
 
-    private val messagesKey = "chat/$convId/messages"
     /** This chat's id and every old id merged into it (ChatPair). */
     private var aliases: List<String> = listOf(convId)
     /** Forwards queued from this screen (their failures come back as a notice). */
@@ -478,16 +530,24 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     init {
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
-        viewModelScope.launch { app.online.collect { o -> _ui.update { it.copy(online = o) }; if (o) flushOutbox() } }
+        viewModelScope.launch {
+            app.online.collect { o ->
+                _ui.update { it.copy(online = o, behind = it.behind || !o) }
+                if (o) flushOutbox()
+                if (o && _ui.value.behind) viewModelScope.launch { fetchNew() }
+            }
+        }
         listening.start()
         viewModelScope.launch { load() }
         viewModelScope.launch { Connections.markConversationRead(app, convId) }
+        // A push / the inbox check put messages on the phone while this chat is open.
+        viewModelScope.launch { ChatThreads.arrived.collect { a -> if (a.conversationId == convId) addMessages(a.messages, stored = true) } }
         // The live socket (data/chat/ChatLive.kt): new / changed messages, read receipts, typing.
         viewModelScope.launch { app.chatLive.events.collect(::onLive) }
         // Back from the background onto this chat: drop its notification, fetch what came meanwhile.
         viewModelScope.launch {
             ChatPresence.foreground.collect { fg ->
-                if (fg && ChatPresence.visibleConversation.value == convId && lastTimestamp != null) {
+                if (fg && ChatPresence.visibleConversation.value == convId && opened) {
                     ChatNotifier.cancel(app, convId)
                     fetchNew()
                 }
@@ -548,69 +608,238 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         _ui.update { it.copy(pending = ChatRich.visiblePending(all, it.messages)) }
     }
 
+    /** The messages as the thread rules see them (core ChatThread). */
+    private fun window(s: ChatUi = _ui.value): ChatWindow = ChatThread.Window(s.messages, s.pinnedOlder, lastTimestamp, s.hasOlder)
+
+    private fun setWindow(f: (ChatWindow) -> ChatWindow) {
+        val w = f(window())
+        _ui.update { it.copy(messages = w.messages, pinnedOlder = w.pinned, hasOlder = w.hasOlder) }
+        lastTimestamp = w.cursor
+        if (firstShownMs == null && w.messages.isNotEmpty()) firstShownMs = android.os.SystemClock.elapsedRealtime()
+        refreshPending()
+    }
+
     private suspend fun load() {
         val cache = app.cache
+        _ui.update { it.copy(behind = true) }
+        // What listening mode hides is known before any message is drawn: the newest one may be a
+        // message nobody has heard yet.
+        val kept = viewModelScope.async { runCatching { ChatThreads.read(app, convId) }.getOrNull()?.takeIf { it.messages.isNotEmpty() } }
+        listening.restore()
         val me = Connections.myId(cache)
-        val cachedRel = cache.get<RelationshipDto>(ConnectionsKeys.relationship(relId))
-        val cachedConvs = cache.get<List<ChatConversationDto>>(ConnectionsKeys.conversations(relId))
-        val cachedMsgs = cache.get<List<ChatMessageDto>>(messagesKey)
-        applyHeader(cachedRel, cachedConvs, me)
-        if (cachedMsgs != null) {
-            _ui.update { it.copy(loading = false, messages = cachedMsgs) }
-            refreshPending()
-            listening.measureCached(cachedMsgs)
-        }
-        try {
-            val rel = api.relationship(relId).also { cache.put(ConnectionsKeys.relationship(relId), ConnectionsKeys.KIND, it) }
-            val convs = api.chatConversations(relId).also { cache.put(ConnectionsKeys.conversations(relId), ConnectionsKeys.KIND, it) }
-            applyHeader(rel, convs, me)
-            // An old Claude practice chat: its Claude thread instead (the route swaps; nothing else loads).
-            ChatPair.practiceThreadPath(convId, convs)?.let { path ->
-                _ui.update { it.copy(movedToThread = path) }
-                return
-            }
-            val page = api.chatMessages(convId)
-            // One chat per pair: an id merged away on the server is served as the chat it went into —
-            // its messages carry the primary's id; an empty one is asked about (`merged_from`).
-            var merged = ChatPair.mergedInto(convId, page.messages)
-            if (merged == null && page.messages.isEmpty() && convs.none { it.id == convId }) {
-                merged = runCatching { ChatPair.mergedInto(convId, emptyList(), api.conversation(convId)) }.getOrNull()
-            }
-            if (merged != null) {
-                _ui.update { it.copy(mergedInto = merged) }
-                return
-            }
-            lastTimestamp = ChatRich.nextCursor(lastTimestamp, page.latest_timestamp)
-            cache.put(messagesKey, KIND, page.messages.takeLast(CACHE_LIMIT))
-            val myId = _ui.value.myId
-            // The divider uses my read marker as it was BEFORE this visit (read below, after the page).
-            val unread = ChatRich.firstUnreadId(page.messages, myId, page.read_state?.me)
+        if (me != null) _ui.update { it.copy(myId = me) }
+        applyHeader(cache.get<RelationshipDto>(ConnectionsKeys.relationship(relId)), cache.get<List<ChatConversationDto>>(ConnectionsKeys.conversations(relId)), me)
+        val doc = kept.await()
+        if (doc != null) {
+            // The divider by the marker this phone last heard (here, or with the inbox); the server's answer has the last word.
+            val unread = ChatRich.laterOf(doc.read_me, _ui.value.listening.readMarkerAtOpen)?.let { ChatRich.firstUnreadId(doc.messages, me, it) }
+            firstFromPhone = true
+            setWindow { ChatThread.merge(doc.window, it.messages, ChatMessageOps) }
             _ui.update {
                 it.copy(
-                    loading = false, loadError = null, offlineHistory = false,
-                    messages = ChatLogic.merge(page.messages, it.messages.filter { m -> page.messages.none { p -> p.id == m.id } && (lastTimestamp == null || m.created_at > lastTimestamp!!) }),
-                    otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other),
-                    unreadId = unread,
+                    loading = false, otherReadAt = ChatRich.laterOf(it.otherReadAt, doc.read_other), unreadId = unread,
                     scrollTo = if (unread != null) ScrollRequest(unread, ++scrollNonce, animate = false) else it.scrollTo,
                 )
             }
-            refreshPending()
-            // Listening mode: an undecided setting hides what was unread until now (stored as `since`); clips prefetched.
-            listening.onOpened(page.read_state?.me, _ui.value.messages)
-            readHere()
-            startPolling()
-            app.analytics.track("chat.open", mapOf("unread" to (unread != null)))
+            listening.measureCached(doc.messages)
+        }
+        restored = true
+        loadHeader()
+        sync()
+    }
+
+    /** Who this is with and the conversation row — beside the messages, never before them. */
+    private fun loadHeader() {
+        if (headerLoaded || headerJob?.isActive == true) return
+        headerJob = viewModelScope.launch {
+            val cache = app.cache
+            // Right after a sign-in the phone may not know its own account yet (the sync stores it).
+            val me = Connections.myId(cache) ?: runCatching { api.me().id }.getOrNull()?.also { cache.put(ConnectionsKeys.ME, ConnectionsKeys.KIND, it) }
+            if (me != null) _ui.update { it.copy(myId = me) }
+            val rel = launch {
+                runCatching { api.relationship(relId) }.onSuccess {
+                    cache.put(ConnectionsKeys.relationship(relId), ConnectionsKeys.KIND, it)
+                    applyHeader(it, null, me)
+                    headerLoaded = true
+                }
+            }
+            runCatching { api.chatConversations(relId) }.onSuccess { convs ->
+                cache.put(ConnectionsKeys.conversations(relId), ConnectionsKeys.KIND, convs)
+                // An old Claude practice chat: its Claude thread instead (the route swaps).
+                val path = ChatPair.practiceThreadPath(convId, convs)
+                _ui.update { it.copy(conversation = convs.firstOrNull { c -> c.id == convId } ?: it.conversation, movedToThread = path ?: it.movedToThread) }
+            }
+            rel.join()
+        }
+    }
+
+    /** Asks the server for what is new — one request at a time; a doorbell that rings meanwhile asks once more. */
+    private suspend fun sync() {
+        // (The answer on its way may have been written before what the doorbell is about.)
+        if (syncing) { syncAgain = true; return }
+        syncing = true
+        try {
+            do {
+                syncAgain = false
+                syncOnce()
+            } while (syncAgain)
+        } finally {
+            syncing = false
+        }
+    }
+
+    private suspend fun syncOnce() {
+        val asked = lastTimestamp
+        try {
+            received(ChatThreads.fetch(api, convId, asked), asked)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Closed while loading: onCleared still reads the chat.
             throw e
         } catch (e: Exception) {
-            app.analytics.track("chat.open", emptyMap())
-            ChatNotifier.cancel(app, convId)
-            _ui.update {
-                if (cachedMsgs != null || it.messages.isNotEmpty()) it.copy(loading = false, offlineHistory = true)
-                else it.copy(loading = false, loadError = e.userMessage())
+            if (e.isChatGone()) chatGone()
+            _ui.update { it.copy(behind = true) }
+            if (!opened) openFailed(e)
+        }
+    }
+
+    /** Not mine to read any more: neither on screen nor on the phone. */
+    private fun chatGone() {
+        lastTimestamp = null
+        setWindow { ChatThread.Window() }
+        _ui.update { it.copy(gone = true, loading = false, loadError = "This chat isn't available any more.", unreadId = null) }
+        app.scope.launch { runCatching { ChatThreads.delete(app, convId) } }
+    }
+
+    /** An answer to [asked] (null = the newest page) into the list and the phone's copy. */
+    private suspend fun received(page: MessagesDto, asked: String?) {
+        if (page.is_ai) {
+            _ui.update { it.copy(movedToThread = ChatPair.practiceThreadPath(convId, listOf(ChatConversationDto(id = convId, is_ai_conversation = true)))) }
+            return
+        }
+        // One chat per pair: an id merged away on the server is served as the chat it went into (an
+        // older server says so only in its messages; an empty chat is asked about, `merged_from`).
+        var merged = page.conversation_id?.takeIf { it != convId } ?: ChatPair.mergedInto(convId, page.messages)
+        if (merged == null && page.conversation_id == null && page.messages.isEmpty() && asked == null) {
+            merged = runCatching { ChatPair.mergedInto(convId, emptyList(), api.conversation(convId)) }.getOrNull()
+        }
+        if (merged != null) {
+            _ui.update { it.copy(mergedInto = merged) }
+            return
+        }
+        val fresh = freshAfter { setWindow { if (asked == null) ChatThread.applyNewest(it, page.page(), ChatMessageOps) else ChatThread.applyChanges(it, page.page(), ChatMessageOps) } }
+        _ui.update {
+            it.copy(loading = false, loadError = null, offlineHistory = false, behind = false, gone = false, otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other))
+        }
+        // Right after a sign-in: whose bubbles are whose (and whose copy it is) comes with the header.
+        if (_ui.value.myId == null) { loadHeader(); headerJob?.join() }
+        // Even when the chat closes now: the phone's copy is what the next open shows.
+        withContext(kotlinx.coroutines.NonCancellable) { runCatching { ChatThreads.apply(app, convId, page, asked) } }
+        if (!headerLoaded) loadHeader()
+        if (!opened) {
+            opened = true
+            finishOpen(page, asked)
+        } else {
+            onMerged(fresh)
+        }
+    }
+
+    /** The first answer of this visit: the divider, listening mode, the read marker, then the rest of what the phone keeps. */
+    private suspend fun finishOpen(page: MessagesDto, asked: String?) {
+        val readyMs = android.os.SystemClock.elapsedRealtime()
+        // My read marker as it was BEFORE this visit (read below, after the page).
+        val marker = page.read_state?.me
+        // More unread than the page holds: the divider's place is further up.
+        while (ChatThread.dividerNeedsOlder(window(), marker, ChatMessageOps)) if (!fetchOlder(ChatThread.MAX_PAGE_SIZE)) break
+        val unread = ChatRich.firstUnreadId(_ui.value.messages, _ui.value.myId, marker)
+        _ui.update {
+            // Placed already from the phone's copy, or the reader scrolled up in it meanwhile: the list stays.
+            val go = when {
+                unread == it.unreadId -> null
+                unread == null -> END // read on another device: nothing is new after all
+                it.unreadId != null || atBottom || !firstFromPhone -> unread
+                else -> null
             }
-            startPolling()
+            it.copy(unreadId = unread, scrollTo = if (go != null) ScrollRequest(go, ++scrollNonce, animate = false) else it.scrollTo)
+        }
+        // Listening mode: an undecided setting hides what was unread until now (stored as `since`); clips prefetched.
+        listening.onOpened(marker, _ui.value.messages)
+        readHere()
+        startPolling()
+        trackOpen(readyMs, unread != null, if (page.reset) "reset" else if (asked == null) "page" else "changes")
+        backfill()
+    }
+
+    private fun openFailed(e: Exception) {
+        if (pollJob?.isActive == true) return // said already; the polling keeps trying
+        trackOpen(null, _ui.value.unreadId != null, "failed")
+        ChatNotifier.cancel(app, convId)
+        _ui.update {
+            if (it.messages.isNotEmpty()) it.copy(loading = false, offlineHistory = true)
+            else it.copy(loading = false, loadError = it.loadError?.takeIf { _ -> it.gone } ?: e.userMessage())
+        }
+        startPolling()
+    }
+
+    /** `chat.open` with how long it took (docs/CHAT.md "Opening a chat fast"). */
+    private fun trackOpen(readyMs: Long?, unread: Boolean, load: String) {
+        if (openProps != null) return // once per open: a first try that failed has said so
+        val first = firstShownMs ?: readyMs
+        val props = buildMap<String, Any> {
+            put("unread", unread)
+            put("load", load)
+            put("cached", firstFromPhone)
+            put("notif", tappedAtMs != null)
+            first?.let { put("first_ms", it - openedAtMs) }
+            readyMs?.let { put("ready_ms", it - openedAtMs) }
+            if (tappedAtMs != null && first != null) put("since_tap_ms", first - tappedAtMs)
+        }
+        openProps = props
+        app.analytics.track("chat.open", props)
+    }
+
+    /** What `chat.open` said (tests). */
+    internal var openProps: Map<String, Any>? = null
+        private set
+
+    // ---------------- older messages ----------------
+
+    /** Scrolling up: the page before the oldest message here. */
+    fun loadOlder() {
+        if (olderJob?.isActive == true || !opened || !_ui.value.hasOlder || !app.online.value) return
+        olderJob = viewModelScope.launch { fetchOlder(ChatThread.OLDER_PAGE_SIZE) }
+    }
+
+    /** After the open: quietly, so as much as the phone keeps reads offline. */
+    private fun backfill() {
+        val n = ChatThread.backfillCount(window())
+        if (n > 0) viewModelScope.launch { fetchOlder(n, quiet = true) }
+    }
+
+    /** One older page on top of the list. False when there is none, or it couldn't be fetched. */
+    private suspend fun fetchOlder(count: Int, quiet: Boolean = false): Boolean {
+        if (quiet) return fetchOlderPage(count)
+        // Said at once: it may first have to wait for the quiet fill.
+        _ui.update { it.copy(loadingOlder = true) }
+        try {
+            return fetchOlderPage(count)
+        } finally {
+            _ui.update { it.copy(loadingOlder = false) }
+        }
+    }
+
+    private suspend fun fetchOlderPage(count: Int): Boolean = olderLock.withLock {
+        val first = _ui.value.messages.firstOrNull() ?: return@withLock false
+        if (!_ui.value.hasOlder) return@withLock false
+        try {
+            val page = api.chatPage(convId, count, before = first)
+            setWindow { ChatThread.applyOlder(it, page.page(), first.id, ChatMessageOps) }
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { ChatThreads.applyOlder(app, convId, page, first.id) } }
+            _ui.value.search?.let { s -> if (s.query.isNotBlank()) setSearchResults(s.query, keepCurrent = true) }
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -637,32 +866,15 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         pollJob = viewModelScope.launch {
             while (isActive) {
                 delay(ChatLogic.POLL_MS)
-                if (!app.chatLive.connected.value) fetchNew()
+                // (The doorbell doesn't ring again for what couldn't be fetched.)
+                if (!app.chatLive.connected.value || _ui.value.behind) fetchNew()
             }
         }
     }
 
     private suspend fun fetchNew() {
-        if (!app.online.value) return
-        val since = lastTimestamp
-        if (since == null) {
-            // Never loaded (offline at open): the full page instead.
-            runCatching { api.chatMessages(convId) }.onSuccess { page ->
-                lastTimestamp = ChatRich.nextCursor(lastTimestamp, page.latest_timestamp)
-                // The history, not news: no haptics / "new" counts for it.
-                _ui.update { it.copy(offlineHistory = false, loadError = null, loading = false, messages = ChatLogic.merge(it.messages, page.messages), otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other)) }
-                refreshPending()
-                app.cache.put(messagesKey, KIND, _ui.value.messages.takeLast(CACHE_LIMIT))
-                readHere()
-            }
-            return
-        }
-        runCatching { api.chatMessages(convId, since) }.onSuccess { r ->
-            r.read_state?.other?.let { o -> _ui.update { it.copy(otherReadAt = ChatRich.laterOf(it.otherReadAt, o)) } }
-            lastTimestamp = ChatRich.nextCursor(lastTimestamp, r.latest_timestamp)
-            if (r.messages.isEmpty()) return@onSuccess
-            addMessages(r.messages)
-        }
+        if (!restored || !app.online.value) return
+        sync()
     }
 
     /** docs/CHAT.md §4 + PR 2: the hub's events for this chat. */
@@ -718,7 +930,11 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         // On the app's scope: closing the chat right away must not cancel the read (onCleared sends it otherwise).
         if (app.online.value) {
             readSent = true
-            app.scope.launch { if (runCatching { api.markChatRead(convId) }.isFailure) readSent = false }
+            val newest = _ui.value.messages.maxOfOrNull { it.created_at }
+            app.scope.launch {
+                if (runCatching { api.markChatRead(convId) }.isFailure) readSent = false
+                else runCatching { ChatThreads.noteRead(app, convId, me = newest) }
+            }
         } else {
             readSent = false
         }
@@ -727,30 +943,32 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     /** A read covering everything this chat knows was sent (reset by a failure / new messages offline). */
     @Volatile private var readSent = false
 
-    /** Merges [list] by id (new copies replace old ones); counts what's new from the other person. */
-    private suspend fun addMessages(list: List<ChatMessageDto>) {
+    /** Merges [list] by id (newer copies replace older ones); counts what's new from the other person. [stored]: it is in the phone's copy already. */
+    private suspend fun addMessages(list: List<ChatMessageDto>, stored: Boolean = false) {
         if (list.isEmpty()) return
+        val fresh = freshAfter { setWindow { ChatThread.merge(it, list, ChatMessageOps) } }
+        if (!stored) app.scope.launch { runCatching { ChatThreads.merge(app, convId, list) } }
+        onMerged(fresh)
+    }
+
+    /** How many of their messages [change] brought: counted at once — an older page may come in before the next step runs. */
+    private fun freshAfter(change: () -> Unit): Int {
         val before = _ui.value.messages.mapTo(HashSet()) { it.id }
-        val myId = _ui.value.myId
-        _ui.update { it.copy(messages = ChatLogic.merge(it.messages, list)) }
-        refreshPending()
+        change()
+        return _ui.value.messages.count { it.id !in before && it.sender_id != _ui.value.myId }
+    }
+
+    /** After messages came in: what follows them on screen, and (once open) the [fresh] ones that are news. */
+    private suspend fun onMerged(fresh: Int) {
         // Keep the open search / edit in step with the new copies.
         _ui.value.search?.let { s -> if (s.query.isNotBlank()) setSearchResults(s.query, keepCurrent = true) }
         _ui.value.editing?.let { ed -> _ui.value.messages.firstOrNull { it.id == ed.id }?.takeIf { it.isDeleted }?.let { cancelEdit() } }
-        viewModelScope.launch { app.cache.put(messagesKey, KIND, _ui.value.messages.takeLast(CACHE_LIMIT)) }
-        val fresh = list.filter { it.id !in before && it.sender_id != myId }
-        if (fresh.isNotEmpty()) onIncomingWhileOpen(fresh.size)
+        // Still opening: finishOpen places the divider first, by the marker from before this visit, then reads the chat.
+        if (!opened) return
+        if (fresh == 0) return
+        onIncomingWhileOpen(fresh)
         // Their clips (cache-first; the live socket prefetches too, this covers polling).
-        if (fresh.isNotEmpty()) listening.prefetch(_ui.value.messages)
-    }
-
-    /** Re-reads the whole page (reactions, has_discussion changed on the server). */
-    private suspend fun refreshAll() {
-        runCatching { api.chatMessages(convId) }.onSuccess { page ->
-            _ui.update { it.copy(messages = ChatLogic.merge(it.messages, page.messages)) }
-            refreshPending()
-            app.cache.put(messagesKey, KIND, _ui.value.messages.takeLast(CACHE_LIMIT))
-        }
+        listening.prefetch(_ui.value.messages)
     }
 
     private suspend fun loadDecks() {
@@ -847,8 +1065,23 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     private fun requestScrollToEnd() = _ui.update { it.copy(scrollTo = ScrollRequest(END, ++scrollNonce)) }
 
-    /** Bring [id] into view and flash it (search, pinned bar). */
+    /** Bring [id] into view and flash it (search, pinned bar, a quote); one not here yet is fetched first. */
     fun jumpTo(id: String) {
+        val s = _ui.value
+        if (s.hasOlder && s.messages.none { it.id == id } && s.pending.none { it.clientId == id }) {
+            _ui.update { it.copy(sheet = if (it.sheet == ChatSheet.Pins) null else it.sheet) }
+            if (!app.online.value) { error("That message isn't on this phone yet. It loads when you're online."); return }
+            jumpJob?.cancel()
+            jumpJob = viewModelScope.launch {
+                while (_ui.value.messages.none { it.id == id }) if (!fetchOlder(ChatThread.MAX_PAGE_SIZE)) break
+                if (_ui.value.messages.any { it.id == id }) scrollAndFlash(id) else error("Couldn't load that message.")
+            }
+            return
+        }
+        scrollAndFlash(id)
+    }
+
+    private fun scrollAndFlash(id: String) {
         _ui.update { it.copy(sheet = if (it.sheet == ChatSheet.Pins) null else it.sheet, highlightId = id, scrollTo = ScrollRequest(id, ++scrollNonce)) }
         highlightJob?.cancel()
         highlightJob = viewModelScope.launch {
@@ -859,10 +1092,24 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     // ---------------- search ----------------
 
-    fun openSearch() = _ui.update { it.copy(search = ChatSearchUi(), sheet = null) }
+    /** The search looks through the whole history: what isn't here yet is fetched while the box is open. */
+    fun openSearch() {
+        val more = _ui.value.hasOlder && app.online.value
+        _ui.update { it.copy(search = ChatSearchUi(loadingOlder = more), sheet = null) }
+        if (!more) return
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            try {
+                while (_ui.value.search != null && fetchOlder(ChatThread.MAX_PAGE_SIZE, quiet = true)) Unit
+            } finally {
+                _ui.update { it.copy(search = it.search?.copy(loadingOlder = false)) }
+            }
+        }
+    }
 
     fun closeSearch() {
         _ui.value.search?.takeIf { it.query.isNotBlank() }?.let { app.analytics.track("chat.search", mapOf("results" to it.results.size)) }
+        searchJob?.cancel()
         _ui.update { it.copy(search = null, highlightId = null) }
     }
 
@@ -872,9 +1119,10 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         val results = ChatSearch.search(_ui.value.messages.map(ChatRich::searchable), q)
         val old = _ui.value.search
         val index = if (keepCurrent && old?.current != null) results.indexOf(old.current).coerceAtLeast(0) else 0
-        _ui.update { it.copy(search = ChatSearchUi(q, results, index)) }
+        _ui.update { it.copy(search = ChatSearchUi(q, results, index, loadingOlder = old?.loadingOlder == true)) }
         val target = results.getOrNull(index)
-        if (!keepCurrent) {
+        // The first match turned up in the older messages: go there, as for a new query.
+        if (!keepCurrent || old?.current == null) {
             if (target != null) _ui.update { it.copy(highlightId = target, scrollTo = ScrollRequest(target, ++scrollNonce)) }
             else _ui.update { it.copy(highlightId = null) }
         }
@@ -947,9 +1195,17 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         }
     }
 
-    private fun replaceLocal(id: String, f: (ChatMessageDto) -> ChatMessageDto) {
+    /**
+     * What I just did to a message, before the server has agreed: on screen only. The phone's copy holds
+     * what the server said ([addMessages]) — the app may be stopped before it answers.
+     */
+    private fun replaceLocal(id: String, f: (ChatMessageDto) -> ChatMessageDto) =
         _ui.update { s -> s.copy(messages = s.messages.map { if (it.id == id) f(it) else it }) }
-        viewModelScope.launch { app.cache.put(messagesKey, KIND, _ui.value.messages.takeLast(CACHE_LIMIT)) }
+
+    /** Something the server told about a message on its own (a translation, word chips): kept too. */
+    private fun addToMessage(id: String, f: (ChatMessageDto) -> ChatMessageDto) {
+        replaceLocal(id, f)
+        app.scope.launch { runCatching { ChatThreads.patch(app, convId, id, f) } }
     }
 
     // ---------------- photos, files, video clips ----------------
@@ -1488,7 +1744,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             try {
                 val t = withTimeout(TRANSLATE_TIMEOUT_MS) { api.translateMessage(m.id) }.translation
                 if (t.isBlank()) { error("Couldn't translate that message. Try again in a moment."); return@launch }
-                replaceLocal(m.id) { it.copy(translation = t) }
+                addToMessage(m.id) { it.copy(translation = t) }
                 if (!_ui.value.aids.translation(m.id)) setAids(_ui.value.aids.toggleTranslation(m.id))
                 app.haptics.tick()
             } catch (e: TimeoutCancellationException) {
@@ -1615,7 +1871,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             app.cache.put(RECENT_KEY, KIND, _ui.value.recentEmojis)
             try {
                 api.toggleReaction(m.id, emoji)
-                refreshAll()
+                fetchNew()
             } catch (e: Exception) {
                 error("Couldn't add your reaction.")
             }
@@ -1886,7 +2142,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             wordsGate.withPermit {
                 runCatching { api.messageWords(m.id) }.onSuccess { r ->
                     val w = r.words
-                    if (!w.isNullOrEmpty()) replaceLocal(m.id) { it.copy(words = w, words_source = r.source ?: it.words_source) }
+                    if (!w.isNullOrEmpty()) addToMessage(m.id) { it.copy(words = w, words_source = r.source ?: it.words_source) }
                 }
             }
         }
@@ -2154,6 +2410,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             is ChatRich.LeaveRead.Queue -> app.scope.launch { runCatching { ChatWrites.queueRead(app, convId, read.upTo) } }
             ChatRich.LeaveRead.None -> Unit
         }
+        // The next open places the divider by it, before the server answers.
+        if (newestShown != null) app.scope.launch { runCatching { ChatThreads.noteRead(app, convId, me = newestShown) } }
         // The last keystrokes are kept even when the chat closes within the debounce.
         if (draftsReady && _ui.value.editing == null) { draftJob?.cancel(); val d = _ui.value.draft; app.scope.launch { saveDraft(app, convId, d) } }
         stopAudio()
@@ -2186,7 +2444,6 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
                 sentence_clue_translation = clue?.let { c.sentenceClueTranslation.trim().ifEmpty { null } },
             )
         }
-        const val CACHE_LIMIT = 300
         /** Translate gives up (and says so) after this long. */
         const val TRANSLATE_TIMEOUT_MS = 30_000L
         /** ScrollRequest id for "the end of the list". */

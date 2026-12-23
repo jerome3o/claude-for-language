@@ -25,6 +25,8 @@ import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
 import { clearInPersonData } from '../services/inPerson/recording';
 import { clearGameHistoryData } from '../services/gameHistory';
+import { clearStoredThreads, startChatThreadSync } from '../services/chatThreadStore';
+import { forgetPushSync, releasePushForSignOut } from '../services/push';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
 
 const SESSION_TOKEN_KEY = 'session_token';
@@ -136,6 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // A dev-server / E2E `?session_token=` switches accounts freely, as before.
         if (!signIn.legacy) freshSignIn = true;
         localStorage.setItem(SESSION_TOKEN_KEY, signIn.token);
+        // This browser's push subscription may have gone, or be another account's: checked at once.
+        forgetPushSync();
         // A fresh sign-in may be another account than the one cached.
         localStorage.removeItem(CACHED_USER_KEY);
         setSessionToken(signIn.token);
@@ -186,6 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
             await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
             await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
+            await clearStoredThreads();
           }
         }
         writeOwner(userData);
@@ -274,6 +279,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void startSignIn(getLoginUrl());
   }, []);
 
+  // Messages that arrive while the app is open go into the chats kept on this device.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    return startChatThreadSync(userId);
+  }, [userId]);
+
   const signOutLocally = useCallback(() => {
     localStorage.removeItem(SESSION_TOKEN_KEY);
     localStorage.removeItem(CACHED_USER_KEY);
@@ -283,10 +295,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const doLogout = useCallback(async () => {
+    // No more of this account's messages to this browser — while the session can still say so.
+    await releasePushForSignOut();
     // Revokes this device's session on the server (Bearer token) before forgetting it.
     // IndexedDB and the outboxes are never touched: the same account signing in again resumes.
     await apiLogout();
     clearSignedOut();
+    // Except the chats kept for a fast open: only copies, and private.
+    await clearStoredThreads();
     signOutLocally();
   }, [signOutLocally]);
 
@@ -328,6 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
     await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
     await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
+    await clearStoredThreads();
     writeOwner(next);
     try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(next));
@@ -338,7 +355,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logoutAllDevices = useCallback(async () => {
     // Throws when the server didn't do it (offline): the caller shows why, nothing is cleared.
-    await apiLogoutAllDevices();
+    await apiLogoutAllDevices(); // (the server drops every push subscription of the account)
+    await releasePushForSignOut();
+    await clearStoredThreads();
     signOutLocally();
   }, [signOutLocally]);
 

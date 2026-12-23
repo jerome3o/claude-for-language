@@ -115,6 +115,9 @@ class JsonCache(
         }
     }
 
+    /** Sign-out: the documents kept as files (the rows go with the database). */
+    suspend fun clearFiles() = writes.withLock { withContext(Dispatchers.IO) { dir?.listFiles()?.forEach { it.delete() } }; Unit }
+
     fun <T> decode(serializer: KSerializer<T>, text: String): T? = runCatching { json.decodeFromString(serializer, text) }.getOrNull()
 
     // ---- storage ----

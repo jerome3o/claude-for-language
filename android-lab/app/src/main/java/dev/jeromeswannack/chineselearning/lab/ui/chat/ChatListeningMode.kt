@@ -192,15 +192,24 @@ class ChatListeningMode(
 
     private fun update(f: (ListeningUi) -> ListeningUi) = ui.update { it.copy(listening = f(it.listening)) }
 
-    fun start() {
-        scope.launch {
-            val revealed = ChatListeningStore.revealed(app.cache, convId)
-            val slow = runCatching { app.cache.get<Boolean>(ChatListeningStore.SLOW_KEY) }.getOrNull() ?: false
-            // Opened offline: the inbox's copy of my read marker stands in until the page loads.
-            val marker = runCatching { app.cache.get<ChatListResponse>(ChatsKeys.LIST) }.getOrNull()
-                ?.conversations?.firstOrNull { it.conversationId == convId }?.myReadAt
-            update { it.copy(revealed = it.revealed + revealed, slow = slow, readMarkerAtOpen = if (opened) it.readMarkerAtOpen else marker) }
+    /** The setting, my read marker and what was revealed here — before the chat draws a message (nothing hidden may flash by). */
+    suspend fun restore() {
+        val state = ChatListeningStore.state(app.cache)
+        val revealed = ChatListeningStore.revealed(app.cache, convId)
+        val slow = runCatching { app.cache.get<Boolean>(ChatListeningStore.SLOW_KEY) }.getOrNull() ?: false
+        // Before the page loads (or offline): the inbox's copy of my read marker stands in.
+        val marker = runCatching { app.cache.get<ChatListResponse>(ChatsKeys.LIST) }.getOrNull()
+            ?.conversations?.firstOrNull { it.conversationId == convId }?.myReadAt
+        update {
+            it.copy(
+                setting = ChatListeningStore.settingFor(state, convId), revealed = it.revealed + revealed, slow = slow,
+                readMarkerAtOpen = if (opened) it.readMarkerAtOpen else marker,
+            )
         }
+    }
+
+    /** Follows the setting (changed here, in Settings or by a sync). */
+    fun start() {
         scope.launch {
             ChatListeningStore.observe(app.cache).collect { state ->
                 update { it.copy(setting = ChatListeningStore.settingFor(state, convId)) }

@@ -1,6 +1,8 @@
 /**
  * Scrolling in an open chat (docs/CHAT.md PR 2 "Unread"):
- *  - on open: to the "New messages" divider when there is one, else the bottom;
+ *  - on open: to the "New messages" divider when there is one, else the bottom (this device's copy
+ *    shows first: if the server then puts the divider elsewhere, go there unless the reader has moved);
+ *  - near the top: `onNearTop` fetches older messages; they go on top and what is read stays in place;
  *  - new messages: follow them when at the bottom (or when I sent it), else count
  *    them for the "↓ N new" pill;
  *  - `jumpTo(id)`: centre a message and flash it (pins, search).
@@ -10,11 +12,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { countNewFromOthers } from '../services/chatThread';
 
 const BOTTOM_SLACK_PX = 80;
+/** This close to the top (about two screens), the older page is asked for. */
+const NEAR_TOP_PX = 1600;
 
 interface Msg {
   id: string;
   sender_id: string;
   created_at: string;
+}
+
+/** The divider near the top of the view, else the bottom. No animation. */
+function placeAtOpen(el: HTMLElement, dividerId: string | null) {
+  const divider = dividerId ? el.querySelector<HTMLElement>('[data-unread-divider]') : null;
+  el.scrollTop = divider ? Math.max(0, divider.offsetTop - el.offsetTop - 12) : el.scrollHeight;
 }
 
 export function useChatScroll({
@@ -24,6 +34,7 @@ export function useChatScroll({
   dividerId,
   resetKey,
   followKey,
+  onNearTop,
 }: {
   messages: readonly Msg[];
   myId: string;
@@ -34,6 +45,8 @@ export function useChatScroll({
   resetKey: string | undefined;
   /** Something else at the bottom grew (the typing row): follow it when at the bottom. */
   followKey?: unknown;
+  /** The reader is close to the first message (more can be fetched). */
+  onNearTop?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -45,10 +58,19 @@ export function useChatScroll({
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const newest = messages.length ? messages[messages.length - 1] : null;
+  const oldestId = messages.length ? messages[0].id : null;
+  /** Where the first placement (divider / bottom) left the list. */
+  const placed = useRef<{ dividerId: string | null; top: number } | null>(null);
+  /** The list as last laid out, to keep the reader's place when older messages go on top. */
+  const laidOut = useRef<{ oldestId: string | null; height: number; top: number }>({ oldestId: null, height: 0, top: 0 });
+  const nearTop = useRef(onNearTop);
+  nearTop.current = onNearTop;
 
   useLayoutEffect(() => {
     initialDone.current = false;
     lastId.current = null;
+    placed.current = null;
+    laidOut.current = { oldestId: null, height: 0, top: 0 };
     atBottomRef.current = true;
     setAtBottom(true);
     setSeenUpTo(null);
@@ -64,6 +86,8 @@ export function useChatScroll({
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
+    laidOut.current.top = el.scrollTop;
+    if (initialDone.current && el.scrollTop < NEAR_TOP_PX) nearTop.current?.();
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK_PX;
     if (bottom !== atBottomRef.current) {
       atBottomRef.current = bottom;
@@ -78,14 +102,39 @@ export function useChatScroll({
     if (!el) return;
     initialDone.current = true;
     lastId.current = newest?.id ?? null;
-    const divider = dividerId ? el.querySelector<HTMLElement>('[data-unread-divider]') : null;
-    if (divider) {
-      el.scrollTop = Math.max(0, divider.offsetTop - el.offsetTop - 12);
-    } else {
-      el.scrollTop = el.scrollHeight;
-    }
+    placeAtOpen(el, dividerId);
+    placed.current = { dividerId, top: el.scrollTop };
     onScroll();
   }, [ready, messages.length, dividerId, newest, onScroll]);
+
+  // The server's answer puts the divider somewhere else than this device's copy did: go there, unless
+  // the reader has moved. (Before the "new messages" effect below, which would go to the bottom.)
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    const p = placed.current;
+    if (!el || !p || p.dividerId === dividerId) return;
+    p.dividerId = dividerId;
+    if (Math.abs(laidOut.current.top - p.top) > 4) return;
+    lastId.current = newest?.id ?? null;
+    placeAtOpen(el, dividerId);
+    p.top = el.scrollTop;
+    onScroll();
+  }, [dividerId, newest, onScroll]);
+
+  // Older messages went on top: the same message stays under the reader's eyes.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const before = laidOut.current;
+    if (initialDone.current && before.oldestId && oldestId !== before.oldestId && el.scrollHeight > before.height) {
+      const top = before.top + (el.scrollHeight - before.height);
+      if (placed.current && Math.abs(before.top - placed.current.top) <= 4) placed.current.top = top;
+      el.scrollTop = top;
+      before.top = top;
+    }
+    before.oldestId = oldestId;
+    before.height = el.scrollHeight;
+  });
 
   // New messages after that.
   useLayoutEffect(() => {

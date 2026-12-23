@@ -8,6 +8,7 @@ export function ChatSearchBar({
   query,
   onQuery,
   count,
+  loadingOlder = false,
   index,
   onOlder,
   onNewer,
@@ -16,6 +17,8 @@ export function ChatSearchBar({
   query: string;
   onQuery: (q: string) => void;
   count: number;
+  /** Older messages are still coming: the search looks through all of them. */
+  loadingOlder?: boolean;
   /** 0-based position in the matches (newest first). */
   index: number;
   onOlder: () => void;
@@ -50,7 +53,7 @@ export function ChatSearchBar({
         }}
       />
       <span className="chat-search-count" aria-live="polite" data-testid="chat-search-count">
-        {hasQuery ? (count === 0 ? 'No matches' : `${index + 1} of ${count}`) : ''}
+        {hasQuery ? (count === 0 ? (loadingOlder ? 'Searching…' : 'No matches') : `${index + 1} of ${count}${loadingOlder ? '…' : ''}`) : ''}
       </span>
       <button type="button" className="chat-search-nav" onClick={onOlder} disabled={count === 0 || index >= count - 1} aria-label="Older match">
         ↑

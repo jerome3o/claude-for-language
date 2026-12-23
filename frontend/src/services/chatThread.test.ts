@@ -9,7 +9,6 @@ import {
   lastMessagePreview,
   mergeMessages,
   messageVersion,
-  newestVersion,
   receiptFor,
   scaleToFit,
   shouldSendTyping,
@@ -60,7 +59,6 @@ describe('cursor', () => {
   it('uses updated_at when newer', () => {
     const x = m('1', 'me', '00:00', { updated_at: '2026-10-02T11:00:00.000Z' });
     expect(messageVersion(x)).toBe('2026-10-02T11:00:00.000Z');
-    expect(newestVersion([m('2', 'me', '30:00'), x])).toBe('2026-10-02T11:00:00.000Z');
   });
 });
 

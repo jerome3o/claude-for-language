@@ -152,10 +152,11 @@ object ChatRich {
 
     /**
      * "New messages" divider: the first message from the other person after my read marker as it
-     * was BEFORE opening the chat (null marker = never read: their first message).
+     * was BEFORE opening the chat. Null marker = never opened: everything is new, so no divider
+     * (the web's rule; ChatThread.dividerNeedsOlder).
      */
     fun firstUnreadId(messages: List<ChatMessageDto>, myId: String?, markerBeforeOpen: String?): String? =
-        messages.firstOrNull { it.sender_id != myId && !it.isDeleted && (markerBeforeOpen == null || it.created_at > markerBeforeOpen) }?.id
+        if (markerBeforeOpen == null) null else messages.firstOrNull { it.sender_id != myId && !it.isDeleted && it.created_at > markerBeforeOpen }?.id
 
     /** Pinned messages, newest pin first (the bar shows the first). */
     fun pinned(messages: List<ChatMessageDto>): List<ChatMessageDto> =
