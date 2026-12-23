@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 const val CARD_CHECK_LABEL = "Check new words for mistakes"
 const val CARD_CHECK_DESC = "Claude double-checks the pinyin and meaning of words you add — about a cent per 100 words. On by default for tutors."
 
-/** Settings → "Check new words for mistakes" (stateless for screenshots). */
+/** Settings → Cards & answers → "Check new words for mistakes" (stateless for screenshots). */
 @Composable
 fun CardCheckSection(on: Boolean, note: String?, onChange: (Boolean) -> Unit) {
     SettingsSection("Word checks") {

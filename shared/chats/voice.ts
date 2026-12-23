@@ -3,7 +3,7 @@
  *
  * Every chat read-aloud (the message menu's "Read aloud" on the web and in
  * the Lab app) goes through the same MiniMax TTS and the same account voice
- * selection as the lesson exercises (Settings → Conversation voices,
+ * selection as the lesson exercises (Settings → Listening & voices → Conversation voices,
  * shared/lesson/voices.ts) — never a device default and never the legacy
  * `conversations.voice_id` column (its DEFAULT 'female-yujie' is a sultry
  * role-play voice that every human chat used to read in).

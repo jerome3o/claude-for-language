@@ -55,7 +55,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Settings → Audio lessons → "Podcast feed" (the web's PodcastFeedSection, docs/AUDIO_LESSONS.md
+ * Settings → Listening & voices → "Podcast feed" (the web's PodcastFeedSection, docs/AUDIO_LESSONS.md
  * "Podcast feed"): the private RSS link of every ready lesson for a podcast app. Copy link · Open
  * in podcast app (podcast://) · Reset link (the old one stops working at once) · Turn off. The link
  * is the only credential, so it is shown masked and never cached on the phone.

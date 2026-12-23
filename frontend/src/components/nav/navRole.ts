@@ -42,7 +42,7 @@ export interface NavRoleInputs {
   countsLoading?: boolean;
   /** users.role of the signed-in account. */
   accountRole?: UserRole | null;
-  /** Settings → "Use the app as" (null = automatic). */
+  /** Settings → App → "Use the app as" (null = automatic). */
   appMode?: string | null;
   lastKnown?: AppLayout | null;
 }

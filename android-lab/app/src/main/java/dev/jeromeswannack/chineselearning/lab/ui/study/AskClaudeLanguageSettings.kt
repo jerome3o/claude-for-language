@@ -40,7 +40,7 @@ private val OPTIONS = listOf(
     Triple(AskClaude.EN, "English", "Explanations in English, with the Chinese and pinyin in the examples."),
 )
 
-/** Settings → "Ask Claude answers in" + 🎧 Listen first (stateless for screenshots). */
+/** Settings → Claude & chat → "Ask Claude answers in" + 🎧 Listen first (stateless for screenshots). */
 @Composable
 fun AskClaudeLanguageSection(language: String, note: String?, onChange: (String) -> Unit, listening: Boolean = false, onListening: (Boolean) -> Unit = {}) {
     SettingsSection("Ask Claude answers in", OPTIONS.first { it.first == language }.third + " Asking “in English please” always works for one answer.") {

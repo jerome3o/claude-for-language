@@ -1,5 +1,5 @@
 /**
- * Settings → Study → "Listening speed" on the server (shared/study/listeningSpeed.ts; docs/AUDIO.md "Listening
+ * Settings → Listening & voices → "Listening speed" on the server (shared/study/listeningSpeed.ts; docs/AUDIO.md "Listening
  * speed"): `users.listening_speed` (JSON, migration 0192), NULL = the default (1×, "Speed up slowly" off).
  * `/api/auth/me` and `/api/sync/changes` carry it as `listening_speed`; the devices apply it at playback.
  */

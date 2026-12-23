@@ -882,7 +882,7 @@ app.route('/api', noteImageRoutes);
 // Audio lessons: an agent-written listening lesson rendered to one MP3 (routes/audio-lessons.ts, built on audio-lesson-queue)
 app.route('/api', audioLessonRoutes);
 app.route('/api', audioLessonFeedbackRoutes); // Feedback while listening — POST /api/audio-lessons/:id/feedback, GET /api/me/audio-lesson-feedback
-// Settings → Audio lessons → Podcast feed: the feed link (made on first use), Reset, Turn off.
+// Settings → Listening & voices → Podcast feed: the feed link (made on first use), Reset, Turn off.
 app.route('/api', podcastMe);
 // Podcasts (docs/PODCASTS.md): subscribe to Chinese podcasts, transcribe an episode into segments (routes/podcasts.ts)
 app.route('/api', podcastsRoutes);

@@ -1,8 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.settings
 
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SignOutUnsyncedDialog
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,44 +9,43 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.AppMenu
 import dev.jeromeswannack.chineselearning.lab.core.AppModes
 import dev.jeromeswannack.chineselearning.lab.core.OfflineMode
 import dev.jeromeswannack.chineselearning.lab.core.StudyBudget
 import dev.jeromeswannack.chineselearning.lab.data.SyncStatus
 import dev.jeromeswannack.chineselearning.lab.data.api.FeatureRequestDto
-import dev.jeromeswannack.chineselearning.lab.ui.home.LastSyncDetails
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ConfirmDialog
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreen
-import dev.jeromeswannack.chineselearning.lab.ui.kit.NavRow
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.RowDivider
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.StatusPill
-import dev.jeromeswannack.chineselearning.lab.ui.kit.ToggleRow
+import dev.jeromeswannack.chineselearning.lab.ui.more.MenuCard
+import dev.jeromeswannack.chineselearning.lab.ui.more.MenuRowUi
+import dev.jeromeswannack.chineselearning.lab.ui.more.menuContext
 import dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
@@ -68,7 +66,13 @@ data class SettingsEnv(
     /** Of [pendingWrites], the uploads with a file (recordings): the sign-out question counts them apart. */
     val pendingRecordings: Int = 0,
     val nowMs: Long = System.currentTimeMillis(),
+    val isAdmin: Boolean = false,
+    /** Open the "Last sync" step timings at first (screenshots). */
+    val syncDetailsOpen: Boolean = false,
+    /** "Ask Claude answers in": zh | en. */
+    val claudeLanguage: String = "zh",
 ) {
+    val context: AppMenu.Context get() = role.menuContext(isAdmin)
     val unsynced: dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules.Unsynced
         get() = dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules.Unsynced(sync.unsynced, pendingRecordings, (pendingWrites - pendingRecordings).coerceAtLeast(0))
 }
@@ -90,136 +94,105 @@ class SettingsActions(
     val syncThenSignOut: () -> Unit = {},
     /** "Sign out of all devices" (POST /api/auth/logout-all); calls back with why it failed, null = done. */
     val signOutEverywhere: (onFailed: (String) -> Unit) -> Unit = {},
-    val openAdvanced: () -> Unit = {},
+    val openCategory: (String) -> Unit = {},
     val classifyAudio: () -> Unit = {},
     val regenerateAudio: () -> Unit = {},
     val open: (String) -> Unit = {},
     val openRequest: (String) -> Unit = {},
     val fullSync: () -> Unit = {},
     val checkForUpdates: () -> Unit = {},
-    val newFeedback: () -> Unit = {},
+    val openMainApp: () -> Unit = {},
+    /** The phone's own display settings: the app is dark when the phone is. */
+    val openDisplaySettings: () -> Unit = {},
     /** Admins: Mine / Everyone on the feature requests. */
     val setRequestsEveryone: (Boolean) -> Unit = {},
 )
 
 private val LANDING_OPTIONS = listOf<Pair<String?, String>>(null to "Automatic", "study" to "Study", "students" to "Students", "decks" to "Decks")
 
+/** Settings that are one row each: neighbours share a card. */
+internal val ROW_SETTINGS = setOf(
+    "conversation-voices", "reminders", "sounds", "haptics", "dark-mode", "widget", "main-app", "update", "full-sync", "sentence-coverage", "debug",
+)
+
+/** `/settings`: a short list of categories, each its own page (web pages/settings/SettingsPage.tsx). */
+@Composable
+fun SettingsScreen(ui: SettingsUi, env: SettingsEnv, actions: SettingsActions) {
+    val categories = remember(env.context) { AppMenu.visibleCategories(env.context) }
+    val summary = AppMenu.settingsSummary(ui.budget.newCardsPerDay, ui.budget.secondaryCardsPerDay, env.claudeLanguage, env.role.layout, AppModes.landing(ui.landing, env.role.layout))
+    LabScreen(title = "Settings", onBack = actions.onBack) {
+        item {
+            MenuCard(categories.map { c -> MenuRowUi(c.id, c.icon, c.label, summary[c.id] ?: c.hint) { actions.openCategory(c.id) } }, columns = true)
+        }
+    }
+}
+
 /**
- * Settings, section for section as the web (pages/SettingsPage.tsx): Profile link, offline audio,
- * offline mode, backup, new cards a day, Start on, sign out, and Advanced (audio quality,
- * sentence coverage, feature requests, duplicate finder, full sync, updates, debug report,
- * last-sync timings). The Lab's own toggles (sound, haptics) sit with the app settings.
+ * `/settings/{category}`: that category's settings in the shared list's order (core [AppMenu.SETTINGS]; the controls are
+ * in SettingViews.kt). [focus] = the setting a link or the search asked for: scrolled to, and outlined for a moment.
+ * Without an [app] (screenshots) the settings that are wired to it are left out.
  */
 @Composable
-fun SettingsScreen(
-    ui: SettingsUi,
-    env: SettingsEnv,
-    actions: SettingsActions,
-    startAdvanced: Boolean = false,
-    debugRow: @Composable () -> Unit = {},
-    /** Package J: Video call alerts (ui/calls/CallAlertsSettings.kt). */
-    callAlerts: @Composable () -> Unit = {},
-    /** Settings → Feedback (ui/feedback): Send feedback + "Shake to send feedback". */
-    feedback: @Composable () -> Unit = {},
-    /** Advanced → "Share usage data" (AnalyticsSettings.kt). */
-    shareUsage: @Composable () -> Unit = {},
-    /** Study settings: New day starts at, Ask Claude language, spoken answers, held cards, skip handwriting. */
-    studySettings: @Composable () -> Unit = {},
-    /** "Order new cards by": which new words come first (NewCardOrderSettings.kt). */
-    newCardOrder: @Composable () -> Unit = {},
-    /** "Audio lessons · Podcast feed" (ui/audiolessons/PodcastFeed.kt). */
-    podcastFeed: @Composable () -> Unit = {},
-    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
-) {
-    var advanced by rememberSaveable { mutableStateOf(startAdvanced) }
+fun SettingsCategoryScreen(category: String, ui: SettingsUi, env: SettingsEnv, actions: SettingsActions, app: LabApp? = null, focus: String? = null) {
+    val cards = remember(category, env.context, app) {
+        AppMenu.categorySettings(category, env.context)
+            .filter { app != null || it.id !in APP_SETTING_VIEWS }
+            .fold(mutableListOf<MutableList<String>>()) { out, s ->
+                if (s.id in ROW_SETTINGS && out.lastOrNull()?.last() in ROW_SETTINGS) out.last() += s.id else out += mutableListOf(s.id)
+                out
+            }
+    }
+    val focused = cards.indexOfFirst { focus in it }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focused.coerceAtLeast(0))
+    val scope = remember(ui, env, actions) { SettingScope(ui, env, actions) }
+    LabScreen(title = AppMenu.CATEGORIES.first { it.id == category }.label, onBack = actions.onBack, listState = listState) {
+        itemsIndexed(cards, key = { _, ids -> ids.first() }) { i, ids ->
+            FocusOutline(i == focused) {
+                val views: @Composable () -> Unit = {
+                    ids.forEachIndexed { k, id ->
+                        if (k > 0) RowDivider()
+                        val own = SETTING_VIEWS[id]
+                        if (own != null) own(scope) else if (app != null) APP_SETTING_VIEWS[id]?.invoke(app)
+                    }
+                }
+                if (ids.first() in ROW_SETTINGS) LabCard { views() } else views()
+            }
+        }
+    }
+}
+
+/** "This one": an accent outline that fades. */
+@Composable
+private fun FocusOutline(on: Boolean, content: @Composable () -> Unit) {
+    if (!on) return content()
+    val alpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1_200)
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(900))
+    }
+    Box(Modifier.border(3.dp, Lab.colors.accent.copy(alpha = alpha.value), RoundedCornerShape(20.dp))) { content() }
+}
+
+/** Settings → Account & backup → Sign out · Sign out of all devices (web components/settings/SignOutSection.tsx). */
+@Composable
+internal fun SignOutSection(env: SettingsEnv, actions: SettingsActions) {
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmSignOutAll by remember { mutableStateOf(false) }
     var signingOutEverywhere by remember { mutableStateOf(false) }
     var signOutAllError by remember { mutableStateOf<String?>(null) }
-    val role = env.role
-    LabScreen(title = "Settings", onBack = actions.onBack, listState = listState) {
-        // Name, photo, About me, time zone and the private bio live on the Profile screen (web: SettingsPage → /profile).
-        item {
-            LabCard {
-                NavRow(
-                    "👤", "Profile",
-                    desc = if (role.isTutorOnly || role.isTutorAccount) "Name, photo, about me for students, time zone" else "Name, photo, about me, bio for Claude, time zone",
-                    onClick = { actions.open(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.profile()) },
-                )
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecondaryPill("Sign out", Modifier.fillMaxWidth(), danger = true) {
+            if (env.sync.unsynced > 0 || env.pendingWrites > 0) confirmSignOut = true else actions.signOut()
         }
-        item { AppModeSection(ui, role, actions) }
-        item { StartOnSection(ui, role, actions) }
-        if (!role.isTutorOnly) item { OfflineAudioLine(env, actions) }
-        item { OfflineModeSection(env, actions) }
-        item { BackupSection(ui, actions, env) }
-        if (!role.isTutorOnly) item { BudgetSection(ui, env, actions) }
-        if (!role.isTutorOnly) item { newCardOrder() }
-        if (!role.isTutorOnly) item { studySettings() }
-        item { podcastFeed() }
-        item { callAlerts() }
-        item { feedback() }
-        item {
-            LabCard {
-                ToggleRow("🔔", "Sounds", env.soundOn, desc = "Flip, rating and celebration sounds", onChange = actions.toggleSound)
-                RowDivider()
-                ToggleRow("📳", "Haptics", env.hapticsOn, desc = "Taps you can feel on every rating", onChange = actions.toggleHaptics)
-            }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryPill("Sign out", Modifier.fillMaxWidth(), danger = true) {
-                    if (env.sync.unsynced > 0 || env.pendingWrites > 0) confirmSignOut = true else actions.signOut()
-                }
-                // Web: components/settings/SignOutSection.tsx — every session of the account, after a confirm.
-                SecondaryPill(
-                    if (signingOutEverywhere) "Signing out…" else "Sign out of all devices…",
-                    Modifier.fillMaxWidth(),
-                    enabled = !signingOutEverywhere,
-                    danger = true,
-                ) { signOutAllError = null; confirmSignOutAll = true }
-                if (!env.online && confirmSignOutAll) InlineNotice("You’re offline — this needs a connection.", kind = NoticeKind.Offline)
-                signOutAllError?.let { InlineNotice(it, kind = NoticeKind.Error) }
-            }
-        }
-        item {
-            AdvancedToggle(advanced) {
-                advanced = !advanced
-                if (advanced) actions.openAdvanced()
-            }
-        }
-        item {
-            AnimatedVisibility(advanced) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AudioQualitySection(ui, env, actions)
-                    LabCard {
-                        NavRow("🗣️", "Conversation voices", desc = "Hear and choose the voices in lesson conversations", onClick = { actions.open(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.conversationVoices()) })
-                    }
-                    SettingsSection("Example Sentences", "How many of your words have example sentences, what the background generation is doing, and a button to push a batch through now.") {
-                        SecondaryPill("Sentence Coverage →", onClick = { actions.open(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.sentenceCoverage()) })
-                    }
-                    FeatureRequestsSection(ui, actions)
-                    shareUsage()
-                    LabCard {
-                        NavRow("🪞", "Duplicate Finder", desc = "Find words that appear in more than one deck", onClick = { actions.open(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.duplicateFinder()) })
-                        RowDivider()
-                        val waiting = env.sync.unsynced + env.pendingWrites
-                        NavRow(
-                            "🔄", if (env.sync.running) "Syncing…" else "Full Sync",
-                            desc = if (waiting > 0) "$waiting change${if (waiting == 1) "" else "s"} waiting to upload · reconcile and recompute every card" else "Reconcile all reviews with the server and recompute every card",
-                            enabled = !env.sync.running, onClick = actions.fullSync,
-                        )
-                        if (env.sync.lastRun != null) {
-                            Box(Modifier.padding(start = 60.dp, end = 16.dp, bottom = 8.dp)) { LastSyncDetails(env.sync.lastRun) }
-                        }
-                        RowDivider()
-                        NavRow("⬇️", "Update App", desc = "Lab builds are pre-releases on GitHub (Obtainium updates them)", external = true, onClick = actions.checkForUpdates)
-                        RowDivider()
-                        debugRow()
-                    }
-                }
-            }
-        }
+        // Every session of the account, after a confirm.
+        SecondaryPill(
+            if (signingOutEverywhere) "Signing out…" else "Sign out of all devices…",
+            Modifier.fillMaxWidth(),
+            enabled = !signingOutEverywhere,
+            danger = true,
+        ) { signOutAllError = null; confirmSignOutAll = true }
+        if (!env.online && confirmSignOutAll) InlineNotice("You’re offline — this needs a connection.", kind = NoticeKind.Offline)
+        signOutAllError?.let { InlineNotice(it, kind = NoticeKind.Error) }
     }
 
     if (confirmSignOut) {
@@ -253,7 +226,7 @@ fun SettingsScreen(
 
 /** The web's OfflineAudioLine: audio downloads itself after every sync; this says how far along it is. */
 @Composable
-private fun OfflineAudioLine(env: SettingsEnv, actions: SettingsActions) {
+internal fun OfflineAudioLine(env: SettingsEnv, actions: SettingsActions) {
     val s = env.sync
     val missing = (s.audioTotal - s.audioCached).coerceAtLeast(0)
     LabCard {
@@ -280,7 +253,7 @@ private fun OfflineAudioLine(env: SettingsEnv, actions: SettingsActions) {
 }
 
 @Composable
-private fun OfflineModeSection(env: SettingsEnv, actions: SettingsActions) {
+internal fun OfflineModeSection(env: SettingsEnv, actions: SettingsActions) {
     val mode = OfflineMode.resolve(env.forcedOffline, env.online)
     SettingsSection("Offline mode", "For a spotty connection on the train: the phone says it's online but requests stall. Forced offline plays audio only from this phone (or its own voice).") {
         Segmented(listOf(false to "Automatic", true to "Force offline"), env.forcedOffline) { actions.setForcedOffline(it) }
@@ -292,7 +265,7 @@ private fun OfflineModeSection(env: SettingsEnv, actions: SettingsActions) {
 }
 
 @Composable
-private fun BackupSection(ui: SettingsUi, actions: SettingsActions, env: SettingsEnv) {
+internal fun BackupSection(ui: SettingsUi, actions: SettingsActions, env: SettingsEnv) {
     SettingsSection("Backup", "Download a backup of all your data as a JSON file. Includes decks, notes, cards, and review history.") {
         PrimaryPill(if (ui.exportBusy.busy) "Preparing backup…" else "Download Backup", Modifier.fillMaxWidth(), enabled = !ui.exportBusy.busy && env.online, onClick = actions.exportBackup)
         if (!env.online) StatusLine("Needs a connection.")
@@ -316,7 +289,7 @@ internal fun budgetSetByLine(info: dev.jeromeswannack.chineselearning.lab.core.S
 }
 
 @Composable
-private fun BudgetSection(ui: SettingsUi, env: SettingsEnv, actions: SettingsActions) {
+internal fun BudgetSection(ui: SettingsUi, env: SettingsEnv, actions: SettingsActions) {
     val d = ui.budgetDraft
     SettingsSection(
         "New cards a day",
@@ -352,7 +325,7 @@ private fun BudgetSection(ui: SettingsUi, env: SettingsEnv, actions: SettingsAct
 
 /** "Use the app as" (core AppModes; web: SettingsPage AppModeSection): the learner's or the teacher's tabs and opening page. */
 @Composable
-private fun AppModeSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
+internal fun AppModeSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
     SettingsSection("Use the app as", AppModes.summary(ui.appMode, role.layout)) {
         Segmented(AppModes.OPTIONS, ui.appMode, enabled = !ui.appModeBusy.busy) { actions.chooseAppMode(it) }
         ui.appModeBusy.error?.let { StatusLine(it, error = true) }
@@ -360,7 +333,7 @@ private fun AppModeSection(ui: SettingsUi, role: NavRole, actions: SettingsActio
 }
 
 @Composable
-private fun StartOnSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
+internal fun StartOnSection(ui: SettingsUi, role: NavRole, actions: SettingsActions) {
     SettingsSection("Start on", "The page the app opens on. Automatic follows “Use the app as”: Study for a learner, Students for a teacher.") {
         val options = LANDING_OPTIONS.filter { (v, _) -> v != "students" || role.hasStudents || ui.landing == "students" }
         Segmented(options, ui.landing, enabled = !ui.landingBusy.busy) { actions.chooseLanding(it) }
@@ -369,24 +342,7 @@ private fun StartOnSection(ui: SettingsUi, role: NavRole, actions: SettingsActio
 }
 
 @Composable
-private fun AdvancedToggle(open: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(start = 4.dp, end = 8.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Advanced", style = MaterialTheme.typography.titleSmall, color = Lab.colors.muted)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            if (open) "Hide" else "Audio quality · Sentence coverage · Feature requests · Sync · Debug",
-            style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.weight(1f), maxLines = 1,
-        )
-        val turn by animateFloatAsState(if (open) 90f else 0f, label = "chevron")
-        Text("›", color = Lab.colors.muted, fontSize = 22.sp, modifier = Modifier.rotate(turn))
-    }
-}
-
-@Composable
-private fun AudioQualitySection(ui: SettingsUi, env: SettingsEnv, actions: SettingsActions) {
+internal fun AudioQualitySection(ui: SettingsUi, env: SettingsEnv, actions: SettingsActions) {
     SettingsSection(
         "Audio Quality",
         "Clips are normally generated by MiniMax. When it was rate-limited, some fell back to Google — a different voice at half the quality that sounds crunchy. Those can be found and regenerated here.",
@@ -424,9 +380,8 @@ fun requestStatusColor(status: String) = when (status) {
 }
 
 @Composable
-private fun FeatureRequestsSection(ui: SettingsUi, actions: SettingsActions) {
-    SettingsSection("Feature Requests", "Your submitted feedback and feature requests.") {
-        SecondaryPill("💬 Send feedback", onClick = actions.newFeedback)
+internal fun FeatureRequestsSection(ui: SettingsUi, actions: SettingsActions) {
+    SettingsSection("Feedback you sent", "Your feedback and feature requests. Send feedback is at the bottom of More.") {
         if (ui.isAdmin) {
             dev.jeromeswannack.chineselearning.lab.ui.kit.ChipRow {
                 dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip("Mine", selected = !ui.requestsEveryone) { actions.setRequestsEveryone(false) }

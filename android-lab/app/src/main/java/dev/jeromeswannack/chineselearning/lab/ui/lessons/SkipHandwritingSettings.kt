@@ -24,7 +24,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study: "Skip handwriting exercises" (web components/settings/SkipHandwritingSetting.tsx;
+ * Settings → Lessons & homework: "Skip handwriting exercises" (web components/settings/SkipHandwritingSetting.tsx;
  * core Handwriting): per account, off by default. Mini lessons leave write_handwriting out and type
  * dictation; skipped exercises never count as mistakes (never a revision); the tutor sees them as skipped.
  */

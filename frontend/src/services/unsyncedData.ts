@@ -1,6 +1,6 @@
 /**
  * What hasn't reached the server from this browser yet (shared/auth/session.ts `UnsyncedCounts`):
- * asked before Settings → Sign out and before a DIFFERENT account replaces the local data
+ * asked before Settings → Account & backup → Sign out and before a DIFFERENT account replaces the local data
  * (components/auth/AccountGuards.tsx). Each store is counted on its own; one that can't be read
  * counts as 0 rather than blocking the question.
  */

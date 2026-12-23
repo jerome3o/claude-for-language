@@ -133,7 +133,7 @@ object SystemMessages {
                     "📚", "You set ${firstName(ctx.otherName, "your student")}'s new cards $to$nums",
                     action = if (rel.isNotEmpty()) Action("See their daily cards", "/connections/${Js.encodeURIComponent(rel)}", "long-term") else null,
                 )
-                else v("📚", "${capitalise(firstName(ctx.otherName, "your tutor"))} set your new cards $to$nums", action = Action("See in Settings", "/settings"))
+                else v("📚", "${capitalise(firstName(ctx.otherName, "your tutor"))} set your new cards $to$nums", action = Action("See in Settings", "/settings/study?focus=new-cards"))
             }
             "call_started" -> {
                 val callId = d.str("call_id")

@@ -1,5 +1,5 @@
 /**
- * Settings → Study → "Revisions in the homework stack a day" (docs/HOMEWORK.md "Homework stack"): 3 / 5 / 10 / 20 / Off,
+ * Settings → Lessons & homework → "Revisions in the homework stack a day" (docs/HOMEWORK.md "Homework stack"): 3 / 5 / 10 / 20 / Off,
  * 5 by default; a choice is cached on the device at once (the stack re-reads it), PUT to /api/profile/stack-revisions
  * and tracked as `settings.stack_revisions { per_day }`.
  */

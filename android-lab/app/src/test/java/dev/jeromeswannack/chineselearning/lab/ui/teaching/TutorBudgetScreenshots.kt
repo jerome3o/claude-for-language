@@ -25,7 +25,7 @@ import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsActions
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsEnv
-import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsScreen
+import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsCategoryScreen
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.TeachingSamples as S
@@ -61,11 +61,11 @@ class TutorBudgetScreenshots : LabScreenshotTest() {
 
     @Test fun settings() = shoot("tutor-budget-03-settings", settleMs = 1_000) {
         val info: StudyBudgetInfo = byMinghui.toInfo()
-        SettingsScreen(
+        SettingsCategoryScreen(
+            "study",
             SettingsUi(budget = info.budget, budgetDraft = info.budget, budgetInfo = info),
             SettingsEnv(role = NavRole(loaded = true), sync = Samples.sync(1_790_000_000_000L), nowMs = 1_790_000_000_000L),
             SettingsActions(onBack = {}),
-            listState = rememberLazyListState(),
         )
     }
 

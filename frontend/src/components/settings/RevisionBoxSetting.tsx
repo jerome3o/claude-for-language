@@ -5,7 +5,7 @@ import { useRevisionBoxMinutes } from '../home/HomeworkHomeCard';
 import { track } from '../../services/analytics';
 
 /**
- * Settings → Study → "Revision a day" (per account, about 20 minutes by default — shared/study/revisionPool.ts,
+ * Settings → Lessons & homework → "Revision a day" (per account, about 20 minutes by default — shared/study/revisionPool.ts,
  * docs/STUDY_SESSION.md "Today's revision"): the mini lesson revisions due are ONE "🔁 Today's revision" row on
  * Home holding about this much; Off = a row per lesson's revision, as before. Saved on the device at once.
  */

@@ -4,7 +4,7 @@ import { track } from '../../services/analytics';
 import { useRealVoicesEnabled } from '../realVoices/RealVoices';
 
 /**
- * Settings → Study: "🎧 Real voices (experimental)" (per account; docs/REAL_VOICES.md). On: the
+ * Settings → Listening & voices: "🎧 Real voices (experimental)" (per account; docs/REAL_VOICES.md). On: the
  * explorer's Word view, the Add page and listening cards play the word as real people said it in
  * his podcasts and Watch videos.
  */

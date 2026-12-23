@@ -125,7 +125,7 @@ describe('new characters shimmer', () => {
     expect(shimmering(container.querySelector('[data-testid="front-c-next"]'))).toEqual(['人']);
   });
 
-  it('Settings → Study → "Shimmer new characters" off: no shimmer', async () => {
+  it('Settings → Cards & answers → "Shimmer new characters" off: no shimmer', async () => {
     writeNewCharShimmerOn(false);
     await render(<Card id="c-bank" hanzi="银行" />);
     await act(async () => { await new Promise(r => setTimeout(r, 50)); });

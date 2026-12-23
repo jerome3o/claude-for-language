@@ -10,7 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Port of shared/study/listeningSpeed.ts — "Listening speed" (Settings → Study; docs/AUDIO.md "Listening speed"): how
+ * Port of shared/study/listeningSpeed.ts — "Listening speed" (Settings → Listening & voices; docs/AUDIO.md "Listening speed"): how
  * fast every STORED card clip plays, as a FRACTION OF NATURAL SPEECH. Each clip plays at `target / its own rate`
  * (clamped 0.5–2), pitch kept (MediaPlayer `PlaybackParams.setSpeed(x).setPitch(1f)`); a clip's rate is in its R2 key
  * (`generated/<id>_<rand>-r80.mp3`; none = an older clip at 0.6). Default "As made" (target null). "Speed up slowly":

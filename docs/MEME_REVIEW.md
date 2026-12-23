@@ -7,7 +7,7 @@ already has readers like "Z世代 2 · 发疯文学和绷住" — the meme revie
 real sources.
 
 A **tracer bullet**: built as its own module so it adds no risk elsewhere, to be integrated later if
-it finds product-market fit. More → Practice → **🌀 梗 Meme review · prototype** (tutors: More → Tools),
+it finds product-market fit. More → Watch & listen → Experiments → **🌀 Meme review 梗**,
 web `/meme-review`, `/meme-review/:month`; the Lab app has the same paths.
 
 ## What an issue is

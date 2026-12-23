@@ -1,7 +1,7 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
 
 /**
- * "Start new words by ear" (shared/decks/lead-card.ts, Settings → New cards, ON by default): a new
+ * "Start new words by ear" (shared/decks/lead-card.ts, Settings → Cards & answers, ON by default): a new
  * word opens with its listening card (hear it, say it) instead of its characters. Turning the
  * switch off in Settings brings back the characters first. The test user keeps the real default
  * (`new_words_by_ear: true` on /api/test/auth — other specs get it off).
@@ -46,8 +46,8 @@ test('a new word starts with its listening card by default; the switch turns it 
   }).toPass({ timeout: 60000 });
   await expect(page.locator('.hanzi-large')).toHaveCount(0);
 
-  // Settings → New cards: "Start new words by ear", on by default; turn it off.
-  await page.goto('/settings');
+  // Settings → Study: "Start new words by ear", on by default; turn it off.
+  await page.goto('/settings/study');
   const toggle = page.getByTestId('nco-switch-new_words_by_ear');
   await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeChecked();

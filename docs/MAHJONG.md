@@ -365,7 +365,7 @@ bot seats until a human must act. It is "reasonable", not strong.
 
 ## Solo practice
 
-`/mahjong` (More → Practice; tutors: Tools) — the same engine run on the device, **fully offline** (nothing is fetched):
+`/mahjong` (More → Games & practice) — the same engine run on the device, **fully offline** (nothing is fetched):
 the lobby (2 seats = you + 1 bot, 4 = you + 3 bots; any preset and toggles), then the table. You are seat 0; 小明 小红 小刚
 play the rest with a short pause per move (`runBots`-style, one at a time). Claim windows wait for you (solo forces
 `claim_ms: 0`). The game is kept on the device (web localStorage `mahjong-solo-v1`; Lab JsonCache `mahjong/solo`), so

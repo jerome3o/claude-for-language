@@ -29,7 +29,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.home.HomeUi
 import dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsActions
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsEnv
-import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsScreen
+import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsCategoryScreen
 import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.TeachingSamples as S
@@ -43,12 +43,11 @@ class ReviewLoadScreenshots : LabScreenshotTest() {
 
     @Test fun settings() = shoot("review-cap-01-settings", settleMs = 1_000) {
         val info = StudyBudgetInfoDto(3, 6, is_default = true).toInfo()
-        SettingsScreen(
+        SettingsCategoryScreen(
+            "study",
             SettingsUi(budget = info.budget, budgetDraft = info.budget, budgetInfo = info, reviewCap = null, reviewCapDraft = 100),
             SettingsEnv(role = NavRole(loaded = true), sync = Samples.sync(1_790_000_000_000L), nowMs = 1_790_000_000_000L),
             SettingsActions(onBack = {}),
-            // Scrolled to "New cards a day" (the 5th item).
-            listState = rememberLazyListState(initialFirstVisibleItemIndex = 4),
         )
     }
 

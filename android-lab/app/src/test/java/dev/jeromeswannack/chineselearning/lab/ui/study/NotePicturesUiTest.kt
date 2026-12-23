@@ -48,7 +48,7 @@ import org.junit.Test
 /**
  * Pictures on cards (web components/noteImage/, shared/cards/note-image.ts): the picture goes WITH
  * the English on the meaning → hanzi question, and only on the answer side of hanzi → meaning;
- * Settings → Study → "Show pictures on cards" off hides it; the editor's Picture section and the
+ * Settings → Cards & answers → "Show pictures on cards" off hides it; the editor's Picture section and the
  * "Illustrate this deck" sheet. Screenshots: card-pictures-*.png.
  */
 class NotePicturesUiTest : LabScreenshotTest() {

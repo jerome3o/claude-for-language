@@ -6,7 +6,7 @@ package dev.jeromeswannack.chineselearning.lab.core
  * answers "how do I use this app", never "do I have students".
  */
 object AppModes {
-    /** Settings → "Use the app as" (`users.app_mode`); null = Automatic. */
+    /** Settings → App → "Use the app as" (`users.app_mode`); null = Automatic. */
     enum class Mode(val wire: String) {
         LEARNER("learner"), TEACHER("teacher");
 

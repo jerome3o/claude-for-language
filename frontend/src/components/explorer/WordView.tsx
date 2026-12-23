@@ -387,7 +387,7 @@ export function WordView({
           />
         </section>
       )}
-      <p className="char-sheet-credit">Dictionary: CC-CEDICT, wordfreq — see Settings → About.</p>
+      <p className="char-sheet-credit">Dictionary: CC-CEDICT, wordfreq — see Settings → App → About.</p>
 
       {footer && createPortal(
         <CardTieIn

@@ -51,7 +51,7 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   A 2xx from a route that always needs the session (`provesSignedIn`: sync / profile) or a sign-in clears it.
   A transcription whose upload got 401 says "Signed out — sign in again" (web `TakeOutcome.kind: 'signed_out'`,
   Lab `TranscriptionUi.SignedOut`). Analytics `auth.signed_out_detected { platform, where }`.
-- **Signing in again never wipes data** (Oct 2026: Settings → Sign out + sign in wiped a day of unsynced reviews
+- **Signing in again never wipes data** (Oct 2026: Settings → Account & backup → Sign out + sign in wiped a day of unsynced reviews
   and ~12,400 cached clips). Each app remembers whose data it holds (web localStorage `account-owner-v1`, Lab
   `Prefs.accountOwnerId` / `accountOwnerEmail`, kept by `clearAccount`); a fresh sign-in compares
   (`accountSwitchFor` / `SessionRules.accountSwitch`: by id, else e-mail): the same account (or none known)
@@ -60,7 +60,7 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   audio included) — and when something hasn't uploaded it first asks "N reviews and M recordings haven't
   uploaded yet — sign back in as <email> to upload them first, or discard them" (web
   `components/auth/AccountGuards.tsx`, Lab `AccountSwitchDialog` from `MainActivity.completeSignIn`).
-  **Settings → Sign out** with unsent work asks first (Sync first / Sign out anyway; `signOutWarning`); "anyway"
+  **Settings → Account & backup → Sign out** with unsent work asks first (Sync first / Sign out anyway; `signOutWarning`); "anyway"
   deletes nothing (Lab: only the token goes). With everything uploaded the Lab clears the account's database but
   KEEPS the audio cache (files keyed by R2 key). The web's logout never touches IndexedDB. A dev-server
   `?session_token=` (E2E) skips the account check. `auth.unsynced_warning { reason, choice }`.

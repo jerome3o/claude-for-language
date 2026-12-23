@@ -213,7 +213,7 @@ export function systemMessageView(msg: SystemMessageLike, ctx: SystemContext): S
             action: rel ? { label: 'See their daily cards', path: `/connections/${encodeURIComponent(rel)}`, section: 'long-term' } : null,
           })
         : // The student can see / change it where it lives (the flow audit, docs/CHAT.md "Tool lines you can tap").
-          view('📚', `${capitalise(systemFirstName(ctx.otherName, 'your tutor'))} set your new cards ${to}${nums}`, { action: { label: 'See in Settings', path: '/settings' } });
+          view('📚', `${capitalise(systemFirstName(ctx.otherName, 'your tutor'))} set your new cards ${to}${nums}`, { action: { label: 'See in Settings', path: '/settings/study?focus=new-cards' } });
     }
     case 'call_started': {
       const callId = str(d.call_id);

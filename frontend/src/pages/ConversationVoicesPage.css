@@ -1,4 +1,4 @@
-/* Settings → Conversation voices. Mobile-first: one voice per row, the ▶ and
+/* Settings → Listening & voices → Conversation voices. Mobile-first: one voice per row, the ▶ and
    the switch both 44px targets at the row's ends. */
 .voices-page {
   padding: 0.5rem 0 2rem;

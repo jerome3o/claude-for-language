@@ -618,7 +618,7 @@ export function StudyCard({
   // Handwriting practice for this card's hanzi (⋯ → Write it; preview).
   const [showWriting, setShowWriting] = useState(false);
 
-  // Hard mode (Settings → Study / the header chip; shared/study/hardMode.ts): Off · Red cards only · All
+  // Hard mode (Settings → Cards & answers / the header chip; shared/study/hardMode.ts): Off · Red cards only · All
   // cards — the regular session's reading and meaning cards only. The question's own answer is checked
   // at once, then the Sentence round, then the answer; the gate counts the sentences afresh each showing.
   const sessionHardMode = useHardMode();
@@ -946,7 +946,7 @@ export function StudyCard({
 
   // Say the answer (typing cards, docs/STUDY_SESSION.md): 🎤 streams to the same live
   // transcriber as a read card's take; at ⏹ the transcript waits on the REVIEW step (big hanzi +
-  // pinyin; 🔁 Retry · ✏️ Edit · ✓ Submit) unless Settings → "Skip the review" checks it at once.
+  // pinyin; 🔁 Retry · ✏️ Edit · ✓ Submit) unless Settings → Cards & answers → "Skip the review" checks it at once.
   // `spokenText` = the answer as spoken — while the box still holds exactly it, the back checks it in
   // spoken mode (homophones count by sound).
   const [spokenText, setSpokenText] = useState<string | null>(() => restored.spoken?.text || null);
@@ -2437,7 +2437,7 @@ export function StudyCard({
             <AnswerCheckBody check={sentenceCheck.check} answer={userAnswer.trim()} compact speak={(text) => playAudio(null, text, API_BASE)} />
           </div>
         )}
-        {/* Word tags: part of speech · register · measure word · HSK… (Settings → Study turns them off) */}
+        {/* Word tags: part of speech · register · measure word · HSK… (Settings → Cards & answers turns them off) */}
         {/* A card missed 8+ times after it was learned (Anki's leech): "⚠️ Missed 8×" → what helps. */}
         {!pass && (
           <LeechPill
@@ -4226,7 +4226,7 @@ export function StudyPage() {
         playFanfare();
         track('study.celebration', { reviews, active_ms: activeMsToday() });
       }
-      // "Speed up slowly" (Settings → Listening speed) moved the audio up since he last saw it: one quiet line, once.
+      // "Speed up slowly" (Settings → Listening & voices → Listening speed) moved the audio up since he last saw it: one quiet line, once.
       const speedNote = claimListeningStepNote();
       if (speedNote) track('study.listening_speed_step', { target_pct: Math.round((listeningTargetToday() ?? 0) * 100) });
       setToday({ reviews, correct, activeMs: activeMsToday(), celebrate, speedNote });

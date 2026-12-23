@@ -149,7 +149,7 @@ class NavRulesTest {
     @Test fun chatsComposeAndClaudeThreads() {
         for (role in Layout.entries.map { NavRole(layout = it, hasStudents = true, loaded = true) }) {
             val tabs = NavRules.tabsFor(role)
-            // More → "✦ Ask Claude / Coach" and /coach land on the Chats tab's box, tab bar up.
+            // More → Claude & tools → "✦ Ask Claude / Coach" and /coach land on the Chats tab's box, tab bar up.
             for (p in listOf("/chats?compose=1", "/chats?compose=1&text=%E4%BD%A0%E5%A5%BD", "/chats/claude/t1", "/chats/claude/new?text=x&intent=check")) {
                 assertEquals(p, TabId.CHATS, NavRules.activeTab(tabs, p))
             }

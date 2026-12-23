@@ -99,7 +99,7 @@ update the PARITY.md row (⬜/🟡 with what's missing) — never leave it silen
 ### Shared files — minimal, append-only edits
 
 `ui/nav/FeatureGraphs.kt` and `data/platform/FeatureSyncs.kt` (one line each),
-`ui/nav/Routes.kt` (a missing helper), `ui/more/MoreExtraRows.kt` (a More → Lab app row),
+`ui/nav/Routes.kt` (a missing helper), core `AppMenu.kt` (a feature in More or a setting: the same entry as `shared/nav/menu.ts`; a setting's control in `ui/settings/SettingViews.kt`),
 `testing/Samples.kt` (sample data), a NEW file in `ui/kit/` for a new shared piece.
 Don't restructure them. Owned by one agent at a time: `data/Db.kt` / `Migrations.kt` /
 `schemas/`, the sync loop in `data/Repository.kt` and the sync calls in `data/Api.kt`,

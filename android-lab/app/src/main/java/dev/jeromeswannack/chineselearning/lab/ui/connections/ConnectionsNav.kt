@@ -16,7 +16,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
 import dev.jeromeswannack.chineselearning.lab.ui.placeholder.PlaceholderScreen
 
 /**
- * `/connections` — More → "Tutors & connections" for a student (the Tutor tab went, Nov 2026), the
+ * `/connections` — More → Lessons & homework → "Tutors & connections" for a student (the Tutor tab went, Nov 2026), the
  * Students tab for a tutor (web:
  * ConnectionsPage renders StudentsDashboard once the account has an active student).
  * Package E owns this file and the student-side routes; package F adds the dashboard as

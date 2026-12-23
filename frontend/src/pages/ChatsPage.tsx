@@ -299,7 +299,7 @@ export function ChatsPage() {
     void refreshChatListening();
   }, []);
 
-  // ?compose=1 (More → Ask Claude, /coach) and ?text= (a sentence handed over): the box comes into
+  // ?compose=1 (More → Claude & tools → Ask Claude, /coach) and ?text= (a sentence handed over): the box comes into
   // view, typing, with the text; the URL is cleaned. ?practice=1 (an old "new chat with Claude" link):
   // the "Practice a situation" sheet.
   useEffect(() => {

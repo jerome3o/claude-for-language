@@ -88,7 +88,7 @@ test('tutor sets 5 + 10 new cards a day; the student sees it with "Set by"', asy
   expect(changes.study_budget).toMatchObject({ new_cards_per_day: 5, secondary_cards_per_day: 10, set_by_tutor: true });
 
   // ---- Student Settings: the numbers, "Set by Minghui · …", and the offline mirror
-  await page.goto(`/settings?session_token=${student.token}`);
+  await page.goto(`/settings/study?session_token=${student.token}`);
   const section = page.getByTestId('daily-budget');
   await expect(section.getByTestId('budget-set-by')).toHaveText(/^Set by Minghui · \d{1,2} [A-Z][a-z]{2}$/, { timeout: 30_000 });
   await expect(section.getByLabel('New words', { exact: true })).toHaveValue('5');

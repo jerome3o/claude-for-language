@@ -1,5 +1,5 @@
 /**
- * "Order new cards by" (Settings → New cards): WHICH brand-new (primary, blue) words the
+ * "Order new cards by" (Settings → Study): WHICH brand-new (primary, blue) words the
  * daily budget introduces first. The budget and the deck caps still decide HOW MANY
  * (budget.ts); bumps, one-off decks (0 + 0), opted-out words, the secondary (purple)
  * pool and one-off homework passes are untouched.

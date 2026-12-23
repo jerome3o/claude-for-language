@@ -26,7 +26,7 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
   placeholder?: string;
   /** The main button's word (the Chats tab's box says "Ask"). */
   submitLabel?: string;
-  /** Each new value > 0 opens the typing box, focused (a text handed over, ✏️ New chat, More → Ask Claude). */
+  /** Each new value > 0 opens the typing box, focused (a text handed over, ✏️ New chat, More → Claude & tools → Ask Claude). */
   typeRequest?: number;
   /** The aria label of the row of other intents. */
   intentsLabel?: string;

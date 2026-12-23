@@ -9,7 +9,7 @@
  * screen; local data, outboxes and the audio cache stay, and upload after the same account signs
  * in again.
  *
- * Signing in again must never wipe data (Oct 2026: Settings → Sign out + sign in wiped a day of
+ * Signing in again must never wipe data (Oct 2026: Settings → Account & backup → Sign out + sign in wiped a day of
  * unsynced reviews and ~12,400 cached clips). Only a DIFFERENT account replaces the local data,
  * and never while something hasn't uploaded without asking first.
  *
@@ -91,7 +91,7 @@ export function unsyncedSummary(c: UnsyncedCounts): string {
   return `${list} ${single ? "hasn't" : "haven't"} uploaded yet`;
 }
 
-/** Settings → Sign out with something unsynced: the question before signing out. */
+/** Settings → Account & backup → Sign out with something unsynced: the question before signing out. */
 export function signOutWarning(c: UnsyncedCounts): string {
   return `${unsyncedSummary(c)}. Sync first, or sign out anyway — they stay on this device and upload when you sign back in to the same account.`;
 }

@@ -1,6 +1,6 @@
 # 📅 Dates by ear (听日期)
 
-A timed listening game on More → Practice (and the tutor accounts' More → Tools). Jerome, Dec 2026: "You listen to
+A timed listening game in More → Games & practice. Jerome, Dec 2026: "You listen to
 some audio which says a date, or a date in a sentence, and I have a date picker and I have to put the date in. Maybe
 a 1-minute timer, and see how many I can do correctly in 1 minute, or 5 minutes, maybe you set the time."
 

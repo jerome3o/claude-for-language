@@ -91,7 +91,8 @@ const NewReaderPage = lazy(() => import('./pages/NewReaderPage').then(m => ({ de
 const ReaderPage = lazy(() => import('./pages/ReaderPage').then(m => ({ default: m.ReaderPage })));
 const ReaderEditorPage = lazy(() => import('./pages/editor/ReaderEditorPage').then(m => ({ default: m.ReaderEditorPage })));
 const ReaderPrintPage = lazy(() => import('./pages/editor/ReaderPrintPage').then(m => ({ default: m.ReaderPrintPage })));
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then(m => ({ default: m.SettingsPage })));
+const SettingsCategoryPage = lazy(() => import('./pages/settings/SettingsCategoryPage').then(m => ({ default: m.SettingsCategoryPage })));
 const SentenceCoveragePage = lazy(() => import('./pages/SentenceCoveragePage').then(m => ({ default: m.SentenceCoveragePage })));
 const ConversationVoicesPage = lazy(() => import('./pages/ConversationVoicesPage').then(m => ({ default: m.ConversationVoicesPage })));
 const SearchPage = lazy(() => import('./pages/SearchPage').then(m => ({ default: m.SearchPage })));
@@ -99,6 +100,7 @@ const DecksPage = lazy(() => import('./pages/DecksPage').then(m => ({ default: m
 const FindCardPage = lazy(() => import('./pages/FindCardPage').then(m => ({ default: m.FindCardPage })));
 const ChatsPage = lazy(() => import('./pages/ChatsPage').then(m => ({ default: m.ChatsPage })));
 const MorePage = lazy(() => import('./pages/MorePage').then(m => ({ default: m.MorePage })));
+const MoreGroupPage = lazy(() => import('./pages/more/MoreGroupPage').then(m => ({ default: m.MoreGroupPage })));
 const DuplicateFinderPage = lazy(() => import('./pages/DuplicateFinderPage').then(m => ({ default: m.DuplicateFinderPage })));
 const QuestsPage = lazy(() => import('./pages/QuestsPage').then(m => ({ default: m.QuestsPage })));
 const QuestPlayPage = lazy(() => import('./pages/QuestPlayPage').then(m => ({ default: m.QuestPlayPage })));
@@ -310,6 +312,15 @@ function AppRoutes() {
           <ProtectedRoute>
             <Header />
             <MorePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/more/:group"
+        element={
+          <ProtectedRoute>
+            <Header />
+            <MoreGroupPage />
           </ProtectedRoute>
         }
       />
@@ -565,6 +576,15 @@ function AppRoutes() {
           <ProtectedRoute>
             <Header />
             <SettingsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/:category"
+        element={
+          <ProtectedRoute>
+            <Header />
+            <SettingsCategoryPage />
           </ProtectedRoute>
         }
       />

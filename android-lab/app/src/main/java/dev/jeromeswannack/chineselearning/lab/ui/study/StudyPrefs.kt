@@ -28,7 +28,7 @@ class StudyPrefs private constructor(context: Context) {
         set(v) = sp.edit().putBoolean(EXPLAINER_SEEN, v).apply()
 
     /**
-     * Settings → "Skip the review — submit spoken answers as soon as I stop" (OFF by default; the
+     * Settings → Cards & answers → "Skip the review — submit spoken answers as soon as I stop" (OFF by default; the
      * web's services/spokenAnswerPrefs.ts): on, the 🎤 on a typing card checks what was said at once;
      * off, the transcript waits on the review step (🔁 Retry · ✏️ Edit · ✓ Submit).
      *
@@ -43,7 +43,7 @@ class StudyPrefs private constructor(context: Context) {
     private val _wordTagsOn = MutableStateFlow(sp.getBoolean(WORD_TAGS_ON, true))
 
     /**
-     * Settings → Study → "Word tags on the answer" (ON by default; the web's
+     * Settings → Cards & answers → "Word tags on the answer" (ON by default; the web's
      * services/wordTags.ts `readWordTagsOn`): the small pills under the meaning.
      */
     val wordTagsOn: StateFlow<Boolean> = _wordTagsOn
@@ -56,7 +56,7 @@ class StudyPrefs private constructor(context: Context) {
     private val _picturesOn = MutableStateFlow(sp.getBoolean(PICTURES_ON, true))
 
     /**
-     * Settings → Study → "Show pictures on cards" (ON by default; the web's services/noteImages.ts
+     * Settings → Cards & answers → "Show pictures on cards" (ON by default; the web's services/noteImages.ts
      * `cardPicturesEnabled`): a note's picture with the English on meaning → hanzi, and on the
      * answer side of the other cards (core cards/NoteImage.kt).
      */
@@ -70,7 +70,7 @@ class StudyPrefs private constructor(context: Context) {
     private val _newCharShimmerOn = MutableStateFlow(sp.getBoolean(NEW_CHAR_SHIMMER_ON, true))
 
     /**
-     * Settings → Study → "Shimmer new characters" (ON by default; the web's
+     * Settings → Cards & answers → "Shimmer new characters" (ON by default; the web's
      * services/newCharacters.ts `readNewCharShimmerOn`): never-seen characters shimmer on the card.
      */
     val newCharShimmerOn: StateFlow<Boolean> = _newCharShimmerOn
@@ -87,7 +87,7 @@ class StudyPrefs private constructor(context: Context) {
 
     /**
      * Hard mode (core HardMode; the web's services/hardModePrefs.ts): "off" (the default) · "red" (red cards
-     * only: learning / relearning) · "all". Set from the study session's 🎯 chip or Settings → Study. A
+     * only: learning / relearning) · "all". Set from the study session's 🎯 chip or Settings → Cards & answers. A
      * phone that had the old "Sentence round before the answer" switch on reads All cards.
      */
     val hardMode: StateFlow<String> = _hardMode
@@ -101,7 +101,7 @@ class StudyPrefs private constructor(context: Context) {
     private val _sentencesByEar = MutableStateFlow(dev.jeromeswannack.chineselearning.lab.core.SentenceRound.parseByEar(sp.getString(SENTENCES_BY_EAR, null)))
 
     /**
-     * Settings → Study → "Sentences by ear in Hard mode" (core SentenceRound; the web's `useSentencesByEar`): the
+     * Settings → Cards & answers → "Sentences by ear in Hard mode" (core SentenceRound; the web's `useSentencesByEar`): the
      * Sentence round's read slots become listen exercises where the sentence has a clip. ON by default.
      */
     val sentencesByEar: StateFlow<Boolean> = _sentencesByEar
@@ -117,7 +117,7 @@ class StudyPrefs private constructor(context: Context) {
      * Hard mode in the homework pass (core PassAngles; the web's `usePassHardMode`, docs/HOMEWORK.md §3e):
      * its own setting so the session's stays as he set it — "all" (the default: a one-off pass is the only
      * time he sees those words for a while) · "red" (words he marks Not yet) · "off". Set from the pass's 🎯
-     * chip or Settings → Study.
+     * chip or Settings → Cards & answers.
      */
     val passHardMode: StateFlow<String> = _passHardMode
 

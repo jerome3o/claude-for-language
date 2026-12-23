@@ -28,9 +28,9 @@ data class MeDto(
     val is_admin: Boolean = false,
     /** users.role: 'student' | 'tutor' — a tutor account gets the tutor-first shell (ui/nav/NavRole.kt). */
     val role: String? = null,
-    /** Settings → "Start on": study | students | decks, null = automatic (nav/NavRole.kt resolveLanding). */
+    /** Settings → App → "Start on": study | students | decks, null = automatic (nav/NavRole.kt resolveLanding). */
     val landing_page: String? = null,
-    /** Settings → "Use the app as": learner | teacher, null = automatic (core AppModes). */
+    /** Settings → App → "Use the app as": learner | teacher, null = automatic (core AppModes). */
     val app_mode: String? = null,
     /** The voices this account's conversation exercises use (data/lessons/ConversationVoiceCache.kt). */
     val conversation_voices: List<String>? = null,

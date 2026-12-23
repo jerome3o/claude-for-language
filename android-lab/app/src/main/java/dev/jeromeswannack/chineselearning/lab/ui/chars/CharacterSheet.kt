@@ -392,7 +392,7 @@ fun CharacterSheetContent(
             Spacer(Modifier.height(6.dp))
             for (row in ui.shownRows) WordRow(row, char, ui.decalOf?.invoke(row.word.hanzi, DecalKind.WORD)) { onRow(row) }
             Spacer(Modifier.height(12.dp))
-            Text("Dictionary: CC-CEDICT, Make Me a Hanzi, wordfreq — see Settings → About.", style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
+            Text("Dictionary: CC-CEDICT, Make Me a Hanzi, wordfreq — see Settings → App → About in the main app.", style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
         }
         Spacer(Modifier.height(8.dp))
     }

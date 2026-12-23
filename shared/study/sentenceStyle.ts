@@ -1,5 +1,5 @@
 /**
- * "Example sentence style" (Settings → Study, per account; docs/STUDY_SESSION.md "Example sentence style").
+ * "Example sentence style" (Settings → Cards & answers, per account; docs/STUDY_SESSION.md "Example sentence style").
  *
  * Jerome (Nov 2026): "I might be learning a relatively formal form of Chinese through this method … a setting
  * where you can change the formality / neutralness of the generated sentences … a gentle suggestion that if there

@@ -41,8 +41,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.chat.ChatSheetActions
 import dev.jeromeswannack.chineselearning.lab.ui.home.HomeActions
 import dev.jeromeswannack.chineselearning.lab.ui.home.HomeScreen
 import dev.jeromeswannack.chineselearning.lab.ui.home.HomeUi
-import dev.jeromeswannack.chineselearning.lab.ui.more.MoreActions
-import dev.jeromeswannack.chineselearning.lab.ui.more.MoreScreen
+import dev.jeromeswannack.chineselearning.lab.ui.more.MoreGroupScreen
 import dev.jeromeswannack.chineselearning.lab.ui.more.MoreUi
 import dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
@@ -54,17 +53,14 @@ import kotlin.test.assertEquals
 /**
  * The learner's Tutor tab is gone (Jerome, Nov 2026: "it seems like a dud page"): Study · Chats ·
  * Progress · More; the tutor page is the chat header's name, its parts are in the chat ⋯ menu,
- * connections are More → Tutors & connections, a request waiting shows on Home, and the legacy
+ * connections are More → Lessons & homework → Tutors & connections, a request waiting shows on Home, and the legacy
  * Claude practice partner is not listed.
  */
 class DropTutorTabScreenshots : LabScreenshotTest() {
     private val chat = ChatScreenshots.base.copy(relationshipId = "rel1", otherName = "明慧")
     private val claudeChat = ChatScreenshots.base.copy(relationshipId = "rel2", otherName = "Claude", otherIsClaude = true)
     private val learner = NavRole(hasTutor = true, loaded = true)
-    private val more = MoreUi(
-        userName = "Jerome Swannack", email = "jerome@example.com", role = learner,
-        sync = SyncStatus(lastSyncAt = System.currentTimeMillis()), native = setOf(Routes.CONNECTIONS, Routes.homework(), Routes.tutorNotes(), Routes.lessonNotes()),
-    )
+    private val more = MoreUi(userName = "Alex Chen", email = "alex@example.com", role = learner)
     private val home = HomeUi(loaded = true, userName = "Jerome Swannack", due = Samples.counts, decks = Samples.decks, reviewedToday = 31)
     private val request = "🤝 明慧 wants to be your tutor"
 
@@ -89,7 +85,7 @@ class DropTutorTabScreenshots : LabScreenshotTest() {
     @Test fun chatMenuDark() = menuShot(true)
 
     private fun moreShot(dark: Boolean) = shootInShell(if (dark) "drop-tutor-03-more-dark" else "drop-tutor-03-more", TabId.MORE, dark = dark) {
-        MoreScreen(more, MoreActions(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 3))
+        MoreGroupScreen(dev.jeromeswannack.chineselearning.lab.core.AppMenu.GROUPS.first { it.id == "lessons" }, more.context, onBack = {}, onOpen = {})
     }
     @Test fun moreRow() = moreShot(false)
     @Test fun moreRowDark() = moreShot(true)
@@ -147,7 +143,7 @@ class DropTutorTabScreenshots : LabScreenshotTest() {
 
     @Test fun moreHasTutorsAndConnectionsForALearnerOnly() {
         val opened = mutableListOf<String>()
-        compose.setContent { LabTheme { MoreScreen(more, MoreActions(open = { opened += it }), listState = rememberLazyListState(initialFirstVisibleItemIndex = 3)) } }
+        compose.setContent { LabTheme { MoreGroupScreen(dev.jeromeswannack.chineselearning.lab.core.AppMenu.GROUPS.first { it.id == "lessons" }, more.context, onBack = {}, onOpen = { opened += it.to }) } }
         compose.onNodeWithText(ChatPersonLinks.CONNECTIONS_TITLE).performClick()
         assertEquals(listOf(Routes.CONNECTIONS), opened)
     }

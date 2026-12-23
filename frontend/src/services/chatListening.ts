@@ -121,7 +121,7 @@ export async function setConversationListening(conversationId: string, on: boole
   }
 }
 
-/** Settings → Chat → "Listening mode in new chats". */
+/** Settings → Claude & chat → "Listening mode in new chats". */
 export async function setListeningDefault(on: boolean): Promise<void> {
   track('chat.listening_mode', { scope: 'default', on });
   write({ ...read(), default_on: on, default_dirty: true });

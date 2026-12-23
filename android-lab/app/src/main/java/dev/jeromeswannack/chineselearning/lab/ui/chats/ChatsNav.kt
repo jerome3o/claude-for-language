@@ -24,7 +24,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
  */
 const val CHATS_ROUTE_PATTERN = "/chats?compose={compose}&text={text}&practice={practice}"
 
-/** `/chats?compose=1[&text=]` — More → "✦ Ask Claude / Coach", `/coach`, a sentence handed over. */
+/** `/chats?compose=1[&text=]` — More → Claude & tools → "✦ Ask Claude / Coach", `/coach`, a sentence handed over. */
 fun Routes.chatsCompose(text: String? = null): String =
     "/chats?compose=1" + (text?.trim()?.takeIf { it.isNotEmpty() }?.let { "&text=${android.net.Uri.encode(it)}" } ?: "")
 

@@ -4,7 +4,7 @@
  * worker precaches it with the rest of the app: tags work offline like everything else in study.
  * A failure only hides the tags for this load (null), never the card.
  *
- * Plus the per-device switch Settings → Study → "Word tags on the answer" (ON by default).
+ * Plus the per-device switch Settings → Cards & answers → "Word tags on the answer" (ON by default).
  */
 import { parseWordTagLexicon, type WordTagLexicon } from '@shared/cards/word-tags';
 
@@ -26,7 +26,7 @@ export function loadWordTagLexicon(): Promise<WordTagLexicon | null> {
 const PREF_KEY = 'word-tags-on-answer-v1';
 const listeners = new Set<(on: boolean) => void>();
 
-/** Settings → Study → "Word tags on the answer": on unless switched off on this device. */
+/** Settings → Cards & answers → "Word tags on the answer": on unless switched off on this device. */
 export function readWordTagsOn(): boolean {
   try {
     return localStorage.getItem(PREF_KEY) !== '0';

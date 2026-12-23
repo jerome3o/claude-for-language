@@ -70,7 +70,7 @@ class Prefs(context: Context) {
         get() = sp.getString("account_role", null)
         set(v) = sp.edit().putString("account_role", v).apply()
 
-    /** Settings → "Use the app as" (users.app_mode, core AppModes); null = automatic. */
+    /** Settings → App → "Use the app as" (users.app_mode, core AppModes); null = automatic. */
     var appMode: dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode?
         get() = dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode.parse(sp.getString("app_mode", null))
         set(v) = sp.edit().putString("app_mode", v?.wire).apply()
@@ -83,11 +83,19 @@ class Prefs(context: Context) {
         get() = sp.getString("nav_layout", null)
         set(v) = sp.edit().putString("nav_layout", v).apply()
 
+    /** What was opened from More's menus on this phone, for its shortcuts (core AppMenu.recordUse). */
+    var menuRecents: List<dev.jeromeswannack.chineselearning.lab.core.AppMenu.Recent>
+        get() = runCatching {
+            val a = org.json.JSONArray(sp.getString("menu_recents", null) ?: return emptyList())
+            (0 until a.length()).map { i -> a.getJSONArray(i).let { dev.jeromeswannack.chineselearning.lab.core.AppMenu.Recent(it.getString(0), it.getLong(1)) } }
+        }.getOrDefault(emptyList())
+        set(v) = sp.edit().putString("menu_recents", org.json.JSONArray(v.map { org.json.JSONArray(listOf(it.id, it.at)) }).toString()).apply()
+
     var isAdmin: Boolean
         get() = sp.getBoolean("is_admin", false)
         set(v) = sp.edit().putBoolean("is_admin", v).apply()
 
-    /** Settings → "Start on" (users.landing_page): study | students | decks, null = automatic. */
+    /** Settings → App → "Start on" (users.landing_page): study | students | decks, null = automatic. */
     var landingPage: String?
         get() = sp.getString("landing_page", null)
         set(v) = sp.edit().putString("landing_page", v).apply()
@@ -144,7 +152,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("ask_claude_language", v).apply()
 
     /**
-     * Settings → Chat → "Your tutor can see" (users.claude_tutor_visibility, core claude.TutorVisibility):
+     * Settings → Claude & chat → "Your tutor can see" (users.claude_tutor_visibility, core claude.TutorVisibility):
      * card_only (default) | all | none — the account's, or what was picked on this phone since.
      */
     var claudeTutorVisibility: String
@@ -157,7 +165,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("ask_claude_listening", v).apply()
 
     /**
-     * Word checks (Settings → "Check new words for mistakes"): Paste a list asks Claude to
+     * Word checks (Settings → Cards & answers → "Check new words for mistakes"): Paste a list asks Claude to
      * double-check the preview. The server's effective value from /api/auth/me; before the
      * first answer, on for a tutor account (the server's default).
      */
@@ -242,7 +250,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("bump_hold_hint_opened", v).apply()
 
     /**
-     * "Skip handwriting exercises" (core Handwriting; Settings → Study, off by default). From
+     * "Skip handwriting exercises" (core Handwriting; Settings → Lessons & homework, off by default). From
      * /api/auth/me, /api/sync/changes or a save; the lesson lists and the player read it
      * (data/lessons/SkipHandwriting.kt keeps a flow of it).
      */
@@ -254,7 +262,7 @@ class Prefs(context: Context) {
         }
 
     /**
-     * "Revision a day" (core RevisionPool; Settings → Study, about 20 minutes by default, 0 = Off). From
+     * "Revision a day" (core RevisionPool; Settings → Lessons & homework, about 20 minutes by default, 0 = Off). From
      * /api/auth/me, /api/sync/changes or a save; Home's Today's revision reads it (data/lessons/RevisionBox.kt).
      */
     var revisionBoxMinutes: Int
@@ -266,7 +274,7 @@ class Prefs(context: Context) {
         }
 
     /**
-     * "Revisions in the homework stack a day" (core HomeworkStack; Settings → Study, 5 by default, 0 = Off). From
+     * "Revisions in the homework stack a day" (core HomeworkStack; Settings → Lessons & homework, 5 by default, 0 = Off). From
      * /api/auth/me, /api/sync/changes or a save; the 📚 Homework stack reads it (data/homework/StackRevisions.kt).
      */
     var stackRevisionsADay: Int
@@ -302,7 +310,7 @@ class Prefs(context: Context) {
         }
 
     /**
-     * "Example sentence style" (core SentenceStyle; Settings → Study, everyday by default). From /api/auth/me,
+     * "Example sentence style" (core SentenceStyle; Settings → Cards & answers, everyday by default). From /api/auth/me,
      * /api/sync/changes or a save; [SentenceStyleStore.style] follows it. Only Settings reads it — the server
      * writes the sentences.
      */
@@ -323,7 +331,7 @@ class Prefs(context: Context) {
         }
 
     /**
-     * "Tone check" (core ToneCheck; Settings → Study, fussy by default): how a spoken answer's tones are judged. From
+     * "Tone check" (core ToneCheck; Settings → Cards & answers, fussy by default): how a spoken answer's tones are judged. From
      * /api/auth/me, /api/sync/changes or a save; [ToneCheckStore.mode] follows it. Study reads it offline.
      */
     var toneCheck: String
@@ -335,7 +343,7 @@ class Prefs(context: Context) {
         }
 
     /**
-     * "Listening speed" (core ListeningSpeed; Settings → Study, "As made" by default): how fast stored card clips play.
+     * "Listening speed" (core ListeningSpeed; Settings → Listening & voices, "As made" by default): how fast stored card clips play.
      * From /api/auth/me, /api/sync/changes or a save; [ListeningSpeedStore.setting] follows it. Study reads it offline.
      */
     var listeningSpeed: dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.Setting

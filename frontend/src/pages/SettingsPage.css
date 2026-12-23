@@ -113,7 +113,7 @@
   cursor: not-allowed;
 }
 
-/* Settings → Audio lessons → Podcast feed (components/settings/PodcastFeedSection.tsx) */
+/* Settings → Listening & voices → Podcast feed (components/settings/PodcastFeedSection.tsx) */
 .podcast-feed-url {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
@@ -243,6 +243,7 @@
 }
 
 .settings-toggle-row input {
+  flex: none;
   width: 1.25rem;
   height: 1.25rem;
   accent-color: var(--color-primary, #2563eb);
@@ -267,6 +268,7 @@
 }
 
 .settings-radio-group .settings-toggle-row input {
+  flex: none;
   flex: none;
   margin-top: 0.15rem;
 }
@@ -341,7 +343,7 @@
   margin: 0.25rem 0 0.75rem;
 }
 
-/* Settings → Sign out of all devices (components/settings/SignOutSection.tsx). */
+/* Settings → Account & backup → Sign out of all devices (components/settings/SignOutSection.tsx). */
 .settings-signout-all {
   margin-top: 0.5rem;
 }
@@ -381,7 +383,7 @@
   opacity: 0.6;
 }
 
-/* Settings → Study → Listening speed (components/settings/ListeningSpeedSetting.tsx) */
+/* Settings → Listening & voices → Listening speed (components/settings/ListeningSpeedSetting.tsx) */
 .listening-speed-value {
   font-size: 1rem;
   margin: 0.5rem 0 0.25rem;

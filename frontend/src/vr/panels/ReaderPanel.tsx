@@ -32,7 +32,7 @@ export function readerListView(rows: readonly ReaderListRow[] | null): UiNode[] 
   if (rows.length === 0) {
     return [
       { t: 'text', text: 'No story waiting.', size: 36, weight: 600, align: 'center' },
-      { t: 'text', text: 'A new one arrives with your daily study, or make one on your phone (More → Readers).', color: 'muted', align: 'center' },
+      { t: 'text', text: 'A new one arrives with your daily study, or make one on your phone (More → Lessons & homework → Readers).', color: 'muted', align: 'center' },
     ];
   }
   return [

@@ -1,5 +1,5 @@
 /**
- * "Skip handwriting exercises" (Settings → Study; docs/STUDY_SESSION.md "Skip handwriting").
+ * "Skip handwriting exercises" (Settings → Lessons & homework; docs/STUDY_SESSION.md "Skip handwriting").
  *
  * Jerome (Oct 2026): "it's teaching me how to write characters, and I don't actually want to write
  * characters". With the account switch on (`users.skip_handwriting`, on /api/auth/me and

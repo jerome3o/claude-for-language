@@ -137,7 +137,7 @@ export function unsubscribePageHtml(input: {
   const app = esc(input.appUrl);
   const body =
     input.state === 'invalid'
-      ? `<h1>This link doesn’t work</h1><p>It may have been copied incompletely. You can turn ${copy.lower} off in the app: <a href="${app}/settings">Settings → Notifications</a>.</p>`
+      ? `<h1>This link doesn’t work</h1><p>It may have been copied incompletely. You can turn ${copy.lower} off in the app: <a href="${app}/settings/notifications">Settings → Notifications</a>.</p>`
       : `<div id="pending" ${input.state === 'pending' ? '' : 'hidden'}>
   <h1 id="pending-title">Turning off ${copy.lower}…</h1>
   <noscript><p>Tap the button to turn them off.</p><form method="post" action="/api/email/unsubscribe?${q}"><button type="submit">${copy.turnOff}</button></form></noscript>

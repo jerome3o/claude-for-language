@@ -1,5 +1,5 @@
 /**
- * Settings → Study → "Skip the review — submit spoken answers as soon as I stop" (OFF by default):
+ * Settings → Cards & answers → "Skip the review — submit spoken answers as soon as I stop" (OFF by default):
  * on, the 🎤 on a typing card checks what was said at once; off, the transcript waits on the review
  * step (🔁 Retry · ✏️ Edit · ✓ Submit; docs/STUDY_SESSION.md "Say the answer"). Per device, like the
  * Lab app's `StudyPrefs.spokenSkipReview`.

@@ -7,7 +7,7 @@ import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NavRow
 import kotlinx.coroutines.launch
 
-/** More → Lab app → "Send debug report" (data/DebugReport.kt; web: Settings → Advanced). */
+/** Settings → Advanced → "Send debug report" (data/DebugReport.kt; web: Settings → Advanced). */
 @Composable
 fun DebugReportRow(app: LabApp) {
     val status by app.debugReports.status.collectAsStateWithLifecycle()

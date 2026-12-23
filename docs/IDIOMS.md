@@ -1,8 +1,8 @@
 # 成语 Idioms (beta)
 
 Asked for by Minghui (Oct 2026): a place where a learner reads, on their own, what a 成语 means,
-the story behind it (典故) and how to use it. Experimental — More → Practice → **📜 成语 Idioms
-(beta)** (tutors: More → Tools), web `/idioms`, `/idioms/:hanzi`; the Lab app has the same paths.
+the story behind it (典故) and how to use it. Experimental — More → Games & practice → **📜 成语 Idioms
+(beta)**, web `/idioms`, `/idioms/:hanzi`; the Lab app has the same paths.
 
 ## One entry per idiom, for everyone
 

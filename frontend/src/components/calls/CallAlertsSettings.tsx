@@ -1,5 +1,5 @@
 /**
- * Settings → "Video call alerts" (ring or silent for the account; notifications
+ * Settings → Notifications → "Video call alerts" (ring or silent for the account; notifications
  * on this device on / off / test) and the one-line nudge on a student / tutor
  * page that asks for notification permission from a tap.
  */

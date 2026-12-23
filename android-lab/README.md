@@ -58,7 +58,7 @@ the app only accepts the nonce it generated and trades the one-time code (60 s, 
 verifier at `POST /api/auth/exchange` for the session token (`data/AuthExchange.kt`) — the token never
 rides the custom-scheme link. A `session_token=` in the link is never accepted (the old pre-Oct 2026
 redirect), and the pending nonce + verifier are used once. Sign out revokes the session on the server
-(`POST /api/auth/logout`); Settings → "Sign out of all devices" revokes every session of the account.
+(`POST /api/auth/logout`); Settings → Account & backup → "Sign out of all devices" revokes every session of the account.
 
 ## Layout
 
@@ -97,7 +97,7 @@ android-lab/
         ├── kit/          shared Compose pieces (docs/UI_KIT.md)
         ├── placeholder/  "not in the Lab app yet" → open the main app at the same route
         ├── home/ study/  Study tab (+ the tutor-account home) and the session
-        ├── more/         More tab (+ the MoreExtraRows.kt slot)
+        ├── more/         More tab and its groups (what is in them: core AppMenu.kt)
         └── decks/ progress/ connections/ library/   tab-root stubs owned by packages C / D / E / G
 ```
 
@@ -182,7 +182,7 @@ shortcut ids and labels are the Lab's own, so both apps install side by side.
   — the same queue as Home and the session, so it works offline), "about N min", the one-off
   homework due now, and 学 Study / ✏️ Coach. Redrawn after every sync (`dataVersion`), after a
   rating from a notification, by the hourly check and by an inexact alarm just after midnight.
-  More → Lab app → *Add the home-screen widget* pins it. **Resizable** from 2×1 up; it lands as
+  Settings → App → *Add the home-screen widget* pins it. **Resizable** from 2×1 up; it lands as
   a compact 3×1 row. One layout per size (`ShellRules.WidgetSize`, anchors in `WIDGET_ANCHORS`):
   2×1 学 (the count as a badge on it) + ✏️, 3×1 count + caption + 学 + ✏️, 4×1 the 学 Study
   pill + ✏️, 2×2 count + homework + 学 Study + ✏️, 3×2 and up 学 Study + the labelled ✏️ Coach.
@@ -205,7 +205,7 @@ shortcut ids and labels are the Lab's own, so both apps install side by side.
   offline too — then "✓ Good · back in 4d" with *Next card*. A card notification whose card was
   answered elsewhere is withdrawn after the next sync; one still due is never replaced (you may be
   on its answer). **Homework** due today / overdue gets one notification a day per assignment.
-- Android 13+ asks for the notification permission once after sign-in; More → Lab app →
+- Android 13+ asks for the notification permission once after sign-in; Settings → Notifications →
   *Due-card notifications* switches it all off or asks again. Rules: `ShellRules.kt` (pure,
   `ShellRulesTest`); data + rating: `ShellDataTest`; screenshots: `NativeShellScreenshots`.
 

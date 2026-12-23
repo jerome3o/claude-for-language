@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -203,8 +204,8 @@ export function SentenceCoveragePage() {
     <div className="page">
       <div className="container coverage-page">
         <div className="coverage-header">
-          <Link to="/settings" className="coverage-back">
-            ← Settings
+          <Link to={settingsPath('advanced')} className="coverage-back">
+            ← Advanced
           </Link>
           <h1>Example Sentences</h1>
         </div>

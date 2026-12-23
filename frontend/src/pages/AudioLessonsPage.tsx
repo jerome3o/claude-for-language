@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useNetwork } from '../contexts/NetworkContext';
@@ -166,7 +167,7 @@ export function AudioLessonsPage() {
       <p className="al-blurb">
         Lessons to listen to — on the train, in the background, or to fall asleep to. Claude writes each one for you, checking it against
         your cards, and the app records it as one audio file you can keep offline.{' '}
-        <Link to="/settings#podcast-feed" className="al-podcast-link" data-testid="al-podcast-link">Listen in a podcast app →</Link>
+        <Link to={settingsPath('listening', 'podcast-feed')} className="al-podcast-link" data-testid="al-podcast-link">Listen in a podcast app →</Link>
       </p>
 
       <div className="al-new-card">

@@ -33,7 +33,7 @@ answers in English (and pinyin / 汉字 for China), five countries, and a shared
 - **The app's `/maps*` route** (`MapQuizRedirect` in `App.tsx`) only reloads into the page — for an in-app link or Pages
   handing an unknown `/maps/<x>` to the app; a `?mq=1` marker stops any loop.
 - **CSP**: nothing new — the page uses only `'self'` (no inline script).
-- **Links to it**: web More → Practice → 🌍 Map quiz (public) (a full page load: `NavRow href`), the China map hub
+- **Links to it**: web More → Games & practice → 🌍 Map quiz (public) (a full page load: `NavRow href`), the China map hub
   ("With friends? The public Map quiz"), and each page's 🔗 Share with friends button. Lab: see below.
 
 ## The data — `shared/data/map-quiz/<country>.json`
@@ -154,7 +154,7 @@ anonymous path, so this page records nothing (and never calls the API).
 
 ## Lab app
 
-Web-only by design (a public page for anyone with a link) — `android-lab/PARITY.md`. Lab More → Practice → 🌍 Map
+Web-only by design (a public page for anyone with a link) — `android-lab/PARITY.md`. Lab More → Games & practice → 🌍 Map
 quiz (public) opens it in the browser.
 
 ## Code map & tests

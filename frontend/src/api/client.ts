@@ -2093,7 +2093,7 @@ export async function generatePracticeTTS(
   });
 }
 
-// ============ Conversation voices (Settings → Conversation voices) ============
+// ============ Conversation voices (Settings → Listening & voices → Conversation voices) ============
 
 export interface LessonConversationVoiceSettings {
   voices: ConversationVoice[];

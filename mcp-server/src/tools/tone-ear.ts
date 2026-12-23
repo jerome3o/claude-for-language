@@ -62,7 +62,7 @@ export function registerToneEarTools(ctx: ToolContext): void {
             totals: { answers: 0 },
             note: since || mode
               ? 'No Tone ear answers for that filter.'
-              : 'No Tone ear answers yet — they are uploaded when the learner plays 🎧 Tone ear (More → Practice) and the app syncs.',
+              : 'No Tone ear answers yet — they are uploaded when the learner plays 🎧 Tone ear (More → Games & practice) and the app syncs.',
           });
         }
         const report = toneEarReport(res.answers, { rolloverHour: res.day_rollover_hour });

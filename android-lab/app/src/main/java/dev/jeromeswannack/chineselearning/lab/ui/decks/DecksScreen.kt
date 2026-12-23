@@ -495,7 +495,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.cardSearchResults(
                 server != null && server.hits.isNotEmpty() -> buildString {
                     val n = server.hits.size
                     append("Not on this device yet, but the server has $n${if (n == CardSearch.SERVER_LIMIT) "+" else ""} match${if (n == 1) "" else "es"} for \"${s.query.trim()}\"")
-                    if (s.localNotes < server.totalNotes) append(" (this device has ${s.localNotes} of your ${server.totalNotes} cards — More → Full resync brings the rest down)")
+                    if (s.localNotes < server.totalNotes) append(" (this device has ${s.localNotes} of your ${server.totalNotes} cards — Settings → Advanced → Full sync brings the rest down)")
                     append(":")
                 }
                 else -> "No cards found matching \"${s.query.trim()}\"" + if (server?.failed == true) " (the server could not be reached)" else if (!online) " on this phone (you're offline)" else ""

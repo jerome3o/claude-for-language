@@ -74,7 +74,7 @@ fun SignedOutBanner(onSignIn: () -> Unit, modifier: Modifier = Modifier, compact
     }
 }
 
-/** Settings / More → Sign out with something not uploaded. "Sign out anyway" keeps the data on this phone. */
+/** Settings → Account & backup → Sign out with something not uploaded. "Sign out anyway" keeps the data on this phone. */
 @Composable
 fun SignOutUnsyncedDialog(unsynced: SessionRules.Unsynced, onSyncFirst: () -> Unit, onSignOutAnyway: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(

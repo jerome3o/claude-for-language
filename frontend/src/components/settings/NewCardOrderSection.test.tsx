@@ -1,5 +1,5 @@
 /**
- * Settings → New cards → "Order new cards by" (web): the switches in the shared order and words,
+ * Settings → Study → "Order new cards by" (web): the switches in the shared order and words,
  * "Everyday words before formal ones" among them (on by default, before "Most common first"); a
  * flip saves that one switch (PUT /api/profile/new-card-order), caches the answer on the device
  * and tracks `settings.new_card_order` with `everyday_first`; a failed save puts it back.

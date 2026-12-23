@@ -44,7 +44,7 @@ fun incomingRequests(rel: MyRelationshipsDto?, myId: String?): List<ChatPersonLi
 /**
  * Home's "🤝 明慧 wants to be your tutor ›" while a connection request waits on me (web
  * components/home/ConnectionRequestsBanner.tsx). Requests used to show on the Tutor tab, gone in
- * Nov 2026; a tap opens More → Tutors & connections. Reads the shell's cached relationships.
+ * Nov 2026; a tap opens More → Lessons & homework → Tutors & connections. Reads the shell's cached relationships.
  */
 @Composable
 fun ConnectionRequestsHomeRow(nav: LabNav) {

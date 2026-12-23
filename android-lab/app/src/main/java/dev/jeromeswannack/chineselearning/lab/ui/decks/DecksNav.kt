@@ -23,7 +23,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
  */
 fun NavGraphBuilder.decksGraph(nav: LabNav) {
     composable(Routes.route(Routes.DECKS)) { DecksRoute(nav) }
-    composable(Routes.route(Routes.FIND)) { FindCardRoute(nav) }
+    composable(Routes.route(Routes.FIND + "?q={q}")) { entry -> FindCardRoute(nav, entry.arguments?.getString("q")) }
     composable(Routes.route("/decks/{id}")) { entry -> DeckRoute(nav, entry.arguments?.getString("id").orEmpty()) }
     composable(Routes.route("/generate")) { GenerateRoute(nav) }
     composable(Routes.route("/decks/{id}/try")) { entry -> DeckTryRoute(nav, entry.arguments?.getString("id").orEmpty()) }
@@ -88,9 +88,15 @@ private fun PasteRoute(env: DecksEnv, deckId: String, onClose: () -> Unit) {
 
 /** `/find` — Find a card (Home's 🔍): the search, then a card's actions sheet. */
 @Composable
-private fun FindCardRoute(nav: LabNav) {
+private fun FindCardRoute(nav: LabNav, startQuery: String?) {
     val env = remember { DecksEnv.from(nav.app) }
     val vm: FindCardViewModel = viewModel(factory = FindCardViewModel.Factory(env))
+    // /find?q= (More's search handing the words over): once, then the field is his.
+    var started by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!started && !startQuery.isNullOrBlank()) vm.setQuery(startQuery)
+        started = true
+    }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val cardActions = dev.jeromeswannack.chineselearning.lab.ui.cards.rememberCardActions("home", onEdit = vm.editor::openEdit, onMessage = vm::say)
     FindCardScreen(
@@ -131,7 +137,7 @@ private fun DecksRoute(nav: LabNav) {
             onGenerate = { nav.open(Routes.generate()) },
             onAnalyze = { nav.open(Routes.analyze()) },
             onStarter = { vm.addStarterDeck { id -> nav.open(Routes.deck(id)) } },
-            onSettings = { nav.open(Routes.SETTINGS) },
+            onSettings = { nav.open(dev.jeromeswannack.chineselearning.lab.core.AppMenu.settingsPath("study", "new-cards")) },
             onEditNote = vm.editor::openEdit,
             onCardActions = { id -> cardActions?.open(id) ?: vm.editor.openEdit(id) },
             onDismissNotice = vm::dismissNotice,

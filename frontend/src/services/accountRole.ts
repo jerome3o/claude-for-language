@@ -5,7 +5,7 @@ import { isTutorApp, parseAppMode } from '@shared/nav/appMode';
  * jobs). AuthContext mirrors /api/auth/me into localStorage (`cached_user`),
  * so this works offline too. A tutor account (users.role = 'tutor') gets no
  * learner automation: no daily story generated for it — unless it uses the
- * learner's app (Settings → "Use the app as").
+ * learner's app (Settings → App → "Use the app as").
  */
 const CACHED_USER_KEY = 'cached_user';
 

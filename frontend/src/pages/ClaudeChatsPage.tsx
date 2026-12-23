@@ -1,3 +1,4 @@
+import { menuGroupPath } from '@shared/nav/menu';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -33,7 +34,7 @@ function MyClaudeChatsPage() {
   return (
     <div className="page">
       <div className="container">
-        <Link to="/more" className="back-link">‹ More</Link>
+        <Link to={menuGroupPath('claude')} className="back-link">‹ Claude & tools</Link>
         <div className="ct-page-head">
           <h1>Claude conversations</h1>
         </div>

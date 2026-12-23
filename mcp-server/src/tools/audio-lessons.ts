@@ -97,8 +97,8 @@ export function feedForChat(feed: PodcastFeedInfo) {
     open_in_apple_podcasts: feed.apple_url,
     last_fetched_by_a_podcast_app: feed.last_fetched_at,
     ...(feed.url
-      ? { how_to: 'Copy feed_url into the podcast app ("Add podcast by URL"), or open open_in_podcast_app on the phone. Private: anyone with the link can listen. Settings → Audio lessons → Podcast feed shows it again, and Reset link replaces it.' }
-      : { how_to: 'The link can no longer be shown: press Reset link in Settings → Audio lessons → Podcast feed to make a new one.' }),
+      ? { how_to: 'Copy feed_url into the podcast app ("Add podcast by URL"), or open open_in_podcast_app on the phone. Private: anyone with the link can listen. Settings → Listening & voices → Podcast feed shows it again, and Reset link replaces it.' }
+      : { how_to: 'The link can no longer be shown: press Reset link in Settings → Listening & voices → Podcast feed to make a new one.' }),
   };
 }
 
@@ -231,7 +231,7 @@ export function registerAudioLessonTools(ctx: ToolContext): void {
 
   server.tool(
     'get_audio_lesson_feed',
-    "The signed-in user's PRIVATE podcast feed of their audio lessons: an RSS link to paste into any podcast app (AntennaPod, Pocket Casts: \"Add podcast by URL\"; Apple Podcasts: \"Follow a show by URL\") — every ready lesson arrives as an episode with chapters. Made on first use. The link is the only credential: give it to the user only, never post it anywhere else. To make a new one (the old one stops working), the user presses Reset link in Settings → Audio lessons → Podcast feed.",
+    "The signed-in user's PRIVATE podcast feed of their audio lessons: an RSS link to paste into any podcast app (AntennaPod, Pocket Casts: \"Add podcast by URL\"; Apple Podcasts: \"Follow a show by URL\") — every ready lesson arrives as an episode with chapters. Made on first use. The link is the only credential: give it to the user only, never post it anywhere else. To make a new one (the old one stops working), the user presses Reset link in Settings → Listening & voices → Podcast feed.",
     {},
     async () =>
       guard(async () => {

@@ -36,6 +36,8 @@ object WebDestinations {
         WebDestination("/progress/day/:date", "Day", "📈", "Everything you reviewed on one day.", 'D'),
         WebDestination("/progress", "Progress", "📈", "Cards mastered, % through each deck, daily reviews.", 'D'),
         WebDestination("/settings/sentences", "Sentence coverage", "💬", "Example-sentence generation status.", 'D'),
+        WebDestination("/settings/voices", "Conversation voices", "🗣️", "The voices in lesson conversations.", 'D'),
+        WebDestination("/settings/:category", "Settings", "⚙️", "One category of settings.", 'D'),
         WebDestination("/settings", "Settings", "⚙️", "Study budget, start on, offline audio, backup.", 'D'),
         WebDestination("/duplicate-finder", "Duplicate finder", "🪞", "Words that appear in more than one deck.", 'D'),
         // E / F — tutor & teaching
@@ -98,6 +100,7 @@ object WebDestinations {
         WebDestination("/admin", "Admin", "🛠️", "Users, invites, feature requests.", '-'),
         // web / MCP only
         WebDestination("/join/:token", "Invite", "✉️", "Accept an invite link.", '-'),
+        WebDestination("/more/:group", "More", "☰", "One group of More.", '-'),
         WebDestination("/more", "More", "☰", "Everything else.", '-'),
         WebDestination("/", "Study", "🃏", "Today's cards.", 'A'),
     )

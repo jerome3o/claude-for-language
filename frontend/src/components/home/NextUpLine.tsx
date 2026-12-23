@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { Link } from 'react-router-dom';
 import { daysToIntroduce } from '@shared/decks';
 import type { LocalDeck, DeckQueueRaw } from '../../db/database';
@@ -33,7 +34,7 @@ export function NextUpLine({ decks, raw }: Props) {
       {rest.length > 0 && (
         <span className="home-next-up-rest"> · then {rest.length} more {rest.length === 1 ? 'deck' : 'decks'} ({restWords} words)</span>
       )}
-      <span className="home-next-up-rate"> · {budget.new_cards_per_day} new a day, <Link to="/settings">change</Link></span>
+      <span className="home-next-up-rate"> · {budget.new_cards_per_day} new a day, <Link to={settingsPath('study', 'new-cards')}>change</Link></span>
     </p>
   );
 }

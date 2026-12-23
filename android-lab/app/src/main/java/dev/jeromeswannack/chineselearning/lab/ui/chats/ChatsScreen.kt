@@ -101,7 +101,7 @@ data class ChatsUi(
     val draft: String = "",
     val sending: Boolean = false,
     val sendError: String? = null,
-    /** Each new value > 0: the box opens, typing (More → Ask Claude, `/coach`, ✏️ → ✦ Claude). */
+    /** Each new value > 0: the box opens, typing (More → Claude & tools → Ask Claude, `/coach`, ✏️ → ✦ Claude). */
     val composeRequest: Int = 0,
     /** Ask Claude's answer language (the box's 🎤 listens in it). */
     val language: String = "zh",

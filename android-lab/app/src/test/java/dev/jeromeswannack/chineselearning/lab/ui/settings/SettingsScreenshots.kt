@@ -60,19 +60,19 @@ class SettingsScreenshots : LabScreenshotTest() {
 
     /** A learner with a student who chose "Use the app as: Learner". */
     @Test fun useTheAppAs() = shoot("settings-12-use-the-app-as", settleMs = 1_000) {
-        SettingsScreen(ui.copy(appMode = dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode.LEARNER), env(NavRole(hasStudents = true, hasTutor = true, loaded = true)), SettingsActions(onBack = {}))
+        SettingsCategoryScreen("app", ui.copy(appMode = dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode.LEARNER), env(NavRole(hasStudents = true, hasTutor = true, loaded = true)), SettingsActions(onBack = {}), focus = "app-mode")
     }
 
     @Test fun advanced() = shoot("settings-02-advanced", settleMs = 1_000) {
-        SettingsScreen(ui, env(), SettingsActions(onBack = {}), startAdvanced = true, debugRow = { DebugReportRow(null, false) {} }, listState = androidx.compose.foundation.lazy.rememberLazyListState(8))
+        SettingsCategoryScreen("advanced", ui, env(), SettingsActions(onBack = {}))
     }
 
     @Test fun offlineForcedBudgetError() = shoot("settings-03-offline-error", settleMs = 1_000) {
-        SettingsScreen(
+        SettingsCategoryScreen(
+            "study",
             ui.copy(budgetBusy = Busy(error = "new_cards_per_day must be between 0 and 200")),
             env().copy(online = false, forcedOffline = true),
             SettingsActions(onBack = {}),
-            listState = androidx.compose.foundation.lazy.rememberLazyListState(2),
         )
     }
 

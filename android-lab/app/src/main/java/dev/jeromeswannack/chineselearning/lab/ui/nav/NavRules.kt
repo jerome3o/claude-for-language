@@ -47,7 +47,7 @@ object NavRules {
         dueCount: Int,
         countsLoading: Boolean = false,
         accountRole: String? = null,
-        /** `users.app_mode` (Settings → "Use the app as"); null = automatic. */
+        /** `users.app_mode` (Settings → App → "Use the app as"); null = automatic. */
         appMode: String? = null,
         lastKnown: AppModes.Layout? = null,
     ): NavRole {
@@ -82,7 +82,7 @@ object NavRules {
         TabId.MORE, "More", "/more",
         listOf(
             // The learner's Tutor tab went (Nov 2026): the tutor page is the chat header's name and
-            // connections are More → "Tutors & connections", so /connections lights More — except
+            // connections are More → Lessons & homework → "Tutors & connections", so /connections lights More — except
             // where a Students tab comes first in tabsFor and wins the tie.
             "/more", "/connections", "/settings", "/profile", "/coach", "/analyze", "/readers", "/lessons", "/lesson-notes",
             "/quests", "/picture-hunt", "/idioms", "/meme-review", "/clips", "/audio-lessons", "/podcasts", "/library", "/duplicate-finder", "/admin",
@@ -106,7 +106,7 @@ object NavRules {
      *   TEACHER        Students · Chats · Study · Progress · More
      *   TEACHER_ONLY   Students · Chats · Study · More
      *   TUTOR_ACCOUNT  Students · Chats · Decks · Library · More
-     * Decks are also one tap away for everyone: More → Decks, and Home's deck list.
+     * Decks are also one tap away for everyone: More → Decks & words → Decks, and Home's deck list.
      */
     fun tabsFor(role: NavRole): List<TabSpec> = role.layout.tabs.map(TABS::getValue)
 
