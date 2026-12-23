@@ -148,7 +148,8 @@ describe('catching up', () => {
   it('the divider waits for the messages back to my marker', () => {
     expect(dividerNeedsOlder(win(51, 100), at(20))).toBe(true);
     expect(dividerNeedsOlder(win(51, 100), at(51))).toBe(false);
-    expect(dividerNeedsOlder(win(51, 100), null)).toBe(true);
+    expect(dividerNeedsOlder(win(51, 100), null)).toBe(false); // never opened: no divider, so nothing to walk back for
+    expect(dividerNeedsOlder(win(51, 100), '')).toBe(false);
     expect(dividerNeedsOlder(win(1, 100), at(0))).toBe(false);
     expect(dividerNeedsOlder(emptyThread(), null)).toBe(false);
   });

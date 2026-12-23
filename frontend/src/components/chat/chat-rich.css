@@ -35,6 +35,15 @@
   white-space: nowrap;
 }
 
+/* What is on screen may miss messages (opening, or the server can't be reached). A quick open is over before it shows. */
+.chat-behind {
+  animation: chat-behind-in 0.2s ease-out 0.7s both;
+}
+
+@keyframes chat-behind-in {
+  from { opacity: 0; }
+}
+
 @media (min-width: 1024px) {
   /* The page has more rows than header / list / composer now: a column, not a 3-row grid. */
   .chat-page {

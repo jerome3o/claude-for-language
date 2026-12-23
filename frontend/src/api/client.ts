@@ -1238,7 +1238,13 @@ export async function markConversationRead(conversationId: string, upTo?: string
   });
 }
 
-/** At most `limit` messages: the newest, what changed `since`, or the ones before `before`. */
+/**
+ * A page of messages is given up after this long: chats ask one request at a time, so one that never
+ * answers would stop the catching up until the app is reloaded.
+ */
+export const MESSAGES_PAGE_TIMEOUT_MS = 15_000;
+
+/** At most `limit` messages: the newest, what changed `since`, or the ones before `before`. Rejects after MESSAGES_PAGE_TIMEOUT_MS. */
 export async function getMessagesPage(
   conversationId: string,
   q: { limit: number; since?: string; before?: { id: string; created_at: string } },
@@ -1249,7 +1255,23 @@ export async function getMessagesPage(
     params.set('before', q.before.created_at);
     params.set('before_id', q.before.id);
   }
-  return fetchJSON<MessagesPageResponse>(`/conversations/${conversationId}/messages?${params.toString()}`);
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The server took too long to answer.'));
+      abort.abort();
+    }, MESSAGES_PAGE_TIMEOUT_MS);
+  });
+  try {
+    // (The race too: the answer's body may hang after its headers came.)
+    return await Promise.race([
+      fetchJSON<MessagesPageResponse>(`/conversations/${conversationId}/messages?${params.toString()}`, { signal: abort.signal }),
+      tooLong,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function sendMessage(

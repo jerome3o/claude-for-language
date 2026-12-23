@@ -63,6 +63,10 @@ describe('chatThreadStore', () => {
     await applyToStored('c1', 'me', { messages: range(1, 3), latest_timestamp: at(3), has_older: false }, null);
     expect(await readStoredThread('c1', 'other')).toBeNull();
     await mergeIntoStored('c1', 'other', [m(9)], { create: true });
+    expect(await ids()).toHaveLength(3); // they aren't who is signed in: nothing of theirs is written
+    stop();
+    stop = startChatThreadSync('other');
+    await mergeIntoStored('c1', 'other', [m(9)], { create: true });
     expect(await ids('c1', 'other')).toEqual(['m9']); // theirs alone — mine went
     expect(await readStoredThread('c1', 'me')).toBeNull();
   });
@@ -72,6 +76,44 @@ describe('chatThreadStore', () => {
     await clearStoredThreads();
     await mergeIntoStored('c1', 'me', [m(4)], { create: true });
     await applyToStored('c1', 'me', { messages: range(1, 4), latest_timestamp: at(4) }, null);
+    expect(await readStoredThread('c1', 'me')).toBeNull();
+  });
+
+  it('signing out takes everything on this device that holds messages, for every tab', async () => {
+    await applyToStored('c1', 'me', { messages: range(1, 3), latest_timestamp: at(3), has_older: false }, null);
+    storeRelationship('r1', 'me', { id: 'r1' });
+    localStorage.setItem('chat-list-v2:me', '{"conversations":[]}');
+    localStorage.setItem('something-else', '1');
+    const kept = new Set(['/api/conversations/c1/messages', '/api/conversations/c1/messages?since=x', '/api/relationships/r1/conversations', '/api/relationships/r1', '/api/me/chats?exclude_ai=1', '/api/coach/conversations/k1', '/api/decks', '/api/relationships/r1/shared-decks'].map((p) => `https://app.example${p}`));
+    const cache = { keys: async () => [...kept].map((url) => ({ url })), delete: async (r: { url: string }) => kept.delete(r.url) };
+    vi.stubGlobal('caches', { has: async (n: string) => n === 'api-cache', open: async () => cache });
+    // The other tab: the same storage, its own memory.
+    vi.resetModules();
+    const otherTab = await import('./chatThreadStore');
+    try {
+      await clearStoredThreads();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect([...kept].map((u) => new URL(u).pathname)).toEqual(['/api/decks', '/api/relationships/r1/shared-decks']);
+    expect(readStoredRelationship('r1', 'me')).toBeUndefined();
+    expect(localStorage.getItem('chat-list-v2:me')).toBeNull();
+    expect(localStorage.getItem('something-else')).toBe('1');
+    await otherTab.mergeIntoStored('c1', 'me', [m(4)], { create: true });
+    expect(await otherTab.readStoredThread('c1', 'me')).toBeNull();
+    // Signed in again: kept again.
+    stop = startChatThreadSync('me');
+    await mergeIntoStored('c1', 'me', [m(5)], { create: true });
+    expect(await ids()).toEqual(['m5']);
+  });
+
+  it('a chat that isn’t mine any more goes with the catch-up that finds out; a failure keeps it', async () => {
+    await applyToStored('c1', 'me', { messages: range(1, 3), latest_timestamp: at(3), has_older: false }, null);
+    getMessagesPage.mockRejectedValueOnce(Object.assign(new Error('HTTP 502'), { status: 502 }));
+    await catchUpStored('c1', 'me');
+    expect(await ids()).toHaveLength(3);
+    getMessagesPage.mockRejectedValueOnce(Object.assign(new Error('Conversation not found'), { status: 400 }));
+    await catchUpStored('c1', 'me');
     expect(await readStoredThread('c1', 'me')).toBeNull();
   });
 
@@ -121,6 +163,14 @@ describe('chatThreadStore', () => {
     await catchUpUnread([row('c1', 5), row('c2', 9), row('c3', 5, { is_ai: true }), row('c4', 5, { unread: 0 })], 'me');
     expect(getMessagesPage.mock.calls.map((c) => c[0])).toEqual(['c1']);
     expect(await ids()).toContain('m5');
+  });
+
+  it('three chats already here don’t take the places of the one that is behind', async () => {
+    const row = (conversation_id: string, n: number) => ({ conversation_id, unread: 1, last_message: { created_at: at(n) } });
+    const behind = ['c5', 'c6', 'c7', 'c8'];
+    for (const c of ['c1', 'c2', 'c3']) await applyToStored(c, 'me', { messages: [m(1, { conversation_id: c })], latest_timestamp: at(9), has_older: false }, null);
+    await catchUpUnread([...['c1', 'c2', 'c3'].map((c) => row(c, 9)), ...behind.map((c) => row(c, 9))], 'me');
+    expect(getMessagesPage.mock.calls.map((c) => c[0])).toEqual(['c5', 'c6', 'c7']);
   });
 
   it('keeps the newest 300 of a chat, and the pinned ones it cuts off', async () => {

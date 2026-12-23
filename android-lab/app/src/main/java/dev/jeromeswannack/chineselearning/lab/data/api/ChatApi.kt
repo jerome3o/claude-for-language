@@ -1,6 +1,9 @@
 package dev.jeromeswannack.chineselearning.lab.data.api
 
 import dev.jeromeswannack.chineselearning.lab.data.Api
+import dev.jeromeswannack.chineselearning.lab.data.HttpException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 
@@ -125,13 +128,28 @@ data class MessagesDto(
     val is_ai: Boolean = false,
 )
 
+/** A page of messages is given up after this long: a chat asks one request at a time, so one that never answers stops the catching up. */
+@Volatile internal var chatPageMaxMs = 15_000L
+
 /** At most [limit] messages: the newest, what changed [since], or the ones before [before]. */
-suspend fun Api.chatPage(conversationId: String, limit: Int, since: String? = null, before: ChatMessageDto? = null): MessagesDto =
-    get(
+suspend fun Api.chatPage(conversationId: String, limit: Int, since: String? = null, before: ChatMessageDto? = null): MessagesDto {
+    val res = send(
+        "GET",
         "/api/conversations/${enc(conversationId)}/messages?limit=$limit" +
             (since?.let { "&since=${enc(it)}" } ?: "") +
             (before?.let { "&before=${enc(it.created_at)}&before_id=${enc(it.id)}" } ?: ""),
+        maxMs = chatPageMaxMs,
     )
+    if (!res.ok) throw HttpException(res.code, res.body.take(200), res.body)
+    return withContext(Dispatchers.Default) { json.decodeFromString(MessagesDto.serializer(), res.body) }
+}
+
+/**
+ * The server said this chat isn't there for me (removed, the relationship ended) — as opposed to not
+ * answering, failing, or not knowing who I am (401: signed out), which say nothing about the chat.
+ */
+fun Throwable.isChatGone(): Boolean =
+    this is HttpException && (code == 403 || code == 404 || (code == 400 && serverMessage() == "Conversation not found"))
 
 @Serializable
 data class SendMessageBody(val content: String, val reply_to_message_id: String? = null, val client_id: String? = null)

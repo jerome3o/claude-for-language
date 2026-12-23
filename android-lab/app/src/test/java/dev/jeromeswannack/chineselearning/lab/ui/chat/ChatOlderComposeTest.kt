@@ -52,6 +52,21 @@ class ChatOlderComposeTest {
         line(100).assertExists() // right above it now
     }
 
+    @Test fun notUpToDateIsSaid_butNotForAQuickOpen() {
+        var state by mutableStateOf(ui(101, 140, older = false).copy(behind = true))
+        compose.mainClock.autoAdvance = false
+        compose.setContent { LabTheme { ChatScreen(state, ChatActions()) } }
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithTag("chat-behind").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithTag("chat-behind").assertExists()
+        compose.onNodeWithText("Not up to date yet").assertExists()
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { state = state.copy(behind = false) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chat-behind").assertDoesNotExist()
+    }
+
     @Test fun atTheEndNothingMovesEither() {
         var state by mutableStateOf(ui(101, 140, older = true))
         compose.setContent { LabTheme { ChatScreen(state, ChatActions()) } }

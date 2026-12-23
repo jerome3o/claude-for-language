@@ -205,10 +205,13 @@ object ChatThread {
     fun catchUpSince(cursor: String): String =
         runCatching { Js.toIsoString(Js.parseDate(cursor) - CATCH_UP_OVERLAP_MS) }.getOrDefault(cursor)
 
-    /** The divider can't be placed until the messages back to [marker] are here. */
+    /**
+     * The divider can't be placed until the messages back to [marker] are here. No marker = this chat was
+     * never opened: everything in it is new, so there is no divider and nothing to fetch for one.
+     */
     fun <T> dividerNeedsOlder(win: Window<T>, marker: String?, ops: Ops<T>): Boolean {
         val oldest = win.messages.firstOrNull() ?: return false
-        return win.hasOlder && ops.createdAt(oldest) > marker.orEmpty()
+        return !marker.isNullOrEmpty() && win.hasOlder && ops.createdAt(oldest) > marker
     }
 
     /** How many older messages to fetch quietly after a chat opened, so [limit] of them read offline. */

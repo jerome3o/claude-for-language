@@ -26,6 +26,7 @@ import { clearAccountData } from '../db/database';
 import { clearInPersonData } from '../services/inPerson/recording';
 import { clearGameHistoryData } from '../services/gameHistory';
 import { clearStoredThreads, startChatThreadSync } from '../services/chatThreadStore';
+import { forgetPushSync, releasePushForSignOut } from '../services/push';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
 
 const SESSION_TOKEN_KEY = 'session_token';
@@ -137,6 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // A dev-server / E2E `?session_token=` switches accounts freely, as before.
         if (!signIn.legacy) freshSignIn = true;
         localStorage.setItem(SESSION_TOKEN_KEY, signIn.token);
+        // This browser's push subscription may have gone, or be another account's: checked at once.
+        forgetPushSync();
         // A fresh sign-in may be another account than the one cached.
         localStorage.removeItem(CACHED_USER_KEY);
         setSessionToken(signIn.token);
@@ -292,6 +295,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const doLogout = useCallback(async () => {
+    // No more of this account's messages to this browser — while the session can still say so.
+    await releasePushForSignOut();
     // Revokes this device's session on the server (Bearer token) before forgetting it.
     // IndexedDB and the outboxes are never touched: the same account signing in again resumes.
     await apiLogout();
@@ -350,7 +355,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logoutAllDevices = useCallback(async () => {
     // Throws when the server didn't do it (offline): the caller shows why, nothing is cleared.
-    await apiLogoutAllDevices();
+    await apiLogoutAllDevices(); // (the server drops every push subscription of the account)
+    await releasePushForSignOut();
     await clearStoredThreads();
     signOutLocally();
   }, [signOutLocally]);

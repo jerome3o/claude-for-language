@@ -164,12 +164,40 @@ export async function disablePush(): Promise<void> {
   await sub.unsubscribe().catch(() => {});
 }
 
+/**
+ * Signing out: this browser gets no more pushes for the account — its subscription goes, on the server
+ * (while the session still works) and here. Offline or slow, signing out goes on without it. Not
+ * "turned off": the next sign-in subscribes again (refreshPushSubscription).
+ */
+export async function releasePushForSignOut(maxMs = 3000): Promise<void> {
+  forgetPushSync();
+  const release = async () => {
+    const reg = await registration(1000);
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    await Promise.allSettled([
+      api('/push/subscriptions', { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) }),
+      sub.unsubscribe(),
+    ]);
+  };
+  await Promise.race([release().catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, maxMs))]);
+}
+
 export const sendTestPush = () => api<{ sent: number; failed: number; removed: number }>('/push/test', { method: 'POST' });
 
 const SYNC_KEY = 'push-sub-synced-at';
 function markSynced() {
   try {
     localStorage.setItem(SYNC_KEY, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Someone signs in or out: the next refreshPushSubscription doesn't wait for its day to be over. */
+export function forgetPushSync(): void {
+  try {
+    localStorage.removeItem(SYNC_KEY);
   } catch {
     /* ignore */
   }

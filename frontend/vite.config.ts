@@ -224,8 +224,10 @@ export default defineConfig({
           {
             // API calls - network first with 10s timeout, fallback to cache
             // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL. Never the 🔗 video-call
-            // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.)
-            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls).*/i,
+            // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.
+            // Never a chat's messages: an old answer would pass for the server's, "caught up" while offline;
+            // the device has its own copy, services/chatThreadStore.ts.)
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls|conversations\/[^/?]+\/messages).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',

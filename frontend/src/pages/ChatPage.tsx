@@ -51,7 +51,7 @@ import type { Notice } from '../components/chat/InlineNotice';
 import { SpinnerButton } from '../components/chat/SpinnerButton';
 import { ChatNotifyNudge } from '../components/chat/ChatNotifyNudge';
 import { newestCreatedAt, takeNotificationTap, useChatReadMarker } from '../services/chatNotifications';
-import { readStoredRelationship, storeRelationship } from '../services/chatThreadStore';
+import { forgetRelationship, isChatGone, readStoredRelationship, storeRelationship } from '../services/chatThreadStore';
 import { useAuth } from '../contexts/AuthContext';
 import { useNetwork } from '../contexts/NetworkContext';
 import { OfflineWarning } from '../components/OfflineWarning';
@@ -395,7 +395,10 @@ export function ChatPage() {
   const relationshipQuery = useQuery({
     queryKey: ['relationship', relId],
     queryFn: async () => {
-      const rel = await getRelationship(relId!);
+      const rel = await getRelationship(relId!).catch((e: unknown) => {
+        if (isChatGone(e)) forgetRelationship(relId!);
+        throw e;
+      });
       if (user) storeRelationship(relId!, user.id, rel);
       return rel;
     },
@@ -604,12 +607,7 @@ export function ChatPage() {
   const pinned = thread.pinned;
 
   // Word chips for older messages: asked for once they scroll into view (docs/CHAT.md PR 3).
-  const serverMessagesRef = useRef(serverMessages);
-  serverMessagesRef.current = serverMessages;
-  useLazyMessageWords(scroll.containerRef, serverMessages, isOnline && thread.openedAt !== null, (id, words, source) => {
-    const m = serverMessagesRef.current.find((x) => x.id === id);
-    if (m) thread.applyMessage({ ...m, words, words_source: source });
-  });
+  useLazyMessageWords(scroll.containerRef, serverMessages, isOnline && thread.openedAt !== null, thread.applyWords);
 
   // Pinyin / translation toggles, remembered per conversation on this device.
   const updateDisplay = (fn: (p: ChatDisplayPrefs) => ChatDisplayPrefs) => {
@@ -836,8 +834,12 @@ export function ChatPage() {
     setReplyingTo(null);
   };
 
-  // Edit / delete / pin: shown at once, the server's copy replaces it.
-  const isMessageWithSender = (m: unknown): m is MessageWithSender => !!m && typeof (m as { id?: unknown }).id === 'string';
+  // Edit / delete / pin: the server answers with the message as it is now. A server that only says "done":
+  // what it must be by now, on screen until the poll after it brings the real one.
+  const applyAnswer = (answer: unknown, meanwhile: MessageWithSender) => {
+    if (answer && typeof (answer as { id?: unknown }).id === 'string') thread.applyMessage(answer as MessageWithSender);
+    else thread.showMessage(meanwhile);
+  };
 
   const saveEdit = async (text: string) => {
     if (!editing) return;
@@ -846,7 +848,7 @@ export function ChatPage() {
     setEditError(null);
     try {
       const updated = await editChatMessage(msg.id, text);
-      thread.applyMessage(isMessageWithSender(updated) ? updated : { ...msg, content: text, edited_at: new Date().toISOString() });
+      applyAnswer(updated, { ...msg, content: text, edited_at: new Date().toISOString() });
       setEditing(null);
       void thread.pollNow();
     } catch (error) {
@@ -863,9 +865,7 @@ export function ChatPage() {
       // One message, or every photo of an album, oldest first.
       for (const msg of deleting) {
         const res = await deleteChatMessage(msg.id);
-        thread.applyMessage(
-          isMessageWithSender(res) ? res : { ...msg, content: '', attachment: null, media_url: null, deleted_at: new Date().toISOString() },
-        );
+        applyAnswer(res, { ...msg, content: '', attachment: null, media_url: null, deleted_at: new Date().toISOString() });
       }
       setDeleting(null);
       void thread.pollNow();
@@ -881,11 +881,7 @@ export function ChatPage() {
     const pinnedNow = !msg.pinned_at;
     try {
       const res = await pinChatMessage(msg.id, pinnedNow);
-      thread.applyMessage(
-        isMessageWithSender(res)
-          ? res
-          : { ...msg, pinned_at: pinnedNow ? new Date().toISOString() : null, pinned_by: pinnedNow ? myId : null },
-      );
+      applyAnswer(res, { ...msg, pinned_at: pinnedNow ? new Date().toISOString() : null, pinned_by: pinnedNow ? myId : null });
       void thread.pollNow();
     } catch (error) {
       showError(pinnedNow ? "Couldn't pin the message." : "Couldn't unpin the message.", error);
@@ -1050,11 +1046,7 @@ export function ChatPage() {
     setCorrectError(null);
     try {
       const updated = await setMessageCorrection(msg.id, text, note || null);
-      thread.applyMessage(
-        isMessageWithSender(updated)
-          ? updated
-          : { ...msg, correction: { text, note: note || null, by: myId, at: new Date().toISOString() } },
-      );
+      applyAnswer(updated, { ...msg, correction: { text, note: note || null, by: myId, at: new Date().toISOString() } });
       setCorrecting(null);
       track('chat.correction');
       void thread.pollNow();
@@ -1069,7 +1061,7 @@ export function ChatPage() {
   const removeCorrection = async (msg: MessageWithSender) => {
     try {
       const updated = await clearMessageCorrection(msg.id);
-      thread.applyMessage(isMessageWithSender(updated) ? updated : { ...msg, correction: null });
+      applyAnswer(updated, { ...msg, correction: null });
       void thread.pollNow();
     } catch (error) {
       showError("Couldn't remove the correction.", error);
@@ -1507,9 +1499,9 @@ export function ChatPage() {
     return <Loading />;
   }
 
-  // What this device has of the chat is shown whatever the network does.
-  if (!relationship || (thread.error && messages.length === 0)) {
-    return <ErrorMessage message="Failed to load chat" />;
+  // What this device has of the chat is shown whatever the network does — unless the server says it isn't mine to read.
+  if (!relationship || thread.gone || (thread.error && messages.length === 0)) {
+    return <ErrorMessage message={thread.gone ? "This chat isn't available any more." : 'Failed to load chat'} />;
   }
   const otherUser = getOtherUserInRelationship(relationship, user!.id);
   const viewerRole = getMyRoleInRelationship(relationship, user!.id);
@@ -2276,6 +2268,11 @@ export function ChatPage() {
         {thread.loadingOlder && (
           <div className="chat-older-loading" role="status" data-testid="chat-loading-older">
             <span className="chat-spinner" aria-hidden="true" /> Older messages
+          </div>
+        )}
+        {!thread.upToDate && !thread.loadingOlder && serverMessages.length > 0 && (
+          <div className="chat-older-loading chat-behind" role="status" data-testid="chat-behind">
+            Not up to date yet
           </div>
         )}
         <div className="chat-messages" ref={scroll.containerRef} onScroll={scroll.onScroll}>

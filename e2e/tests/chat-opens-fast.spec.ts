@@ -132,6 +132,8 @@ test('the message he was told about is there while every request hangs, then the
   await expect(page.locator('[data-unread-divider]')).toBeVisible();
   await expect(page.getByText('王老师').first()).toBeVisible();
   await expect(page.getByText('这句话会被删除')).toHaveCount(0);
+  // It doesn't pass for the whole chat until the server has answered.
+  await expect(page.getByTestId('chat-behind')).toHaveText('Not up to date yet');
   expect(held.urls.filter((q) => q.includes('limit='))).toHaveLength(1);
   expect(held.urls.find((q) => q.includes('limit='))).toContain('since='); // only what changed
 
@@ -140,6 +142,7 @@ test('the message he was told about is there while every request hangs, then the
   await api(request, `/api/messages/${later.id}`, { method: 'PATCH', token: tutor.token, data: { content: '带上课本和笔' } });
   await held.release();
   await expect(bubble(page, '带上课本和笔')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('chat-behind')).toHaveCount(0);
   await expect(page.locator('[data-unread-divider]')).toHaveCount(1);
   // The chat is read now: the inbox has no badge for it.
   await expect.poll(async () => {
@@ -154,6 +157,14 @@ test('the message he was told about is there while every request hangs, then the
   await hold(page, () => true);
   await page.goto(path);
   await expect(bubble(page, '带上课本和笔')).toBeVisible({ timeout: 15000 });
+
+  // She ends the connection: the chat is not readable from this device either.
+  expect((await api(request, `/api/relationships/${relId}`, { method: 'DELETE', token: tutor.token })).status).toBe(200);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto(path);
+  await expect(page.getByText("This chat isn't available any more.")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('chat-message')).toHaveCount(0);
+  await expect.poll(() => kept(page), { timeout: 10000 }).not.toContain('带上课本和笔');
   await page.context().close();
 });
 

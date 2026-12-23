@@ -55,10 +55,11 @@ object ChatInboxCheck {
         // The messages themselves onto the phone (docs/CHAT.md "Opening a chat fast"): the inbox carries
         // previews, so each chat that is behind fetches what it hasn't got.
         (ctx.applicationContext as? LabApp)?.let { app ->
-            for ((conv, list) in inbox.messages.groupBy { it.conversation_id }.entries.toList().takeLast(MAX_CATCH_UPS)) {
+            val behind = inbox.messages.groupBy { it.conversation_id }.filter { (conv, list) ->
                 val cursor = ChatThreads.read(app, conv)?.cursor
-                if (cursor == null || list.any { it.created_at > cursor }) runCatching { ChatThreads.catchUp(app, conv, api) }
+                cursor == null || list.any { it.created_at > cursor }
             }
+            for (conv in behind.keys.toList().takeLast(MAX_CATCH_UPS)) runCatching { ChatThreads.catchUp(app, conv, api) }
         }
         val unread = inbox.conversations.filter { it.unread > 0 }.map { it.conversation_id }.toSet()
         val asOf = inbox.server_time ?: Js.toIsoString(nowMs)

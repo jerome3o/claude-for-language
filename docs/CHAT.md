@@ -659,10 +659,11 @@ catches up. The rules are one pure module, `shared/chats/thread.ts` (Lab core `C
 `cursor` (everything created or changed up to it is in), `has_older`, and the pinned messages older than that run.
 
 **The endpoint** — `GET /api/conversations/:id/messages?limit=N` (1–500; `getMessagesPage`, `services/conversations.ts`):
-- `limit` alone: the newest N, **grown** to everything unread (≤ 200, so the divider has its place) and never starting in
-  the middle of a photo album; `+ has_older`, `+ pinned` (every pinned message of the chat).
+- `limit` alone: the newest N, **grown** to everything after my read marker (≤ 200, so the divider has its place); `+ has_older`, `+ pinned` (every pinned message of the chat).
 - `&before=<created_at>&before_id=<id>`: the page before that message; `latest_timestamp` is null (an old page must not
   move the cursor).
+- Both also bring the rest of the photo album their first message is in: only the photos directly above it, ≤ 10 (an album id
+  says nothing about how far back it reaches). A split album is whole again once the page before it is in.
 - `&since=<cursor>`: what was created or changed after it; more than N changes → the newest page with `reset: true`.
 - always `conversation_id` (another id than the one asked for = merged into that chat) and `is_ai` (an old practice chat).
 - Two trips to D1: the access check (with both read markers), then one batch = one transaction, so `latest_timestamp` never
@@ -673,23 +674,41 @@ catches up. The rules are one pure module, `shared/chats/thread.ts` (Lab core `C
 **On the device** — Lab `data/chat/ChatThreads.kt` (JsonCache `chat/<id>/thread`), web `services/chatThreadStore.ts`
 (IndexedDB `chat-threads`), the newest 300 messages of a chat:
 - Everything that brings a message writes there: the open chat, the live socket (new, edited, deleted, read), the inbox check
-  (Lab every 15 min and on every socket connect; web with each inbox refresh, ≤ 3 chats), and the push.
+  (Lab every 15 min and on every socket connect, ≤ 5 chats that are behind; web with each inbox refresh, ≤ 3), and the push.
 - Writes are **merges** under one lock / transaction, never "my list over yours". The newer version of a message wins, so a
   slow answer can't bring a deleted one back; a deletion or edit also changes the replies quoting it; a pushed or live message
   never moves the cursor (what came before it may be missing — the next `?since=` fills that in).
+- **Only what the server said is stored.** My own edit, delete, pin or removed correction is on screen at once, but reaches the copy
+  with the server's answer (Lab `replaceLocal` vs `addMessages`, web `showMessage` vs `applyMessage`): the app may be stopped before it.
 - A copy has an **owner** (account id), checked on every read and write. Sign-out and an account switch delete them all.
+- **After signing out on the web nothing of the chats is left, and nothing comes back**: this browser's push subscription ends on the
+  server and here before the token goes (`releasePushForSignOut`, ≤ 3 s, never in the way offline; the next sign-in subscribes again);
+  `clearStoredThreads` also takes the relationships and the Chats list in localStorage and the chat answers in the service worker's
+  `api-cache`; the service worker keeps a message only for whoever `chat-pushed` / `owner` says is signed in, and another tab
+  writes only while localStorage `chat-threads-owner` names its account. "Sign out of all devices" drops every push subscription and
+  device token of the account. A chat's messages never go in `api-cache` (an old answer would pass for the server's).
+- **A chat that is no longer mine** (400 `Conversation not found`, 403, 404) goes from the screen ("This chat isn't available any
+  more.") and from the device. A 401, a 5xx, another 400 or no network says nothing about the chat: it stays (`isChatGone` in both apps).
 - **A push** (`services/chat/notify.ts`): FCM and Web Push carry `recipient_id`, and `whole` / `message` ONLY when the text shown is
   the entire message (`pushIsWholeMessage`: not a photo / voice / file line, an album, a system line, "🎧 New message", a cut-off text,
   a reply or a forward). Then the device keeps it at once. For everything else the Lab fetches `?since=` while the notification goes
-  up (within the 8 s budget; no answer → `ChatCheckWorker.soon` when there is a network), with the unread photos, voice messages and
+  up — waited for ≤ 1.5 s, and not at all when the message was kept: FCM delivers every push on ONE thread, so the next notification waits
+  for this one (no answer → `ChatCheckWorker.soon`, when there is a network) — with the unread photos, voice messages and
   listening clips. **A preview is never stored or drawn as a message.** The web's service worker has no session: it keeps whole
-  messages (`chat-pushed`, taken over by the app), the rest comes when the app is open.
+  messages (`chat-pushed`, the newest 100, taken over by the app), the rest comes when the app is open.
 
 **Opening**: 1. what hides in listening mode is known first; 2. the device's copy is drawn, the divider by the read marker the device
 last heard; 3. the relationship and conversation list load BESIDE the messages (`is_ai` / `conversation_id` in the answer do the
 redirects); 4. `?since=` a little behind the cursor (2 min: a message is stamped a moment before it is stored), or the first page of
 50; 5. the server's marker has the last word on the divider, and only then is the chat marked read; 6. up to 300 messages are
 filled in quietly, for offline. A failed request leaves what is on screen.
+- **"Not up to date yet"** (a pill over the list) from opening until the server has answered, and again when an answer couldn't be had
+  (web `upToDate`, Lab `behind`). What is kept may miss messages in the middle: 1–5 kept, 6–7 were photos, 8 came whole with its push.
+  It fades in after 0.7 s, so a quick open never shows it. While it holds, the chat asks every 3 s even with the live socket up.
+- **Nothing stops the catching up**: a page request is given up after 15 s; the web waits ≤ 1 s for its own storage, and a damaged record
+  counts as none; a nudge while an answer is on its way always asks once more.
+- **No read marker** (never opened, or from before read markers) = no "New messages" divider, no growing of the page and no walk through
+  the history: the chat opens at its newest message. The server, `dividerNeedsOlder` and `firstUnreadId` in both apps agree.
 
 **Older messages**: scrolling up fetches 100 at a time (a small "Older messages" pill over the list; the list keeps its place). A quote,
 a pin or 🔍 that needs something further back fetches pages of 500 until it is there.
@@ -699,7 +718,7 @@ a pin or 🔍 that needs something further back fetches pages of 500 until it is
 (`changes` | `page` | `reset` | `failed`).
 
 Tests: `shared/chats/thread.test.ts`, worker `routes/__tests__/chat-pages.test.ts` + `chat-notify.test.ts`, web `chatThreadStore.test.ts`,
-`useChatThread.test.tsx`, `push-sw.test.ts`, E2E `chat-opens-fast.spec.ts`; Lab `ChatThreadParityTest`, `ChatOpensFastAppTest`.
+`useChatThread.test.tsx`, `useChatThread.hung.test.tsx`, `push-sw.test.ts`, `AuthContext.test.tsx`, E2E `chat-opens-fast.spec.ts`; Lab `ChatThreadParityTest`, `ChatOpensFastAppTest`.
 
 ## One chat per pair (migration 0102_one_chat_per_pair.sql)
 

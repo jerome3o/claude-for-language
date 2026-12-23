@@ -1,5 +1,6 @@
 import { autoCheckText, parseAutoCheck } from '@shared/chats/autoCheck';
 import type { SystemKind } from '@shared/chats/system';
+import { ALBUM_MAX_PHOTOS } from '@shared/chats/bubbles';
 import { CHAT_MAX_PAGE_SIZE, compareThreadMessages } from '@shared/chats/thread';
 import { copyDeckForUser } from './content';
 import type { HomeworkPriority } from '@shared/decks';
@@ -573,9 +574,10 @@ type ReactionRow = { message_id: string; emoji: string; user_id: string; name: s
  * access check, then everything else in one batch — one transaction, so `latest_timestamp` never
  * runs ahead of the messages beside it. Null = no such chat for this person.
  *
- *  - `limit` alone: the newest messages, grown to hold everything unread (≤ UNREAD_PAGE_MAX) and the
- *    whole photo album its first message belongs to; with every pinned message of the chat;
+ *  - `limit` alone: the newest messages, grown to hold everything after my read marker (≤ UNREAD_PAGE_MAX);
+ *    with every pinned message of the chat;
  *  - `before`: the page before that message;
+ *    (both start with the rest of the photo album their first message is in, ≤ ALBUM_MAX_PHOTOS more);
  *  - `since`: what was created or changed after it, or the newest page (`reset`) when that is more.
  */
 export async function getMessagesPage(db: D1Database, conversationId: string, userId: string, q: MessagesPageQuery): Promise<MessagesPage | null> {
@@ -618,10 +620,11 @@ export async function getMessagesPage(db: D1Database, conversationId: string, us
   const older = before ? 'AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
   const olderParams = before ? [before.created_at, before.created_at, before.id] : [];
   // Everything after my read marker belongs on the newest page, so the divider has its place.
-  const size = before
+  const grows = !before && !!access.me_read_at; // never read = no divider to place (shared/chats/thread.ts dividerNeedsOlder)
+  const size = !grows
     ? '?'
     : `MAX(?, MIN(${UNREAD_PAGE_MAX}, (SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND created_at > ?)))`;
-  const sizeParams = before ? [limit] : [limit, conv, access.me_read_at ?? ''];
+  const sizeParams = grows ? [limit, conv, access.me_read_at!] : [limit];
   const ids = `SELECT id FROM messages WHERE conversation_id = ? ${older} ORDER BY created_at DESC, id DESC LIMIT ${size}`;
   const out = await db.batch([
     ...messagesOf(ids, [conv, ...olderParams, ...sizeParams]),
@@ -631,23 +634,20 @@ export async function getMessagesPage(db: D1Database, conversationId: string, us
       : [latest, ...messagesOf('SELECT id FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL', [conv])]),
   ]);
   let messages = read(out[0], out[1]);
-  let hasOlder = Number((out[2] as D1Result<{ n: number }>).results?.[0]?.n ?? 0) > messages.length;
+  const total = Number((out[2] as D1Result<{ n: number }>).results?.[0]?.n ?? 0);
 
-  // A photo album is one bubble: the page never starts in the middle of one.
+  // A photo album is one bubble: the page doesn't start in the middle of one. Only the album's photos right
+  // above the page, at most ALBUM_MAX_PHOTOS — an album id says nothing about how far back it reaches.
   const first = messages[0];
-  if (hasOlder && first?.album_id) {
-    const rest = `SELECT id FROM messages WHERE conversation_id = ? AND (created_at < ? OR (created_at = ? AND id < ?))
-                    AND created_at >= (SELECT MIN(created_at) FROM messages WHERE conversation_id = ? AND album_id = ? AND sender_id = ?)`;
-    const params = [conv, first.created_at, first.created_at, first.id, conv, first.album_id, first.sender_id];
-    const [rows, reactions, left] = await db.batch([
-      ...messagesOf(rest, params),
-      db
-        .prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND created_at < (SELECT MIN(created_at) FROM messages WHERE conversation_id = ? AND album_id = ? AND sender_id = ?)')
-        .bind(conv, conv, first.album_id, first.sender_id),
-    ]);
-    messages = [...read(rows, reactions), ...messages];
-    hasOlder = Number((left as D1Result<{ n: number }>).results?.[0]?.n ?? 0) > 0;
+  if (total > messages.length && first?.album_id) {
+    const above = 'SELECT id FROM messages WHERE conversation_id = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?';
+    const [rows, reactions] = await db.batch(messagesOf(above, [conv, first.created_at, first.created_at, first.id, ALBUM_MAX_PHOTOS]));
+    const near = read(rows, reactions);
+    let from = near.length;
+    while (from > 0 && near[from - 1].album_id === first.album_id && near[from - 1].sender_id === first.sender_id) from--;
+    messages = [...near.slice(from), ...messages];
   }
+  const hasOlder = total > messages.length;
 
   if (before) return { ...base, messages, latest_timestamp: null, has_older: hasOlder };
   return {

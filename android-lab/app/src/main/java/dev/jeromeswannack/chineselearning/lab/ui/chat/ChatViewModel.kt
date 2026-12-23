@@ -37,6 +37,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.translateMessage
 
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.api.markChatRead
+import dev.jeromeswannack.chineselearning.lab.data.api.isChatGone
 import dev.jeromeswannack.chineselearning.lab.data.api.liveCalls
 import dev.jeromeswannack.chineselearning.lab.data.api.startCall
 import dev.jeromeswannack.chineselearning.lab.core.ChatSearch
@@ -277,6 +278,13 @@ data class ChatUi(
     val loadingOlder: Boolean = false,
     /** Showing the copy on this phone (from when?) because the refresh couldn't run. */
     val offlineHistory: Boolean = false,
+    /**
+     * The server hasn't said (or couldn't say, the last time) that this is all there is: messages may be
+     * missing, in the middle too — a push carried the last one, not the ones before it.
+     */
+    val behind: Boolean = false,
+    /** The server says this chat isn't there for me (any more): nothing of it is shown or kept. */
+    val gone: Boolean = false,
     val online: Boolean = true,
     val draft: String = "",
     val replyingTo: ChatMessageDto? = null,
@@ -522,7 +530,13 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     init {
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
-        viewModelScope.launch { app.online.collect { o -> _ui.update { it.copy(online = o) }; if (o) flushOutbox() } }
+        viewModelScope.launch {
+            app.online.collect { o ->
+                _ui.update { it.copy(online = o, behind = it.behind || !o) }
+                if (o) flushOutbox()
+                if (o && _ui.value.behind) viewModelScope.launch { fetchNew() }
+            }
+        }
         listening.start()
         viewModelScope.launch { load() }
         viewModelScope.launch { Connections.markConversationRead(app, convId) }
@@ -607,6 +621,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     private suspend fun load() {
         val cache = app.cache
+        _ui.update { it.copy(behind = true) }
         // What listening mode hides is known before any message is drawn: the newest one may be a
         // message nobody has heard yet.
         val kept = viewModelScope.async { runCatching { ChatThreads.read(app, convId) }.getOrNull()?.takeIf { it.messages.isNotEmpty() } }
@@ -660,7 +675,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     /** Asks the server for what is new — one request at a time; a doorbell that rings meanwhile asks once more. */
     private suspend fun sync() {
-        if (syncing) { if (opened) syncAgain = true; return }
+        // (The answer on its way may have been written before what the doorbell is about.)
+        if (syncing) { syncAgain = true; return }
         syncing = true
         try {
             do {
@@ -680,8 +696,18 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             // Closed while loading: onCleared still reads the chat.
             throw e
         } catch (e: Exception) {
+            if (e.isChatGone()) chatGone()
+            _ui.update { it.copy(behind = true) }
             if (!opened) openFailed(e)
         }
+    }
+
+    /** Not mine to read any more: neither on screen nor on the phone. */
+    private fun chatGone() {
+        lastTimestamp = null
+        setWindow { ChatThread.Window() }
+        _ui.update { it.copy(gone = true, loading = false, loadError = "This chat isn't available any more.", unreadId = null) }
+        app.scope.launch { runCatching { ChatThreads.delete(app, convId) } }
     }
 
     /** An answer to [asked] (null = the newest page) into the list and the phone's copy. */
@@ -700,10 +726,9 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             _ui.update { it.copy(mergedInto = merged) }
             return
         }
-        val before = _ui.value.messages.mapTo(HashSet()) { it.id }
-        setWindow { if (asked == null) ChatThread.applyNewest(it, page.page(), ChatMessageOps) else ChatThread.applyChanges(it, page.page(), ChatMessageOps) }
+        val fresh = freshAfter { setWindow { if (asked == null) ChatThread.applyNewest(it, page.page(), ChatMessageOps) else ChatThread.applyChanges(it, page.page(), ChatMessageOps) } }
         _ui.update {
-            it.copy(loading = false, loadError = null, offlineHistory = false, otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other))
+            it.copy(loading = false, loadError = null, offlineHistory = false, behind = false, gone = false, otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other))
         }
         // Right after a sign-in: whose bubbles are whose (and whose copy it is) comes with the header.
         if (_ui.value.myId == null) { loadHeader(); headerJob?.join() }
@@ -714,7 +739,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             opened = true
             finishOpen(page, asked)
         } else {
-            onMerged(before)
+            onMerged(fresh)
         }
     }
 
@@ -750,7 +775,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         ChatNotifier.cancel(app, convId)
         _ui.update {
             if (it.messages.isNotEmpty()) it.copy(loading = false, offlineHistory = true)
-            else it.copy(loading = false, loadError = e.userMessage())
+            else it.copy(loading = false, loadError = it.loadError?.takeIf { _ -> it.gone } ?: e.userMessage())
         }
         startPolling()
     }
@@ -841,7 +866,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         pollJob = viewModelScope.launch {
             while (isActive) {
                 delay(ChatLogic.POLL_MS)
-                if (!app.chatLive.connected.value) fetchNew()
+                // (The doorbell doesn't ring again for what couldn't be fetched.)
+                if (!app.chatLive.connected.value || _ui.value.behind) fetchNew()
             }
         }
     }
@@ -920,21 +946,25 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     /** Merges [list] by id (newer copies replace older ones); counts what's new from the other person. [stored]: it is in the phone's copy already. */
     private suspend fun addMessages(list: List<ChatMessageDto>, stored: Boolean = false) {
         if (list.isEmpty()) return
-        val before = _ui.value.messages.mapTo(HashSet()) { it.id }
-        setWindow { ChatThread.merge(it, list, ChatMessageOps) }
+        val fresh = freshAfter { setWindow { ChatThread.merge(it, list, ChatMessageOps) } }
         if (!stored) app.scope.launch { runCatching { ChatThreads.merge(app, convId, list) } }
-        onMerged(before)
+        onMerged(fresh)
     }
 
-    /** After messages came in: what follows them on screen, and (once open) the ones that are news. */
-    private suspend fun onMerged(before: Set<String>) {
+    /** How many of their messages [change] brought: counted at once — an older page may come in before the next step runs. */
+    private fun freshAfter(change: () -> Unit): Int {
+        val before = _ui.value.messages.mapTo(HashSet()) { it.id }
+        change()
+        return _ui.value.messages.count { it.id !in before && it.sender_id != _ui.value.myId }
+    }
+
+    /** After messages came in: what follows them on screen, and (once open) the [fresh] ones that are news. */
+    private suspend fun onMerged(fresh: Int) {
         // Keep the open search / edit in step with the new copies.
         _ui.value.search?.let { s -> if (s.query.isNotBlank()) setSearchResults(s.query, keepCurrent = true) }
         _ui.value.editing?.let { ed -> _ui.value.messages.firstOrNull { it.id == ed.id }?.takeIf { it.isDeleted }?.let { cancelEdit() } }
         // Still opening: finishOpen places the divider first, by the marker from before this visit, then reads the chat.
         if (!opened) return
-        val myId = _ui.value.myId
-        val fresh = _ui.value.messages.count { it.id !in before && it.sender_id != myId }
         if (fresh == 0) return
         onIncomingWhileOpen(fresh)
         // Their clips (cache-first; the live socket prefetches too, this covers polling).
@@ -1165,10 +1195,17 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         }
     }
 
-    private fun replaceLocal(id: String, f: (ChatMessageDto) -> ChatMessageDto) {
-        var changed: ChatMessageDto? = null
-        _ui.update { s -> s.copy(messages = s.messages.map { if (it.id == id) f(it).also { c -> changed = c } else it }) }
-        changed?.let { m -> app.scope.launch { runCatching { ChatThreads.merge(app, convId, listOf(m)) } } }
+    /**
+     * What I just did to a message, before the server has agreed: on screen only. The phone's copy holds
+     * what the server said ([addMessages]) — the app may be stopped before it answers.
+     */
+    private fun replaceLocal(id: String, f: (ChatMessageDto) -> ChatMessageDto) =
+        _ui.update { s -> s.copy(messages = s.messages.map { if (it.id == id) f(it) else it }) }
+
+    /** Something the server told about a message on its own (a translation, word chips): kept too. */
+    private fun addToMessage(id: String, f: (ChatMessageDto) -> ChatMessageDto) {
+        replaceLocal(id, f)
+        app.scope.launch { runCatching { ChatThreads.patch(app, convId, id, f) } }
     }
 
     // ---------------- photos, files, video clips ----------------
@@ -1707,7 +1744,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             try {
                 val t = withTimeout(TRANSLATE_TIMEOUT_MS) { api.translateMessage(m.id) }.translation
                 if (t.isBlank()) { error("Couldn't translate that message. Try again in a moment."); return@launch }
-                replaceLocal(m.id) { it.copy(translation = t) }
+                addToMessage(m.id) { it.copy(translation = t) }
                 if (!_ui.value.aids.translation(m.id)) setAids(_ui.value.aids.toggleTranslation(m.id))
                 app.haptics.tick()
             } catch (e: TimeoutCancellationException) {
@@ -2105,7 +2142,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             wordsGate.withPermit {
                 runCatching { api.messageWords(m.id) }.onSuccess { r ->
                     val w = r.words
-                    if (!w.isNullOrEmpty()) replaceLocal(m.id) { it.copy(words = w, words_source = r.source ?: it.words_source) }
+                    if (!w.isNullOrEmpty()) addToMessage(m.id) { it.copy(words = w, words_source = r.source ?: it.words_source) }
                 }
             }
         }

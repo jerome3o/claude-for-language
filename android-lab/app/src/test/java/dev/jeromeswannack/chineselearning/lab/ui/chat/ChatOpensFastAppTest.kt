@@ -60,6 +60,8 @@ class ChatOpensFastAppTest {
     @Volatile private var readMe: String? = null
     /** Requests matching this never answer (a stalled network). */
     @Volatile private var stalled: (String) -> Boolean = { false }
+    /** The messages route answers this instead (status, body). */
+    @Volatile private var refusal: Pair<Int, String>? = null
 
     private fun at(n: Int): String = Instant.parse("2026-12-20T00:00:00Z").plusSeconds(n * 60L).toString().replace(Regex("(:\\d\\d)Z$"), "$1.000Z")
     private fun msg(n: Int, content: String = "第${n}句", from: String = "t1") = ChatMessageDto(id = "m%04d".format(n), conversation_id = "c1", sender_id = from, content = content, created_at = at(n))
@@ -78,7 +80,7 @@ class ChatOpensFastAppTest {
             since != null -> all.filter { it.created_at > since || it.updated_at.orEmpty() > since }.let { """{"messages":${json(it)},"latest_timestamp":"$latest",$tail}""" }
             before != null -> all.takeWhile { it.id != before }.let { o -> """{"messages":${json(o.takeLast(limit))},"latest_timestamp":null,"has_older":${o.size > limit},$tail}""" }
             else -> {
-                val n = maxOf(limit, minOf(200, all.count { it.created_at > readMe.orEmpty() }))
+                val n = maxOf(limit, minOf(200, readMe?.let { r -> all.count { it.created_at > r } } ?: 0))
                 """{"messages":${json(all.takeLast(n))},"latest_timestamp":${latest?.let { "\"$it\"" }},"has_older":${all.size > n},"pinned":${json(all.filter { it.pinned_at != null })},$tail}"""
             }
         }
@@ -93,10 +95,20 @@ class ChatOpensFastAppTest {
         error("timed out waiting for $what: $paths")
     }
 
+    /** The clock of the main thread only moves when told to. */
+    private fun nextPoll() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ChatLogic.POLL_MS + 100))
+
     private fun asked(part: String) = synchronized(paths) { paths.filter { it.contains(part) } }
     private fun messageRequests() = asked("GET /api/conversations/c1/messages")
-    private fun doc() = runBlocking { ChatThreads.read(app, "c1") }
-    private fun keep(vararg list: ChatMessageDto, cursor: String? = list.last().created_at, readMe: String? = cursor, owner: String = "me", hasOlder: Boolean = false) = runBlocking {
+    /** Beside the main thread, which keeps going: an open chat may be in the middle of a write that ends there. */
+    private fun <T> beside(block: suspend () -> T): T {
+        val job = java.util.concurrent.FutureTask { runBlocking { block() } }
+        Thread(job).start()
+        while (!job.isDone) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(1) }
+        return job.get()
+    }
+    private fun doc() = beside { ChatThreads.read(app, "c1") }
+    private fun keep(vararg list: ChatMessageDto, cursor: String? = list.last().created_at, readMe: String? = cursor, owner: String = "me", hasOlder: Boolean = false) = beside {
         app.cache.put(ChatThreads.key("c1"), ChatThreads.KIND, ChatThreadDoc(owner, list.toList(), cursor = cursor, has_older = hasOlder, read_me = readMe))
     }
     private fun open() = ChatViewModel(app, "rel1", "c1")
@@ -116,7 +128,12 @@ class ChatOpensFastAppTest {
                 return when {
                     path == "/api/relationships/rel1" -> ok("""{"id":"rel1","requester_id":"me","recipient_id":"t1","requester_role":"student","status":"active","recipient":{"id":"t1","name":"王老师"}}""")
                     path == "/api/relationships/rel1/conversations" -> ok("""[{"id":"c1","relationship_id":"rel1","created_at":"2026-09-01T00:00:00Z","is_ai_conversation":false}]""")
-                    path.startsWith("/api/conversations/c1/messages") -> ok(page(path))
+                    path.startsWith("/api/conversations/c1/messages") -> refusal?.let { (code, body) -> MockResponse().setResponseCode(code).setBody(body) } ?: ok(page(path))
+                    request.method == "DELETE" && path.startsWith("/api/messages/") -> {
+                        val i = messages.indexOfFirst { it.id == path.substringAfterLast('/') }
+                        messages[i] = messages[i].copy(content = "", deleted_at = at(500), updated_at = at(500))
+                        ok(app.repo.api.json.encodeToString(ChatMessageDto.serializer(), messages[i]))
+                    }
                     path == "/api/conversations/c1/read" -> { readMe = messages.lastOrNull()?.created_at; ok("""{"conversation_id":"c1","last_read_at":"$readMe","unread":0}""") }
                     path.startsWith("/api/me/chat-inbox") -> ok(
                         """{"server_time":"2026-12-21T00:00:00.000Z","messages":[{"id":"m0009","conversation_id":"c1","relationship_id":"rel1","content":"","preview":"📷 Photo","attachment_kind":"image","created_at":"${at(9)}","sender":{"id":"t1","name":"王老师"}}],"conversations":[{"conversation_id":"c1","relationship_id":"rel1","unread":1}]}""",
@@ -133,7 +150,10 @@ class ChatOpensFastAppTest {
         (LabApp::class.java.getDeclaredField("_online").apply { isAccessible = true }.get(app) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>).value = true
     }
 
-    @After fun tearDown() = server.shutdown()
+    @After fun tearDown() {
+        dev.jeromeswannack.chineselearning.lab.data.api.chatPageMaxMs = 15_000L
+        server.shutdown()
+    }
 
     private fun push(m: ChatMessageDto, whole: Boolean, content: String = m.content, recipient: String = "me") = ChatPushData.parse(
         mapOf(
@@ -306,6 +326,156 @@ class ChatOpensFastAppTest {
         val vm = open()
         idle("everything") { vm.ui.value.messages.size == 120 }
         assertFalse(vm.ui.value.hasOlder)
+    }
+
+    /** The phone's copy is what the server said: stopped before it answers, nothing I only asked for has happened. */
+    @Test fun whatIsOnlyAskedForIsOnScreenButNotKept() {
+        keep(msg(1), msg(2, "你好", from = "me"))
+        messages += listOf(msg(1), msg(2, "你好", from = "me"))
+        readMe = at(2)
+        val vm = open()
+        idle("open") { asked("POST /api/conversations/c1/read").size == 1 }
+        stalled = { it.startsWith("/api/messages/") || it.startsWith("/api/conversations/") }
+        vm.delete(vm.ui.value.messages.last())
+        vm.setPinned(vm.ui.value.messages.first(), true)
+        idle("asked") { asked("DELETE /api/messages/m0002").size == 1 }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertTrue(vm.ui.value.messages.last().isDeleted)
+        assertEquals("你好", doc()!!.messages.last().content)
+        assertNull(doc()!!.messages.last().deleted_at)
+        assertNull(doc()!!.messages.first().pinned_at)
+
+        stalled = { false }
+        val again = open() // the app was stopped there and starts again
+        idle("the message is still there") { again.texts() == listOf("第1句", "你好") }
+        again.delete(again.ui.value.messages.last())
+        idle("the server's answer is kept") { doc()!!.messages.last().isDeleted }
+        assertEquals("", doc()!!.messages.last().content)
+    }
+
+    @Test fun aChatNoLongerMineGoesFromTheScreenAndThePhone() {
+        for (r in listOf(400 to """{"error":"Conversation not found"}""", 403 to """{"error":"Not authorized"}""", 404 to """{"error":"Not found"}""")) {
+            keep(msg(1), msg(2))
+            refusal = r
+            val vm = open()
+            idle("gone $r") { vm.ui.value.gone && vm.ui.value.messages.isEmpty() }
+            assertEquals("This chat isn't available any more.", vm.ui.value.loadError)
+            idle("and not kept") { doc() == null }
+        }
+        // Found out by a push's fetch.
+        keep(msg(1), msg(2))
+        beside { ChatThreads.catchUp(app, "c1") }
+        assertNull(doc())
+    }
+
+    @Test fun aFailureSaysNothingAboutTheChat_itStaysAndIsNotUpToDate() {
+        for (r in listOf(401 to "{}", 500 to "{}", 503 to """{"error":"busy"}""", 400 to """{"error":"Invalid limit"}""")) {
+            keep(msg(1), msg(2))
+            refusal = r
+            val vm = open()
+            idle("failed $r") { vm.openProps != null }
+            assertEquals("failed", vm.openProps!!["load"])
+            assertEquals(2, vm.ui.value.messages.size)
+            assertFalse(vm.ui.value.gone)
+            assertTrue(vm.ui.value.behind)
+            assertEquals(2, doc()!!.messages.size)
+        }
+    }
+
+    /** 1, 2 kept, the pushes of 3 and 4 carried nothing to keep, 5's did: it says so until the server has answered. */
+    @Test fun aGapIsNotPassedOffAsTheWholeChat() {
+        keep(msg(1), msg(2))
+        refusal = 503 to "{}"
+        runBlocking { ChatPush.onMessage(app, push(msg(5), whole = true)) }
+        val vm = open()
+        idle("what is kept") { vm.texts() == listOf("第1句", "第2句", "第5句") }
+        idle("tried") { vm.openProps != null }
+        assertTrue(vm.ui.value.behind)
+        messages += (1..5).map { msg(it) }
+        readMe = at(2)
+        refusal = null
+        nextPoll()
+        idle("the rest, without anyone asking") { vm.texts().size == 5 }
+        assertFalse(vm.ui.value.behind)
+    }
+
+    @Test fun aRequestThatNeverAnswersDoesNotStopTheCatchingUp() {
+        dev.jeromeswannack.chineselearning.lab.data.api.chatPageMaxMs = 300
+        keep(msg(1))
+        messages += listOf(msg(1), msg(2))
+        stalled = { it.startsWith("/api/conversations/c1/messages") }
+        val vm = open()
+        idle("given up") { vm.openProps != null }
+        stalled = { false }
+        nextPoll()
+        idle("caught up") { vm.texts().size == 2 && !vm.ui.value.behind }
+    }
+
+    @Test fun aNudgeDuringTheFirstLoadAsksOnceMore() {
+        messages += msg(1)
+        readMe = at(1)
+        val inner = server.dispatcher
+        val answered = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val answer = inner.dispatch(request) // written now…
+                if (request.path!!.startsWith("/api/conversations/c1/messages") && answered.count > 0) answered.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return answer // …and on its way for a while
+            }
+        }
+        val vm = open()
+        idle("the first request") { messageRequests().size == 1 }
+        messages += msg(2, "在吗？")
+        runBlocking { app.chatLive.handle("""{"type":"message","conversation_id":"c1","message":null}""") }
+        app.chatLive.nudge("c1")
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        answered.countDown()
+        idle("the new one too") { vm.texts() == listOf("第1句", "在吗？") }
+    }
+
+    @Test fun neverOpened_noDividerAndNoWalkThroughTheHistory() {
+        repeat(700) { messages += msg(it + 1) }
+        val vm = open()
+        idle("open") { asked("POST /api/conversations/c1/read").size == 1 }
+        idle("the quiet fill") { vm.ui.value.messages.size == 300 }
+        assertNull(vm.ui.value.unreadId)
+        assertEquals(listOf("limit=50", "limit=250"), messageRequests().map { Regex("limit=\\d+").find(it)!!.value })
+    }
+
+    /** An older page that comes in while the news is being written to the phone is not news. */
+    @Test fun olderMessagesAreNeverCountedAsNew() {
+        repeat(600) { messages += msg(it + 1) }
+        readMe = at(600)
+        val vm = open()
+        idle("open") { doc()?.messages?.size == 300 && vm.ui.value.messages.size == 300 }
+        vm.setAtBottom(false)
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        Thread { runBlocking { ChatThreads.update(app, "c1") { writing.countDown(); go.await(); null } } }.start()
+        idle("a slow write") { writing.count == 0L }
+        messages += msg(601, "新的")
+        app.chatLive.nudge("c1")
+        idle("the new one on screen") { vm.texts().last() == "新的" }
+        vm.loadOlder()
+        idle("older ones on screen") { vm.ui.value.messages.size == 401 }
+        go.countDown()
+        idle("counted") { vm.ui.value.newBelow > 0 }
+        assertEquals(1, vm.ui.value.newBelow)
+    }
+
+    // ---------------- the next notification ----------------
+
+    @Test fun aSlowFetchDoesNotHoldUpTheNextNotification() {
+        keep(msg(1), msg(2))
+        stalled = { true }
+        fun took(e: PushEvent.Message): Long { val t = System.nanoTime(); runBlocking { ChatPush.onMessage(app, e) }; return (System.nanoTime() - t) / 1_000_000 }
+        took(push(msg(3), whole = true)) // (the first one starts things up)
+        assertTrue(took(push(msg(4), whole = true)).also { println("whole: $it ms") } < 1_000, "the message is on the phone: nothing to wait for")
+        assertEquals("m0004", doc()!!.messages.last().id)
+        val ms = took(push(msg(5), whole = false, content = "📷 Photo"))
+        assertTrue(ms in 1_000..2_500, "a moment for the photo, no more: $ms")
+        val work = androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("lab-chat-check-soon").get()
+        assertEquals(1, work.size, "and the worker fetches it as soon as it can")
     }
 
     // ---------------- listening mode ----------------

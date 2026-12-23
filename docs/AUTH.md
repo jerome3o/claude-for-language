@@ -62,7 +62,8 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   `components/auth/AccountGuards.tsx`, Lab `AccountSwitchDialog` from `MainActivity.completeSignIn`).
   **Settings → Account & backup → Sign out** with unsent work asks first (Sync first / Sign out anyway; `signOutWarning`); "anyway"
   deletes nothing (Lab: only the token goes). With everything uploaded the Lab clears the account's database but
-  KEEPS the audio cache (files keyed by R2 key). The web's logout never touches IndexedDB. A dev-server
+  KEEPS the audio cache (files keyed by R2 key). The web's logout never touches IndexedDB — except the copies of chats kept for a
+  fast open, which go with this browser's push subscription (docs/CHAT.md "Opening a chat fast"). A dev-server
   `?session_token=` (E2E) skips the account check. `auth.unsynced_warning { reason, choice }`.
 - **Sign out revokes**: `POST /api/auth/logout` deletes the Bearer session (web `logout()` sends the
   header; Lab `Repository.signOut` → `Api.revokeSession`, ≤ 4 s, best effort). **Sign out of all
@@ -70,7 +71,8 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   confirm): `POST /api/auth/logout-all` → `{ signed_out }`, every `auth_sessions` row of the account — and Claude's MCP
   connection: it writes `users.mcp_revoked_at` (migration 0147), and the MCP worker refuses + revokes every OAuth
   grant made before it (`grantStatus` in `mcp-server/src/oauth/users.ts`; grants carry `props.grantedAt`). The
-  same holds per app: `logout-all` with a Spanish-app session stamps the es row, which disconnects the Spanish
+  account's push subscriptions and device tokens go too (`push_subscriptions`, `device_push_tokens`); a device registers again when
+  it signs in. The same holds per app: `logout-all` with a Spanish-app session stamps the es row, which disconnects the Spanish
   connector (`/es/mcp`, docs/MCP.md "Two connectors") and only it (the es app has no button for it yet).
 - E2E: `POST /api/test/auth-code { email, challenge, client?, app? }` mints a code without Google (Lab
   `AuthContractTest`, hand-run checks).

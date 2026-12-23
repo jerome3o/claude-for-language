@@ -10,6 +10,7 @@ import chatLive from '../chat-live';
 import chatMessages from '../chat-messages';
 import { getMessagesPage, UNREAD_PAGE_MAX } from '../../services/conversations';
 import { applyChanges, applyNewestPage, applyOlderPage, catchUpSince, emptyThread, type ThreadPage } from '@shared/chats/thread';
+import { ALBUM_MAX_PHOTOS } from '@shared/chats/bubbles';
 import type { Env, MessageWithSender } from '../../types';
 
 const TUTOR = 'tutor-1';
@@ -109,6 +110,38 @@ describe('GET /api/conversations/:id/messages?limit=', () => {
     const older = await get(`?limit=50&before=${encodeURIComponent(at(8))}&before_id=${id(8)}`);
     expect(older.messages.map((m) => m.id)).toEqual(Array.from({ length: 8 }, (_, i) => id(i)));
     expect(older.has_older).toBe(false);
+  });
+
+  it('an album spread out in time adds only the photos right above the page: `limit` stays a bound', async () => {
+    const photo = JSON.stringify({ kind: 'image', width: 1, height: 1, bytes: 1, mime: 'image/png', key: 'k' });
+    // One photo at the very start, the rest of the same album at the end.
+    const inAlbum = (i: number) => i === 0 || (i >= 296 && i < 302);
+    for (let i = 0; i < 350; i++) say(i, TUTOR, inAlbum(i) ? { album_id: 'alb', album_index: 0, attachment: photo } : {});
+    readUpTo(STUDENT, 349);
+    let win = applyNewestPage(emptyThread<MessageWithSender>(), await get('?limit=50')); // starts at 300
+    expect(win.messages[0].id).toBe(id(296));
+    expect(win.messages).toHaveLength(54);
+    expect(win.has_older).toBe(true);
+    // An album id reused without end can't grow it either.
+    db.raw.run("UPDATE messages SET album_id = 'alb', sender_id = ?", [TUTOR]);
+    const page = await get('?limit=50');
+    expect(page.messages).toHaveLength(50 + ALBUM_MAX_PHOTOS);
+    expect(page.has_older).toBe(true);
+    // The rest of a split album comes with the page before it: nothing missing, nothing twice.
+    win = applyNewestPage(emptyThread<MessageWithSender>(), page);
+    while (win.has_older) {
+      const first = win.messages[0];
+      win = applyOlderPage(win, await get(`?limit=100&before=${encodeURIComponent(first.created_at)}&before_id=${first.id}`), first.id);
+    }
+    expect(win.messages.map((m) => m.id)).toEqual(Array.from({ length: 350 }, (_, i) => id(i)));
+  });
+
+  it('never read (no marker): the plain newest page — there is no divider to place', async () => {
+    for (let i = 0; i < 120; i++) say(i, TUTOR);
+    const page = await get('?limit=50');
+    expect(page.read_state!.me).toBeNull();
+    expect(page.messages).toHaveLength(50);
+    expect(page.has_older).toBe(true);
   });
 
   it('since: only what was created or changed, edits and deletes to old messages included', async () => {

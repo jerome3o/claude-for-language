@@ -75,8 +75,9 @@ function pushShowChat(data, list) {
   });
 }
 
-/* Same name, version and store as openPushed in frontend/src/services/chatThreadStore.ts (which takes
- * the messages out, and drops any that are for another account). Never fails the push. */
+/* Same name, version and stores as openPushed in frontend/src/services/chatThreadStore.ts (which takes
+ * the messages out, and says in `owner` who is signed in on this browser: gone after signing out).
+ * Kept only for that person; the newest PUSHED_MAX. Never fails the push. */
 var PUSHED_MAX = 100;
 function pushKeepMessage(data) {
   if (!data || data.type !== 'chat_message' || !data.recipient_id || !data.message || !data.message.id || !data.conversation_id) return Promise.resolve();
@@ -85,20 +86,28 @@ function pushKeepMessage(data) {
       var req = self.indexedDB.open('chat-pushed', 1);
       req.onupgradeneeded = function () {
         req.result.createObjectStore('messages', { keyPath: 'id' });
+        req.result.createObjectStore('owner', { keyPath: 'id' });
       };
       req.onerror = function () { resolve(); };
       req.onsuccess = function () {
         var db = req.result;
         var done = function () { db.close(); resolve(); };
         try {
-          var tx = db.transaction('messages', 'readwrite');
+          var tx = db.transaction(['messages', 'owner'], 'readwrite');
           var messages = tx.objectStore('messages');
           tx.oncomplete = tx.onerror = tx.onabort = done;
-          var count = messages.count();
-          count.onsuccess = function () {
-            if (count.result < PUSHED_MAX) {
-              messages.put({ id: data.message.id, recipient_id: data.recipient_id, conversation_id: data.conversation_id, message: data.message });
-            }
+          var owner = tx.objectStore('owner').get('me');
+          owner.onsuccess = function () {
+            if (!owner.result || owner.result.user_id !== data.recipient_id) return;
+            messages.put({ id: data.message.id, recipient_id: data.recipient_id, conversation_id: data.conversation_id, message: data.message });
+            var all = messages.getAll();
+            all.onsuccess = function () {
+              var when = function (p) { return (p.message && p.message.created_at) || ''; };
+              all.result
+                .sort(function (a, b) { return when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0; })
+                .slice(0, Math.max(0, all.result.length - PUSHED_MAX))
+                .forEach(function (p) { messages.delete(p.id); });
+            };
           };
         } catch (e) {
           done();

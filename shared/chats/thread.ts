@@ -250,10 +250,14 @@ export function catchUpSince(cursor: string): string {
 /**
  * The first unread message may be older than what is held: the "New messages" divider can't be
  * placed until the messages back to `marker` (my read marker before this visit) are here.
+ *
+ * No marker = this chat was never opened: everything in it is new, so there is NO divider and nothing
+ * to fetch for one; the chat opens at its newest message (`firstUnreadId` in both apps, and the
+ * server's first page, agree).
  */
 export function dividerNeedsOlder(win: Pick<ThreadWindow<ThreadMessage>, 'messages' | 'has_older'>, marker: string | null | undefined): boolean {
   const oldest = win.messages[0];
-  return win.has_older && !!oldest && oldest.created_at > (marker ?? '');
+  return !!marker && win.has_older && !!oldest && oldest.created_at > marker;
 }
 
 /** How many older messages to fetch quietly after a chat opened, so CHAT_CACHE_LIMIT of them read offline. */

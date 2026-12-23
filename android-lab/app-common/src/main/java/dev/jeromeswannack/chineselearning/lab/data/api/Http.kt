@@ -21,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 /*
  * Generic authenticated HTTP helpers every feature builds on. A feature's own calls
@@ -46,14 +47,15 @@ private val JSON_TYPE = "application/json".toMediaType()
 /** URL-encodes one path segment or query value. */
 fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-/** Sends [method] [path] with an optional JSON body. Throws only for 401 and network errors. */
-suspend fun Api.send(method: String, path: String, bodyJson: String? = null): ApiResponse = withContext(Dispatchers.IO) {
+/** Sends [method] [path] with an optional JSON body. Throws only for 401 and network errors — not answered within [maxMs] is one. */
+suspend fun Api.send(method: String, path: String, bodyJson: String? = null, maxMs: Long? = null): ApiResponse = withContext(Dispatchers.IO) {
     val body = when {
         bodyJson != null -> bodyJson.toRequestBody(JSON_TYPE)
         method == "POST" || method == "PUT" || method == "PATCH" -> ByteArray(0).toRequestBody(null)
         else -> null
     }
-    http.newCall(request(path).method(method, body).build()).execute().use { res ->
+    val client = if (maxMs == null) http else http.newBuilder().callTimeout(maxMs, TimeUnit.MILLISECONDS).build()
+    client.newCall(request(path).method(method, body).build()).execute().use { res ->
         if (res.code == 401) throw UnauthorizedException()
         ApiResponse(res.code, res.body?.string().orEmpty())
     }

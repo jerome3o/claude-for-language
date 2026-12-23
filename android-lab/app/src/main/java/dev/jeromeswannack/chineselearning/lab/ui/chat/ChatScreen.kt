@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -270,7 +271,7 @@ fun ChatScreen(ui: ChatUi, actions: ChatActions, callBanner: (@Composable () -> 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     ui.loading && ui.messages.isEmpty() && ui.pending.isEmpty() -> LoadingState()
-                    ui.loadError != null && ui.messages.isEmpty() && ui.pending.isEmpty() -> ErrorState(ui.loadError, onRetry = actions.onRetry)
+                    ui.loadError != null && ui.messages.isEmpty() && (ui.pending.isEmpty() || ui.gone) -> ErrorState(ui.loadError, onRetry = actions.onRetry)
                     else -> MessageList(ui, actions) { viewer = it }
                 }
             }
@@ -393,13 +394,30 @@ private fun LazyListState.isAtEnd(): Boolean {
 }
 
 
+private const val BEHIND_AFTER_MS = 700L
+
+/** A word about the list, over its top: nothing moves. */
+@Composable
+private fun BoxScope.ListPill(visible: Boolean, text: String, tag: String, spinner: Boolean) {
+    androidx.compose.animation.AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = fadeIn(), exit = fadeOut()) {
+        Row(
+            Modifier.clip(CircleShape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (spinner) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
+            Text(text, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
+        }
+    }
+}
+
 /** Rows from the top at which the page before them is fetched. */
 private const val OLDER_AHEAD = 20
 
 @Composable
 private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
     val rows = remember(ui.messages, ui.pending, ui.unreadId, ui.otherReadAt, ui.myId) { ui.rows() }
-    val lead = (if (ui.offlineHistory) 1 else 0) + (if (ui.messages.isEmpty() && ui.pending.isEmpty()) 1 else 0)
+    val offlineCopy = ui.offlineHistory && !ui.online
+    val lead = (if (offlineCopy) 1 else 0) + (if (ui.messages.isEmpty() && ui.pending.isEmpty()) 1 else 0)
     val tail = if (ui.typing) 1 else 0
     val total = lead + rows.size + tail
     fun indexOf(id: String): Int = if (id == ChatViewModel.END) total - 1 else rows.indexOfFirst {
@@ -455,7 +473,7 @@ private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget)
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("chat-messages"), state = state, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp)) {
-            if (ui.offlineHistory) item(key = "offline") { OfflineNotice() }
+            if (offlineCopy) item(key = "offline") { OfflineNotice() }
             if (ui.messages.isEmpty() && ui.pending.isEmpty()) {
                 item(key = "empty") { EmptyState("💬", "Start the conversation!") }
 
@@ -473,15 +491,11 @@ private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget)
 
             if (ui.typing) item(key = "typing") { TypingBubble() }
         }
-        androidx.compose.animation.AnimatedVisibility(ui.loadingOlder, Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = fadeIn(), exit = fadeOut()) {
-            Row(
-                Modifier.clip(CircleShape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).testTag("chat-loading-older"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
-                Text("Older messages", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.padding(start = 8.dp))
-            }
-        }
+        // What is on screen may miss messages. A quick open is over before this shows.
+        var behind by remember { mutableStateOf(false) }
+        LaunchedEffect(ui.behind) { if (ui.behind) kotlinx.coroutines.delay(BEHIND_AFTER_MS); behind = ui.behind }
+        ListPill(ui.loadingOlder, "Older messages", "chat-loading-older", spinner = true)
+        ListPill(behind && !ui.loadingOlder && ui.messages.isNotEmpty(), "Not up to date yet", "chat-behind", spinner = false)
         androidx.compose.animation.AnimatedVisibility(
             ui.newBelow > 0 || !atEnd,
             modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),

@@ -9,7 +9,9 @@
  * anything else is fetched when the app opens).
  *
  * A record carries its owner: it is never shown to, or added to for, another account, and signing out
- * removes them all. Every write merges into what is stored, in one transaction (two tabs may write).
+ * removes them all — with everything else on this device that holds chat messages — after which no tab
+ * and no push writes any until someone signs in. Every write merges into what is stored, in one
+ * transaction (two tabs may write).
  */
 
 import Dexie, { type Table } from 'dexie';
@@ -43,6 +45,10 @@ export interface StoredThread {
   saved_at: number;
 }
 
+const RELATIONSHIP_PREFIX = 'chat-relationship:';
+/** What localStorage keeps of chats: who they are with, the Chats list with its last messages (hooks/useChatList.ts). */
+const CHAT_KEYS = [RELATIONSHIP_PREFIX, 'chat-list-v2:'];
+
 /** Chats kept (the ones opened / written to last). */
 const MAX_THREADS = 40;
 
@@ -60,10 +66,24 @@ const store = () => (db ??= new ChatThreadDb());
 /** Signed out / signing out: nothing is written until someone is signed in again. */
 let closed = false;
 
+/** Who is signed in, for every tab at once: a tab left open after signing out in another one writes nothing. */
+const OWNER_KEY = 'chat-threads-owner';
+
+function mayWrite(owner: string): boolean {
+  if (closed) return false;
+  try {
+    return localStorage.getItem(OWNER_KEY) === owner;
+  } catch {
+    return true; // storage blocked: this tab's own word
+  }
+}
+
 // ---------- Messages the service worker kept ----------
 
 const PUSHED_DB = 'chat-pushed';
 const PUSHED_STORE = 'messages';
+/** Who is signed in on this browser: the service worker, which can't ask, keeps messages for nobody else. */
+const PUSHED_OWNER_STORE = 'owner';
 
 interface PushedMessage {
   id: string;
@@ -72,11 +92,14 @@ interface PushedMessage {
   message: Pick<MessageWithSender, 'id' | 'conversation_id' | 'sender_id' | 'content' | 'created_at' | 'sender'>;
 }
 
-/** Same name, version and store as `pushKeepMessage` in public/push-sw.js. */
+/** Same name, version and stores as `pushKeepMessage` in public/push-sw.js. */
 function openPushed(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(PUSHED_DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(PUSHED_STORE, { keyPath: 'id' });
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(PUSHED_STORE, { keyPath: 'id' });
+      req.result.createObjectStore(PUSHED_OWNER_STORE, { keyPath: 'id' });
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -101,6 +124,20 @@ async function takePushed(owner: string): Promise<PushedMessage[]> {
   }
 }
 
+async function letPushesIn(owner: string): Promise<void> {
+  try {
+    const d = await openPushed();
+    // (Signed out while it opened: the sign-out's clearing may have run already.)
+    if (mayWrite(owner)) {
+      const tx = d.transaction(PUSHED_OWNER_STORE, 'readwrite');
+      tx.objectStore(PUSHED_OWNER_STORE).put({ id: 'me', user_id: owner });
+    }
+    d.close(); // once the transaction is through
+  } catch {
+    /* pushes keep nothing; the app fetches when it opens */
+  }
+}
+
 async function foldPushed(owner: string): Promise<void> {
   const byConversation = new Map<string, MessageWithSender[]>();
   for (const p of await takePushed(owner)) {
@@ -115,11 +152,18 @@ async function foldPushed(owner: string): Promise<void> {
 
 // ---------- Reading and writing ----------
 
+/** A record as this file writes it. A damaged one counts as none: the next answer replaces it. */
+function sound(row: StoredThread | undefined): StoredThread | null {
+  const w = row?.window;
+  const ok = (m: MessageWithSender) => !!m && typeof m.id === 'string' && typeof m.created_at === 'string' && !!m.sender;
+  return row && w && Array.isArray(w.messages) && Array.isArray(w.pinned) && w.messages.every(ok) && w.pinned.every(ok) ? row : null;
+}
+
 /** This device's copy of a chat, or null (none, or another account's). */
 export async function readStoredThread(conversationId: string, owner: string): Promise<StoredThread | null> {
   try {
     await foldPushed(owner).catch(() => undefined);
-    const row = await store().threads.get(conversationId);
+    const row = sound(await store().threads.get(conversationId));
     return row && row.owner === owner ? row : null;
   } catch {
     return null; // private mode, storage full: the chat loads from the server
@@ -131,8 +175,8 @@ async function update(conversationId: string, owner: string, f: (t: StoredThread
   try {
     const d = store();
     await d.transaction('rw', d.threads, async () => {
-      if (closed) return;
-      const found = await d.threads.get(conversationId);
+      if (!mayWrite(owner)) return;
+      const found = sound(await d.threads.get(conversationId));
       const before = found && found.owner === owner ? found : null;
       const next = f(before ?? { conversation_id: conversationId, owner, window: emptyThread(), read_me: null, read_other: null, saved_at: 0 });
       if (!next || next === before) return;
@@ -153,6 +197,14 @@ const withWindow = (t: StoredThread, window: ChatWindow): StoredThread => (windo
 export function mergeIntoStored(conversationId: string, owner: string, messages: MessageWithSender[], opts: { create?: boolean } = {}): Promise<void> {
   if (messages.length === 0) return Promise.resolve();
   return update(conversationId, owner, (t) => (t.window.messages.length === 0 && !opts.create ? null : withWindow(t, mergeThread(t.window, messages))));
+}
+
+/** One field of a stored message the server told on its own (its word chips); the rest stays as stored. */
+export function patchStored(conversationId: string, owner: string, messageId: string, patch: Partial<MessageWithSender>): Promise<void> {
+  return update(conversationId, owner, (t) => {
+    const held = t.window.messages.find((m) => m.id === messageId);
+    return held ? withWindow(t, { ...t.window, messages: t.window.messages.map((m) => (m === held ? { ...m, ...patch } : m)) }) : null;
+  });
 }
 
 /** An answer to `asked` (the cursor it was asked with; null = the newest page). */
@@ -189,9 +241,39 @@ export async function noteStoredRead(conversationId: string, read: { me?: string
   }
 }
 
-/** Signing out / another account: every kept message goes. Never throws, never holds a sign-out up. */
+/** This chat is no longer mine to read: this device's copy goes too. Never throws. */
+export async function dropStoredThread(conversationId: string, owner: string): Promise<void> {
+  try {
+    const d = store();
+    await d.transaction('rw', d.threads, async () => {
+      if ((await d.threads.get(conversationId))?.owner === owner) await d.threads.delete(conversationId);
+    });
+  } catch {
+    /* nothing there */
+  }
+}
+
+/**
+ * The server said this chat isn't there for me (removed, the relationship ended) — as opposed to not
+ * answering, failing, or not knowing who I am (401: signed out), which say nothing about the chat.
+ */
+export function isChatGone(e: unknown): boolean {
+  const { status, message } = (e ?? {}) as { status?: number; message?: string };
+  return status === 403 || status === 404 || (status === 400 && message === 'Conversation not found');
+}
+
+/** Signing out / another account: every message kept on this device goes. Never throws, never holds a sign-out up. */
 export function clearStoredThreads(): Promise<void> {
   closed = true;
+  try {
+    localStorage.removeItem(OWNER_KEY);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && CHAT_KEYS.some((p) => key.startsWith(p))) localStorage.removeItem(key);
+    }
+  } catch {
+    /* storage blocked: nothing there */
+  }
   return Promise.race([clearAll(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
 }
 
@@ -204,15 +286,27 @@ async function clearAll(): Promise<void> {
   try {
     const d = await openPushed();
     await new Promise<void>((resolve) => {
-      const tx = d.transaction(PUSHED_STORE, 'readwrite');
+      const tx = d.transaction([PUSHED_STORE, PUSHED_OWNER_STORE], 'readwrite');
       tx.objectStore(PUSHED_STORE).clear();
+      tx.objectStore(PUSHED_OWNER_STORE).clear();
       tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
     });
     d.close();
   } catch {
     /* nothing there */
   }
+  try {
+    // Answers with messages in them that the service worker cached (vite.config.ts `api-cache`).
+    const cache = (await caches.has(API_CACHE)) ? await caches.open(API_CACHE) : null;
+    for (const req of cache ? await cache.keys() : []) if (CHAT_ANSWERS.test(new URL(req.url).pathname)) await cache!.delete(req);
+  } catch {
+    /* no Cache Storage here */
+  }
 }
+
+const API_CACHE = 'api-cache';
+/** Conversations and their messages, the chat lists (they quote the last message), chats with Claude. */
+const CHAT_ANSWERS = /\/api\/(conversations\/|messages\/|me\/chats|me\/chat-inbox|claude\/|coach\/|relationships\/[^/]+(\/(conversations|claude-threads).*)?$)/;
 
 // ---------- Asking the server ----------
 
@@ -230,8 +324,9 @@ export async function catchUpStored(conversationId: string, owner: string): Prom
     const page = await fetchThread(conversationId, cursor);
     if (page.is_ai || (page.conversation_id && page.conversation_id !== conversationId)) return;
     await applyToStored(conversationId, owner, page, cursor);
-  } catch {
-    /* offline: the chat catches up when it opens */
+  } catch (e) {
+    if (isChatGone(e)) await dropStoredThread(conversationId, owner);
+    /* else offline: the chat catches up when it opens */
   }
 }
 
@@ -247,13 +342,17 @@ export async function catchUpUnread(
   rows: ReadonlyArray<{ conversation_id: string; is_ai?: boolean; unread: number; last_message: { created_at: string } | null }>,
   owner: string,
 ): Promise<void> {
-  for (const row of rows.filter((r) => r.unread > 0 && !r.is_ai && r.last_message).slice(0, MAX_CATCH_UPS)) {
+  let left = MAX_CATCH_UPS;
+  for (const row of rows) {
     const id = row.conversation_id;
-    if (catchingUp.has(id)) continue;
+    if (left === 0) return;
+    if (!row.last_message || row.unread <= 0 || row.is_ai || catchingUp.has(id)) continue;
     catchingUp.add(id);
     try {
       const cursor = (await readStoredThread(id, owner))?.window.cursor;
-      if (!cursor || cursor < row.last_message!.created_at) await catchUpStored(id, owner);
+      if (cursor && cursor >= row.last_message.created_at) continue;
+      left--;
+      await catchUpStored(id, owner);
     } finally {
       catchingUp.delete(id);
     }
@@ -266,6 +365,12 @@ export async function catchUpUnread(
  */
 export function startChatThreadSync(owner: string): () => void {
   closed = false;
+  try {
+    localStorage.setItem(OWNER_KEY, owner);
+  } catch {
+    /* storage blocked */
+  }
+  void letPushesIn(owner);
   const offLive = chatLive.onEvent((e) => {
     if (e.type === 'message') {
       const conv = e.message.conversation_id;
@@ -294,7 +399,7 @@ export function startChatThreadSync(owner: string): () => void {
 // ---------- Who the chat is with ----------
 
 /** The relationship as last loaded, so the header and the sides of the bubbles don't wait for it. */
-const relationshipKey = (relId: string) => `chat-relationship:${relId}`;
+const relationshipKey = (relId: string) => `${RELATIONSHIP_PREFIX}${relId}`;
 
 export function readStoredRelationship<T>(relId: string | undefined, owner: string | undefined): T | undefined {
   if (!relId || !owner) return undefined;
@@ -303,6 +408,14 @@ export function readStoredRelationship<T>(relId: string | undefined, owner: stri
     return v && v.owner === owner ? v.data : undefined;
   } catch {
     return undefined;
+  }
+}
+
+export function forgetRelationship(relId: string): void {
+  try {
+    localStorage.removeItem(relationshipKey(relId));
+  } catch {
+    /* private mode */
   }
 }
 

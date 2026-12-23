@@ -5,7 +5,8 @@
  * - POST /api/auth/logout     revokes THIS session (the `Authorization: Bearer` token every app
  *   sends; the legacy cookie too). Always 200 — signing out never fails on the device.
  * - POST /api/auth/logout-all "Sign out of all devices": deletes every session of the account
- *   and disconnects Claude (MCP grants made before now are refused, users.mcp_revoked_at).
+ *   and disconnects Claude (MCP grants made before now are refused, users.mcp_revoked_at), and
+ *   removes the account's push subscriptions / device tokens.
  *
  * Mounted before the auth middleware, so each handler resolves the session itself.
  */
@@ -60,7 +61,12 @@ app.post('/auth/logout-all', async (c) => {
   const signedOut = await deleteAllSessionsForUser(c.env.DB, found.user.id);
   // Claude's connection (MCP OAuth grants) too: the MCP worker refuses and revokes every
   // grant made before this moment (mcp-server/src/oauth/users.ts grantStatus).
-  await c.env.DB.prepare('UPDATE users SET mcp_revoked_at = ? WHERE id = ?').bind(Date.now(), found.user.id).run();
+  // …and no device gets this account's messages in a push any more: each registers again when it signs in.
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET mcp_revoked_at = ? WHERE id = ?').bind(Date.now(), found.user.id),
+    c.env.DB.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(found.user.id),
+    c.env.DB.prepare('DELETE FROM device_push_tokens WHERE user_id = ?').bind(found.user.id),
+  ]);
   console.log(JSON.stringify({ type: 'auth', event: 'logout_all', user_id: found.user.id, sessions: signedOut }));
   const isSecure = c.req.url.startsWith('https');
   return c.json({ success: true, signed_out: signedOut }, 200, { 'Set-Cookie': clearSessionCookie(isSecure) });

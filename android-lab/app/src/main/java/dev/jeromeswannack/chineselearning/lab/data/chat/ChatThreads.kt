@@ -8,6 +8,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.CLAUDE_USER_ID
 import dev.jeromeswannack.chineselearning.lab.data.api.ChatMessageDto
 import dev.jeromeswannack.chineselearning.lab.data.api.MessagesDto
 import dev.jeromeswannack.chineselearning.lab.data.api.chatPage
+import dev.jeromeswannack.chineselearning.lab.data.api.isChatGone
 import dev.jeromeswannack.chineselearning.lab.ui.connections.Connections
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -120,6 +121,11 @@ object ChatThreads {
         }
     }
 
+    /** One field of a stored message the server told on its own (its translation, its word chips); the rest stays as stored. */
+    suspend fun patch(app: LabApp, conversationId: String, messageId: String, f: (ChatMessageDto) -> ChatMessageDto) {
+        update(app, conversationId) { doc -> doc.copy(messages = doc.messages.map { if (it.id == messageId) f(it) else it }) }
+    }
+
     /** An answer to [asked] (the cursor it was asked with; null = the newest page) into the stored copy. */
     suspend fun apply(app: LabApp, conversationId: String, page: MessagesDto, asked: String?) {
         update(app, conversationId) { doc ->
@@ -160,12 +166,18 @@ object ChatThreads {
     /**
      * Brings the stored copy up to date (a push landed, the inbox knows of messages it hasn't got):
      * what changed since its cursor, or the first page. Then their photos, voice messages and
-     * read-aloud clips, so they are here on the train too. Throws when the server can't be reached.
+     * read-aloud clips, so they are here on the train too. Throws when the server can't be reached; a
+     * chat that is no longer mine to read goes from the phone.
      */
     suspend fun catchUp(app: LabApp, conversationId: String, api: Api = app.repo.api) {
         val me = Connections.myId(app.cache) ?: return
         val cursor = load(app, conversationId, me)?.cursor
-        val page = fetch(api, conversationId, cursor)
+        val page = try {
+            fetch(api, conversationId, cursor)
+        } catch (e: Exception) {
+            if (!e.isChatGone()) throw e
+            return delete(app, conversationId)
+        }
         // An old practice chat lives in its Claude thread; a merged id's messages belong to another chat.
         if (page.is_ai || (page.conversation_id != null && page.conversation_id != conversationId)) return
         apply(app, conversationId, page, cursor)
@@ -173,10 +185,11 @@ object ChatThreads {
         app.scope.launch { runCatching { prefetch(app, conversationId, page, me) } }
     }
 
-    /** Keeps [message] as it came with a push, and hands it to the open chat. */
-    suspend fun keepPushed(app: LabApp, message: ChatMessageDto) {
+    /** Keeps [message] as it came with a push, and hands it to the open chat. True when it is on the phone now. */
+    suspend fun keepPushed(app: LabApp, message: ChatMessageDto): Boolean {
         merge(app, message.conversation_id, listOf(message), create = true)
         _arrived.tryEmit(Arrived(message.conversation_id, listOf(message)))
+        return read(app, message.conversation_id)?.messages?.any { it.id == message.id } == true
     }
 
     /** The unread photos / voice messages and the clips listening mode plays (newest few, quiet). */

@@ -33,10 +33,14 @@ import {
 import {
   applyOlderToStored,
   applyToStored,
+  dropStoredThread,
   fetchThread,
+  isChatGone,
   mergeIntoStored,
+  patchStored,
   readStoredThread,
   type ChatWindow,
+  type StoredThread,
 } from '../services/chatThreadStore';
 import { chatLive, type ChatLiveStatus } from '../services/chatLive';
 import {
@@ -55,6 +59,8 @@ import type { ChatAlbumRef } from '../api/chat';
 
 export const POLL_SOCKET_DOWN_MS = 3000;
 export const POLL_SOCKET_UP_MS = 30_000;
+/** This device's copy of a chat is waited for this long before the server is asked without it. */
+export const STORED_READ_MAX_MS = 1000;
 
 /** A message as the chat renders it: a server message, or a pending send from the outbox. */
 export type ChatMessage = MessageWithSender & {
@@ -169,9 +175,21 @@ export interface ChatThread {
   }) => Promise<void>;
   retry: (clientId: string) => void;
   discard: (clientId: string) => void;
-  /** Merge a message the page got from elsewhere (edit / delete / pin results, the AI's reply). */
+  /** Merge a message the server answered with (edit / delete / pin results, the AI's reply). */
   applyMessage: (message: MessageWithSender) => void;
+  /** A message as this page thinks it is now: on screen only, never in this device's copy — that holds what the server said. */
+  showMessage: (message: MessageWithSender) => void;
+  /** A message's word chips, asked for on their own. */
+  applyWords: (messageId: string, words: NonNullable<MessageWithSender['words']>, source: MessageWithSender['words_source']) => void;
   pollNow: () => Promise<void>;
+  /**
+   * What is on screen is all there is, as far as the server's last answer goes. False from opening until
+   * the first answer, and again when one couldn't be had: messages may be missing, in the middle too (a
+   * push carried the last one, not the ones before it).
+   */
+  upToDate: boolean;
+  /** The server says this chat isn't there for me (any more): nothing of it is shown or kept. */
+  gone: boolean;
   /** Tell the other person I'm typing (throttling is the caller's). */
   sendTyping: () => void;
 }
@@ -206,6 +224,13 @@ export function useChatThread(
   const openedRef = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [upToDate, setUpToDate] = useState(false);
+  const [gone, setGoneState] = useState(false);
+  const goneRef = useRef(false);
+  const setGone = useCallback((v: boolean) => {
+    goneRef.current = v;
+    setGoneState(v);
+  }, []);
   const [mergedInto, setMergedInto] = useState<string | null>(null);
   const [movedToClaude, setMovedToClaude] = useState(false);
   const [typingUntil, setTypingUntil] = useState(0);
@@ -239,6 +264,8 @@ export function useChatThread(
     setReadMarkerAtOpen(null);
     setOpenedAt(null);
     setError(null);
+    setUpToDate(false);
+    setGone(false);
     setMergedInto(null);
     setMovedToClaude(false);
     setLoadingOlder(false);
@@ -248,16 +275,25 @@ export function useChatThread(
     restored.current = false;
     olderChain.current = Promise.resolve();
     timing.current = { cached: false, started_at: performance.now() };
-  }, [convId]);
+  }, [convId, setGone]);
 
   /** Messages from the socket, my sends and edits. They never move the cursor: what came before them may be missing. */
   const mergeIn = useCallback(
-    (incoming: MessageWithSender[]) => {
+    (incoming: MessageWithSender[], keep = true) => {
       const id = convRef.current;
       const mine = incoming.filter((m) => m.conversation_id === id || !m.conversation_id);
       if (!id || mine.length === 0) return;
       setWin((w) => mergeThread(w, mine));
-      if (meId) void mergeIntoStored(id, meId, mine);
+      if (meId && keep) void mergeIntoStored(id, meId, mine);
+    },
+    [meId, setWin],
+  );
+
+  const applyWords = useCallback<ChatThread['applyWords']>(
+    (messageId, words, words_source) => {
+      const id = convRef.current;
+      setWin((w) => ({ ...w, messages: w.messages.map((m) => (m.id === messageId ? { ...m, words, words_source } : m)) }));
+      if (id && meId) void patchStored(id, meId, messageId, { words, words_source });
     },
     [meId, setWin],
   );
@@ -310,14 +346,16 @@ export function useChatThread(
       setWin((w) => (asked ? applyChanges(w, page) : applyNewestPage(w, page)));
       if (meId) void applyToStored(id, meId, page, asked);
       setError(null);
+      setGone(false);
+      setUpToDate(true);
       mergeReadState(page.read_state);
       if (openedRef.current) return;
       openedRef.current = true;
       timing.current.ready_ms = Math.round(performance.now() - timing.current.started_at);
       timing.current.load = page.reset ? 'reset' : asked ? 'changes' : 'page';
       const marker = page.read_state?.me ?? null;
-      // More unread than the page holds: the divider's place is further up. (No marker = no divider.)
-      while (marker && convRef.current === id && dividerNeedsOlder(winRef.current, marker)) if (!(await fetchOlder(CHAT_MAX_PAGE_SIZE))) break;
+      // More unread than the page holds: the divider's place is further up.
+      while (convRef.current === id && dividerNeedsOlder(winRef.current, marker)) if (!(await fetchOlder(CHAT_MAX_PAGE_SIZE))) break;
       if (convRef.current !== id) return;
       setReadMarkerAtOpen(marker);
       setOpenedAt(Date.now());
@@ -325,7 +363,7 @@ export function useChatThread(
       const more = backfillCount(winRef.current);
       if (more > 0) void fetchOlder(more, true);
     },
-    [meId, setWin, mergeReadState, fetchOlder],
+    [meId, setWin, setGone, mergeReadState, fetchOlder],
   );
 
   /** Asks the server for what is new — one request at a time; asked meanwhile = once more after it. */
@@ -333,7 +371,8 @@ export function useChatThread(
     const id = convRef.current;
     if (!id || !restored.current) return;
     if (syncing.current) {
-      if (openedRef.current) syncing.current.again = true;
+      // The answer on its way may have been written before what this is about.
+      syncing.current.again = true;
       return;
     }
     const mine = { again: false };
@@ -344,33 +383,48 @@ export function useChatThread(
         await syncOnce(id);
       } while (mine.again && convRef.current === id);
     } catch (e) {
-      // Offline or a hiccup: what is on the device stays, the next poll tries again.
-      if (convRef.current === id && !openedRef.current) {
+      if (convRef.current !== id) return;
+      setUpToDate(false);
+      if (isChatGone(e)) {
+        // Not mine to read any more: not on this device either.
+        setWin(emptyThread);
+        setGone(true);
+        if (meId) void dropStoredThread(id, meId);
+      }
+      // Else offline or a hiccup: what is on the device stays, the next poll tries again.
+      if (!openedRef.current) {
         timing.current.load = 'failed';
         setError(e ?? new Error('Failed to load'));
       }
     } finally {
       if (syncing.current === mine) syncing.current = null;
     }
-  }, [syncOnce]);
+  }, [syncOnce, meId, setWin, setGone]);
 
   // Opening: this device's copy first, then what changed.
   useEffect(() => {
     if (!enabled || !convId) return;
     let alive = true;
-    void readStoredThread(convId, meId).then((stored) => {
-      if (!alive) return;
+    const show = (stored: StoredThread | null) => {
+      // (Later than STORED_READ_MAX_MS is still in time, until the server has answered.)
+      if (!alive || openedRef.current || goneRef.current || !stored || stored.window.messages.length === 0) return;
+      setWin((w) => mergeThread(stored.window, w.messages));
+      timing.current.cached = true;
+      setReadMarkerAtOpen((prev) => prev ?? stored.read_me);
+      mergeReadState({ me: stored.read_me, other: stored.read_other });
+    };
+    // Whatever becomes of this device's copy — slow storage, a damaged record — the server is asked.
+    const ask = () => {
+      clearTimeout(slow);
+      if (!alive || restored.current) return;
       restored.current = true;
-      if (stored && stored.window.messages.length > 0) {
-        timing.current.cached = true;
-        setReadMarkerAtOpen((prev) => prev ?? stored.read_me);
-        mergeReadState({ me: stored.read_me, other: stored.read_other });
-        setWin((w) => mergeThread(stored.window, w.messages));
-      }
       void pollNow();
-    });
+    };
+    const slow = setTimeout(ask, STORED_READ_MAX_MS);
+    void readStoredThread(convId, meId).then(show).catch(() => undefined).then(ask);
     return () => {
       alive = false;
+      clearTimeout(slow);
     };
   }, [enabled, convId, meId, mergeReadState, setWin, pollNow]);
 
@@ -408,10 +462,10 @@ export function useChatThread(
   const answered = openedAt !== null || !!error;
   useEffect(() => {
     if (!enabled || !answered) return;
-    const every = liveStatus === 'open' ? POLL_SOCKET_UP_MS : POLL_SOCKET_DOWN_MS;
+    const every = liveStatus === 'open' && upToDate ? POLL_SOCKET_UP_MS : POLL_SOCKET_DOWN_MS;
     const t = setInterval(() => void pollNow(), every);
     return () => clearInterval(t);
-  }, [enabled, answered, liveStatus, pollNow]);
+  }, [enabled, answered, liveStatus, upToDate, pollNow]);
 
   // A push for this chat (the service worker tells every tab): fetch at once.
   useEffect(() => {
@@ -546,6 +600,10 @@ export function useChatThread(
     retry: (clientId) => void retryOutbox(clientId),
     discard: (clientId) => void discardOutbox(clientId),
     applyMessage: (m) => mergeIn([m]),
+    showMessage: (m) => mergeIn([m], false),
+    applyWords,
+    upToDate,
+    gone,
     pollNow,
     sendTyping,
   };

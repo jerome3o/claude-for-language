@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { AuthProvider, useAuth } from './AuthContext';
 import { resetSignInForTests, startSignIn } from '../services/signIn';
 import { clearSessionToken } from '../api/client';
+import { refreshPushSubscription } from '../services/push';
 import { challengeFor } from '@shared/auth/signin';
 
 const ME = { id: 'u1', email: 'jerome@example.com', name: 'Jerome', role: 'student' };
@@ -189,5 +190,74 @@ describe('AuthProvider sign-in', () => {
     expect((all.init?.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
     expect(all.init?.method).toBe('POST');
     await waitFor(() => expect(localStorage.getItem('session_token')).toBeNull());
+  });
+
+  describe('this browser’s pushes', () => {
+    let endpoint: string | null;
+    let unsubscribe: ReturnType<typeof vi.fn>;
+    let subscribe: ReturnType<typeof vi.fn>;
+    const sub = () => ({
+      endpoint,
+      options: { applicationServerKey: new Uint8Array([1]).buffer }, // 'AQ' as the server spells it
+      toJSON: () => ({ endpoint, keys: {} }),
+      unsubscribe,
+    });
+
+    beforeEach(() => {
+      endpoint = 'https://fcm.googleapis.com/x';
+      unsubscribe = vi.fn(async () => { endpoint = null; return true; });
+      subscribe = vi.fn(async () => { endpoint = 'https://fcm.googleapis.com/y'; return sub(); });
+      vi.stubGlobal('PushManager', class {});
+      vi.stubGlobal('Notification', { permission: 'granted' });
+      const pushManager = { getSubscription: async () => (endpoint ? sub() : null), subscribe };
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ active: {}, pushManager }), ready: new Promise(() => {}), addEventListener: () => {}, removeEventListener: () => {} } });
+      localStorage.setItem('session_token', 'tok-1');
+      localStorage.setItem('push-sub-synced-at', String(Date.now()));
+      setUrl('');
+      vi.stubGlobal('location', { ...window.location, href: '/decks', pathname: '/decks', search: '', hash: '' });
+    });
+    afterEach(() => { delete (navigator as { serviceWorker?: unknown }).serviceWorker; });
+    const signedIn = async () => {
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('user:u1'));
+    };
+    const press = (name: string) => act(async () => { (screen.getByText(name) as HTMLButtonElement).click(); });
+
+    it('sign out ends them, on the server first while the session still works; the next sign-in subscribes again', async () => {
+      await signedIn();
+      await press('out');
+      await waitFor(() => expect(localStorage.getItem('session_token')).toBeNull());
+      const asked = calls.map((c) => `${c.init?.method ?? 'GET'} ${c.url.replace(/^.*\/api/, '')}`);
+      expect(asked.indexOf('DELETE /push/subscriptions')).toBeGreaterThan(-1);
+      expect(asked.indexOf('DELETE /push/subscriptions')).toBeLessThan(asked.indexOf('POST /auth/logout'));
+      const del = calls.find((c) => c.init?.method === 'DELETE')!;
+      expect(JSON.parse(String(del.init!.body))).toEqual({ endpoint: 'https://fcm.googleapis.com/x' });
+      expect((del.init!.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+      // Not "turned off" and not throttled by yesterday's check: CallAlerts' refresh after the sign-in subscribes.
+      const real = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => (String(url).endsWith('/push/config') ? new Response(JSON.stringify({ public_key: 'AQ', call_alerts: 'ring', subscriptions: 0 })) : String(url).endsWith('/push/subscriptions') ? (calls.push({ url: String(url), init }), new Response('{"ok":true}', { status: 201 })) : real(url, init))));
+      await refreshPushSubscription();
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(calls.at(-1)!.init!.body)).endpoint).toBe('https://fcm.googleapis.com/y');
+    });
+
+    it('sign out of all devices ends this browser’s too', async () => {
+      await signedIn();
+      await press('out-all');
+      await waitFor(() => expect(localStorage.getItem('session_token')).toBeNull());
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem('push-sub-synced-at')).toBeNull();
+    });
+
+    it('offline, or with a push service that never answers, signing out still happens', async () => {
+      await signedIn();
+      unsubscribe.mockImplementation(() => new Promise(() => {}));
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+      await press('out');
+      await waitFor(() => expect(localStorage.getItem('session_token')).toBeNull(), 5000);
+      expect(localStorage.getItem('push-sub-synced-at')).toBeNull();
+    }, 8000);
   });
 });
