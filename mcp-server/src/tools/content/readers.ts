@@ -130,7 +130,7 @@ export function registerReaderTools(ctx: ToolContext): void {
 
   server.tool(
     'create_reader',
-    `Write a new graded reader by hand from a ReaderSpec (owner = the signed-in user — the tutor's own account; nothing is sent: share_reader_with_student only when the tutor asks). Use this when you author the story yourself — for a story generated from the learner's known vocabulary use generate_reader instead. Every page with an image_prompt gets an illustration generated in the background (returns image_jobs). The spec is validated locally and by the API; problems come back as a list to fix.
+    `Write a new graded reader by hand from a ReaderSpec (owner = the signed-in user — the tutor's own account; nothing is sent: share_reader_with_student only when the tutor asks). Use this when you author the story yourself — for a story Claude writes from the learner's known vocabulary (or, for a new learner, at a level) use generate_reader instead. Every page with an image_prompt gets an illustration generated in the background (returns image_jobs). The spec is validated locally and by the API; problems come back as a list to fix.
 ${READER_SPEC_DOC}`,
     { spec: readerSpecShape.describe('The complete ReaderSpec (see the tool description)'), ...folderParams, queue_position: QUEUE_PLACEMENT },
     async ({ spec, folder_id, folder, queue_position }) => guard(async () => {
@@ -183,10 +183,10 @@ ${READER_SPEC_DOC}`,
 
   server.tool(
     'generate_reader',
-    `Ask Claude (server-side, on a queue) to write a graded reader from vocabulary the signed-in user has ALREADY LEARNED in the given decks — a story that only uses words they know, at the chosen difficulty, optionally about a topic. Returns immediately with the reader id and status "generating"; the story, pinyin, English and illustrations arrive over the next minute or two — poll get_reader until status is "ready" (or "failed", then retry_reader). Needs at least 5 learned words in the decks (the API says so if not — then create_reader by hand is the alternative). The reader belongs to the caller: a tutor who wants a story for a student generates it from their OWN decks (e.g. the homework deck they share); it stays in the tutor's account until the tutor asks to send it (share_reader_with_student).`,
+    `Ask Claude (server-side, on a queue) to write a graded reader at the chosen difficulty, optionally about a topic. With enough learned words (about 100) the story keeps to vocabulary the signed-in user has ALREADY LEARNED — in the given decks, or in all of them when deck_ids is left out. With fewer (a new account), it is written in common everyday words of the level instead, preferring the words they know; it is never refused for lack of vocabulary. Returns immediately with the reader id and status "generating"; the story, pinyin, English and illustrations arrive over the next minute or two — poll get_reader until status is "ready" (or "failed", then retry_reader). The reader belongs to the caller: a tutor who wants a story for a student generates it from their OWN decks (e.g. the homework deck they share); it stays in the tutor's account until the tutor asks to send it (share_reader_with_student).`,
     {
-      deck_ids: z.array(z.string()).min(1).describe('Deck ids (from list_decks) whose learned vocabulary the story is built from'),
-      topic: z.string().optional().describe('What the story should be about, e.g. "a trip to the night market"'),
+      deck_ids: z.array(z.string()).optional().describe('Deck ids (from list_decks) whose learned vocabulary the story is built from. Leave out (or empty) for everything the user has learned'),
+      topic: z.string().optional().describe('What the story should be about, e.g. "a trip to the night market" — or, for a new learner, which words it should practise'),
       difficulty: z.enum(['beginner', 'elementary', 'intermediate', 'advanced']).optional().describe('Reading level (default beginner)'),
       ...folderParams,
       queue_position: QUEUE_PLACEMENT,

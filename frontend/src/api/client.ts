@@ -1668,7 +1668,7 @@ export async function getGradedReader(id: string): Promise<GradedReaderWithPages
 }
 
 export interface GenerateReaderOptions {
-  // 'decks' (default): story from learned vocabulary of deckIds.
+  // 'decks' (default): story from learned vocabulary of deckIds (left out or empty = every deck).
   // 'due_cards': best-effort story featuring the words of noteIds
   // (today's due cards) — natural story over full word coverage.
   source?: 'decks' | 'due_cards';

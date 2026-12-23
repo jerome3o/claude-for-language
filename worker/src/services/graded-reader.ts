@@ -3,15 +3,30 @@ import { Env, VocabularyItem, GeneratedStory, DifficultyLevel } from '../types';
 import { storeAudio } from './audio';
 import { GEMINI_IMAGE_MODELS, geminiGenerateContent } from './gemini';
 import { READER_STANDARD, readerPageWarnings } from '@shared/reader/standard';
+import type { StoryWordMode } from './story-words';
 
-const STORY_SYSTEM_PROMPT = `You are an expert Chinese language author creating graded reading stories for adult language learners.
+/**
+ * The system prompt. "known" is the original text word for word (snapshot-tested: every account with enough
+ * learned words gets exactly the story request it always had); "level" replaces only what is about vocabulary.
+ */
+function storySystemPrompt(words: StoryWordMode): string {
+  const level = words === 'level';
+  const task = level
+    ? `Your task is to create an engaging, culturally relevant story written in common, everyday words of the learner's level. The app knows too few words this learner has learned for a story made of known words alone, so they will meet new words here. The story should be appropriate for the specified difficulty level and interesting to adult readers.`
+    : 'Your task is to create an engaging, culturally relevant story that uses ONLY the vocabulary words provided by the user. The story should be appropriate for the specified difficulty level and interesting to adult readers.';
+  const wordRules = level
+    ? `1. Write with common, everyday words of the learner's level (the user message says which). A word above that level appears only when the learner's request or the story needs it.
+2. The words the learner already knows are listed when there are any. Prefer them where they fit; never bend the story to fit them in.
+3. New words stick by coming back: keep the number of different words small, and use each important new word again on later pages. The story should still feel natural.`
+    : `1. You MUST use ONLY the vocabulary words provided. Do not introduce any new vocabulary.
+2. You may use common grammatical particles and conjunctions (的, 了, 吗, 吧, 和, 但是, 因为, 所以, etc.)
+3. The story should feel natural despite the vocabulary constraint.`;
+  return `You are an expert Chinese language author creating graded reading stories for adult language learners.
 
-Your task is to create an engaging, culturally relevant story that uses ONLY the vocabulary words provided by the user. The story should be appropriate for the specified difficulty level and interesting to adult readers.
+${task}
 
 CRITICAL RULES:
-1. You MUST use ONLY the vocabulary words provided. Do not introduce any new vocabulary.
-2. You may use common grammatical particles and conjunctions (的, 了, 吗, 吧, 和, 但是, 因为, 所以, etc.)
-3. The story should feel natural despite the vocabulary constraint.
+${wordRules}
 4. Create 6-10 SHORT pages. A page is one picture and one moment: 1-2 sentences (3 at the very most), about 15-45 characters, at most one line of dialogue each way, no line breaks. Split rather than pack.
 5. Use proper pinyin with tone marks (nǐ hǎo), NOT tone numbers (ni3 hao3).
 6. First, define all characters and key locations that appear in the story.
@@ -21,7 +36,7 @@ Difficulty level guidelines:
 - beginner: Very simple sentences, 1-2 clauses max, basic grammar
 - elementary: Simple sentences with some connectors, basic time expressions
 - intermediate: More complex sentences, varied grammar patterns
-- advanced: Natural flowing prose, idiomatic expressions within vocabulary
+- advanced: Natural flowing prose, ${level ? 'common idiomatic expressions' : 'idiomatic expressions within vocabulary'}
 
 ${READER_STANDARD}
 
@@ -39,6 +54,7 @@ IMAGE PROMPTS:
 - Style should be: realistic illustration suitable for adult readers
 
 Use the create_story tool to return the story.`;
+}
 
 // Model for story generation. Opus-class writing quality matters here — the
 // stories are the product. (Previous models: claude-sonnet-4-20250514 was
@@ -114,6 +130,32 @@ function formatVocabList(vocabulary: VocabularyItem[]): string {
   return vocabulary.map(v => `- ${v.hanzi} (${v.pinyin}): ${v.english}`).join('\n');
 }
 
+/** The words a "level" story is written with. Word counts are the HSK 2.0 lists', cumulative. */
+const LEVEL_WORDS: Record<DifficultyLevel, string> = {
+  beginner: 'HSK 1 — the ~150 most basic words: people, family, food and drink, numbers, time, places, wanting and liking (我, 朋友, 家, 吃, 喝, 去, 买, 想, 喜欢, 今天)',
+  elementary: 'HSK 1–2 — the ~300 most basic words: also work, shopping, getting around, weather, health, simple reasons and comparisons (上班, 便宜, 公共汽车, 下雨, 生病, 帮助, 已经, 因为)',
+  intermediate: 'HSK 3–4 — the ~1,200 most common words: also plans, opinions, feelings, problems and how they were solved (决定, 其实, 担心, 经验, 解决, 认为)',
+  advanced: 'up to HSK 5 — the ~2,500 most common words, as an adult would tell the story',
+};
+
+/** The word section of a "level" story's request, and what it says about the learner's own request. */
+function levelRequest(vocabulary: VocabularyItem[], topic: string | undefined, difficulty: DifficultyLevel): { topic: string; words: string } {
+  return {
+    topic: topic
+      ? `The learner asked for this, in their own words:
+"""
+${topic}
+"""
+Follow all of it. It may say what the story is about, which words or grammar the story should practise, or both; if it names no subject, choose one that suits the rest. Words it asks for are welcome even above the level — keep the sentences around them at the level. The page format and the pinyin rules stay as they are.`
+      : 'Choose an everyday topic that suits the level.',
+    words: `Words to write with: common, everyday words from ${LEVEL_WORDS[difficulty] ?? LEVEL_WORDS.beginner}.
+
+${vocabulary.length
+    ? `Words the learner already knows (prefer these where they fit):\n${formatVocabList(vocabulary)}`
+    : 'The learner has not learned any words in this app yet.'}`,
+  };
+}
+
 /**
  * Storytelling "lenses" for the daily reader. Lesson notes only change a few
  * times a week but a story is generated every day, so the TREATMENT rotates
@@ -153,6 +195,10 @@ export function getDailyStoryLens(now = new Date()): string {
  * verbatim in the notes are allowed even when they're outside the learned
  * vocabulary (meeting new lesson material in context is the point). Due-card
  * targets are demoted to secondary weave-ins.
+ *
+ * options.words = 'level' (services/story-words.ts: a learner with too few words) writes with the level's common
+ * words instead of only the listed ones; `vocabulary` is then what they already know, and may be empty. The call
+ * itself — model, limits, tool — is the same.
  */
 export async function generateStory(
   apiKey: string,
@@ -167,12 +213,17 @@ export async function generateStory(
     lens?: string;
     /** One-line summaries of recent stories, to be explicitly NOT repeated. */
     recentStories?: string[];
+    /** 'known' (default): only the listed vocabulary. 'level': the level's common words. */
+    words?: StoryWordMode;
   } = {}
 ): Promise<GeneratedStory> {
   const client = new Anthropic({ apiKey });
-  const anchored = Boolean(options.anchorOnLessonNotes && options.lessonNotes);
+  const system = storySystemPrompt(options.words ?? 'known');
+  const level = options.words === 'level' ? levelRequest(vocabulary, topic?.trim(), difficulty) : null;
+  // A level story has no "only these words" list for the lesson material to extend.
+  const anchored = Boolean(options.anchorOnLessonNotes && options.lessonNotes && !level);
 
-  const topicInstruction = topic
+  const topicInstruction = level ? level.topic : topic
     ? `The story should be about: ${topic}`
     : anchored
       ? 'Choose a topic that grows naturally out of the lesson material below.'
@@ -239,11 +290,11 @@ then let the story breathe — skip any target word that doesn't fit.
 
 ${topicInstruction}
 ${lensSection}
-Available vocabulary (you MUST only use these words${anchored ? ', plus words appearing in the lesson material' : ''}):
-${formatVocabList(vocabulary)}
+${level ? level.words : `Available vocabulary (you MUST only use these words${anchored ? ', plus words appearing in the lesson material' : ''}):
+${formatVocabList(vocabulary)}`}
 ${lessonNotesSection}${targetSection}${recentStoriesSection}
 Remember:
-- Use ONLY the vocabulary provided above${anchored ? ' (plus lesson-material words)' : ''}
+- ${level ? 'Common words of the level, known words first; bring the important new words back on later pages' : `Use ONLY the vocabulary provided above${anchored ? ' (plus lesson-material words)' : ''}`}
 - Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
 - Each page needs an image_prompt for illustration
 - Use proper pinyin with tone marks
@@ -254,6 +305,7 @@ Use the create_story tool to return your story.`;
     model: STORY_MODEL,
     difficulty,
     topic: topic || null,
+    words: options.words ?? 'known',
     vocabulary_count: vocabulary.length,
     target_count: options.targetVocabulary?.length ?? 0,
     has_lesson_notes: Boolean(options.lessonNotes),
@@ -269,7 +321,7 @@ Use the create_story tool to return your story.`;
     model: STORY_MODEL,
     max_tokens: 8000,
     messages,
-    system: STORY_SYSTEM_PROMPT,
+    system,
     tools: [CREATE_STORY_TOOL],
     tool_choice: { type: 'tool', name: 'create_story' },
   });
@@ -295,7 +347,7 @@ Use the create_story tool to return your story.`;
         model: STORY_MODEL,
         max_tokens: 8000,
         messages,
-        system: STORY_SYSTEM_PROMPT,
+        system,
         tools: [CREATE_STORY_TOOL],
         tool_choice: { type: 'tool', name: 'create_story' },
       });

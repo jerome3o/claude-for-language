@@ -1,0 +1,353 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`known-words stories: the request is unchanged > a topic > call parameters 1`] = `
+{
+  "max_tokens": 8000,
+  "tool_choice": {
+    "name": "create_story",
+    "type": "tool",
+  },
+  "tools": [
+    {
+      "description": "Create a graded reader story with characters, locations, and pages",
+      "input_schema": {
+        "properties": {
+          "characters": {
+            "additionalProperties": {
+              "type": "string",
+            },
+            "description": "Map of character names to their physical descriptions (age, hair, clothing, features)",
+            "type": "object",
+          },
+          "locations": {
+            "additionalProperties": {
+              "type": "string",
+            },
+            "description": "Map of location names to their descriptions (setting, atmosphere, visual elements)",
+            "type": "object",
+          },
+          "pages": {
+            "description": "The story pages (6-10 short pages, one moment each)",
+            "items": {
+              "properties": {
+                "characters_in_scene": {
+                  "description": "Names of characters appearing in this scene",
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+                "content_chinese": {
+                  "description": "The Chinese text for this page: 1-2 sentences (3 at most), about 15-45 characters, one short paragraph with no line breaks",
+                  "type": "string",
+                },
+                "content_english": {
+                  "description": "English translation",
+                  "type": "string",
+                },
+                "content_pinyin": {
+                  "description": "Pinyin with tone marks (e.g., nǐ hǎo)",
+                  "type": "string",
+                },
+                "image_prompt": {
+                  "description": "Detailed scene description for image generation",
+                  "type": "string",
+                },
+                "location": {
+                  "description": "Name of the location for this scene",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "content_chinese",
+                "content_pinyin",
+                "content_english",
+                "image_prompt",
+              ],
+              "type": "object",
+            },
+            "type": "array",
+          },
+          "title_chinese": {
+            "description": "The story title in Chinese characters",
+            "type": "string",
+          },
+          "title_english": {
+            "description": "The story title in English",
+            "type": "string",
+          },
+        },
+        "required": [
+          "title_chinese",
+          "title_english",
+          "characters",
+          "locations",
+          "pages",
+        ],
+        "type": "object",
+      },
+      "name": "create_story",
+    },
+  ],
+}
+`;
+
+exports[`known-words stories: the request is unchanged > a topic > system 1`] = `
+"You are an expert Chinese language author creating graded reading stories for adult language learners.
+
+Your task is to create an engaging, culturally relevant story that uses ONLY the vocabulary words provided by the user. The story should be appropriate for the specified difficulty level and interesting to adult readers.
+
+CRITICAL RULES:
+1. You MUST use ONLY the vocabulary words provided. Do not introduce any new vocabulary.
+2. You may use common grammatical particles and conjunctions (的, 了, 吗, 吧, 和, 但是, 因为, 所以, etc.)
+3. The story should feel natural despite the vocabulary constraint.
+4. Create 6-10 SHORT pages. A page is one picture and one moment: 1-2 sentences (3 at the very most), about 15-45 characters, at most one line of dialogue each way, no line breaks. Split rather than pack.
+5. Use proper pinyin with tone marks (nǐ hǎo), NOT tone numbers (ni3 hao3).
+6. First, define all characters and key locations that appear in the story.
+7. Each page should have a detailed image_prompt that references the character/location descriptions.
+
+Difficulty level guidelines:
+- beginner: Very simple sentences, 1-2 clauses max, basic grammar
+- elementary: Simple sentences with some connectors, basic time expressions
+- intermediate: More complex sentences, varied grammar patterns
+- advanced: Natural flowing prose, idiomatic expressions within vocabulary
+
+Reader page standard
+- A page is ONE picture and ONE moment: 1–2 sentences of Chinese (3 at the very most), about 15–45 characters. Split rather than pack — more short pages beat fewer long ones.
+- Dialogue: at most one exchange (one line each) per page. A longer conversation spreads over several pages, each with its own picture.
+- No line breaks inside a page; a page reads as one short paragraph.
+- Beginner: 1–2 sentences, up to ~40 characters. Elementary: up to ~60. Intermediate / advanced may run longer, but still one moment per page.
+- Every page keeps its own image_prompt (English, one scene, consistent characters, no text in the picture) so the picture matches the moment.
+
+CHARACTER & LOCATION DESCRIPTIONS:
+- Define each character with: name, age range, appearance (hair, clothing, distinguishing features)
+- Define key locations with: setting details, atmosphere, key visual elements
+- These descriptions ensure visual consistency across all illustrations
+
+IMAGE PROMPTS:
+- Each page's image_prompt should be detailed and specific
+- Reference character descriptions by name (the system will substitute the full description)
+- Describe the specific scene, action, expressions, and composition
+- Include lighting, mood, and camera angle if relevant
+- Do NOT include any text or words in the image description
+- Style should be: realistic illustration suitable for adult readers
+
+Use the create_story tool to return the story."
+`;
+
+exports[`known-words stories: the request is unchanged > a topic > user 1`] = `
+"Create a graded reader story at the "elementary" level.
+
+The story should be about: a day at the park
+
+Available vocabulary (you MUST only use these words):
+- 猫 (māo): cat
+- 学校 (xuéxiào): school
+
+Remember:
+- Use ONLY the vocabulary provided above
+- Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
+- Each page needs an image_prompt for illustration
+- Use proper pinyin with tone marks
+
+Use the create_story tool to return your story."
+`;
+
+exports[`known-words stories: the request is unchanged > no topic 1`] = `
+"Create a graded reader story at the "beginner" level.
+
+Choose an appropriate topic based on the available vocabulary.
+
+Available vocabulary (you MUST only use these words):
+- 猫 (māo): cat
+- 学校 (xuéxiào): school
+
+Remember:
+- Use ONLY the vocabulary provided above
+- Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
+- Each page needs an image_prompt for illustration
+- Use proper pinyin with tone marks
+
+Use the create_story tool to return your story."
+`;
+
+exports[`known-words stories: the request is unchanged > the daily story, anchored on the lesson notes > system 1`] = `
+"You are an expert Chinese language author creating graded reading stories for adult language learners.
+
+Your task is to create an engaging, culturally relevant story that uses ONLY the vocabulary words provided by the user. The story should be appropriate for the specified difficulty level and interesting to adult readers.
+
+CRITICAL RULES:
+1. You MUST use ONLY the vocabulary words provided. Do not introduce any new vocabulary.
+2. You may use common grammatical particles and conjunctions (的, 了, 吗, 吧, 和, 但是, 因为, 所以, etc.)
+3. The story should feel natural despite the vocabulary constraint.
+4. Create 6-10 SHORT pages. A page is one picture and one moment: 1-2 sentences (3 at the very most), about 15-45 characters, at most one line of dialogue each way, no line breaks. Split rather than pack.
+5. Use proper pinyin with tone marks (nǐ hǎo), NOT tone numbers (ni3 hao3).
+6. First, define all characters and key locations that appear in the story.
+7. Each page should have a detailed image_prompt that references the character/location descriptions.
+
+Difficulty level guidelines:
+- beginner: Very simple sentences, 1-2 clauses max, basic grammar
+- elementary: Simple sentences with some connectors, basic time expressions
+- intermediate: More complex sentences, varied grammar patterns
+- advanced: Natural flowing prose, idiomatic expressions within vocabulary
+
+Reader page standard
+- A page is ONE picture and ONE moment: 1–2 sentences of Chinese (3 at the very most), about 15–45 characters. Split rather than pack — more short pages beat fewer long ones.
+- Dialogue: at most one exchange (one line each) per page. A longer conversation spreads over several pages, each with its own picture.
+- No line breaks inside a page; a page reads as one short paragraph.
+- Beginner: 1–2 sentences, up to ~40 characters. Elementary: up to ~60. Intermediate / advanced may run longer, but still one moment per page.
+- Every page keeps its own image_prompt (English, one scene, consistent characters, no text in the picture) so the picture matches the moment.
+
+CHARACTER & LOCATION DESCRIPTIONS:
+- Define each character with: name, age range, appearance (hair, clothing, distinguishing features)
+- Define key locations with: setting details, atmosphere, key visual elements
+- These descriptions ensure visual consistency across all illustrations
+
+IMAGE PROMPTS:
+- Each page's image_prompt should be detailed and specific
+- Reference character descriptions by name (the system will substitute the full description)
+- Describe the specific scene, action, expressions, and composition
+- Include lighting, mood, and camera angle if relevant
+- Do NOT include any text or words in the image description
+- Style should be: realistic illustration suitable for adult readers
+
+Use the create_story tool to return the story."
+`;
+
+exports[`known-words stories: the request is unchanged > the daily story, anchored on the lesson notes > user 1`] = `
+"Create a graded reader story at the "beginner" level.
+
+Choose a topic that grows naturally out of the lesson material below.
+
+Today's treatment: write the story as a light mystery.
+
+Available vocabulary (you MUST only use these words, plus words appearing in the lesson material):
+- 猫 (māo): cat
+- 学校 (xuéxiào): school
+
+STORY FOUNDATION — the learner's most recent lessons with their tutor:
+
+去银行开户
+
+Anchor the story on this material: build the scenes around its situations and
+themes, and feature its vocabulary and sentence patterns prominently — the
+learner needs to meet exactly this lesson material again in context. In
+addition to the allowed vocabulary list, you MAY use words and phrasings that
+appear verbatim in the lesson material above; introduce them naturally and
+repeat them across pages, since repetition is how they stick.
+
+Also due for review today (SECONDARY — the lesson material above comes first).
+Weave a few of these in where they fit naturally, and skip any that don't:
+- 银行 (yínháng): bank
+
+The learner's recent stories are listed below. Do NOT reuse their settings,
+characters, or plots — even when working from the same lesson material, find a
+noticeably different angle:
+- Kitten (小猫)
+
+Remember:
+- Use ONLY the vocabulary provided above (plus lesson-material words)
+- Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
+- Each page needs an image_prompt for illustration
+- Use proper pinyin with tone marks
+
+Use the create_story tool to return your story."
+`;
+
+exports[`known-words stories: the request is unchanged > today's due words, with lesson notes 1`] = `
+"Create a graded reader story at the "beginner" level.
+
+Choose an appropriate topic based on the available vocabulary.
+
+Available vocabulary (you MUST only use these words):
+- 猫 (māo): cat
+- 学校 (xuéxiào): school
+
+The learner's tutor recently covered the material below in their lessons. Where it
+fits naturally, prefer these themes, phrasings, and sentence patterns — a story that
+echoes what they just studied reinforces it. Do not force it; the notes are
+inspiration, not requirements:
+
+去银行开户
+
+TARGET words (the learner's cards due for review today). Weave in as many as fit NATURALLY:
+- 银行 (yínháng): bank
+
+IMPORTANT: Do NOT write a contrived story just to cram target words in. A realistic,
+natural story that features fewer of the target words is much better than an awkward
+one that forces them all. Let the target words guide the choice of topic and scenes,
+then let the story breathe — skip any target word that doesn't fit.
+
+Remember:
+- Use ONLY the vocabulary provided above
+- Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
+- Each page needs an image_prompt for illustration
+- Use proper pinyin with tone marks
+
+Use the create_story tool to return your story."
+`;
+
+exports[`level stories: the level's words, for a learner with too few of their own > nothing learned: no "only these words" rule anywhere, the level named, the request in their own words > system 1`] = `
+"You are an expert Chinese language author creating graded reading stories for adult language learners.
+
+Your task is to create an engaging, culturally relevant story written in common, everyday words of the learner's level. The app knows too few words this learner has learned for a story made of known words alone, so they will meet new words here. The story should be appropriate for the specified difficulty level and interesting to adult readers.
+
+CRITICAL RULES:
+1. Write with common, everyday words of the learner's level (the user message says which). A word above that level appears only when the learner's request or the story needs it.
+2. The words the learner already knows are listed when there are any. Prefer them where they fit; never bend the story to fit them in.
+3. New words stick by coming back: keep the number of different words small, and use each important new word again on later pages. The story should still feel natural.
+4. Create 6-10 SHORT pages. A page is one picture and one moment: 1-2 sentences (3 at the very most), about 15-45 characters, at most one line of dialogue each way, no line breaks. Split rather than pack.
+5. Use proper pinyin with tone marks (nǐ hǎo), NOT tone numbers (ni3 hao3).
+6. First, define all characters and key locations that appear in the story.
+7. Each page should have a detailed image_prompt that references the character/location descriptions.
+
+Difficulty level guidelines:
+- beginner: Very simple sentences, 1-2 clauses max, basic grammar
+- elementary: Simple sentences with some connectors, basic time expressions
+- intermediate: More complex sentences, varied grammar patterns
+- advanced: Natural flowing prose, common idiomatic expressions
+
+Reader page standard
+- A page is ONE picture and ONE moment: 1–2 sentences of Chinese (3 at the very most), about 15–45 characters. Split rather than pack — more short pages beat fewer long ones.
+- Dialogue: at most one exchange (one line each) per page. A longer conversation spreads over several pages, each with its own picture.
+- No line breaks inside a page; a page reads as one short paragraph.
+- Beginner: 1–2 sentences, up to ~40 characters. Elementary: up to ~60. Intermediate / advanced may run longer, but still one moment per page.
+- Every page keeps its own image_prompt (English, one scene, consistent characters, no text in the picture) so the picture matches the moment.
+
+CHARACTER & LOCATION DESCRIPTIONS:
+- Define each character with: name, age range, appearance (hair, clothing, distinguishing features)
+- Define key locations with: setting details, atmosphere, key visual elements
+- These descriptions ensure visual consistency across all illustrations
+
+IMAGE PROMPTS:
+- Each page's image_prompt should be detailed and specific
+- Reference character descriptions by name (the system will substitute the full description)
+- Describe the specific scene, action, expressions, and composition
+- Include lighting, mood, and camera angle if relevant
+- Do NOT include any text or words in the image description
+- Style should be: realistic illustration suitable for adult readers
+
+Use the create_story tool to return the story."
+`;
+
+exports[`level stories: the level's words, for a learner with too few of their own > nothing learned: no "only these words" rule anywhere, the level named, the request in their own words > user 1`] = `
+"Create a graded reader story at the "elementary" level.
+
+The learner asked for this, in their own words:
+"""
+The content can be anything, but the vocab should support ordering food and asking for the bill
+"""
+Follow all of it. It may say what the story is about, which words or grammar the story should practise, or both; if it names no subject, choose one that suits the rest. Words it asks for are welcome even above the level — keep the sentences around them at the level. The page format and the pinyin rules stay as they are.
+
+Words to write with: common, everyday words from HSK 1–2 — the ~300 most basic words: also work, shopping, getting around, weather, health, simple reasons and comparisons (上班, 便宜, 公共汽车, 下雨, 生病, 帮助, 已经, 因为).
+
+The learner has not learned any words in this app yet.
+
+Remember:
+- Common words of the level, known words first; bring the important new words back on later pages
+- Create 6-10 short pages, 1-2 sentences each (one picture, one moment)
+- Each page needs an image_prompt for illustration
+- Use proper pinyin with tone marks
+
+Use the create_story tool to return your story."
+`;

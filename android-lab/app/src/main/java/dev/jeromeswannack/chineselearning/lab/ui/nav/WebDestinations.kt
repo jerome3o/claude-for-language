@@ -74,7 +74,7 @@ object WebDestinations {
         WebDestination("/lessons", "Mini Lessons", "🎓", "Lessons made for you, mixed into study.", 'B'),
         WebDestination("/lesson-attempts/:attemptId", "My answers", "🎓", "Your answers in one lesson.", 'B'),
         WebDestination("/lesson-attempts", "My answers", "🎓", "Your lesson answers, exercise by exercise.", 'B'),
-        WebDestination("/readers/generate", "New story", "📚", "Have Claude write a story from your words.", 'B'),
+        WebDestination("/readers/generate", "New story", "📚", "Have Claude write a story at your level.", 'B'),
         WebDestination("/readers/new/edit", "New reader", "📚", "Write a reader by hand.", 'G'),
         WebDestination("/readers/:id/edit", "Reader editor", "✏️", "Edit a story with Claude beside you.", 'G'),
         WebDestination("/readers/:id/print", "Print reader", "🖨️", "A printable story with its glossary.", 'G'),

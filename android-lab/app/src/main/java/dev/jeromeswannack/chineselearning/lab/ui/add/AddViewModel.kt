@@ -295,10 +295,9 @@ class AddViewModel(
                 var status = "making"
                 var requestId: String? = null
                 val path: String = when (sheet.kind) {
-                    AddTab.READER -> {
-                        val deckIds = withContext(Dispatchers.IO) { app.repo.dao.decks().map { it.id } }
-                        Routes.reader(api.generateReader(GenerateReaderBody(deckIds = deckIds, topic = t, difficulty = sheet.level)).id)
-                    }
+                    // No deck list = every word he has learned, as the server knows it (this phone may not have synced
+                    // yet); a new account's story uses common words of the level (docs/READERS.md).
+                    AddTab.READER -> Routes.reader(api.generateReader(GenerateReaderBody(topic = t, difficulty = sheet.level)).id)
                     AddTab.LESSON -> {
                         val req = api.requestLesson(t)
                         requestId = req.id

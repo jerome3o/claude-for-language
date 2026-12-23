@@ -48,7 +48,6 @@ import { generateClips } from '../api/clips';
 import { createPictureHunt } from '../api/pictureHunts';
 import { startClaudeThread } from '../services/claudeThreads';
 import { useAskLanguage } from '../services/askClaudeLanguage';
-import { db } from '../db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { findExistingNotes } from '../services/studyBumps';
 import { Toast, useToast } from '../components/Toast';
@@ -405,8 +404,9 @@ function ContentSheet({ kind, onClose, onDone }: { kind: AddContentKind; onClose
       };
       switch (kind) {
         case 'reader': {
-          const decks = await db.decks.toArray();
-          const reader = await generateGradedReader({ deckIds: decks.map((d) => d.id), topic: text, difficulty: level });
+          // No deck list = every word he has learned, as the server knows it (this device may not have synced yet);
+          // a new account's story uses common words of the level (docs/READERS.md).
+          const reader = await generateGradedReader({ topic: text, difficulty: level });
           done(`/readers/${reader.id}`);
           break;
         }

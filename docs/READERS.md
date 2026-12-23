@@ -11,6 +11,29 @@ pack. The story generator carries it in its prompt and gets ONE repair round whe
 `POST /api/readers/import`, `PUT /api/readers/:id/spec` and the MCP create / update tools return
 `warnings` for pages over it (soft — the reader is still saved). Yardstick: "小明在巴黎".
 
+### Known words or the level's words (Dec 2026)
+A brand-new account asked for a reader from ＋ Add and got "deck_ids is required and must be a non-empty array": the apps
+sent every deck on the device, which was none; with decks but nothing learned the next refusal was "Not enough learned
+vocabulary". Nobody is refused for lack of vocabulary now. Which words a story is written with is ONE pure rule,
+`storyWordMode` (`worker/src/services/story-words.ts`), applied by the queue consumer (`resolveStoryWords`), so a retry
+follows it too:
+- **known** — only words the learner has learned (+ particles), the request unchanged from before (snapshot-tested,
+  `graded-reader-prompt.test.ts`). From **100** different learned words (`MIN_KNOWN_STORY_WORDS`): 6–10 pages hold ~50–60
+  different words, ~40–50 of them from the list, and only part of what someone knows fits a chosen topic. Someone with 100+
+  in all who picks a small deck still gets a story from that deck alone (5+ learned words in it, the old floor).
+- **level** — common everyday words of the chosen level (HSK 1 / 1–2 / 3–4 / up to 5), the few known words preferred,
+  important new words brought back on later pages. What the learner typed goes in as their request in their own words, so
+  "the vocab should support …" is followed as well as a topic. Same model call; only the two prompt texts differ.
+
+`deck_ids` missing, null or `[]` = everything the user has learned (`pickStoryDecks`; anything but a list of ids → 400 in
+plain words), so installed apps that send `[]` work, and a device that hasn't synced gets the account's real words. The ＋
+Add tab no longer sends a list. `/readers/generate` works with no decks, and with none picked (= all). A story from today's
+due words / a clip's words goes "level" by the same rule. **Retry**: no source decks means "from due words" only when there
+are words (`retriesAsDueWords`); no decks and no words is a new account's story. **`vocabulary_used`** of a level story is
+the few known words until the word chips are made, then the words the story uses (`storyGlossary`), so the list's count, the
+glossary, the Quizlet CSV and the Anki export are right; a count of 0 is not shown. **The daily story is unchanged**: it
+needs 5 learned words, keeps to known words, and is only offered to someone who studies. E2E: `graded-reader-fake.ts`.
+
 ### Graded readers & reader editor (`worker/src/routes/reader-editor.ts`, mounted at `/api`)
 Readers (`graded_readers` + `reader_pages`, per-user) are generated on `story-generation-queue`
 (`services/graded-reader.ts`) or written by hand. The **reader editor** (`/readers/:id/edit`,
@@ -53,7 +76,7 @@ files are ported to `android-lab/core` (`AudioBlocks.kt`, `BlockPlayback.kt`) an
 `AudioPlayer.setRate` / `applyPlaybackRate` (`playbackRate` + `preservesPitch`), hybrid bridge v3 `setRate`, Lab
 `ReaderPlaybackSpeed` (`PlaybackParams.setSpeed(x).setPitch(1f)`); remembered per device (`services/readerSpeed.ts`,
 Lab `ReaderSpeedPref`); the 1 s grace is wall-clock, so `blockGraceMsAt(speed)` scales it to media time. Details: docs/STUDY_SESSION.md.
-- `GET /api/readers` (`?include_pages=true` for sync; rows carry `queue_priority` + `queue_position`), `GET|DELETE /api/readers/:id`, `POST /api/readers/generate` (`position?: 'top' | 'bottom'` in the reader queue, default top)
+- `GET /api/readers` (`?include_pages=true` for sync; rows carry `queue_priority` + `queue_position`), `GET|DELETE /api/readers/:id`, `POST /api/readers/generate` (`deck_ids?`: none = every learned word, see "Known words or the level's words"; `position?: 'top' | 'bottom'` in the reader queue, default top)
 - **The reader queue — "Up next"** (`routes/reader-queue.ts`, `services/reader-queue.ts`, rules `shared/reader/queue.ts`, Lab `ReaderQueue` in `core/…/DailyReader.kt` parity-tested; docs/STUDY_SESSION.md "Graded readers"): the order the session offers unread, ready stories in. `graded_readers.queue_priority` (migration 0140) is NULL until reordered — unplaced stories first, newest first (the old rule, and where a new one lands), then placed ones high → low; a move / reorder writes a priority on every story of the queue. `GET /api/readers/queue` → `{ queue: [{ id, titles, difficulty_level, topic, folder_id, page_count, created_at, queue_priority, queue_position }] }` · `POST /api/readers/:id/move { to: top|up|down|bottom } | { position: n }` → `{ queue, changed, queue_position, queue_total }` (404 not mine, 409 not in the queue) · `PUT /api/readers/reorder { reader_ids }` → `{ queue, changed, ignored }` (those first, the rest after). Readers list → **Up next** (web `components/readers/ReaderUpNext.tsx` + `services/readerQueue.ts`: #N menu, press-and-hold drag, offline — IndexedDB at once + a pending order sent before the next reader sync; Lab `UpNextRow`, the Outbox kind `reader-queue`). Analytics `reader.queue_move`
 - `POST /api/readers/:id/retry` - Re-queue a FAILED reader in place (same id; status back to `generating`). The Readers list folds every failed reader into one "N failed generations" row with Retry / Delete / Delete all; raw API errors only appear behind "Show details" (`services/readerFailures.ts`). `ensureDailyReader` asks the server at most once per local date (`daily-reader-attempt` in localStorage) and the daily reader's failed row is reused on retry instead of a new one being created every session. **Read once, one a day** (`shared/study/daily-reader.ts`, Lab `core/…/DailyReader.kt` parity-tested; docs/STUDY_SESSION.md "Graded readers"): a reader with a review event is READ and never offered again (no reader scheduling — old reads open by hand from the Readers list, "✓ Read 3 Oct"); the session offers the first UNREAD story of the reader queue ("Up next", newest first until reordered), nothing more once one was read today, so an unread daily reader keeps being offered; `ensureDailyReader` generates a new story only when no unread story waits and nothing was read today (`shouldGenerateDailyReader`). After the last page: **Finish ✓** (no rating). **Listen-first**: every page's narration of the next unread story is cached on the device as soon as it exists (`cacheReaderNarration` in `prefetchReaderMedia`), and **▶ Play whole story** plays page after page, turning the pages, at the speed chip's speed — listening to the end counts as finishing (`reader.finish { how: 'listened' }`)
 - `POST /api/readers` (blank), `PUT /api/readers/:id`, page CRUD + `reorder`, `publish`, `generate-image`, `generate-text` (older per-field routes in index.ts)
