@@ -81,6 +81,25 @@ async function hold(page: Page, match: (url: URL, method: string) => boolean) {
   };
 }
 
+/** The chats kept on this device, as text. */
+const kept = (page: Page) =>
+  page.evaluate(
+    async () => {
+      if (!(await indexedDB.databases()).some((d) => d.name === 'chat-threads')) return '';
+      return new Promise<string>((resolve) => {
+        const req = indexedDB.open('chat-threads');
+        req.onerror = () => resolve('');
+        req.onsuccess = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('threads')) { db.close(); return resolve(''); }
+          const all = db.transaction('threads').objectStore('threads').getAll();
+          all.onsuccess = () => { db.close(); resolve(JSON.stringify(all.result)); };
+          all.onerror = () => { db.close(); resolve(''); };
+        };
+      });
+    },
+  );
+
 const bubble = (page: Page, text: string) => page.getByTestId('chat-message').filter({ hasText: text });
 
 test('the message he was told about is there while every request hangs, then the chat catches up', async ({ browser, request }) => {
@@ -92,7 +111,8 @@ test('the message he was told about is there while every request hangs, then the
   const page = await signIn(browser, student);
   await page.goto(path);
   await expect(bubble(page, '这句话会被删除')).toBeVisible({ timeout: 20000 });
-  await page.waitForTimeout(1200); // read, and kept
+  await expect.poll(() => kept(page), { timeout: 10000 }).toContain('这句话会被删除');
+  await page.waitForTimeout(1200); // read
 
   // Somewhere else in the app when her message comes in.
   await page.goto('/chats');
@@ -100,9 +120,10 @@ test('the message he was told about is there while every request hangs, then the
   await page.waitForTimeout(1500); // the live socket
   await say(request, tutor, convId, '明天下午三点上课，好吗？');
   await expect(page.getByTestId('chats-tab-badge')).toHaveText('1', { timeout: 10000 });
-  await page.waitForTimeout(500);
+  await expect.poll(() => kept(page), { timeout: 10000 }).toContain('明天下午三点上课，好吗？');
   await api(request, `/api/messages/${gone.id}`, { method: 'DELETE', token: tutor.token });
-  // ^ live too; once more while nothing is listening:
+  // Deleted: not a word of it stays on the device.
+  await expect.poll(() => kept(page), { timeout: 10000 }).not.toContain('这句话会被删除');
   const held = await hold(page, (u) => u.pathname === `/api/conversations/${convId}/messages` || u.pathname.startsWith(`/api/relationships/${relId}`));
 
   // A cold start on the chat (what a tapped notification does).

@@ -472,6 +472,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     private var lastTimestamp: String? = null
     /** The first answer of this visit is in: the divider is placed, the chat is read. */
     private var opened = false
+    /** The phone's copy has been looked at: only then is it known what to ask the server for. */
+    private var restored = false
     private var syncing = false
     private var syncAgain = false
     private var headerJob: Job? = null
@@ -626,6 +628,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
             }
             listening.measureCached(doc.messages)
         }
+        restored = true
         loadHeader()
         sync()
     }
@@ -836,7 +839,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     }
 
     private suspend fun fetchNew() {
-        if (!app.online.value) return
+        if (!restored || !app.online.value) return
         sync()
     }
 

@@ -216,6 +216,8 @@ export function useChatThread(
   const meId = me?.id ?? '';
   const timing = useRef<OpenTiming>({ cached: false, started_at: performance.now() });
   const syncing = useRef<{ again: boolean } | null>(null);
+  /** This device's copy has been looked at: only then is it known what to ask the server for. */
+  const restored = useRef(false);
   const olderChain = useRef<Promise<unknown>>(Promise.resolve());
 
   const setWin = useCallback((f: (w: ChatWindow) => ChatWindow) => {
@@ -241,6 +243,7 @@ export function useChatThread(
     setTypingUntil(0);
     openedRef.current = false;
     syncing.current = null;
+    restored.current = false;
     olderChain.current = Promise.resolve();
     timing.current = { cached: false, started_at: performance.now() };
   }, [convId]);
@@ -324,7 +327,7 @@ export function useChatThread(
   /** Asks the server for what is new — one request at a time; asked meanwhile = once more after it. */
   const pollNow = useCallback(async () => {
     const id = convRef.current;
-    if (!id) return;
+    if (!id || !restored.current) return;
     if (syncing.current) {
       if (openedRef.current) syncing.current.again = true;
       return;
@@ -353,6 +356,7 @@ export function useChatThread(
     let alive = true;
     void readStoredThread(convId, meId).then((stored) => {
       if (!alive) return;
+      restored.current = true;
       if (stored && stored.window.messages.length > 0) {
         timing.current.cached = true;
         setReadMarkerAtOpen((prev) => prev ?? stored.read_me);

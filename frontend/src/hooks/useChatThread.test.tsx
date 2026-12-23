@@ -8,13 +8,14 @@ import type { MessageWithSender } from '../types';
 
 const getMessagesPage = vi.fn();
 vi.mock('../api/client', () => ({ getMessagesPage: (...a: unknown[]) => getMessagesPage(...a) }));
-vi.mock('../services/chatLive', () => ({ chatLive: { getStatus: () => 'open', acquire: () => () => {}, onStatus: () => () => {}, onEvent: () => () => {}, send: () => false } }));
+vi.mock('../services/chatLive', () => ({ chatLive: { getStatus: () => 'open', acquire: () => () => {}, onStatus: (l: (s: string) => void) => { l('open'); return () => {}; }, onEvent: () => () => {}, send: () => false } }));
 vi.mock('../services/chatOutbox', () => ({
   listOutbox: async () => [], startOutbox: () => {}, subscribeOutbox: () => () => {}, onOutboxDelivered: () => () => {}, flushOutbox: async () => {},
   enqueueOutbox: async () => {}, retryOutbox: async () => {}, discardOutbox: async () => {},
 }));
 vi.mock('../services/chatMedia', () => ({ forgetChatMedia: async () => {}, primeChatMedia: async () => {} }));
 
+// (`onStatus` calls back at once: the socket is up before this device's copy has been read.)
 import { useChatThread, type ChatThread } from './useChatThread';
 import { applyToStored, clearStoredThreads, mergeIntoStored, readStoredThread, startChatThreadSync } from '../services/chatThreadStore';
 
