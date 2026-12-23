@@ -345,7 +345,7 @@ fun CardStage(
     }
 
     // 🎤 on the example sentence rows (one microphone for the list; docs/STUDY_SESSION.md "Practise a
-    // sentence aloud"), "Get two sentences right before Good / Easy" (Settings → Study, core
+    // sentence aloud"), "Get two sentences right before Good / Easy" (Settings → Cards & answers, core
     // SentencePractise.gate) and the Sentence round before the answer (core SentenceRound): the regular
     // session's reading and meaning cards, counted afresh on every showing.
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -947,7 +947,7 @@ fun CardStage(
                         translate = actions.sentences.translate,
                         newAudio = actions.sentences.newAudio,
                         online = ui.aiAvailable,
-                        // Hard mode's "Sentences by ear" (Settings → Study, on by default): listen exercises in the read slots.
+                        // Hard mode's "Sentences by ear" (Settings → Cards & answers, on by default): listen exercises in the read slots.
                         byEar = sentencesByEar,
                         hasClip = { url -> labApp?.audio?.hasClip(url) == true },
                         onPlayClip = { url, speed, onUnavailable ->
@@ -1781,7 +1781,7 @@ private fun CardBack(
             if (pass == null && dev.jeromeswannack.chineselearning.lab.core.Leech.isLeech(view.card.state.lapses)) {
                 KeepTaps { dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.LeechPill(view.card.state.lapses, Modifier.padding(top = 8.dp), onOpen = onLeech) }
             }
-            // Word tags: part of speech · register · measure word · HSK… (Settings → Study turns them off)
+            // Word tags: part of speech · register · measure word · HSK… (Settings → Cards & answers turns them off)
             KeepTaps { WordTagsFor(note.hanzi, source = "study", aiTags = note.wordTags, modifier = Modifier.padding(top = 8.dp)) }
             // The deck it came from: a small quiet line, answer side only (on the question it could
             // hint the answer). A tap shows the full name + Open deck →; it never peeks back.

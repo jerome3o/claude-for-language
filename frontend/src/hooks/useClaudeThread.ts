@@ -71,6 +71,15 @@ export function useClaudeThread(routeId: string | null, opts: { contextKind?: st
   const rows = useLiveQuery(async () => (threadId ? sortMessages(await db.claudeMessages.where('thread_id').equals(threadId).toArray()) : []), [threadId]);
   const messages = rows ?? [];
 
+  // A reply that arrives after the page is gone changes nothing (and threw in tests: no window left).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const refresh = useCallback(
     async (full = false) => {
       if (!threadId) return;
@@ -78,8 +87,9 @@ export function useClaudeThread(routeId: string | null, opts: { contextKind?: st
       if (local?.local) return;
       try {
         await refreshClaudeThread(threadId, { full });
-        setError(null);
+        if (mounted.current) setError(null);
       } catch (err) {
+        if (!mounted.current) return;
         if (apiErrorStatus(err) === 404) setNotFound(true);
         setError(err);
       }
@@ -93,7 +103,7 @@ export function useClaudeThread(routeId: string | null, opts: { contextKind?: st
     let cancelled = false;
     void (async () => {
       const local = await db.claudeThreads.get(threadId);
-      if (!local) setLoading(true);
+      if (!local && !cancelled) setLoading(true);
       await refresh(!local?._cursor);
       if (!cancelled) setLoading(false);
     })();

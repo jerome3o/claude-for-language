@@ -118,7 +118,7 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
         actions.onDraft(a.text)
         actions.onSendToClaude(a.text, "ask", a.source == "spoken")
     }
-    // More → Ask Claude, /coach, ✏️ → ✦ Claude: the box opens, typing.
+    // More → Claude & tools → Ask Claude, /coach, ✏️ → ✦ Claude: the box opens, typing.
     LaunchedEffect(ui.composeRequest) {
         if (ui.composeRequest > 0 && voicePreview == null) voice.type()
     }

@@ -14,7 +14,7 @@ class SettingsStore private constructor(context: Context) {
     private val study = StudyPrefs.get(context)
 
     /**
-     * Settings → "Force offline": audio only from the phone (cache, else the device voice),
+     * Settings → App → "Force offline": audio only from the phone (cache, else the device voice),
      * AI off. The SAME flag as the study screen's offline pill (StudyPrefs) — one source of truth.
      */
     val forcedOffline: StateFlow<Boolean> get() = study.forcedOffline

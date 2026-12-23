@@ -1,5 +1,5 @@
 /**
- * The Sentence round (docs/STUDY_SESSION.md "Sentence round"): with Settings → Study → "Sentence
+ * The Sentence round (docs/STUDY_SESSION.md "Sentence round"): with Settings → Cards & answers → "Sentence
  * round before the answer" on, a reading (hanzi → meaning) or meaning (meaning → hanzi) card in the
  * regular study session goes from its question to a round of FOUR sentence exercises before the
  * answer side — two READ (a Chinese sentence: read it aloud) and two TRANSLATE (an English
@@ -11,7 +11,7 @@
  * Each take is judged exactly like the rows' 🎤 (`sentenceTake` / `sentencePractiseResult`, the
  * translate take's online answer check) — practice only, nothing recorded.
  *
- * **Sentences by ear** (Settings → Study → "Sentences by ear in Hard mode", on by default, per device;
+ * **Sentences by ear** (Settings → Cards & answers → "Sentences by ear in Hard mode", on by default, per device;
  * Jerome: "I'm getting better at reading words than understanding them by ear"): a read slot becomes a
  * LISTEN exercise whenever its sentence can be heard (a clip on the device, and English to check
  * against — or offline, where he checks himself): the clip plays with no text, he gives the meaning in
@@ -499,7 +499,7 @@ export function exercisesFromLog(sentences: readonly RoundSentence[], ids: reado
 
 // --- Sentences by ear: the listen exercise (docs/STUDY_SESSION.md "Sentences by ear") -------------
 
-/** Settings → Study, next to Hard mode (per device, ON by default). */
+/** Settings → Cards & answers, next to Hard mode (per device, ON by default). */
 export const SENTENCES_BY_EAR_TITLE = 'Sentences by ear in Hard mode';
 export const SENTENCES_BY_EAR_HINT =
   'In the Sentence round, hear a sentence and say what it means in English instead of reading it aloud. Off: read and translate only.';

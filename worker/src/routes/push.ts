@@ -50,7 +50,7 @@ push.post('/push/test', async (c) => {
     call_id: null,
     title: '📹 Call alerts are on',
     body: 'This is how a call from your tutor or student will look.',
-    url: '/settings',
+    url: '/settings/notifications',
     tag: 'call-alerts-test',
   };
   const result = await pushToUsers(c.env, [c.get('user').id], payload, { ttl: 60, urgency: 'high' });

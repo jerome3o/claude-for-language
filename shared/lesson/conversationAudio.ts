@@ -4,7 +4,7 @@
  * spoken in. One per account (`users.conversation_audio`, `GET|PUT
  * /api/conversation-audio`, on `/api/auth/me`), cached on the device so a
  * conversation resolves the same clips offline. Edited from the ⚙︎ Audio menu
- * on every conversation exercise and Settings → Conversation voices.
+ * on every conversation exercise and Settings → Listening & voices → Conversation voices.
  *
  * Pure; the Lab app's `ConversationAudio.kt` is parity-tested against it.
  */
@@ -177,7 +177,7 @@ export interface ConversationAudioContext {
   provider: TtsProviderId;
   /** That provider's default conversation rate (admin setting). */
   default_speed: number;
-  /** The account's enabled MiniMax voices (Settings → Conversation voices); null = defaults. */
+  /** The account's enabled MiniMax voices (Settings → Listening & voices → Conversation voices); null = defaults. */
   enabled?: readonly string[] | null;
   prefs?: ConversationAudioPrefs | null;
 }

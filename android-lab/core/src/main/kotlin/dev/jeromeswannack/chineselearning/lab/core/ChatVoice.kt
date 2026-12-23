@@ -4,7 +4,7 @@ package dev.jeromeswannack.chineselearning.lab.core
  * Port of shared/chats/voice.ts — which voice reads a chat message aloud.
  *
  * Every chat read-aloud goes through the same MiniMax TTS and the same account voice selection
- * as the lesson exercises (Settings → Conversation voices) — never the legacy
+ * as the lesson exercises (Settings → Listening & voices → Conversation voices) — never the legacy
  * `conversations.voice_id` column (its default 'female-yujie' is a sultry role-play voice).
  * The voice follows the SENDER's `users.voice_gender`: male / female → the LISTENER's first
  * enabled voice of that gender (catalogue order), other / not set → the app's voice

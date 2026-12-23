@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 /**
  * Android 13+ POST_NOTIFICATIONS, asked ONCE after sign-in (the hybrid asked on every launch).
  * Created in MainActivity.onCreate (a result launcher must be registered before STARTED);
- * More → Lab app → Due-card notifications asks again on demand.
+ * Settings → Notifications → Due-card notifications asks again on demand.
  */
 class ShellPermission(private val activity: ComponentActivity) {
     private val launcher: ActivityResultLauncher<String> =

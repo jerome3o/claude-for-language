@@ -4,8 +4,8 @@ Asked for by Jerome (Oct 2026): "Practice simulated Chinese apps within the app.
 book train tickets, book a movie, reservations at a restaurant — something I'd actually have to do. Realistic language,
 realistic UIs." He plans to buy a phone in China and will have to use one in Chinese.
 
-Web: More → Practice → **📱 Phone practice** (tutors: More → Tools) → `/phone` (the task list) → `/phone/:id` (one task,
-immersive). **Lab app**: the same (More → Practice / Tools → 📱 Phone practice, `/phone`, `/phone/:id`) — `ui/phone/`
+Web: More → Games & practice → **📱 Phone practice** → `/phone` (the task list) → `/phone/:id` (one task,
+immersive). **Lab app**: the same (More → Games & practice → 📱 Phone practice, `/phone`, `/phone/:id`) — `ui/phone/`
 (Compose port of every app), `core/…/phone/` (Kotlin port of `shared/phone/` over the same scenario JSON, parity-tested by
 `PhoneParityTest` / `parity/fixtures/phone.ts`), plays in the JsonCache (`data/phone/PhoneStore.kt`).
 

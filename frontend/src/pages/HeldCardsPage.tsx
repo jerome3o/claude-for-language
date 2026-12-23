@@ -13,7 +13,7 @@ const FILTERS: Array<{ id: HoldFilter; label: string }> = [
 ];
 
 /**
- * Settings / More → "Suspended & snoozed cards" (docs/STUDY_SESSION.md "Suspend & snooze"): every
+ * Settings / More → Decks & words → "Suspended & snoozed cards" (docs/STUDY_SESSION.md "Suspend & snooze"): every
  * card held out of study, searchable, with Unsuspend / Wake now per row and for the ticked ones.
  * Built from the device's own cards and holds, so it works offline.
  */

@@ -35,13 +35,13 @@ If you have read this guide before, these are the sections that changed:
 **New look**
 
 - A **bottom tab bar** replaces the old avatar menu — Study · Chats · Progress · More for
-  students, Students · Chats · Study · More for tutors (Decks is the first row of
-  **More**). Everything that used to
+  students, Students · Chats · Study · More for tutors (Decks are under
+  **More → Decks & words**). Everything that used to
   hide in the dropdown is on the **More** page — [section 3](#3-the-home-screen).
 - Students no longer have a **Tutor** tab: your chat with your tutor is the way in. Tap
   their **name at the top of the chat** for their page, or **⋯** in the chat for *About
   <tutor>*, the *Lesson board*, *Homework from <tutor>*, *Cards you flagged* and *Notes from
-  <tutor>*. Requests and invites are under **More → Tutors & connections**, and a request
+  <tutor>*. Requests and invites are under **More → Lessons & homework → Tutors & connections**, and a request
   waiting for you shows on the home screen.
 - A **new home screen**: one *Study today's cards* button, a *From your tutor* homework
   card, and a short deck list — [section 3](#3-the-home-screen).
@@ -195,10 +195,10 @@ notifications. See [native/README.md](../native/README.md) for how to get it.
    tap **Continue with Google**, then install the app (above). The connection to the
    tutor is already active.
 2. If you signed in without a link, tap "🤝 <tutor> wants to be your tutor" on the home
-   screen (or **More → Tutors & connections**) and accept the tutor's request — or connect
+   screen (or **More → Lessons & homework → Tutors & connections**) and accept the tutor's request — or connect
    with the tutor by email there.
 3. Stay on Wi-Fi for a minute the first time — the audio downloads by itself; the
-   **Settings** page (More → Settings) shows how many clips are on the phone.
+   **App** page of Settings (More → Settings → App) shows how many clips are on the phone.
 4. Tap **Study today's cards** on the home screen every day.
 
 ---
@@ -222,7 +222,7 @@ notifications. See [native/README.md](../native/README.md) for how to get it.
 6. **Your decks** — the five decks with the most cards due, each with a thin progress
    bar (green = mastered, blue = seen), the word count and a **pin** to keep a deck at
    the top.
-7. **All decks →** — the full list (also **More → Decks**).
+7. **All decks →** — the full list (also **More → Decks & words → Decks**).
 8. **+ Add a deck** — create an empty deck or let Claude generate one (section 6).
 9. The **tab bar**, present on every normal page (it disappears during a study session,
    in the reader and in chat, so the screen is free for the task).
@@ -240,31 +240,33 @@ of the last month.
 | **More** | everything else — below |
 
 A tutor account's tab bar reads **Students · Chats · Decks · Library · More** — your decks
-are one tap away (they are also the first row of **More**). A learner who also has
+are one tap away. A learner who also has
 students keeps the learner's tabs; their students are **More → My students** (the dashboard
-in section 7). **Settings → Use the app as** switches between **Learner** and **Teacher**
-(Students first), and **Settings → Start on** chooses which tab the app opens on.
+in section 7). **Settings → App → Use the app as** switches between **Learner** and **Teacher**
+(Students first), and **Settings → App → Start on** chooses which tab the app opens on.
 
 ### The More page
 
 <img src="guide-images/more.png" width="300">
 
-1. **Your name** — tap to open **Settings** (section 12).
-2. **Practice** — **Sentence Coach** (check a sentence you wrote), **Sentence
-   Breakdown** (split any sentence into words), **Readers** (short stories at your
-   level), **Mini Lessons** (lessons made for you — also on Home's homework card), **Claude
-   conversations** (everything you have asked Claude about your cards), **Quests** (carry
-   out Chinese instructions in a tiny world) — all in sections 9 and 10.
-3. **From your tutor** — **Lesson Notes**: paste what the tutor sent after a lesson;
-   used as context for the AI features.
-4. **Settings** and **Sign out**.
-5. **Advanced** (collapsed) — Duplicate Finder, Sentence Coverage, Full Sync, Update
-   App and the debug tools. You will rarely need these.
+One screen, from top to bottom:
+
+- **Your name** — opens your **Profile**. Someone who both learns and teaches also sees
+  **Learner ⇄** or **Teacher ⇄** here: tap it to change how the app opens.
+- **Find a feature or a setting** — type what you are looking for, in English or Chinese
+  (*homework*, *speed*, 麻将). A setting opens at the setting itself.
+- **Four shortcuts** — the things you last opened from here.
+- **Lessons & homework** (homework, video calls, mini lessons, readers, tutor notes, lesson
+  notes, tutors & connections), **Decks & words**, **Watch & listen**, **Games & practice**,
+  **Claude & tools** — each opens its own page. Early features are under *Experiments* at the
+  end of a page.
+- **Settings** — section 12. Signing out is there too, under *Account & backup*.
+- **Send feedback**.
 
 <img src="guide-images/more-tutor.png" width="300">
 
-A tutor's More page has a **Teaching** group (1) with the **Lesson Library** (2)
-(section 10), and no *From your tutor* group.
+A tutor's More page has fixed shortcuts for **Students**, **Lesson library**, **Readers** and
+**Video calls**, and a **Teaching** group first in the list (section 10).
 
 ---
 
@@ -399,7 +401,7 @@ the card the next time it comes up.
 
 Every card also has a **card page** (History on the deck page → *Card page*, or from a flag):
 the word, how its three cards are doing, the flags on it, everything you asked Claude about
-it and the recent reviews. **More → Claude conversations** lists every question you have ever
+it and the recent reviews. **More → Claude & tools → Claude conversations** lists every question you have ever
 asked Claude about a card, grouped by card and day.
 
 ### Typing cards ("Meaning → Hanzi" and "Audio → Hanzi")
@@ -452,7 +454,7 @@ Sessions save every review locally first, so nothing is lost if the connection d
 
 ### The Decks page
 
-Open it from **More → Decks** (the first row) or **All decks →** on the home screen.
+Open it from **More → Decks & words → Decks** or **All decks →** on the home screen.
 
 <img src="guide-images/decks.png" width="300">
 
@@ -586,12 +588,12 @@ behind **Generate** on the Decks page.
 
 ### Search, duplicates and moving words
 
-**Search** lives at the top of the **Decks** tab (above). **Duplicate Finder** (More →
-Advanced) scans for the same hanzi added more than once and suggests which copy to keep.
+**Search** lives at the top of the **Decks** tab (above). **Duplicate finder** (More →
+Decks & words) scans for the same hanzi added more than once and suggests which copy to keep.
 
 ### Export and import
 
-- **More → Settings → Backup → Download Backup** saves everything (decks, notes, review
+- **More → Settings → Account & backup → Download Backup** saves everything (decks, notes, review
   history) as a JSON file.
 - Decks can be imported from JSON — see [IMPORT_EXPORT_FORMAT.md](./IMPORT_EXPORT_FORMAT.md).
 
@@ -623,12 +625,11 @@ Lessons and readers can be exported to Anki too — see section 10.
 ## 7. For tutors: inviting students and the Students dashboard
 
 Everything tutor-related lives on the **Students** tab. A student has no Tutor tab: they
-reach you from their chat with you, and requests and invites from **More → Tutors &
-connections**.
+reach you from their chat with you, and requests and invites from **More → Lessons & homework → Tutors & connections**.
 
 ### Your profile
 
-Tap your photo at the top of the Students dashboard (or **More → Profile**) to change how
+Tap your photo at the top of the Students dashboard (or your name at the top of **More**) to change how
 your students see you: **display name**, **photo** (pick one, drag / pinch to frame it —
 it is cropped to a square on the phone; **Use my Google photo** or **Remove photo** undo it),
 **About me for students** (a line or two shown on your page in their app and on your invite
@@ -680,7 +681,7 @@ link works once unless you changed that under **Options**.
 If the person already has an account, the link still works (it connects you and shares
 the decks), or use **Connect by email** instead: enter their email and choose **Tutor**
 ("I'll teach them") or **Student** ("They'll teach me"). They then see "🤝 <you> wants to be
-your tutor" on their home screen (and under **More → Tutors & connections**) and tap
+your tutor" on their home screen (and under **More → Lessons & homework → Tutors & connections**) and tap
 **Accept**. Tutors without inviting switched on can
 only connect by email with people who already use the app.
 
@@ -717,7 +718,7 @@ Once you have a student, the **Students** tab is a dashboard — one card per st
 
 ### For the admin: access requests and who may invite
 
-Only the app's admin account sees **Admin** (More → Advanced). Two things there matter
+Only the app's admin account sees **Admin** (at the bottom of More). Two things there matter
 for tutors:
 
 <img src="guide-images/admin-access-requests.png" width="300">
@@ -760,7 +761,7 @@ Tap a student's name on the dashboard to open their page:
    without a reply; resolved flags fold away) — and **✦ Asked Claude** — the chats with Claude
    the student lets you read. By default that is what they ask Claude on a study card; a
    student can also share all their Claude chats, share a single chat (practice role-plays,
-   readers, exercises) from its ⋯ menu, or keep them private (their Settings → Chat → *Your
+   readers, exercises) from its ⋯ menu, or keep them private (their Settings → Claude & chat → *Your
    tutor can see*). Each chat shows where it happened (📇 a card — tap the chip for the card
    page; 🎭 practice; 📖 a reader; 🧩 an exercise); tap it to read it — read-only, you can't
    write in it. *All chats* lists every one. The dashboard card and the Chats tab say
@@ -1069,7 +1070,7 @@ Students can also share one of *their own* decks with you from the deck page (�
 <img src="guide-images/lesson-notes.png" width="300">
 
 After a lesson the student can paste whatever you sent them (a vocab list, sentences,
-homework instructions — any format) into **Lesson Notes** (More → From your tutor) (1)
+homework instructions — any format) into **Lesson Notes** (More → Lessons & homework) (1)
 and **Save** (2). These notes are used as context by the AI features, for example the
 daily reader story will weave in words from the most recent lesson. **Past notes** (3)
 also shows the notes you wrote when you **logged a lesson** in Insights, marked *[From
@@ -1092,7 +1093,7 @@ sentence) or create a mini lesson on the spot — the student approves each chan
 
 <img src="guide-images/coach.png" width="300">
 
-**More → Sentence Coach.** The student types a sentence in Chinese (1) and gets it
+**More → Claude & tools → Ask Claude / Coach.** The student types a sentence in Chinese (1) and gets it
 corrected with a short explanation and one or two other ways to say it; or types English
 and gets a translation with alternatives. The first reply is kept short so it comes back
 fast. Under it, one tap does the rest: **Make a card** (a full card to the card standard,
@@ -1106,7 +1107,7 @@ text anywhere and choose **Sentence Coach**.
 
 <img src="guide-images/analyze.png" width="300">
 
-**More → Sentence Breakdown** (also **Analyze** on the Decks page). Enter a Chinese (or
+**More → Claude & tools → Sentence breakdown** (also **Analyze** on the Decks page). Enter a Chinese (or
 English) sentence (1) to see it split into aligned chunks — hanzi, pinyin and English
 side by side — with grammar notes on particles and constructions. Any chunk can be
 added as a card.
@@ -1128,7 +1129,7 @@ role-play around that word.
 
 <img src="guide-images/readers.png" width="300">
 
-**Readers** (More → Practice) are short illustrated stories that only use words the
+**Readers** (More → Lessons & homework) are short illustrated stories that only use words the
 student already knows.
 
 1. **Create New** opens the reader editor (below) with an empty story for a tutor to
@@ -1242,7 +1243,7 @@ Anything answered wrong comes back at the end of the lesson until it is right. E
 first time → the lesson is done for good; otherwise it comes back a week later as a short
 **revision** (what was missed, plus a few that were right), every week until a run is all
 right first time. The tutor sees "Revision 2 due 29 Oct · 3 to get right" on the student's
-lessons. **Mini Lessons** (More → Practice) lists *To do*, *Revision coming* and *Done for
+lessons. **Mini lessons** (More → Lessons & homework) lists *To do*, *Revision coming* and *Done for
 good*; tap a lesson to see its exercises:
 
 1. The status chip — *New*, *🔁 Revision 1 · due today*, *✓ Done* — and how often it was done.
@@ -1381,7 +1382,7 @@ notes in Anki. The options and result screens are the same as for decks (section
 
 <img src="guide-images/quests.png" width="300">
 
-A quest (More → Practice → Quests) is a tiny tile world with a character to walk around.
+A quest (More → Games & practice → Experiments → Quests) is a tiny tile world with a character to walk around.
 Each goal is an imperative instruction in Chinese (拿起钥匙, 打开门, 把杯子放在桌子上,
 先…然后…) that the student carries out by moving, picking up and using objects —
 comprehension is checked by doing, not by answering. Claude builds the whole level from a
@@ -1408,25 +1409,28 @@ progress block shows mastery per skill.
 
 <img src="guide-images/settings.png" width="300">
 
-**More → Settings** (or tap your avatar, then your name):
+**More → Settings** is a short list; each line opens its own page. Looking for one setting?
+Type its name in the search on **More**.
 
-1. **Profile** — opens the Profile screen (also **More → Profile**, or tap your name at the
-   top of More): display name, photo, **About me**, time zone, and for learners the private
-   **Bio for Claude** (a couple of sentences used to personalise generated example sentences
-   and stories — hobbies, job, family, city; nobody else sees it).
-2. **Use the app as** — **Automatic**, **Learner** (Study first) or **Teacher** (Students
-   first). Automatic is Teacher for a tutor account, and Learner for anyone with cards of
-   their own to study.
-3. **Start on** — which tab the app opens on: **Automatic** (Study for a learner, Students
-   for a teacher), **Study**, **Decks** or **Students**.
-4. **Audio for your words** — one line saying how many clips are on this phone. Audio
-   downloads itself after every sync; a **Download** button only appears when something
-   is still missing.
-5. **Backup** — download a full JSON backup.
-6. **Sign out**.
-7. **Advanced** (collapsed) — audio quality, playback quality, the Sentence Coverage
-   page (how many words have example sentences, with buttons to generate more), Feature
-   Requests, Duplicate Finder, Full Sync, Update App and debug tools.
+- **Study** — new cards a day, which new cards come first, when a new day starts, mini goals.
+- **Cards & answers** — hard mode, spoken answers and tones, the style of example sentences,
+  tags and pictures on cards.
+- **Lessons & homework** — how much revision a day, hard mode in homework, handwriting.
+- **Listening & voices** — listening speed, the voices in lesson conversations, the podcast
+  feed of audio lessons.
+- **Claude & chat** — the language Claude answers in, checks of your chat messages, what your
+  tutor can read of your chats with Claude.
+- **Notifications** — messages, calls and e-mails.
+- **App** — **Use the app as**: **Automatic**, **Learner** (Study first) or **Teacher**
+  (Students first); Automatic is Teacher for a tutor account, and Learner for anyone with
+  cards of their own to study. **Start on**: which tab the app opens on. Also how many audio
+  clips are on this device, and updating the app.
+- **Account & backup** — download everything as one file; sign out, here or on all devices.
+- **Advanced** — full sync, sentence coverage (how many words have example sentences), audio
+  quality, the feedback you sent, debug tools. You will rarely need these.
+
+Your name, photo, **About me**, time zone and (for learners) the private **Bio for Claude** are
+on your **Profile**: tap your name at the top of **More**.
 
 ### Offline use
 

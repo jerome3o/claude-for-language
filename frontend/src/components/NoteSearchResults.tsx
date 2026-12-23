@@ -176,7 +176,7 @@ export function NoteSearchResults({ query, where = 'decks' }: { query: string; w
             <>
               Not on this device yet, but the server has {serverHits.length}{serverHits.length === 50 ? '+' : ''} match{serverHits.length === 1 ? '' : 'es'} for "{query}"
               {serverQuery.data && allNotes && allNotes.length < serverQuery.data.total_notes
-                ? ` (this device has ${allNotes.length} of your ${serverQuery.data.total_notes} cards — Settings → Full Sync brings the rest down)`
+                ? ` (this device has ${allNotes.length} of your ${serverQuery.data.total_notes} cards — Settings → Advanced → Full Sync brings the rest down)`
                 : ''}
               :
             </>

@@ -188,7 +188,7 @@ private fun TodayReaderRoute(nav: LabNav, state: TodayItemState, vm: TodayReader
                 Box(Modifier.weight(1f).fillMaxWidth()) { StudyReaderView(session, env, onFinish = { ms, how -> vm.finish(ms, how) { nav.back() } }, takeLock = takeLock) }
             }
         }
-        TodayItemState.Missing -> MissingItem("Today's story", "No story to read today. Your readers are all in More → Graded readers.", nav, Routes.readers())
+        TodayItemState.Missing -> MissingItem("Today's story", "No story to read today. Your readers are all in More → Lessons & homework → Readers.", nav, Routes.readers())
         else -> Box(Modifier.fillMaxSize().background(Lab.colors.background))
     }
 }

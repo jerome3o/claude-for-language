@@ -31,7 +31,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study → "Example sentence style" (web components/settings/SentenceStyleSetting.tsx; core
+ * Settings → Cards & answers → "Example sentence style" (web components/settings/SentenceStyleSetting.tsx; core
  * SentenceStyle): per account, Everyday by default. The register the example sentences on his cards are written
  * in — Standard / Everyday / Casual. New sentences only. Saved on the phone at once (offline too) and on the server
  * through the Outbox.

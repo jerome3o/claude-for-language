@@ -1,10 +1,11 @@
 /**
- * Settings → Conversation voices (`/settings/voices`): every voice a
+ * Settings → Listening & voices → Conversation voices (`/settings/voices`): every voice a
  * two-voice conversation exercise can be spoken in, with a ▶ sample (made
  * once server-side, cached on the device) and an on/off switch. At least one
  * female and one male voice stay on. An account that hasn't chosen plays the
  * admin's selection; the admin's own choice is that default.
  */
+import { settingsPath } from '@shared/nav/menu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -156,7 +157,7 @@ export function ConversationVoicesPage() {
     <div className="page">
       <div className="container voices-page">
         <div className="voices-header">
-          <Link to="/settings" className="voices-back">← Settings</Link>
+          <Link to={settingsPath('listening')} className="voices-back">← Listening & voices</Link>
           <h1>Conversation voices</h1>
           <p className="voices-intro">
             The voices that speak the two-person conversations in your lessons. Tap ▶ to hear one;

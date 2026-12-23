@@ -24,7 +24,7 @@ import org.junit.Test
  * The tone check on a spoken answer (docs/STUDY_SESSION.md "Tone check"): 只有 said and heard as 只有, but Azure scores
  * 只's final low → ≈ "Tones: 只 may be off — should be zhǐ (3rd)", each character a bar to its score with the pass
  * line; a near miss just under the line; every tone right → ✓ Match with "Tones ✓"; a tile tapped → its numbers; the
- * check couldn't run → ✓ Match + "Tones not checked"; and Settings → Study → Tone check.
+ * check couldn't run → ✓ Match + "Tones not checked"; and Settings → Cards & answers → Tone check.
  * `study-tone-check-NN-*`.
  */
 class ToneCheckScreenshots : LabScreenshotTest() {

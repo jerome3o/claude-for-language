@@ -176,7 +176,7 @@ fun HardModeChip(mode: String, onChange: (String) -> Unit, startOpen: Boolean = 
     }
 }
 
-/** Settings → Study → "Hard mode" (the web's `HardModeSetting`): the three choices as radio rows. */
+/** Settings → Cards & answers → "Hard mode" (the web's `HardModeSetting`): the three choices as radio rows. */
 @Composable
 fun HardModeChoices(mode: String, onChange: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
@@ -194,7 +194,7 @@ fun HardModeChoices(mode: String, onChange: (String) -> Unit) {
     }
 }
 
-/** Settings → Study → "Hard mode in homework" (the web's `PassHardModeSetting`; default All). */
+/** Settings → Lessons & homework → "Hard mode in homework" (the web's `PassHardModeSetting`; default All). */
 @Composable
 fun PassHardModeChoices(mode: String, onChange: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {

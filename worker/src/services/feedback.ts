@@ -1,7 +1,7 @@
 /**
  * In-app feedback (docs/FEEDBACK.md): `POST /api/feedback` stores what someone sent from the web's
  * Send feedback sheet, the Lab app's shake sheet or the VR front end as a `feature_requests` row
- * (kind feedback | bug, migration 0142) — so the admin page, Settings → Feature requests and the
+ * (kind feedback | bug, migration 0142) — so the admin page, Settings → Advanced → Feedback you sent and the
  * MCP feature-request tools see it like any other request.
  *
  * - Idempotent by (user, client_id): a device's retry after a lost response returns the same row

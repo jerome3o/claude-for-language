@@ -12,7 +12,7 @@
  *   companions) is in the POOL. Today's box takes WHOLE revisions — each still recorded as that
  *   lesson's own run, so done forever / back in a week is unchanged — oldest due first (ties broken
  *   by an FNV-1a hash seeded with the study day, so every device fills it the same), first-fit into
- *   about `boxMinutes` (Settings → Study → "Revision a day", REVISION_BOX_DEFAULT_MINUTES), and
+ *   about `boxMinutes` (Settings → Lessons & homework → "Revision a day", REVISION_BOX_DEFAULT_MINUTES), and
  *   always at least one even when it alone is bigger. Approximate by design: never a countdown.
  * - **Stable for the day**: the box is picked from the lessons' state at the START of the study day
  *   (shared/study/studyDay.ts, 4 am by default) — `due_ms` — so finishing one never pulls another in.
@@ -39,7 +39,7 @@ import { DEFAULT_EXERCISE_SECONDS, EXERCISE_SECONDS } from '../homework/size';
 
 /** About this many minutes of revision a day, by default (Jerome: "maybe 20 minutes… seems fine"). */
 export const REVISION_BOX_DEFAULT_MINUTES = 20;
-/** Settings → Study → "Revision a day": these, or Off. */
+/** Settings → Lessons & homework → "Revision a day": these, or Off. */
 export const REVISION_BOX_CHOICES: readonly number[] = [10, 20, 30];
 /** Off: every lesson's revision is its own row again (as before Dec 2026). */
 export const REVISION_BOX_OFF = 0;

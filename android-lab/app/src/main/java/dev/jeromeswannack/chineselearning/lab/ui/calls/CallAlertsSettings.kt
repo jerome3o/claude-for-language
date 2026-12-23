@@ -29,7 +29,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.settings.StatusLine
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.coroutines.launch
 
-/** Settings → "Video call alerts" (web: CallAlertsSettings.tsx), stateless for screenshots. */
+/** Settings → Notifications → "Video call alerts" (web: CallAlertsSettings.tsx), stateless for screenshots. */
 @Composable
 fun CallAlertsSection(silent: Boolean, notificationsAllowed: Boolean, note: String?, onSilent: (Boolean) -> Unit, onAllowNotifications: () -> Unit) {
     SettingsSection("Video call alerts", "When your tutor or student starts a video call.") {

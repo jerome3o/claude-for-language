@@ -251,7 +251,7 @@ export function CharacterView({
           </div>
           {keyOpen && <FrequencyKey />}
           <WordRows rows={shownRows} highlight={char} onOpen={openRow} decalOf={freq ? (h) => decalFor(freq, h, 'word') : undefined} />
-          <p className="char-sheet-credit">Dictionary: CC-CEDICT, Make Me a Hanzi, wordfreq — see Settings → About.</p>
+          <p className="char-sheet-credit">Dictionary: CC-CEDICT, Make Me a Hanzi, wordfreq — see Settings → App → About.</p>
         </section>
       )}
     </div>

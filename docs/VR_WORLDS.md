@@ -7,7 +7,7 @@ mini tasks in Chinese (把杯子放在桌子上。) that you carry out by pickin
 throwing them and using them. Real physics (Rapier): things bump, fall, stack, roll; impacts sound
 like what they're made of.
 
-- **Picker:** `/vr/worlds` (More → Practice → 🌏 VR worlds, or 🌏 Worlds on the /vr room's tray).
+- **Picker:** `/vr/worlds` (More → Games & practice → 🌏 VR worlds, or 🌏 Worlds on the /vr room's tray).
 - **A world:** `/vr/worlds/<id>` — Enter VR in a WebXR browser (docs/VR.md "Using it on the Valve
   Steam Frame"), else the flat preview.
 - **Web only**, like the /vr room (android-lab/PARITY.md "VR"). The only Lab change is the `vr`

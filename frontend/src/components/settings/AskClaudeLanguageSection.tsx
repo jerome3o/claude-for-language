@@ -1,5 +1,5 @@
 /**
- * Settings → "Ask Claude answers in" (shared/study/askClaude.ts): 中文 (the default — simple,
+ * Settings → Claude & chat → "Ask Claude answers in" (shared/study/askClaude.ts): 中文 (the default — simple,
  * graded Chinese with every word tappable) or English. Saved on the account
  * (PUT /api/profile/ask-claude-language), so the Lab app follows; the Ask Claude sheet's header
  * has the same switch. Below it, 🎧 Listen first (services/askClaudeListening.ts): Claude's Chinese

@@ -1,6 +1,6 @@
 /**
  * The tutor's "Asked Claude" list (components/tutor/StudentClaudeThreads.tsx) and the learner's
- * Settings → Chat → "Your tutor can see" (components/ChatSettingsSection.tsx).
+ * Settings → Claude & chat → "Your tutor can see" (components/ChatSettingsSection.tsx).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
@@ -75,7 +75,7 @@ describe('StudentClaudeThreadList', () => {
   });
 });
 
-describe('Settings → Chat → Your tutor can see', () => {
+describe('Settings → Claude & chat → Your tutor can see', () => {
   it('card questions by default; picking All saves it and says so in analytics', async () => {
     api.setClaudeTutorVisibility.mockResolvedValue({ claude_tutor_visibility: 'all' });
     await act(async () => root.render(<ClaudeTutorVisibilitySetting />));

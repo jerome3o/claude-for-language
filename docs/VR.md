@@ -4,7 +4,7 @@
 explorer as little windows you can grab and place around you, a 🎤 for speaking answers and
 look-ups, and 💬 feedback with a screenshot of what you were looking at.
 
-**Open it:** <https://chinese-learning-2x9.pages.dev/vr> (More → Practice → 🥽 VR (beta), or
+**Open it:** <https://chinese-learning-2x9.pages.dev/vr> (More → Games & practice → 🥽 VR (beta), or
 Settings → Advanced → VR). Sign in as usual; the headset browser keeps you signed in like any other
 browser.
 

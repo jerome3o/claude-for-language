@@ -14,7 +14,7 @@ export function useSkipHandwriting(): boolean {
 }
 
 /**
- * Settings → Study: "Skip handwriting exercises" (per account, off by default —
+ * Settings → Lessons & homework: "Skip handwriting exercises" (per account, off by default —
  * shared/lesson/handwriting.ts). Mini lessons leave write_handwriting out and type dictation.
  */
 export function SkipHandwritingSetting() {

@@ -5,7 +5,7 @@ of China … you have a map of China and you have to type in the names of the pl
 any more … once you can do that reliably … zoom in on a province, and then you have a bunch of cities that you need to
 name." He wanted it to ground his Chinese in the geography and cultural contours of the country.
 
-Web `/practice/geography` (More → Practice → 🗺️ China map) and the Lab app (the same path, native; More → Practice).
+Web `/practice/geography` (More → Games & practice → 🗺️ China map) and the Lab app (the same path, native, same place).
 Immersive: the game has its own chrome; the web's floating feedback button is hidden there (`hidesFeedbackFab`).
 
 **Stages — nothing is ever locked** (Dec 2026, Jerome: "not have any like required number of days … you're only using

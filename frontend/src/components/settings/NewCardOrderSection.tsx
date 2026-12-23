@@ -1,5 +1,5 @@
 /**
- * Settings → New cards → "Order new cards by" (shared/decks/new-card-order.ts): which
+ * Settings → Study → "Order new cards by" (shared/decks/new-card-order.ts): which
  * brand-new words the daily budget introduces first — new characters, new words, everyday
  * words before formal ones, the most common, sentences last — before the deck order decides; and, under it, which card a word
  * made only of characters he already knows starts with, and "Start new words by ear" (a new word's listening

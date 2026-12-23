@@ -7,7 +7,7 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 /**
  * "New characters shimmer" (shared/study/newCharacters.ts, docs/STUDY_SESSION.md): 银子 was reviewed,
  * so 银 is seen; the new word 银行 arrives with ONLY 行 shimmering — on the read card's question and
- * on the answer side (the explorer's per-character tap targets intact). Settings → Study →
+ * on the answer side (the explorer's per-character tap targets intact). Settings → Cards & answers →
  * "Shimmer new characters" turns it off.
  */
 
@@ -66,8 +66,8 @@ test('a never-seen character shimmers on the card; the switch turns it off', asy
   await expect(back.locator('.hanzi-char-clickable')).toHaveText(['银', '行']);
   await expect(back.locator('.new-char')).toHaveText(['行']);
 
-  // Settings → Study → "Shimmer new characters": off.
-  await page.goto('/settings');
+  // Settings → Cards & answers → "Shimmer new characters": off.
+  await page.goto('/settings/cards');
   const toggle = page.getByTestId('new-char-shimmer-toggle');
   await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeChecked();

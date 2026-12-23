@@ -5,7 +5,7 @@ The tutor side of the app (besides homework — docs/HOMEWORK.md — and chat �
 ### Tutor accounts (users.role = 'tutor')
 Set by the admin (sheet or `admin_set_role`). `useNavRole` exposes `isTutorAccount` (from the signed-in user, never waits
 for relationships): tabs **Students · Chats · Decks · Library · More** (`tabsFor`; a `/decks` page lights Decks, not More), landing always Students unless "Start on" says
-otherwise (`resolveLanding`) — unless the account chose Settings → Use the app as: Learner (docs/ROUTES.md "Learner or teacher"), `/` renders `components/home/TutorHome.tsx` (students, Make, "Try it as your student") instead
+otherwise (`resolveLanding`) — unless the account chose Settings → App → Use the app as: Learner (docs/ROUTES.md "Learner or teacher"), `/` renders `components/home/TutorHome.tsx` (students, Make, "Try it as your student") instead
 of the study home — no streak, due-card button, homework card or learner onboarding; More shows Teaching / Tools; the
 background sync generates no daily story (`services/accountRole.ts`). **Try it** previews record nothing:
 `/decks/:id/try` (`pages/DeckTryPage.tsx`, a card viewer over IndexedDB in any of the three card types; the tutor's deck
@@ -98,7 +98,7 @@ student once on the card back through the recording-notes feed (above). Tutor si
 `ClaudeChatsSection.tsx` — the student's Claude chats he lets her read, each with its context chip, opened read-only at
 `/connections/:relId/claude/:id`; docs/CHAT.md "What your tutor sees"), a `🚩 n flagged cards` pill (`pills.flags_open`) on the dashboard card, and the
 MCP tools `list_card_flags` / `reply_to_card_flag` / `list_student_claude_chats`. Student side: **Cards you
-flagged** on their tutor page, **More → Claude conversations** (`/claude-chats`). The **card hub page**
+flagged** on their tutor page, **More → Claude & tools → Claude conversations** (`/claude-chats`). The **card hub page**
 (`pages/CardHubPage.tsx`: `/cards/:noteId` for the owner, `/connections/:relId/cards/:noteId` for the tutor)
 shows the note, each card's state, flags (with reply box / flag form), the card's Claude threads (the owner:
 `components/claude/CardClaudeThreads.tsx`, each opening the thread; the tutor: the ones the student lets her read,

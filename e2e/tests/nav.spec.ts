@@ -165,7 +165,8 @@ test.describe('bottom tab bar', () => {
 
       // Long page: the deck list with 30 decks (More → Decks; Decks left the bar for Chats)
       await page.getByTestId('tab-bar').locator('[data-tab="more"]').click();
-      await page.getByRole('link', { name: /^Decks/ }).click();
+      await page.getByRole('link', { name: /^Decks & words/ }).click();
+      await page.getByRole('link', { name: 'Decks', exact: true }).click();
       await expect(page).toHaveURL(/\/decks$/);
       await expect(bar(page).locator('[data-tab="more"]')).toHaveAttribute('aria-current', 'page');
       await expect(page.getByTestId('deck-card').first()).toBeVisible();
@@ -298,31 +299,32 @@ test.describe('role-aware tabs and More page', () => {
 
     await page.goto(`/more?session_token=${student.token}`);
     await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
-    // The Tutor tab went (Nov 2026): connections are More → Tutors & connections, and /connections lights More.
+    // The Tutor tab went (Nov 2026): connections are More → Lessons & homework → Tutors & connections, and /connections lights More.
+    await page.getByRole('link', { name: /Lessons & homework/ }).click();
     await page.getByRole('link', { name: /Tutors & connections/ }).click();
     await expect(page).toHaveURL(/\/connections$/);
     await expect(page.getByRole('heading', { name: 'Tutors & connections' })).toBeVisible();
     await expect(bar(page).locator('[data-tab="more"]')).toHaveAttribute('aria-current', 'page');
-    await page.goto(`/more?session_token=${student.token}`);
-    await expect(page.getByRole('link', { name: /Lesson Notes/ })).toBeVisible();
+    // Back goes to the group it was opened from.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/more\/lessons$/);
+    await expect(page.getByRole('link', { name: /Lesson notes/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Readers/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Lesson Library/ })).toHaveCount(0);
+    await page.goto(`/more?session_token=${student.token}`);
+    await expect(page.getByRole('link', { name: /Teaching/ })).toHaveCount(0);
     // Lesson materials left the menus (Oct 2026); the route still works
     await expect(page.getByRole('link', { name: /Lesson materials/ })).toHaveCount(0);
-    // Advanced is collapsed by default
-    await expect(page.getByRole('link', { name: /Duplicate Finder/ })).toHaveCount(0);
-    await page.getByRole('button', { name: /Advanced/ }).click();
-    await expect(page.getByRole('link', { name: /Duplicate Finder/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Full Sync/ })).toBeVisible();
+    await page.goto('/more/decks');
+    await expect(page.getByRole('link', { name: /Duplicate finder/ })).toBeVisible();
 
-    // Settings: Profile link + Offline audio present for a student; Advanced collapsed
-    await page.goto(`/settings?session_token=${student.token}`);
-    await expect(page.getByTestId('settings-profile')).toBeVisible();
+    // Settings: offline audio and Start on under App, the maintenance tools under Advanced
+    await page.goto('/settings/app');
     await expect(page.getByTestId('offline-audio')).toBeVisible();
     await expect(page.getByTestId('start-on')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Audio Quality' })).toHaveCount(0);
-    await page.getByTestId('settings-advanced-toggle').click();
+    await page.goto('/settings/advanced');
     await expect(page.getByRole('heading', { name: 'Audio Quality' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Full Sync/ })).toBeVisible();
 
     // The private bio moved to the Profile screen
     await page.goto(`/profile?session_token=${student.token}`);
@@ -341,9 +343,15 @@ test.describe('role-aware tabs and More page', () => {
     await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Students', 'Chats', 'Study', 'More']);
 
     await page.goto(`/more?session_token=${tutor.token}`);
-    await expect(page.getByRole('link', { name: /Lesson Library/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Lesson Notes/ })).toHaveCount(0);
+    // Teaching comes first, the everyday things are tiles
+    await expect(page.getByTestId('menu-groups').getByRole('link').first()).toHaveText(/Teaching/);
+    await expect(page.getByTestId('menu-shortcuts').getByRole('link', { name: /Lesson library/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Readers/ })).toHaveCount(0);
+    await page.goto('/more/lessons');
+    await expect(page.getByRole('link', { name: /Video calls/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Lesson notes/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Readers/ })).toHaveCount(0);
+    await page.goto('/more/teaching');
     // Homework library and Lesson materials left the menus (Minghui, Oct 2026) — deep links still work
     await expect(page.getByRole('link', { name: /Homework library/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Lesson materials/ })).toHaveCount(0);
@@ -352,7 +360,7 @@ test.describe('role-aware tabs and More page', () => {
     await page.goto(`/materials?session_token=${tutor.token}`);
     await expect(page.getByRole('heading', { name: /materials/i })).toBeVisible();
 
-    await page.goto(`/settings?session_token=${tutor.token}`);
+    await page.goto(`/settings/app?session_token=${tutor.token}`);
     await expect(page.getByTestId('start-on')).toBeVisible();
     await expect(page.getByTestId('offline-audio')).toHaveCount(0);
     await page.goto(`/profile?session_token=${tutor.token}`);
@@ -387,9 +395,10 @@ test.describe('role-aware tabs and More page', () => {
     await page.getByRole('button', { name: 'New chat' }).click();
     await expect(page.getByRole('dialog', { name: 'New chat with' }).getByText('your student')).toBeVisible();
 
-    // The switch: More → Use the app as.
+    // The switch: on the profile card at the top of More.
     await page.goto(`/more?session_token=${learner.token}`);
-    await page.getByRole('link', { name: /Use the app as/ }).click();
+    await page.getByRole('link', { name: /Use the app as: Learner/ }).click();
+    await expect(page).toHaveURL(/\/settings\/app\?focus=app-mode$/);
     const mode = page.getByTestId('app-mode');
     await expect(mode.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true');
     await mode.getByRole('radio', { name: 'Teacher' }).click();
@@ -398,7 +407,7 @@ test.describe('role-aware tabs and More page', () => {
     await page.goto(`/?session_token=${learner.token}`);
     await expect(page).toHaveURL(/\/connections$/);
 
-    await page.goto(`/settings?session_token=${learner.token}`);
+    await page.goto(`/settings/app?session_token=${learner.token}`);
     await mode.getByRole('radio', { name: 'Learner' }).click();
     await expect(labels).toHaveText(LEARNER);
     await page.goto(`/?session_token=${learner.token}`);
@@ -421,7 +430,7 @@ test.describe('role-aware tabs and More page', () => {
     await api(request, '/api/profile/app-mode', { method: 'PUT', token: tutor.token, data: { app_mode: 'learner' } });
     await login(page, tutor, '/');
     await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Study', 'Chats', 'Add', 'Progress', 'More']);
-    await page.goto(`/settings?session_token=${tutor.token}`);
+    await page.goto(`/settings/app?session_token=${tutor.token}`);
     await page.getByTestId('app-mode').getByRole('radio', { name: 'Automatic' }).click();
     await expect(bar(page).locator('.tab-bar-label')).toHaveText(['Students', 'Chats', 'Study', 'More']);
     const bad = await request.fetch(`${API}/api/profile/app-mode`, { method: 'PUT', headers: { 'content-type': 'application/json', Authorization: `Bearer ${tutor.token}` }, data: JSON.stringify({ app_mode: 'boss' }) });
@@ -476,7 +485,7 @@ test.describe('landing page', () => {
     await expect(bar(page).locator('[data-tab="more"]')).toHaveAttribute('aria-current', 'page');
 
     // Settings shows the choice and it round-trips through /api/auth/me
-    await page.goto(`/settings?session_token=${student.token}`);
+    await page.goto(`/settings/app?session_token=${student.token}`);
     await expect(page.getByTestId('start-on').getByRole('radio', { name: 'Decks' })).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('start-on').getByRole('radio', { name: 'Study' }).click();
     await expect(page.getByTestId('start-on').getByRole('radio', { name: 'Study' })).toHaveAttribute('aria-checked', 'true');

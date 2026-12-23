@@ -2,7 +2,7 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
 import { dateItem, type DateItem, type DatesLevel } from '../../shared/dates';
 
 /**
- * 📅 Dates by ear (docs/DATES_GAME.md): More → Practice → the setup (1 min, level 1) → 3-2-1 → the round. Each item
+ * 📅 Dates by ear (docs/DATES_GAME.md): More → the setup (1 min, level 1) → 3-2-1 → the round. Each item
  * plays a practice-TTS clip (mocked here: E2E is hermetic) and the tappable picker takes the date: one right (✓, it
  * moves on by itself), one wrong (✗ with the answer: hanzi, pinyin, the date; Next →), then ✕ ends the round → the end
  * screen (score, accuracy, new best, the miss with ▶). `?seed=` makes the items a known sequence
@@ -72,7 +72,7 @@ async function startRound(page: Page, level: DatesLevel, seed: number) {
 
 test('a 1-minute round: one right, one wrong, the end screen', async ({ page, request }) => {
   const texts = await signIn(request, page);
-  await page.goto('/more');
+  await page.goto('/more/games');
   await expect(page.getByRole('link', { name: /Dates by ear/ })).toBeVisible();
   await page.getByRole('link', { name: /Dates by ear/ }).click();
   await expect(page).toHaveURL(/\/practice\/dates$/);

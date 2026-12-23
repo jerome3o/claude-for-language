@@ -33,7 +33,7 @@ const MORE: TabSpec = {
     // Decks moved from the tab bar into More (its first row), so a deck page lights More up —
     // except for a tutor account, whose Decks tab comes first in tabsFor and wins the tie.
     // The learner's Tutor tab is gone (Nov 2026): their tutor page is reached from the chat, and
-    // connections from More → "Tutors & connections", so /connections lights More — except where
+    // connections from More → Lessons & homework → "Tutors & connections", so /connections lights More — except where
     // a Students tab comes first in tabsFor and wins the tie.
     '/more', '/connections', '/decks', '/up-next', '/cards/held', '/generate', '/search', '/settings', '/profile', '/coach', '/analyze', '/readers', '/lessons', '/lesson-notes',
     '/quests', '/picture-hunt', '/idioms', '/meme-review', '/clips', '/audio-lessons', '/watch', '/library', '/duplicate-finder', '/admin',
@@ -42,7 +42,7 @@ const MORE: TabSpec = {
 
 /**
  * A learner's tabs. The Tutor tab went (Jerome, Nov 2026: "it seems like a dud page" — the tutor
- * page is the chat header's name, connections are More → "Tutors & connections"); its slot became
+ * page is the chat header's name, connections are More → Lessons & homework → "Tutors & connections"); its slot became
  * ✦ Claude, then (Nov 2026: "I don't really use this page") ＋ Add — the Claude box is on Chats.
  */
 export const LEARNER_TABS: readonly TabSpec[] = [STUDY, CHATS, ADD, PROGRESS, MORE];

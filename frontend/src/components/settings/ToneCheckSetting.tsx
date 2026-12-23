@@ -5,7 +5,7 @@ import { TONE_CHECK_CHANGED, readToneCheckMode, writeToneCheckMode } from '../..
 import { track } from '../../services/analytics';
 
 /**
- * Settings → Study → "Tone check" (per account, Fussy by default; shared/pronunciation/toneCheck.ts,
+ * Settings → Cards & answers → "Tone check" (per account, Fussy by default; shared/pronunciation/toneCheck.ts,
  * docs/STUDY_SESSION.md "Tone check"): how a spoken answer's tones are judged — Fussy (a tone that doesn't sound
  * native makes it wrong), Normal (only a clearly wrong one) or Off (the transcript alone). Shown from the device's
  * cache (offline too), saved on the server.

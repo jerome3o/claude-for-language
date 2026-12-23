@@ -1,7 +1,7 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * 📱 Phone practice (docs/PHONE_PRACTICE.md), hermetic: More → Phone practice → the easiest rail task
+ * 📱 Phone practice (docs/PHONE_PRACTICE.md), hermetic: More → Games & practice → Phone practice → the easiest rail task
  * (stations by 简拼, the date, the train, 二等座, 选座 F, submit, pay with the pay password) and the
  * easiest food task (选规格 with a required-option error, 备注, 餐具, checkout, pay) end to end, then a
  * persona chat (the driver in ride-north-gate answers through the E2E stand-in) and long-press → the
@@ -34,7 +34,7 @@ test.use({ viewport: { width: 412, height: 915 } });
 test('rail: a Saturday ticket to Hangzhou, from the More page to the summary', async ({ page, request }) => {
   test.setTimeout(120_000);
   await login(page, request);
-  await page.goto('/more');
+  await page.goto('/more/games');
   await page.getByRole('link', { name: /Phone practice/ }).click();
   await expect(page).toHaveURL(/\/phone$/);
   await page.locator('[data-testid="phone-scenario"][data-scenario="rail-hangzhou-saturday"]').click();

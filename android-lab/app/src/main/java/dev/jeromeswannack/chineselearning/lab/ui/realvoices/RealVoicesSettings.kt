@@ -24,7 +24,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study: "🎧 Real voices (experimental)" (web components/settings/RealVoicesSetting.tsx;
+ * Settings → Listening & voices: "🎧 Real voices (experimental)" (web components/settings/RealVoicesSetting.tsx;
  * docs/REAL_VOICES.md): per account, on by default for admins only.
  */
 @Composable

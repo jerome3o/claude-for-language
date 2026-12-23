@@ -66,7 +66,7 @@ data class PasteUi(
     val shareState: Map<String, ShareState> = emptyMap(),
     val online: Boolean = true,
     val deckName: String = "",
-    /** Settings → "Check new words for mistakes" (users.card_check). */
+    /** Settings → Cards & answers → "Check new words for mistakes" (users.card_check). */
     val cardCheck: Boolean = false,
     /** Row key → what the word check found for it. */
     val issues: Map<String, List<PasteIssue>> = emptyMap(),

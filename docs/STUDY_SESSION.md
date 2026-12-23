@@ -336,7 +336,7 @@ a day"; `users.new_cards_per_day` / `secondary_cards_per_day`, default 3 + 6 fro
 `DEFAULT_STUDY_BUDGET` in `shared/decks/budget.ts`), filled from a **priority-ordered deck
 queue** (`decks.study_priority`, highest first; ties by newest deck). A tutor's homework packet
 lands at the top of the queue (core) or the bottom (non-urgent) depending on what she chose
-when sending it; the student can move any deck (More → Decks → press and hold a deck and drag it, or tap the
+when sending it; the student can move any deck (More → Decks & words → Decks → press and hold a deck and drag it, or tap the
 #N badge → Move to top / up / down / bottom; Home → "↑ Top"), and the tutor can move a packet she sent from the same
 badge on the student page (it moves the student's copy in the student's queue). The home page's *Next up* line says which deck is being
 introduced, how many words are left in it and roughly how many days that takes at the current
@@ -348,7 +348,7 @@ rate.
   account's **"Order new cards by"** (below); after its tiers the budget is walked deck by deck in
   queue order: the first deck takes as many as it can, the next deck gets the rest.
 
-  **Start new words by ear** (Settings → New cards, the first switch under "Order new cards by", ON by
+  **Start new words by ear** (Settings → Study, the first switch under "Order new cards by", ON by
   default; Nov 2026, `new_words_by_ear` in the same `users.new_card_order` JSON — no migration;
   `shared/decks/lead-card.ts` `earLeadNotes` / `leadCardsFrom` / `secondaryTypeRank`, study-queue.ts
   `leadCardsInQueue`, Lab `core/…/LeadCard.kt` + `StudyQueue.kt`, parity-tested by the `ordered` and `leadCard`
@@ -376,7 +376,7 @@ rate.
     parity-tested in the `known` vectors) — and, while the ear lags far behind (≥ 20 by reading and under 60 % of
     them by ear, `earLagHint`), one line: "Your ear is behind your reading — listening cards close the gap."
 
-  **Words made of characters I know: start with English → Chinese** (Settings → New cards, the
+  **Words made of characters I know: start with English → Chinese** (Settings → Study, the
   switch under "Order new cards by", ON by default; Oct 2026, `shared/decks/lead-card.ts`, Lab
   `core/…/LeadCard.kt`, parity-tested by the `leadCard` study-queue vectors). Jerome: "Notes with
   characters I should know should present, in the blue queue, English → Chinese first." An unseen
@@ -391,7 +391,7 @@ rate.
   `StudyQueue.selectNext`) treats that card as the note's first. Bumps and homework passes are
   unchanged. Stored in the same `users.new_card_order` JSON (`known_characters_english_first`).
 
-  **Order new cards by** (Settings → New cards, Oct 2026; `shared/decks/new-card-order.ts`, Lab
+  **Order new cards by** (Settings → Study, Oct 2026; `shared/decks/new-card-order.ts`, Lab
   `core/…/NewCardOrder.kt`, parity-tested by `parity/fixtures/new-card-order.ts` and the
   `ordered` study-queue vectors). Jerome: "I'm getting a bunch of sentences in my flashcards that
   are probably not the highest leverage thing to learn right now." Five switches, all on by
@@ -506,7 +506,7 @@ and cached on the device with the budget (web `services/studyBudget.ts` `readRev
 - **Where**: web `loadStudyInputs` (`db/database.ts`) computes the load from today's review events
   and gives every queue today's budget (`getRawQueueCounts` carries `budget` + `reviewLoad`, which
   `allocateQueueCounts` uses by default); Lab `data/TodaysBudget.kt` at every `StudyQueue.build`.
-- **Settings → New cards a day** → "Pause new cards on heavy days" (switch + "when more than [100]
+- **Settings → Study → New cards a day** → "Pause new cards on heavy days" (switch + "when more than [100]
   reviews are due" + one line), saved with the budget (`PUT /api/profile/study-budget`
   `{ pause_new_when_reviews_over }`). The tutor's "Daily new cards" sheet has the same field
   (`PUT …/student-study-budget`; the pause alone posts no chat message); MCP `set_student_study_budget`
@@ -906,7 +906,7 @@ the deck queue and "Order new cards by". It is persistent (not just today) — t
   (`/api/relationships/:relId/student-up-next`, `added_by` → "added by Minghui"); no chat message.
 - **Session order** — Up next decides WHICH new cards today brings; inside the session new cards are
   still mixed with reviews as before.
-- **The page** (`/up-next`, More → Up next, Home's "↑ N up next: 银行、学生… ›" line; web
+- **The page** (`/up-next`, More → Decks & words → Up next, Home's "↑ N up next: 银行、学生… ›" line; web
   `pages/UpNextPage.tsx` + `components/upNext/UpNextBoard.tsx`, Lab `ui/upnext/`): ⚡ Today (the pocket, each word
   with ✕ and "↑ Up next" = not today, next instead), a search over the cards on the device (the server's search when it
   finds nothing) whose results go on the list with ＋ Top / ＋ Bottom or by **press-and-hold and drag into place**
@@ -951,7 +951,7 @@ Jerome (Oct 2026): Anki's card controls, "with no fake reviews and without bendi
   answered with Not yet / Got it and no review event. Suspending a card in study doesn't take a word out
   of the tutor's homework; the pass still shows it (the long-term review of the same card stays held).
 - **Where to manage them** — Jerome: "people hardly ever look into the decks". Settings → Study →
-  *⏸️ Suspended & snoozed cards* (and More → Decks → the same row) opens `/cards/held`
+  *⏸️ Suspended & snoozed cards* (and More → Decks & words → Decks → the same row) opens `/cards/held`
   (`pages/HeldCardsPage.tsx`; Lab `ui/cardcontrols/HeldCardsScreen.kt`): a searchable list (hanzi, pinyin
   with or without tones, English — `filterHoldRows`) with All / ⏸️ Suspended / 💤 Snoozed chips, each row
   with its card type, deck and since / until, *Unsuspend* / *Wake now* per row and for the ticked ones,
@@ -1342,7 +1342,7 @@ came out clean — so the rows only grew. Now they are **one row a day of about 
   Back tomorrow, or another round now." (or "Nothing else waiting · back tomorrow"), each lesson's line ("All right
   first time — done for good" / "Back in a week · 2 to get right"), **▶ Another round** while more wait
   (`nextRevisionRound` → `/revision?round=more`), Done. Opening `/revision` with today's box done plays the next round.
-- **Settings → Study → "Revision a day"**: 10 / **20** / 30 min / Off (`users.revision_box_minutes`, migration 0171,
+- **Settings → Lessons & homework → "Revision a day"**: 10 / **20** / 30 min / Off (`users.revision_box_minutes`, migration 0171,
   NULL = 20; `PUT /api/profile/revision-box`; on `/api/auth/me` and `/api/sync/changes`; cached on the device — web
   `services/revisionBox.ts`, Lab `Prefs.revisionBoxMinutes` + `data/lessons/RevisionBox.kt`). **Off** = a row per
   lesson's revision on Home, as before.
@@ -1374,7 +1374,7 @@ Lab `LessonStore.delete` via the Outbox + `lessons/pending-deletes`), **Skip thi
 
 ### Skip handwriting (`shared/lesson/handwriting.ts`; Lab `core/…/Handwriting.kt`, parity-tested)
 
-Jerome: "it's teaching me how to write characters, and I don't actually want to write characters". Settings → Study →
+Jerome: "it's teaching me how to write characters, and I don't actually want to write characters". Settings → Lessons & homework →
 **Skip handwriting exercises** (per account, off by default; `users.skip_handwriting`, migration 0139,
 `PUT /api/profile/skip-handwriting`, on `/api/auth/me` and `/api/sync/changes` as `skip_handwriting`, cached on the
 device — web `services/skipHandwriting.ts`, Lab `Prefs.skipHandwriting` + `data/lessons/SkipHandwriting.kt`; also the
@@ -2665,7 +2665,7 @@ once more from another angle — docs/HOMEWORK.md §3e) — never the tutor-note
    `SentenceRound`'s `feel`, `useSentencePractise`'s default), Lab `fx/StudyFeel.kt` (`rememberStudyFeel`,
    `LocalStudyFeel` for tests; fired by `HardModeFeedbackPanel`, `SentenceRoundPage`, the rows). Settings: web Settings
    → Study → **"📳 Haptics and sounds on right answers"** (per device, on by default, `study-feel-v1`); Lab More /
-   Settings → Haptics (and the app's sound switch).
+   Settings → App → Haptics (and the app's sound switch).
 
 **Three settings, per device** — web `services/hardModePrefs.ts` (localStorage, under the old switch's key: '1'
 reads as All cards), Lab `StudyPrefs.hardMode`: **Off** (the default: straight to the answer, no round, no lock) ·
@@ -2675,7 +2675,7 @@ Red / All", a tap opens the three choices with a hint each — web `components/s
 🎯 and ✈ chips go icon-only — 44 px targets, the state as a dot / colour, the words in their accessible name —
 then the numbers get smaller, then the passing sync badge (web) / the "📖 1" chip (Lab) steps aside: web
 `components/study/useTopbarFit.ts` (measures the counts, `data-fit` 0–3), Lab `ui/study/StudyTopBarFit.kt`
-(measures the text, `StudyTopBarFitTest` at 360 / 412 dp and unfolded)). and **Settings → Study → 🎯 Hard mode**. The card on screen follows at
+(measures the text, `StudyTopBarFitTest` at 360 / 412 dp and unfolded)). and **Settings → Cards & answers → 🎯 Hard mode**. The card on screen follows at
 once: switched off while the check or the round is up → the answer; on the answer side switching it ON never locks
 a card revealed without it, OFF frees Good / Easy. While the check is up on the question, the card shows no "Use in a
 sentence" / Multiple choice under it (both apps).
@@ -2825,7 +2825,7 @@ steps for them. Maybe I should just get a few English sentences that I need to s
 
 Jerome (Nov 2026): he is getting better at READING words than at understanding them by ear. So in Hard mode's
 Sentence round on a **reading or meaning card**, the read slots become **👂 What does it mean?** exercises whenever
-the sentence can be heard. Settings → Study → **"Sentences by ear in Hard mode"** (next to Hard mode; per device,
+the sentence can be heard. Settings → Cards & answers → **"Sentences by ear in Hard mode"** (next to Hard mode; per device,
 **ON by default**; web `services/hardModePrefs.ts` `useSentencesByEar`, localStorage `sentences-by-ear-v1`; Lab
 `StudyPrefs.sentencesByEar`). Off = read / translate exactly as before. The listening card keeps its own round (above).
 
@@ -3426,7 +3426,7 @@ Jerome (Nov 2026): "I might be learning a relatively formal form of Chinese thro
 can change the formality / neutralness of the generated sentences … a gentle suggestion that if there is a relevant
 colloquial term, saying or usage, occasionally use it."
 
-- **Settings → Study → "Example sentence style"** (per account, both apps; web `components/settings/SentenceStyleSetting.tsx`,
+- **Settings → Cards & answers → "Example sentence style"** (per account, both apps; web `components/settings/SentenceStyleSetting.tsx`,
   Lab `ui/settings/SentenceStyleSettings.kt`): **Standard** — neutral, textbook-safe (the behaviour before);
   **Everyday** (the default) — how people actually talk, now and then a common spoken word, particle (吧 / 呗 / 啦 …) or
   saying where it genuinely fits; **Casual** — chatty spoken Chinese most of the time. Rules + words in
@@ -3543,7 +3543,7 @@ wash animation. Web `components/study/RightMoment.tsx`, Lab `ui/study/RightMomen
 
 ### The gate — Good / Easy wait (greyed) for two sentences (part of Hard mode)
 
-Hard mode above (Settings → Study → 🎯 Hard mode / the header chip; was the switch "Sentence round before the answer
+Hard mode above (Settings → Cards & answers → 🎯 Hard mode / the header chip; was the switch "Sentence round before the answer
 (2 sentences)", before that "Get two sentences right before Good / Easy"; `settings.change { setting: hard_mode }`)
 also keeps the gate: the round's right exercises count here, so two right there arrive unlocked; after giving up
 Good / Easy stay greyed whatever (`goodEasyGate`). With Hard mode on for the card, the regular study session's **reading
@@ -3679,7 +3679,7 @@ lightly shimmering, so it looks new."
   Reduced motion (web `prefers-reduced-motion`; Lab: animator duration scale 0, "Remove
   animations") = a static warm tint + the glow. Screen readers: "New character: 行" beside the
   hanzi (web, visually hidden) / the glyph's state "New character" (Lab).
-- **Switch**: Settings → Study → "Shimmer new characters" (on by default, per device: web
+- **Switch**: Settings → Cards & answers → "Shimmer new characters" (on by default, per device: web
   localStorage `new-char-shimmer-v1`, Lab `StudyPrefs.newCharShimmerOn`); `settings.change`
   `setting: new_char_shimmer`.
 - Web: `components/study/NewCharShimmer.tsx` + `newCharShimmer.css`, `ExplorableText newChars`,
@@ -3723,7 +3723,7 @@ A sentence or phrase card gets only what applies: "Phrase" for 2–6 Han charact
 dictionary word (not for a card ending in 。？！ or with a comma), and the register words found in it
 (您, 请问, 贵姓, 啥, 干嘛…, and 请 only at the start of a clause — 请坐, not 申请).
 
-**Settings → Study → "Word tags on the answer"** turns them off (on by default, per device: web
+**Settings → Cards & answers → "Word tags on the answer"** turns them off (on by default, per device: web
 localStorage `word-tags-on-answer-v1`, Lab `StudyPrefs.wordTagsOn`).
 
 **Data** (`shared/data/word-tags/word-tags.txt`, ~45,000 words and characters, ~580 kB / 250 kB
@@ -3812,7 +3812,7 @@ card that tests the meaning:
 | audio → hanzi | — | ✅ under the meaning |
 
 Modest on the card (at most ~a quarter of the screen height, so the answer row stays on a folded
-Pixel's screen); a tap shows it big (`card.picture_open`). Settings → Study → "Show pictures on
+Pixel's screen); a tap shows it big (`card.picture_open`). Settings → Cards & answers → "Show pictures on
 cards" (on by default, per device: web `services/noteImages.ts` localStorage, Lab
 `StudyPrefs.picturesOn`). The same rule on the homework pass (it uses the study card), Try it
 (`/decks/:id/try`), a thumbnail on the deck page rows and the card hub.
@@ -3951,7 +3951,7 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
   are, so I can listen to the answer."). The chat's Listening mode (docs/CHAT.md "Listening mode"), reused — not
   forked: the same hidden bubble (web `ListeningBubble` + `useListeningPlayer`, Lab `ListeningContent` +
   `ListeningPlayer`), the same 0.75× chip (remembered under the chat's key) and the same Read-aloud clip path.
-  - **The switch**: 🎧 in the sheet header beside 中文 | EN, and Settings → "Ask Claude answers in" → 🎧 Listen first.
+  - **The switch**: 🎧 in the sheet header beside 中文 | EN, and Settings → Claude & chat → "Ask Claude answers in" → 🎧 Listen first.
     Per account like the chat's setting: `users.ask_claude_listening` (migration 0117, NULL = off),
     `PUT /api/profile/ask-claude-listening { ask_claude_listening }`, on `/api/auth/me` (cached with the user / Lab
     prefs, so it is known offline); every ask also sends the switch on screen (`listening`). Switching it on keeps the
@@ -4100,7 +4100,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   - A take that gave nothing: "Couldn't transcribe — tap to retry" (the same take, upload) or
     "Didn't catch anything — tap Retry to try again, or type it", with **✏️ Type** small and the wide
     **🔁 Retry** — no Submit.
-  - **Settings → Study → "Skip the review — submit spoken answers as soon as I stop"** (OFF by
+  - **Settings → Cards & answers → "Skip the review — submit spoken answers as soon as I stop"** (OFF by
     default; per device) checks it at once instead — the path before the review step existed. It is
     the old "Submit spoken answers automatically" switch under its old key (web localStorage
     `spoken-answer-auto-submit-v1` `'1'`, Lab `StudyPrefs.spokenSkipReview` = SharedPreferences
@@ -4124,7 +4124,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
 - **Offline**: the 🎤 stays, dimmed; a tap says "Saying the answer needs a connection — type it
   instead." Typing is never blocked.
 - **Tones are checked too** (Dec 2026): the take is also scored by Azure Pronunciation Assessment against the expected
-  hanzi, and with Settings → Study → "Tone check" on Fussy (the default) a tone that doesn't sound native makes the
+  hanzi, and with Settings → Cards & answers → "Tone check" on Fussy (the default) a tone that doesn't sound native makes the
   answer ✗ even when the transcript matched — see "Tone check" below.
 - **Homophones** (`shared/cards/answer.ts` `checkSpokenAnswer`, Lab `AnswerKey.checkSpoken`,
   parity-tested by `parity/fixtures/spoken-answer.ts`): speech can't tell 由 / 油 / 游 apart, so a
@@ -4520,7 +4520,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
 ## Listening speed (how fast card audio plays)
 
 Jerome (Dec 2026): "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding
-it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0192):
+it up a little over time." Settings → Listening & voices → **Listening speed** (per account, `users.listening_speed`, migration 0192):
 
 - A slider **50 % – 100 % of natural speech** (5-point steps), or **"As made"** (the default: each clip at the speed it
   was made — older clips 60 %, newer ones 80 % since the card speed went to 0.8). Every stored card clip — the word,
@@ -4807,7 +4807,7 @@ the next sync.
 
 **Notes from your tutor** (`/tutor-notes`, web `pages/TutorNotesPage.tsx`, Lab
 `ui/study/TutorNotesScreen.kt`; Home shows "🗒 3 new notes from <tutor>" while any is unseen, and
-More → From your tutor → Tutor notes): every note — recording comments and flag replies — new
+More → Lessons & homework → Tutor notes): every note — recording comments and flag replies — new
 first, then earlier ones, each with the card (hanzi, pinyin, meaning), the comment, the date,
 ▶ the student's recording and "You asked: …" for a flag. Offline from the device: the unseen feed
 decides what is NEW and `GET /api/me/tutor-notes?include_seen=1` (cached by each sync, IndexedDB
@@ -4871,7 +4871,7 @@ day; active study time per day, `shared/study/`, `PUT /api/me/study-time`), and 
 **New Card Daily Budget (global, filled from the deck queue):**
 - One budget per account (`users.new_cards_per_day` / `secondary_cards_per_day`, NULL = `DEFAULT_STUDY_BUDGET` 3 + 6; `PUT /api/profile/study-budget`, on `/api/auth/me` and `/api/sync/changes` as `study_budget` (`StudyBudgetInfo`: numbers + `is_default` + who set it), mirrored to localStorage by `services/studyBudget.ts` for offline study — refreshed on every sync, so a tutor's change applies the same day; Lab: `refreshProfile` each sync). **The tutor can set it**: student page → Homework → "Daily new cards" row → Edit (`components/tutor/DailyBudgetSection.tsx`: New words a day / Extra cards a day, Reset to default, live "At 5 a day, <deck> finishes in ~9 days"), `GET|PUT /api/relationships/:relId/student-study-budget` (`routes/student-study-budget.ts`, tutor of an active relationship; same `pickStudyBudgetUpdate` validation, `null` = default), MCP `set_student_study_budget`. It records `users.study_budget_set_by` / `_set_at` (migration 0097; the student's own change sets it back to themselves — last write wins), posts a system message in the chat on the tutor's behalf ("📚 Minghui set your new cards to 5 a day (+10 extra)" / "You set Jerome's new cards…", docs/CHAT.md "System messages"), and the student's Settings shows "Set by Minghui · 3 Oct"; the dashboard card shows "📚 5 + 10 a day" when not the default. Copy + the info shape: `shared/decks/tutor-budget.ts` (Lab `core/…/TutorBudget.kt`, parity-tested). The student's own decks / caps are never touched. Per-deck `new_cards_per_day` / `secondary_cards_per_day` are now **caps** on what one deck may take of it.
 - **Deck queue**: `decks.study_priority` (higher first, ties newest first; `sortDecksForQueue`). `POST /api/decks/:id/move {to: top|bottom}`, `PUT /api/decks/reorder {deck_ids}`; the Decks tab shows #N badges with a move menu and **press-and-hold to drag** (`services/dragReorder.ts`: `useLongPressReorder`, pointer events + a non-passive touchmove blocker, pure `indexUnderPointer` / `moveToIndex` unit-tested; commits through `reorderQueue`), Home has "↑ Top" and the *Next up* line (`components/home/NextUpLine.tsx`: deck, words to go, ~days at the current rate). A shared homework deck lands on top (`priority: 'core'`, the default) or at the bottom (`'non_urgent'`) — `POST /api/relationships/:relId/share-deck { deck_id, priority }`, the Send-homework sheet's Core / Non-urgent choice, the MCP `share_deck_with_student` / `create_deck_for_student` `priority` param. The tutor's student page shows per packet "N/M words met · X to go, ~D days" (`words_to_go` / `days_to_go` from the student's budget in `services/tutor-dashboard.ts`) and a **#N of M** queue badge (`queue_position` / `queue_total` from the student's whole deck queue) with the same Move to top / up / down / bottom menu as the Decks tab (`components/QueuePositionMenu.tsx`, shared by both) — `POST /api/relationships/:relId/shared-decks/:id/move { to }` moves the student's copy in THEIR queue (tutor only; the MCP `move_student_deck` tool). The pure order helper is `moveInOrder` in `shared/decks/queue.ts`.
-- **Primary (blue)** — cards of unseen notes, ONE lead card per note — **"Start new words by ear"** (Settings → New cards, the first switch under the order, ON by default; `new_words_by_ear` in the same `users.new_card_order` JSON, no migration; `shared/decks/lead-card.ts` `earLeadNotes` / `leadCardsFrom` / `secondaryTypeRank`, `study-queue.ts` `leadCardsInQueue` → `leadCards` / `earLeadNoteIds` / `newWordsByEar` on the result, Lab `LeadCard.kt` / `StudyQueue.kt`, parity-tested by the `ordered` + `leadCard` vectors; Jerome reads the words he knows but doesn't hear them): an unseen note with a NEW audio_to_hanzi card (not held) leads with it, winning over the rule below, and in the purple pool a started word's listening card comes first (the notes whose hanzi_to_meaning card is in Review first, then the rest; Up next's purple cards too, `earFirstWithinNotes`) — only card types change, never which notes, how many or the pool sizes; applies only with the notes' text (`QueueNoteText`); the session reads `leadCards` + `newWordsByEar` (`pickPrioritizedNewCard`, Lab `StudyQueue.selectNext`); E2E test users get it OFF unless `/api/test/auth { new_words_by_ear: true }` (`e2e/tests/by-ear.spec.ts`). Otherwise hanzi_to_meaning — except **"Words made of characters I know: start with English → Chinese"** (Settings → New cards, under the order, ON by default; `known_characters_english_first` in the same `users.new_card_order` JSON; `shared/decks/lead-card.ts`, Lab `core/…/LeadCard.kt`, parity-tested `leadCard` vectors): an unseen note whose Han characters are ALL known (in a note with a mature card — Review, stability > 21 d) leads with meaning_to_hanzi; only the card type changes, never which notes or how many. **"Order new cards by"** (Settings → New cards, per account; `shared/decks/new-card-order.ts`, Lab `core/…/NewCardOrder.kt`, parity-tested): five switches, all on by default, applied as tiers across ALL decks in scope before the deck queue decides — (1) **New characters first**: unseen notes that bring ≥ 1 never-seen Han character (seen = hanzi of notes with a reviewed card, any deck; with Most common first on, ranked by the character rank of the note's most common NEVER-SEEN character — the most useful new character first, unlisted characters last, re-ranked greedily after each pick — then by new characters up to 2, then word frequency; off: by new characters up to 2); (2) **New words first**: WORD notes (`noteKind`: 1–4 Han characters, no sentence punctuation) whose text appears in no studied note's hanzi, sentences included (银行 is new even when 银 and 行 are known; a word met inside a studied sentence is not; index = every 2–4 character piece inside a Han run, `StudiedIndex`); (3) **Everyday words before formal ones** (`everyday_first`; `shared/decks/formality.ts`, Lab `core/…/Formality.kt`, parity-tested over the shipped lexicon): inside each tier (and inside a deck in the fallback) everyday < neutral < formal BEFORE the frequency rank, never across tiers — the class from the word-tag lexicon's register (F / L formal; C / I / S everyday; R / D neutral), else the note's AI word tags (`notes.word_tags`: register formal / literary, ✨ Everyday speech at high spoken confidence, informal / slang; low confidence ignored; lexicon wins); word notes only (sentences neutral); web: the lexicon loaded with the frequency list + a per-note memo (`services/noteFormality.ts`), `QueueNoteText.formality`; Lab: `LabDao.noteFormality` → `StudyQueue.build(formality = …)`; (4) **Most common first**: inside each tier (and inside a deck in the fallback) by wordfreq rank (tier 1: first by the most common new character, `characterRank`), unknown words after listed ones by their rarest character (`frequency.ts`; the list `shared/data/frequency/word-freq.txt` — wordfreq `large_zh`, CC BY-SA 4.0, 30k words + 8k characters, built by `npm run build:word-freq`; web: a lazily imported precached chunk, `services/wordFrequency.ts`; Lab: a core classpath resource, `WordFrequency.shipped`); (5) **Sentences last**: words before sentences inside tier 1, and after the tiers every word note (all decks, queue order) before any sentence; (6) then deck priority, deck by deck as before. Greedy (each pick's characters / pieces count as studied for the next), ties: deck position, shorter, card id; a heap with lazy re-checks keeps it ~10 ms on top of the queue for 10k notes. Each deck gives at most min(unseen cards, cap left): one-off 0 + 0 decks, opted-out words, bumps (first, outside the budget), the purple pool and homework passes are unchanged. `pickNewCardsFirst` (`study-queue.ts`) → `pickNewCardsByOrder`, `respreadPrimary` keeps the total, `orderWithinDeck` for the per-deck rest; Home's per-deck rows via `DeckQueueRaw.noveltyPicks`. Stored as `users.new_card_order` (JSON, NULL = defaults; migration 0113), `PUT /api/profile/new-card-order` (`pickNewCardOrderUpdate`, 400 + `problems`, `{ reset: true }`), on `/api/auth/me` + `/api/sync/changes` as `new_card_order`, cached on the device (web `services/newCardOrder.ts` localStorage, Lab `Prefs.newCardOrder`) so study follows it offline; the debug report carries it (`new_card_order`, compared by `compareDebugReports`); analytics `settings.new_card_order`
+- **Primary (blue)** — cards of unseen notes, ONE lead card per note — **"Start new words by ear"** (Settings → Study, the first switch under the order, ON by default; `new_words_by_ear` in the same `users.new_card_order` JSON, no migration; `shared/decks/lead-card.ts` `earLeadNotes` / `leadCardsFrom` / `secondaryTypeRank`, `study-queue.ts` `leadCardsInQueue` → `leadCards` / `earLeadNoteIds` / `newWordsByEar` on the result, Lab `LeadCard.kt` / `StudyQueue.kt`, parity-tested by the `ordered` + `leadCard` vectors; Jerome reads the words he knows but doesn't hear them): an unseen note with a NEW audio_to_hanzi card (not held) leads with it, winning over the rule below, and in the purple pool a started word's listening card comes first (the notes whose hanzi_to_meaning card is in Review first, then the rest; Up next's purple cards too, `earFirstWithinNotes`) — only card types change, never which notes, how many or the pool sizes; applies only with the notes' text (`QueueNoteText`); the session reads `leadCards` + `newWordsByEar` (`pickPrioritizedNewCard`, Lab `StudyQueue.selectNext`); E2E test users get it OFF unless `/api/test/auth { new_words_by_ear: true }` (`e2e/tests/by-ear.spec.ts`). Otherwise hanzi_to_meaning — except **"Words made of characters I know: start with English → Chinese"** (Settings → Study, under the order, ON by default; `known_characters_english_first` in the same `users.new_card_order` JSON; `shared/decks/lead-card.ts`, Lab `core/…/LeadCard.kt`, parity-tested `leadCard` vectors): an unseen note whose Han characters are ALL known (in a note with a mature card — Review, stability > 21 d) leads with meaning_to_hanzi; only the card type changes, never which notes or how many. **"Order new cards by"** (Settings → Study, per account; `shared/decks/new-card-order.ts`, Lab `core/…/NewCardOrder.kt`, parity-tested): five switches, all on by default, applied as tiers across ALL decks in scope before the deck queue decides — (1) **New characters first**: unseen notes that bring ≥ 1 never-seen Han character (seen = hanzi of notes with a reviewed card, any deck; with Most common first on, ranked by the character rank of the note's most common NEVER-SEEN character — the most useful new character first, unlisted characters last, re-ranked greedily after each pick — then by new characters up to 2, then word frequency; off: by new characters up to 2); (2) **New words first**: WORD notes (`noteKind`: 1–4 Han characters, no sentence punctuation) whose text appears in no studied note's hanzi, sentences included (银行 is new even when 银 and 行 are known; a word met inside a studied sentence is not; index = every 2–4 character piece inside a Han run, `StudiedIndex`); (3) **Everyday words before formal ones** (`everyday_first`; `shared/decks/formality.ts`, Lab `core/…/Formality.kt`, parity-tested over the shipped lexicon): inside each tier (and inside a deck in the fallback) everyday < neutral < formal BEFORE the frequency rank, never across tiers — the class from the word-tag lexicon's register (F / L formal; C / I / S everyday; R / D neutral), else the note's AI word tags (`notes.word_tags`: register formal / literary, ✨ Everyday speech at high spoken confidence, informal / slang; low confidence ignored; lexicon wins); word notes only (sentences neutral); web: the lexicon loaded with the frequency list + a per-note memo (`services/noteFormality.ts`), `QueueNoteText.formality`; Lab: `LabDao.noteFormality` → `StudyQueue.build(formality = …)`; (4) **Most common first**: inside each tier (and inside a deck in the fallback) by wordfreq rank (tier 1: first by the most common new character, `characterRank`), unknown words after listed ones by their rarest character (`frequency.ts`; the list `shared/data/frequency/word-freq.txt` — wordfreq `large_zh`, CC BY-SA 4.0, 30k words + 8k characters, built by `npm run build:word-freq`; web: a lazily imported precached chunk, `services/wordFrequency.ts`; Lab: a core classpath resource, `WordFrequency.shipped`); (5) **Sentences last**: words before sentences inside tier 1, and after the tiers every word note (all decks, queue order) before any sentence; (6) then deck priority, deck by deck as before. Greedy (each pick's characters / pieces count as studied for the next), ties: deck position, shorter, card id; a heap with lazy re-checks keeps it ~10 ms on top of the queue for 10k notes. Each deck gives at most min(unseen cards, cap left): one-off 0 + 0 decks, opted-out words, bumps (first, outside the budget), the purple pool and homework passes are unchanged. `pickNewCardsFirst` (`study-queue.ts`) → `pickNewCardsByOrder`, `respreadPrimary` keeps the total, `orderWithinDeck` for the per-deck rest; Home's per-deck rows via `DeckQueueRaw.noveltyPicks`. Stored as `users.new_card_order` (JSON, NULL = defaults; migration 0113), `PUT /api/profile/new-card-order` (`pickNewCardOrderUpdate`, 400 + `problems`, `{ reset: true }`), on `/api/auth/me` + `/api/sync/changes` as `new_card_order`, cached on the device (web `services/newCardOrder.ts` localStorage, Lab `Prefs.newCardOrder`) so study follows it offline; the debug report carries it (`new_card_order`, compared by `compareDebugReports`); analytics `settings.new_card_order`
 - **Long-term choice per word** (`notes.long_term`, `shared/decks/long-term.ts`; docs/HOMEWORK.md §3a): a homework pass's answer side has "Add to my long-term review". `0` = the word's NEW cards never enter a pool (only while no card of it was reviewed); `1` = introduced even from a one-off deck (caps 0 + 0), which then gives its opted-in words the default caps; `NULL` = follow the deck. `selectStudyQueue(..., longTerm)` / Lab `StudyQueue.build(longTerm = …)`, parity-tested; `PUT /api/notes/:id/long-term` (sets `long_term_at`, never `updated_at`).
 - **Secondary (purple)** — additive: NEW cards whose note already has a reviewed card, so other card types of started words keep flowing even when brand-new words would fill the primary limit. Leftover primary budget can also admit secondary cards.
 - The pure allocator is `allocateNewCards` in `shared/decks/budget.ts` (used by `allocateQueueCounts` in `frontend/src/db/database.ts` for the study queue, deck counts and the Study button). See docs/STUDY_SESSION.md.
@@ -4935,7 +4935,7 @@ longer writes a sentence around a word sharing a character or an easily-confused
 older rows with focus `shared_character` / `contrast` stay stored but are listed LAST on the card and
 "Listen in context", are never a Sentence round / listening round exercise, and never count toward
 "enough sentences" for any top-up (`shared/study/sentenceFocus.ts`, Lab `core/…/SentenceFocus.kt`,
-parity-tested; docs/STUDY_SESSION.md "Natural sentences"). **Example sentence style** (Settings → Study, per account:
+parity-tested; docs/STUDY_SESSION.md "Natural sentences"). **Example sentence style** (Settings → Cards & answers, per account:
 Standard · Everyday (default) · Casual; `shared/study/sentenceStyle.ts`, Lab `core/…/SentenceStyle.kt`, parity-tested;
 docs/STUDY_SESSION.md "Example sentence style"): the generator reads the note owner's `users.sentence_style` and adds its
 register instruction to the per-learner user message — Everyday = mostly natural spoken Chinese with the occasional
@@ -5038,7 +5038,7 @@ beside the answer box runs the SAME take (recorder + live stream, upload fallbac
 in the box as it is spoken (`LiveTranscriber` / `SonioxStream` `onUpdate`); ⏹ puts the final text on the **review step**
 (the transcript big in the card's hanzi style + device pinyin `devicePinyinLine`, read-only; 🔁 Retry = a new take replacing
 it · ✏️ Edit = into the box, focused, checked as typed once changed · ✓ Submit = checked with the spoken rule; a take that
-gave nothing → "Couldn't transcribe — tap to retry" + ✏️ Type / 🔁 Retry, no Submit). Settings → Study → "Skip the review —
+gave nothing → "Couldn't transcribe — tap to retry" + ✏️ Type / 🔁 Retry, no Submit). Settings → Cards & answers → "Skip the review —
 submit spoken answers as soon as I stop" (OFF by default, per device: web `spokenAnswerPrefs.ts`, Lab
 `StudyPrefs.spokenSkipReview`; the old auto-submit key, only ever written when flipped, so untouched devices get the
 review) checks it at once instead. The take rides with the

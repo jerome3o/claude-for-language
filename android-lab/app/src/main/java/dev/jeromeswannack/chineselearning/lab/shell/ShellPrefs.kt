@@ -10,7 +10,7 @@ import android.content.Context
 class ShellPrefs(context: Context) {
     private val sp = context.getSharedPreferences("lab-shell", Context.MODE_PRIVATE)
 
-    /** More → Lab app → "Due-card notifications" (on by default, like the hybrid app). */
+    /** Settings → Notifications → "Due-card notifications" (on by default, like the hybrid app). */
     var notificationsOn: Boolean
         get() = sp.getBoolean("notifications_on", true)
         set(v) = sp.edit().putBoolean("notifications_on", v).apply()

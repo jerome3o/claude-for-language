@@ -422,7 +422,7 @@ fun DeckSettingsForm(ui: DeckUi, onSave: (String, String, String, String) -> Uni
         Field("Description (optional)", description, lines = 2) { description = it }
         Text(
             "Cards are scheduled with FSRS: each card tracks how stable your memory of it is and how hard it is, and the next review lands just before you'd forget. " +
-                "Your account has ONE daily budget of new cards (Settings → New cards a day); these two numbers cap how much of it this deck may take.",
+                "Your account has ONE daily budget of new cards (Settings → Study → New cards a day); these two numbers cap how much of it this deck may take.",
             style = MaterialTheme.typography.bodySmall,
             color = Lab.colors.muted,
         )

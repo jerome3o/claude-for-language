@@ -1,7 +1,7 @@
 /**
  * Hard mode (shared/study/hardMode.ts; docs/STUDY_SESSION.md "Hard mode"): Off · Red cards only · All
  * cards, per device like the other study switches (Lab `StudyPrefs.hardMode`). Switched from the study
- * session's header chip or Settings → Study; both read `useHardMode`, so a change shows at once.
+ * session's header chip or Settings → Cards & answers; both read `useHardMode`, so a change shows at once.
  *
  * Stored under the key of the switch it replaces ("Sentence round before the answer", '1' / '0'):
  * a phone that had it on reads All cards (`parseHardMode`).
@@ -94,7 +94,7 @@ export function usePassHardMode(): HardMode {
 }
 
 // --- Sentences by ear (shared/study/sentenceRound.ts; docs/STUDY_SESSION.md "Sentences by ear") ---------
-// Settings → Study → "Sentences by ear in Hard mode": the Sentence round's read slots become listen
+// Settings → Cards & answers → "Sentences by ear in Hard mode": the Sentence round's read slots become listen
 // exercises (the clip, then the meaning in English). Per device, ON by default (Lab `StudyPrefs.sentencesByEar`).
 
 const BY_EAR_KEY = 'sentences-by-ear-v1';

@@ -53,7 +53,7 @@ function typingInto(target: EventTarget | null): boolean {
 
 /**
  * The one Send feedback sheet of the web app (docs/FEEDBACK.md), opened from More, Settings, the 💬
- * button, Shift+? on a keyboard, or by shaking a phone (Android Chrome; Settings → "Shake to send
+ * button, Shift+? on a keyboard, or by shaking a phone (Android Chrome; Settings → App → "Shake to send
  * feedback"; never in a call or while the microphone is recording). Queued items are sent when the
  * browser comes back online (and by every sync).
  */

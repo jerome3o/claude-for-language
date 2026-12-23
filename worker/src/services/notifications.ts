@@ -59,7 +59,7 @@ export async function notifyFeedback(topic: string, info: { name: string; kind: 
   await sendNtfy(
     topic,
     info.kind === 'bug' ? 'Feedback: something is wrong' : 'Feedback',
-    `New feedback${info.screenshot ? ' with a screenshot' : ''} — read it in Settings → Feature requests`,
+    `New feedback${info.screenshot ? ' with a screenshot' : ''} — read it in Settings → Advanced → Feedback you sent`,
     info.kind === 'bug' ? 'bug' : 'bulb',
   );
 }

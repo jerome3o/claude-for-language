@@ -29,7 +29,7 @@ function useWordTagData(): { lexicon: WordTagLexicon | null; freq: FrequencyInde
   return state;
 }
 
-/** Settings → Study → "Word tags on the answer" (live: a change elsewhere on the page applies at once). */
+/** Settings → Cards & answers → "Word tags on the answer" (live: a change elsewhere on the page applies at once). */
 export function useWordTagsOn(): boolean {
   const [on, setOn] = useState(readWordTagsOn);
   useEffect(() => {

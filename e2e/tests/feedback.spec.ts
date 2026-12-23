@@ -2,13 +2,13 @@ import { test, expect } from './fixtures/auth';
 
 /**
  * In-app feedback (docs/FEEDBACK.md): More → 💬 Send feedback opens the sheet with a screenshot of the
- * page; a typed message is sent to POST /api/feedback and shows up in Settings → Feature requests as a
+ * page; a typed message is sent to POST /api/feedback and shows up in Settings → Advanced → Feedback you sent as a
  * 🐛 Bug with its context line. Shift + ? opens the same sheet.
  */
 test('send feedback with a screenshot from More, see it in Settings', async ({ authenticatedPage: page }) => {
   test.setTimeout(90_000);
   await page.gotoAuthenticated('/more');
-  await page.locator('.nav-row', { hasText: 'Send feedback' }).click();
+  await page.getByRole('button', { name: '💬 Send feedback' }).click();
   const sheet = page.getByTestId('feedback-sheet');
   await expect(sheet).toBeVisible({ timeout: 20000 });
   await expect(sheet.getByRole('img', { name: 'Screenshot of the page' })).toBeVisible();
@@ -28,8 +28,7 @@ test('send feedback with a screenshot from More, see it in Settings', async ({ a
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
 
-  await page.gotoAuthenticated('/settings');
-  await page.getByText('Advanced', { exact: true }).click();
+  await page.gotoAuthenticated('/settings/advanced');
   const card = page.locator('.feature-request-card').filter({ hasText: 'scrolls back to the top' });
   await expect(card).toBeVisible({ timeout: 20000 });
   await expect(card.getByText('🐛 Bug')).toBeVisible();

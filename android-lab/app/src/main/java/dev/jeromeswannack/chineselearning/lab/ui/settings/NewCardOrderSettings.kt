@@ -55,7 +55,7 @@ private val NewBlue = Color(0xFF2563EB)
 private val NewBlueSoft = Color(0xFFDBEAFE)
 
 /**
- * Settings → New cards → "Order new cards by" (the web's NewCardOrderSection; core NewCardOrder):
+ * Settings → Study → "Order new cards by" (the web's NewCardOrderSection; core NewCardOrder):
  * which brand-new words the daily budget introduces first. The switches in order (tiers, and
  * inside them everyday words before formal ones and the most common first), then the deck order; under them "Start new words by ear" and the "known characters → English first" switch (LeadCard). Stateless for screenshots; [NewCardOrderSettingsCard] wires it up.
  */

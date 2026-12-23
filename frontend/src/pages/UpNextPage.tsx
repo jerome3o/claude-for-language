@@ -1,3 +1,4 @@
+import { settingsPath } from '@shared/nav/menu';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -163,7 +164,7 @@ export function UpNextPage() {
         <h1>Up next</h1>
         <p className="upnext-intro">
           Words you choose to learn next. They take the first of your daily new cards, in this order — nothing extra is added.
-          {' '}<Link to="/settings">New cards a day</Link>
+          {' '}<Link to={settingsPath('study', 'new-cards')}>New cards a day</Link>
         </p>
         {upNextPausedLabel(reviewLoad) && (
           <p className="upnext-paused" data-testid="upnext-paused">⏸ {upNextPausedLabel(reviewLoad)}</p>

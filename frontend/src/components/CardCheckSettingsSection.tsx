@@ -30,8 +30,7 @@ export function CardCheckSettingsSection() {
   };
 
   return (
-    <div className="settings-section" data-testid="card-check-settings">
-      <h2>Cards</h2>
+    <div data-testid="card-check-settings">
       <label className="settings-toggle-row" data-testid="card-check-toggle">
         <input type="checkbox" checked={on} onChange={(e) => void toggle(e.target.checked)} />
         <span>Check new words for mistakes</span>

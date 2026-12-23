@@ -58,8 +58,8 @@ test('a new word of known characters starts with English → Chinese; the switch
   }).toPass({ timeout: 60000 });
   await expect(page.locator('.hanzi-large')).toHaveCount(0);
 
-  // Settings → New cards: the switch, on by default; turn it off.
-  await page.goto('/settings');
+  // Settings → Study: the switch, on by default; turn it off.
+  await page.goto('/settings/study');
   const toggle = page.getByTestId('nco-switch-known_characters_english_first');
   await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeChecked();

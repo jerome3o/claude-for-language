@@ -1,5 +1,5 @@
 /**
- * Settings → Chat: the listening-mode default for chats that haven't been
+ * Settings → Claude & chat: the listening-mode default for chats that haven't been
  * switched on or off themselves (docs/CHAT.md "Listening mode").
  */
 import { useEffect } from 'react';
@@ -11,8 +11,7 @@ export function ChatListeningSettings() {
     void refreshChatListening();
   }, []);
   return (
-    <div className="settings-section" data-testid="chat-settings">
-      <h2>Chat</h2>
+    <div data-testid="chat-listening-settings">
       <label className="settings-toggle-row" data-testid="chat-listening-default">
         <input type="checkbox" checked={defaultOn} onChange={(e) => void setListeningDefault(e.target.checked)} />
         <span>🎧 Listening mode in new chats</span>

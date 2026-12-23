@@ -11,7 +11,7 @@
  * the seen set has actually loaded a card has NO new characters — a failed / pending load is never
  * "nothing seen" (`cardNewCharacters` in shared/study/newCharacters.ts).
  *
- * Plus the per-device switch Settings → Study → "Shimmer new characters" (ON by default).
+ * Plus the per-device switch Settings → Cards & answers → "Shimmer new characters" (ON by default).
  */
 import { useEffect, useState } from 'react';
 import { cardNewCharacters, markCharactersSeen, seenCharactersOf } from '@shared/study/newCharacters';
@@ -70,7 +70,7 @@ export function resetSeenCharactersForTests(): void {
 const PREF_KEY = 'new-char-shimmer-v1';
 const listeners = new Set<(on: boolean) => void>();
 
-/** Settings → Study → "Shimmer new characters": on unless switched off on this device. */
+/** Settings → Cards & answers → "Shimmer new characters": on unless switched off on this device. */
 export function readNewCharShimmerOn(): boolean {
   try {
     return localStorage.getItem(PREF_KEY) !== '0';

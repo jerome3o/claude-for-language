@@ -33,7 +33,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study → "Listening speed" (web components/settings/ListeningSpeedSetting.tsx; core ListeningSpeed): how
+ * Settings → Listening & voices → "Listening speed" (web components/settings/ListeningSpeedSetting.tsx; core ListeningSpeed): how
  * fast stored card clips play, as a share of natural speech — the word, its sentences, listening cards. Played faster
  * or slower on the phone (pitch kept, offline); nothing is remade. Default "As made". "Speed up slowly": +3 points
  * every 14 study days up to a max. Saved on the phone at once and on the server through the Outbox.

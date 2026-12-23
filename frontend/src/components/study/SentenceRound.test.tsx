@@ -591,7 +591,7 @@ describe('SentenceRound', () => {
     expect(vibrate.mock.calls.at(-1)![0]).toEqual([40, 60, 40, 60, 110]);
   });
 
-  it('no haptics with Settings → "Haptics and sounds on right answers" off', async () => {
+  it('no haptics with Settings → Cards & answers → "Haptics and sounds on right answers" off', async () => {
     localStorage.setItem('study-feel-v1', '0');
     await render();
     act(() => inEx(0, 'sentence-practise-mic')!.click());

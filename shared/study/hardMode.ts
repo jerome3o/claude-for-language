@@ -243,7 +243,7 @@ export const STUDY_FEEL_VIBRATION: Record<StudyFeel, readonly number[]> = {
 // --- words (both apps) ---------------------------------------------------------------------------
 
 export const HARD_MODE_TITLE = 'Hard mode';
-/** Settings → Study, under the title. */
+/** Settings → Cards & answers, under the title. */
 export const HARD_MODE_DESCRIPTION =
   'Your answer is checked first — try again until it’s right — then a round of harder sentence questions comes before the answer side.';
 export const HARD_MODE_OPTION: Record<HardMode, string> = {

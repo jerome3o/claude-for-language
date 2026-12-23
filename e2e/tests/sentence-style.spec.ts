@@ -26,7 +26,7 @@ async function api<T = unknown>(
   return (await res.json()) as T;
 }
 
-test('Settings → Study → Example sentence style: Everyday by default, saved, validated, used for new sentences', async ({ page, request }) => {
+test('Settings → Cards & answers → Example sentence style: Everyday by default, saved, validated, used for new sentences', async ({ page, request }) => {
   test.setTimeout(120_000);
   const email = `sentence-style-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
   const auth = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
@@ -38,7 +38,7 @@ test('Settings → Study → Example sentence style: Everyday by default, saved,
   await api(request, '/api/profile/sentence-style', { method: 'PUT', token, data: { sentence_style: 'slang' }, expectStatus: 400 });
   await api(request, '/api/profile/sentence-style', { method: 'PUT', token, data: {}, expectStatus: 400 });
 
-  await page.goto(`/settings?session_token=${token}`);
+  await page.goto(`/settings/cards?session_token=${token}`);
   const setting = page.getByTestId('sentence-style');
   await expect(setting).toBeVisible({ timeout: 30_000 });
   await expect(setting).toContainText('Applies to new example sentences');

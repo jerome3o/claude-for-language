@@ -1,70 +1,49 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { CardControlsSettings } from '../components/cardControls/CardControlsSettings';
-import { SkipHandwritingSetting } from '../components/settings/SkipHandwritingSetting';
-import { RevisionBoxSetting } from '../components/settings/RevisionBoxSetting';
-import { StackRevisionsSetting } from '../components/settings/StackRevisionsSetting';
-import { MiniGoalSetting } from '../components/settings/MiniGoalSetting';
-import { RealVoicesSetting } from '../components/settings/RealVoicesSetting';
-import { setCardPicturesEnabled, useCardPicturesEnabled } from '../services/noteImages';
-import { NotificationsSection } from '../components/NotificationsSection';
-import { ChatListeningSettings } from '../components/chat/ChatListeningSettings';
-import { ChatSettingsSection } from '../components/ChatSettingsSection';
-import { CardCheckSettingsSection } from '../components/CardCheckSettingsSection';
-import { Link } from 'react-router-dom';
-import { AuthedScreenshot } from '../components/AuthedScreenshot';
-import { API_BASE, getAuthHeaders, getFeatureRequests, getFeatureRequest, addFeatureRequestComment, updateAppMode, updateLandingPage, updateStudyBudget, updateShareUsage } from '../api/client';
-import { NewCardOrderSection } from '../components/settings/NewCardOrderSection';
-import { AskClaudeLanguageSection } from '../components/settings/AskClaudeLanguageSection';
-import { PodcastFeedSection } from '../components/settings/PodcastFeedSection';
-import { SignOutSection } from '../components/settings/SignOutSection';
-import { FeedbackSettingsSection } from '../components/settings/FeedbackSettingsSection';
-import { DayRolloverSetting } from '../components/settings/DayRolloverSetting';
-import { SentenceStyleSetting } from '../components/settings/SentenceStyleSetting';
-import { ToneCheckSetting } from '../components/settings/ToneCheckSetting';
-import { ListeningSpeedSetting } from '../components/settings/ListeningSpeedSetting';
-import { readStudyBudget, readStudyBudgetInfo, writeStudyBudget } from '../services/studyBudget';
-import { readWordTagsOn, writeWordTagsOn } from '../services/wordTags';
-import { readNewCharShimmerOn, writeNewCharShimmerOn } from '../services/newCharacters';
-import { readSpokenSkipReview, writeSpokenSkipReview } from '../services/spokenAnswerPrefs';
-import { useHardMode, usePassHardMode, useSentencesByEar, writeHardMode, writePassHardMode, writeSentencesByEar } from '../services/hardModePrefs';
+import { setCardPicturesEnabled, useCardPicturesEnabled } from '../../services/noteImages';
+import { AuthedScreenshot } from '../../components/AuthedScreenshot';
+import { API_BASE, getAuthHeaders, getFeatureRequests, getFeatureRequest, addFeatureRequestComment, updateAppMode, updateLandingPage, updateStudyBudget, updateShareUsage } from '../../api/client';
+import { readStudyBudget, readStudyBudgetInfo, writeStudyBudget } from '../../services/studyBudget';
+import { readWordTagsOn, writeWordTagsOn } from '../../services/wordTags';
+import { readNewCharShimmerOn, writeNewCharShimmerOn } from '../../services/newCharacters';
+import { readSpokenSkipReview, writeSpokenSkipReview } from '../../services/spokenAnswerPrefs';
+import { useHardMode, usePassHardMode, useSentencesByEar, writeHardMode, writePassHardMode, writeSentencesByEar } from '../../services/hardModePrefs';
 import { SENTENCES_BY_EAR_HINT, SENTENCES_BY_EAR_TITLE } from '@shared/study/sentenceRound';
-import { studyFeel, useStudyFeelOn, writeStudyFeelOn } from '../services/studyFeel';
+import { studyFeel, useStudyFeelOn, writeStudyFeelOn } from '../../services/studyFeel';
 import { PASS_HARD_MODE_DESCRIPTION, PASS_HARD_MODE_OPTION, PASS_HARD_MODE_OPTION_HINT, PASS_HARD_MODE_TITLE } from '@shared/homework/pass-angles';
 import { HARD_MODES, HARD_MODE_DESCRIPTION, HARD_MODE_OPTION, HARD_MODE_OPTION_HINT, HARD_MODE_TITLE } from '@shared/study/hardMode';
-import { isSharingUsage, setSharingUsage, track } from '../services/analytics';
+import { isSharingUsage, setSharingUsage, track } from '../../services/analytics';
 import { budgetSetByLabel } from '@shared/decks';
-import { ReviewLoadCapField, reviewLoadCapValid } from '../components/ReviewLoadCapField';
-import { BudgetStepper } from '../components/BudgetStepper';
-import type { FeatureRequest, FeatureRequestComment } from '../api/client';
-import { getAudioCacheStats } from '../services/audioCache';
-import { saveBlobAs } from '../utils/download';
-import { prefetchAllAudio, checkAudioCoverage, useAudioPrefetchProgress } from '../services/audioPrefetch';
-import { getAudioQuality, classifyAudio, regenerateFallbackAudio } from '../api/client';
-import type { AudioQualityStats } from '../api/client';
-import { useNetwork } from '../contexts/NetworkContext';
-import { useAuth } from '../contexts/AuthContext';
-import { useNavRole } from '../components/nav/useNavRole';
-import { useMaintenanceActions } from '../components/nav/useMaintenanceActions';
-import { NavRow } from './MorePage';
-import type { LandingPage } from '../types';
-import { APP_MODE_OPTIONS, appModeSummary, parseAppMode, type AppLayout, type AppMode } from '@shared/nav/appMode';
+import { ReviewLoadCapField, reviewLoadCapValid } from '../../components/ReviewLoadCapField';
+import { BudgetStepper } from '../../components/BudgetStepper';
+import type { FeatureRequest, FeatureRequestComment } from '../../api/client';
+import { getAudioCacheStats } from '../../services/audioCache';
+import { saveBlobAs } from '../../utils/download';
+import { prefetchAllAudio, checkAudioCoverage, useAudioPrefetchProgress } from '../../services/audioPrefetch';
+import { getAudioQuality, classifyAudio, regenerateFallbackAudio } from '../../api/client';
+import type { AudioQualityStats } from '../../api/client';
+import { useNetwork } from '../../contexts/NetworkContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { useNavRole } from '../../components/nav/useNavRole';
+import { useMaintenanceActions } from '../../components/nav/useMaintenanceActions';
+import { NavRow } from '../../components/nav/NavRow';
+import type { LandingPage } from '../../types';
+import { APP_MODE_OPTIONS, appModeSummary, parseAppMode, type AppMode } from '@shared/nav/appMode';
 import {
   getAudioRecords,
   clearAudioRecords,
   summarize,
   buildAudioDiagnosticsReport,
-} from '../utils/audioDiagnostics';
-import { copyTextToClipboard } from '../utils/clipboard';
-import { hasNativeAudio, nativeBridgeVersion, describeNativeBridge } from '../utils/audioPlayback';
-import type { NativeBridgeState } from '../utils/audioPlayback';
+} from '../../utils/audioDiagnostics';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import { hasNativeAudio, nativeBridgeVersion, describeNativeBridge } from '../../utils/audioPlayback';
+import type { NativeBridgeState } from '../../utils/audioPlayback';
 import {
   useNativeCompressionPref,
   setNativeCompressionPref,
   useNativeKeepAwakePref,
   setNativeKeepAwakePref,
-} from '../services/nativeAudioPrefs';
-import './MorePage.css';
-import './SettingsPage.css';
+} from '../../services/nativeAudioPrefs';
+import '../SettingsPage.css';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -201,7 +180,7 @@ function FeatureRequestDetail({ requestId, onClose }: { requestId: string; onClo
  * services/audioPrefetch.ts); this only says how far along that is and offers
  * "Download now" when something is still missing.
  */
-function OfflineAudioLine() {
+export function OfflineAudioLine() {
   const { isOnline } = useNetwork();
   const progress = useAudioPrefetchProgress();
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
@@ -557,7 +536,7 @@ function KindBadge({ kind }: { kind?: string }) {
   return <span className={`feature-request-kind kind-${kind}`}>{kind === 'bug' ? '🐛 Bug' : '💬 Feedback'}</span>;
 }
 
-function FeatureRequestsSection() {
+export function FeatureRequestsSection() {
   const { user } = useAuth();
   const [requests, setRequests] = useState<FeatureRequest[]>([]);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
@@ -577,9 +556,9 @@ function FeatureRequestsSection() {
 
   return (
     <div className="settings-section">
-      <h2>Feature Requests</h2>
+      <h2>Feedback you sent</h2>
       <p className="settings-section-desc">
-        Your submitted feedback and feature requests. Send new ones from More → Send feedback, the 💬 button, or by shaking your phone.
+        Your feedback and feature requests. Send new ones from More → Send feedback, the 💬 button, or by shaking your phone.
       </p>
       {!!user?.is_admin && (
         <div className="feature-requests-scope" role="tablist">
@@ -652,7 +631,7 @@ const LANDING_OPTIONS: { value: LandingPage | ''; label: string; tutorOnly?: boo
  * which screens and features are used, never content (docs/ANALYTICS.md). Off
  * stops recording on this device at once and deletes what the server holds.
  */
-function UsageDataSection() {
+export function UsageDataSection() {
   const { user, refreshUser } = useAuth();
   const [on, setOn] = useState(() => user?.share_usage ?? isSharingUsage());
   const [saving, setSaving] = useState(false);
@@ -704,11 +683,11 @@ function UsageDataSection() {
 }
 
 /**
- * Settings → Study → "Hard mode" (Off by default, per device; services/hardModePrefs.ts, also the study
+ * Settings → Cards & answers → "Hard mode" (Off by default, per device; services/hardModePrefs.ts, also the study
  * header's 🎯 chip): the question's own answer checked first, then the Sentence round, then the answer
  * (shared/study/hardMode.ts). Off · Red cards only · All cards.
  */
-function HardModeSetting() {
+export function HardModeSetting() {
   const mode = useHardMode();
   return (
     <fieldset className="settings-hard-mode" style={{ marginTop: '1rem', border: 0, padding: 0 }} data-testid="hard-mode-setting">
@@ -739,11 +718,11 @@ function HardModeSetting() {
 }
 
 /**
- * Settings → Study → "Sentences by ear in Hard mode" (ON by default, per device; services/hardModePrefs.ts):
+ * Settings → Cards & answers → "Sentences by ear in Hard mode" (ON by default, per device; services/hardModePrefs.ts):
  * the Sentence round's read exercises become listen ones when the sentence has a clip — hear it, say what
  * it means in English (shared/study/sentenceRound.ts; docs/STUDY_SESSION.md "Sentences by ear").
  */
-function SentencesByEarSetting() {
+export function SentencesByEarSetting() {
   const on = useSentencesByEar();
   return (
     <label className="settings-toggle-row" style={{ marginTop: '0.75rem', alignItems: 'flex-start' }}>
@@ -765,10 +744,10 @@ function SentencesByEarSetting() {
 }
 
 /**
- * Settings → Study → "Haptics and sounds on right answers" (on by default, per device; services/studyFeel.ts):
+ * Settings → Cards & answers → "Haptics and sounds on right answers" (on by default, per device; services/studyFeel.ts):
  * a firm buzz + chime when Hard mode's check is right, a sentence is said right, the round is done.
  */
-function StudyFeelSetting() {
+export function StudyFeelSetting() {
   const on = useStudyFeelOn();
   return (
     <label className="settings-toggle-row" style={{ marginTop: '0.75rem' }}>
@@ -788,11 +767,11 @@ function StudyFeelSetting() {
 }
 
 /**
- * Settings → Study → "Hard mode in homework" (docs/HOMEWORK.md §3e): the one-off pass's own setting,
+ * Settings → Lessons & homework → "Hard mode in homework" (docs/HOMEWORK.md §3e): the one-off pass's own setting,
  * per device, All by default (services/hardModePrefs.ts `usePassHardMode`, also the pass header's 🎯
  * chip) — the session's setting above is untouched.
  */
-function PassHardModeSetting() {
+export function PassHardModeSetting() {
   const mode = usePassHardMode();
   return (
     <fieldset className="settings-hard-mode" style={{ marginTop: '1rem', border: 0, padding: 0 }} data-testid="pass-hard-mode-setting">
@@ -823,16 +802,14 @@ function PassHardModeSetting() {
 }
 
 /**
- * Settings → Study → "Skip the review — submit spoken answers as soon as I stop" (off by default):
- * off, the 🎤 on a typing card shows what was said first (🔁 Retry · ✏️ Edit · ✓ Submit); on, it is
- * checked as soon as he stops.
+ * Settings → Cards & answers → "Spoken answers": skip the review, submit as soon as I stop (off by default).
+ * Off, the 🎤 on a typing card shows what was said first (🔁 Retry · ✏️ Edit · ✓ Submit); on, it is checked
+ * as soon as he stops.
  */
-function SpokenAnswerSection() {
+export function SpokenAnswerSetting() {
   const [on, setOn] = useState(readSpokenSkipReview);
   return (
-    <div className="settings-section" data-testid="spoken-answers">
-      <h2>Study</h2>
-      <DayRolloverSetting />
+    <div data-testid="spoken-answers">
       <label className="settings-toggle-row">
         <input
           type="checkbox"
@@ -845,39 +822,23 @@ function SpokenAnswerSection() {
           }}
           data-testid="spoken-auto-submit-toggle"
         />
-        <span>Skip the review — submit spoken answers as soon as I stop</span>
+        <span>Submit spoken answers as soon as I stop</span>
       </label>
       <p className="settings-section-desc" style={{ marginTop: '0.4rem' }}>
         {on
           ? 'On the typing cards, 🎤 checks what you said as soon as you stop.'
           : 'On the typing cards, 🎤 shows what you said first — Retry, Edit or Submit it.'}
       </p>
-      <ToneCheckSetting />
-      <ListeningSpeedSetting />
-      <HardModeSetting />
-      <SentencesByEarSetting />
-      <SentenceStyleSetting />
-      <StudyFeelSetting />
-      <PassHardModeSetting />
-      <WordTagsSetting />
-      <CardPicturesSetting />
-      <NewCharShimmerSetting />
-      <CardControlsSettings />
-      <MiniGoalSetting />
-      <RevisionBoxSetting />
-      <StackRevisionsSetting />
-      <SkipHandwritingSetting />
-      <RealVoicesSetting />
     </div>
   );
 }
 
 /**
- * Settings → Study → "Show pictures on cards" (on by default, per device): a note's picture shows
+ * Settings → Cards & answers → "Show pictures on cards" (on by default, per device): a note's picture shows
  * with the English on meaning → hanzi cards and on the answer side of the others
  * (shared/cards/note-image.ts).
  */
-function CardPicturesSetting() {
+export function CardPicturesSetting() {
   const on = useCardPicturesEnabled();
   return (
     <>
@@ -904,11 +865,11 @@ function CardPicturesSetting() {
 }
 
 /**
- * Settings → Study → "Word tags on the answer" (on by default, per device): the small pills
+ * Settings → Cards & answers → "Word tags on the answer" (on by default, per device): the small pills
  * under the meaning — part of speech, register, measure word, HSK level (docs/STUDY_SESSION.md
  * "Word tags").
  */
-function WordTagsSetting() {
+export function WordTagsSetting() {
   const [on, setOn] = useState(readWordTagsOn);
   return (
     <>
@@ -936,10 +897,10 @@ function WordTagsSetting() {
 }
 
 /**
- * Settings → Study → "Shimmer new characters" (on by default, per device): a character never
+ * Settings → Cards & answers → "Shimmer new characters" (on by default, per device): a character never
  * seen on a reviewed card shimmers on the study card (shared/study/newCharacters.ts).
  */
-function NewCharShimmerSetting() {
+export function NewCharShimmerSetting() {
   const [on, setOn] = useState(readNewCharShimmerOn);
   return (
     <>
@@ -967,7 +928,7 @@ function NewCharShimmerSetting() {
 const NEW_CHAR_SHIMMER_ON_DESC = 'A character you have never studied before shimmers softly on the card, so you can see it is new.';
 const NEW_CHAR_SHIMMER_OFF_DESC = 'Off — new characters look like every other character.';
 
-function DailyBudgetSection() {
+export function DailyBudgetSection() {
   const { user, refreshUser } = useAuth();
   const initial = useMemo(() => ({
     new_cards_per_day: user?.new_cards_per_day ?? readStudyBudget().new_cards_per_day,
@@ -1042,7 +1003,8 @@ function DailyBudgetSection() {
  * "Use the app as" (users.app_mode, shared/nav/appMode.ts): the learner's or the teacher's tabs and opening
  * page. On the account, so the web and the Lab app agree.
  */
-function AppModeSection({ layout }: { layout: AppLayout }) {
+export function AppModeSection() {
+  const { layout } = useNavRole();
   const { user, refreshUser } = useAuth();
   const stored = parseAppMode(user?.app_mode);
   const [saving, setSaving] = useState(false);
@@ -1087,7 +1049,8 @@ function AppModeSection({ layout }: { layout: AppLayout }) {
   );
 }
 
-function StartOnSection({ hasStudents }: { hasStudents: boolean }) {
+export function StartOnSection() {
+  const { hasStudents } = useNavRole();
   const { user, refreshUser } = useAuth();
   const [value, setValue] = useState<LandingPage | ''>(user?.landing_page ?? '');
   const [saving, setSaving] = useState(false);
@@ -1138,36 +1101,22 @@ function StartOnSection({ hasStudents }: { hasStudents: boolean }) {
   );
 }
 
-export function SettingsPage() {
-  const role = useNavRole();
-  const maintenance = useMaintenanceActions();
-  const [showAdvanced, setShowAdvanced] = useState(false);
+/** Settings → Account & backup → Backup: everything as one JSON file. */
+export function BackupSection() {
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const lastExport = localStorage.getItem('lastExportDate');
   const lastExportSize = localStorage.getItem('lastExportSize');
 
   const handleExport = async () => {
     setIsExporting(true);
     setError(null);
-
     try {
-      const response = await fetch(`${API_BASE}/api/export`, {
-        credentials: 'include',
-        headers: getAuthHeaders(),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Export failed (${response.status})`);
-      }
-
+      const response = await fetch(`${API_BASE}/api/export`, { credentials: 'include', headers: getAuthHeaders() });
+      if (!response.ok) throw new Error(`Export failed (${response.status})`);
       const blob = await response.blob();
-
-      // Store export metadata
       localStorage.setItem('lastExportDate', new Date().toISOString());
       localStorage.setItem('lastExportSize', String(blob.size));
-
       // Native app: opens the system "Save as" dialog. Browsers: normal download.
       const today = new Date().toISOString().slice(0, 10);
       await saveBlobAs(blob, `chinese-learning-backup-${today}.json`);
@@ -1179,169 +1128,62 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="page">
-      <div className="container settings-page">
-        <h1>Settings</h1>
-
-        {/* Name, photo, About me, time zone and the private bio live on the Profile screen. */}
-        <section className="nav-section" data-testid="settings-profile">
-          <div className="nav-list">
-            <NavRow
-              icon="👤"
-              label="Profile"
-              desc={role.isTutorOnly || role.isTutorAccount ? 'Name, photo, about me for students, time zone' : 'Name, photo, about me, bio for Claude, time zone'}
-              to="/profile"
-            />
-          </div>
-        </section>
-
-        <AppModeSection layout={role.layout} />
-        <StartOnSection hasStudents={role.hasStudents} />
-
-        {!role.isTutorOnly && <OfflineAudioLine />}
-
-        <div className="settings-section">
-          <h2>Backup</h2>
-          <p className="settings-section-desc">
-            Download a backup of all your data as a JSON file. Includes decks,
-            notes, cards, and review history.
-          </p>
-
-          <button
-            className="btn btn-primary export-btn"
-            onClick={handleExport}
-            disabled={isExporting}
-          >
-            {isExporting ? 'Preparing backup...' : 'Download Backup'}
-          </button>
-
-          {error && <div className="export-error">{error}</div>}
-
-          <div className="export-meta">
-            {lastExport && (
-              <div className="export-meta-item">
-                Last export: {new Date(lastExport).toLocaleDateString()}
-              </div>
-            )}
-            {lastExportSize && (
-              <div className="export-meta-item">
-                Last file size: {formatBytes(parseInt(lastExportSize, 10))}
-              </div>
-            )}
-          </div>
+    <div className="settings-section">
+      <h2>Backup</h2>
+      <p className="settings-section-desc">Your decks, notes, cards and review history as one JSON file.</p>
+      <button className="btn btn-primary export-btn" onClick={handleExport} disabled={isExporting}>
+        {isExporting ? 'Preparing backup...' : 'Download Backup'}
+      </button>
+      {error && <div className="export-error">{error}</div>}
+      {(lastExport || lastExportSize) && (
+        <div className="export-meta">
+          {lastExport && <div className="export-meta-item">Last export: {new Date(lastExport).toLocaleDateString()}</div>}
+          {lastExportSize && <div className="export-meta-item">Last file size: {formatBytes(parseInt(lastExportSize, 10))}</div>}
         </div>
-
-        {!role.isTutorOnly && <DailyBudgetSection />}
-        {!role.isTutorOnly && <NewCardOrderSection />}
-        {!role.isTutorOnly && <AskClaudeLanguageSection />}
-        {!role.isTutorOnly && <SpokenAnswerSection />}
-
-        <PodcastFeedSection />
-
-        <NotificationsSection />
-        <ChatListeningSettings />
-
-        <ChatSettingsSection />
-
-        <CardCheckSettingsSection />
-
-        <FeedbackSettingsSection />
-
-        <div className="settings-section">
-          <Link className="btn btn-secondary export-btn" to="/about/licences">
-            About · Licences
-          </Link>
-        </div>
-
-        <SignOutSection />
-
-        <section className="nav-section">
-          <button
-            type="button"
-            className="nav-section-toggle"
-            onClick={() => setShowAdvanced(v => !v)}
-            aria-expanded={showAdvanced}
-            aria-controls="settings-advanced"
-            data-testid="settings-advanced-toggle"
-          >
-            <span className="nav-section-title" style={{ margin: 0 }}>Advanced</span>
-            <span className="nav-section-toggle-hint">
-              {showAdvanced ? 'Hide' : 'Usage data · Audio quality · Conversation voices · VR · Sentence coverage · Feature requests · Sync · Debug'}
-            </span>
-            <span className={`nav-row-chevron nav-section-toggle-chevron${showAdvanced ? ' open' : ''}`} aria-hidden="true">›</span>
-          </button>
-
-          {showAdvanced && (
-            <div id="settings-advanced">
-              <UsageDataSection />
-              <AudioQualityPanel />
-              <NativePlaybackPanel />
-              <AudioDiagnosticsPanel />
-
-              <div className="nav-list" style={{ marginBottom: '1rem' }}>
-                <NavRow
-                  icon="🗣️"
-                  label="Conversation voices"
-                  desc="Hear and choose the voices in lesson conversations"
-                  to="/settings/voices"
-                />
-                <NavRow icon="🥽" label="VR (beta)" desc="Study, readers and homework in a VR headset (WebXR) — docs/VR.md" to="/vr" />
-              </div>
-
-              <div className="settings-section">
-                <h2>Example Sentences</h2>
-                <p className="settings-section-desc">
-                  How many of your words have example sentences, what the background
-                  generation is doing, and a button to push a batch through now.
-                </p>
-                <Link className="btn btn-secondary export-btn" to="/settings/sentences">
-                  Sentence Coverage →
-                </Link>
-              </div>
-
-              <FeatureRequestsSection />
-
-              <div className="nav-list" style={{ marginBottom: '1rem' }}>
-                <NavRow icon="🪞" label="Duplicate Finder" desc="Find words that appear in more than one deck" to="/duplicate-finder" />
-                <NavRow
-                  icon="🔄"
-                  label={maintenance.isSyncing ? 'Syncing…' : 'Full Sync'}
-                  desc="Reconcile all reviews with the server and recompute every card"
-                  onClick={maintenance.fullSync}
-                  disabled={maintenance.isSyncing}
-                />
-                <NavRow
-                  icon="⬇️"
-                  label={maintenance.isUpdating ? 'Checking…' : 'Update App'}
-                  desc="Check for a new version now"
-                  onClick={maintenance.updateApp}
-                  disabled={maintenance.isUpdating}
-                />
-                <NavRow
-                  icon="🐞"
-                  label={maintenance.debugConsoleOn ? 'Debug Console: On' : 'Debug Console: Off'}
-                  desc="On-device devtools (reloads the app)"
-                  onClick={maintenance.toggleDebugConsole}
-                />
-                <NavRow
-                  icon="🧪"
-                  label={maintenance.isDumping ? 'Building dump…' : 'Copy Debug Dump'}
-                  desc="Copy logs and local state for a bug report"
-                  onClick={maintenance.copyDump}
-                  disabled={maintenance.isDumping}
-                />
-                <NavRow
-                  icon="📡"
-                  label={maintenance.isSendingReport ? 'Sending report…' : 'Send debug report'}
-                  desc={maintenance.reportStatus ?? 'Upload what this device thinks is due, to compare with the Lab app'}
-                  onClick={maintenance.sendReport}
-                  disabled={maintenance.isSendingReport}
-                />
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
+      )}
     </div>
+  );
+}
+
+/** Settings → Advanced → Full sync. */
+export function FullSyncRow() {
+  const m = useMaintenanceActions();
+  return (
+    <NavRow icon="🔄" label={m.isSyncing ? 'Syncing…' : 'Full Sync'} desc="Reconcile all reviews with the server and recompute every card" onClick={m.fullSync} disabled={m.isSyncing} />
+  );
+}
+
+/** Settings → App → Update the app. */
+export function UpdateAppRow() {
+  const m = useMaintenanceActions();
+  return <NavRow icon="⬇️" label={m.isUpdating ? 'Checking…' : 'Update App'} desc="Check for a new version now" onClick={m.updateApp} disabled={m.isUpdating} />;
+}
+
+/** Settings → Advanced → Debug tools. */
+export function DebugRows() {
+  const m = useMaintenanceActions();
+  return (
+    <div className="nav-list">
+      <NavRow icon="🐞" label={m.debugConsoleOn ? 'Debug Console: On' : 'Debug Console: Off'} desc="On-device devtools (reloads the app)" onClick={m.toggleDebugConsole} />
+      <NavRow icon="🧪" label={m.isDumping ? 'Building dump…' : 'Copy Debug Dump'} desc="Copy logs and local state for a bug report" onClick={m.copyDump} disabled={m.isDumping} />
+      <NavRow
+        icon="📡"
+        label={m.isSendingReport ? 'Sending report…' : 'Send debug report'}
+        desc={m.reportStatus ?? 'Upload what this device thinks is due, to compare with the Lab app'}
+        onClick={m.sendReport}
+        disabled={m.isSendingReport}
+      />
+    </div>
+  );
+}
+
+/** Settings → Advanced → Audio quality: fallback clips, this device's playback, recent playback problems. */
+export function AudioQualitySections() {
+  return (
+    <>
+      <AudioQualityPanel />
+      <NativePlaybackPanel />
+      <AudioDiagnosticsPanel />
+    </>
   );
 }

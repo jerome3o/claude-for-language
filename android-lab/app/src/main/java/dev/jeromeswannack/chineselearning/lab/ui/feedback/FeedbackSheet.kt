@@ -46,6 +46,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SheetScaffold
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SheetTitle
+import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ToggleRow
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceFirstField
@@ -182,16 +183,13 @@ fun FeedbackHost(app: LabApp) {
     }
 }
 
-/** Settings → Feedback: Send feedback + "Shake to send feedback" (per device, on by default). */
+/** Settings → App → Shake to send feedback: Send feedback + "Shake to send feedback" (per device, on by default). */
 @Composable
 fun FeedbackSettingsCard(app: LabApp) {
     val prefs = remember { FeedbackPrefs(app) }
     var on by remember { mutableStateOf(prefs.shakeOn) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Feedback", style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink)
-        Text("Something wrong, or an idea? Send it with a screenshot of the app.", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
-        SecondaryPill("💬 Send feedback", Modifier.testTag("settings-send-feedback")) { FeedbackCenter.open(app, "settings") }
-        ToggleRow("📳", FeedbackRules.Copy.SHAKE_SETTING, on, desc = "Never during a call or a recording") {
+    LabCard {
+        ToggleRow("📳", FeedbackRules.Copy.SHAKE_SETTING, on, desc = "Never during a call or a recording. Send feedback is at the bottom of More.") {
             on = it
             prefs.shakeOn = it
             app.analytics.track("settings.change", mapOf("setting" to "shake_feedback", "value" to if (it) "on" else "off"))

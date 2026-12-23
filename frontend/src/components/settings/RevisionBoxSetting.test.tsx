@@ -1,5 +1,5 @@
 /**
- * Settings → Study → "Revision a day" (docs/STUDY_SESSION.md "Today's revision"): 10 / 20 / 30 min / Off,
+ * Settings → Lessons & homework → "Revision a day" (docs/STUDY_SESSION.md "Today's revision"): 10 / 20 / 30 min / Off,
  * about 20 by default; a choice is cached on the device at once (Home re-reads it), PUT to
  * /api/profile/revision-box and tracked as `settings.revision_box { minutes }`.
  */

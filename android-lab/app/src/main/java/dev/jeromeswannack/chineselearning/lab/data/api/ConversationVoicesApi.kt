@@ -8,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-/* Settings → Conversation voices (web: pages/ConversationVoicesPage.tsx, worker routes/conversation-voices.ts). */
+/* Settings → Listening & voices → Conversation voices (web: pages/ConversationVoicesPage.tsx, worker routes/conversation-voices.ts). */
 
 @Serializable
 data class ConversationVoiceSettingsDto(

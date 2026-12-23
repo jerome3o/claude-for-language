@@ -67,7 +67,7 @@ Rating options after each card:
 - "Study All" - pulls due cards from all decks
 - "Study Deck" - pulls due cards from specific deck
 - Option to include new cards (cards never studied)
-- **Start new words by ear** (Settings → New cards, on by default): a brand-new word is introduced
+- **Start new words by ear** (Settings → Study, on by default): a brand-new word is introduced
   with its listening card (hear it, say it), and a started word's listening card comes before its
   other new cards — first for the words already read well. Only which card comes first changes,
   never which words or how many (docs/STUDY_SESSION.md)
@@ -152,7 +152,7 @@ While editing a deck/note, user can:
 - Write a character or word by hand and get feedback on every stroke: the right stroke, in the right order, in the right direction (wrong order and backwards strokes are named, not just "wrong")
 - Trace mode (grey outline + animated stroke order with numbers) and From-memory mode (blank 米字格 grid, pinyin + English as the prompt); hints escalate from a start dot to the whole stroke, and a stroke is filled in after 5 misses
 - Per-character result: mistakes and hints per stroke, time, a perfect / good / practice grade
-- More → Practice → Write characters (`/practice/strokes?text=`), and ⋯ → Write it on a study card
+- More → Games & practice → Write characters (`/practice/strokes?text=`), and ⋯ → Write it on a study card
 - Offline once a character's data is on the device; details, data licence and the road to a full feature: [STROKE_ORDER.md](./STROKE_ORDER.md)
 
 ### 10. Practice exercises in mini lessons
@@ -217,7 +217,7 @@ a student's own cards. Rules: `shared/decks/bumps.ts`; details in docs/STUDY_SES
 ### 15. 成语 Idioms (beta)
 
 A learner reads, on their own, what a 成语 means, the story behind it (典故) and how to use it
-(More → Practice → 📜 成语 Idioms; asked for by the tutor). Look one up or browse ~46 common idioms; each
+(More → Games & practice → 📜 成语 Idioms; asked for by the tutor). Look one up or browse ~46 common idioms; each
 entry — generated once by Claude and shared by everyone — has the meaning, a character-by-character
 literal row (→ the language explorer), the 典故 retold in simple Chinese with pinyin / English toggles and
 narration, its source only when known (uncertain or modern origins say so), usage (role, register,
@@ -227,7 +227,7 @@ opened entries read offline. The explorer's Word view links a 成语 to its page
 
 ### 15b. 梗 Meme review (prototype)
 
-Once a month, what the Chinese internet has been saying lately (More → Practice → 🌀 梗 Meme review). A research
+Once a month, what the Chinese internet has been saying lately (More → Games & practice → 🌀 梗 Meme review). A research
 agent with web search writes ONE issue for everyone: 6–10 current memes, each with what it means in simple Chinese
 (word chips, 🔊, English on demand), where it came from (honest about uncertainty), how people use it in chats and
 comments, who says it and whether a ~30-year-old foreigner should, older memes it riffs on, and the original videos /
@@ -257,7 +257,7 @@ shows today's ⚡ pocket. Rules: `shared/decks/up-next.ts`; details in docs/STUD
 
 ### 18. Pause new cards on heavy days (review-load cap)
 
-An optional limit on the ONE daily new-card budget (Settings → New cards a day; the tutor's "Daily new
+An optional limit on the ONE daily new-card budget (Settings → Study → New cards a day; the tutor's "Daily new
 cards" sheet; MCP `set_student_study_budget`): on a day with MORE reviews due than the limit (cards due
 today, counting the ones already reviewed today, so the number holds all day) the learner gets no new
 cards — only the reviews; ⚡ bumps, homework and lessons are unaffected, Up next waits, "Study 10 more"
@@ -267,7 +267,7 @@ details in docs/STUDY_SESSION.md "Pause new cards on heavy days".
 
 ### 19. 📱 Phone practice (手机练习)
 
-Real-life tasks on a simulated Chinese phone (More → Practice → Phone practice): book a train (log in by SMS code,
+Real-life tasks on a simulated Chinese phone (More → Games & practice → Phone practice): book a train (log in by SMS code,
 add a passenger with a passport, choose seats, 改签 / 退票), call a car and answer the driver, order delivery your way
 (规格, 备注, 满减, 红包, a new address, the rider at the gate), buy cinema seats (情侣座, IMAX 英语), queue or book a
 restaurant and ask the host about a birthday cake, transfer money / scan a 收款码 / open a 红包 in the messenger — in

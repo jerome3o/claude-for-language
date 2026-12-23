@@ -65,7 +65,7 @@ data class ConnectionsUi(
 )
 
 class ConnectionsActions(
-    /** Not a tab any more (the learner's Tutor tab went, Nov 2026): More → Tutors & connections. */
+    /** Not a tab any more (the learner's Tutor tab went, Nov 2026): More → Lessons & homework → Tutors & connections. */
     val onBack: (() -> Unit)? = null,
     val onOpen: (relId: String) -> Unit = {},
     val onAccept: (relId: String) -> Unit = {},
@@ -78,7 +78,7 @@ class ConnectionsActions(
 )
 
 /**
- * `/connections` for a student — More → "Tutors & connections" (web: ConnectionsPage without a
+ * `/connections` for a student — More → Lessons & homework → "Tutors & connections" (web: ConnectionsPage without a
  * dashboard): pending requests, sent requests, email invitations, My Tutors, and "+ Invite" by
  * email. The legacy Claude practice partner is not listed (role-plays are Claude threads now).
  */

@@ -5,7 +5,7 @@
  * very first page there's no satisfying haptics — I find myself quite dependent on it".
  *
  * Before this the web study card had NO haptics at all on that path. The Lab app composes its own
- * primitives (fx/Haptics.success / celebrate). Per device: Settings → Study → "Haptics and sounds on
+ * primitives (fx/Haptics.success / celebrate). Per device: Settings → Cards & answers → "Haptics and sounds on
  * right answers" (on by default); every call is best-effort and silent on failure.
  */
 import { useEffect, useState } from 'react';

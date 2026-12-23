@@ -19,7 +19,7 @@ class SyncContext(
     val outbox: Outbox,
     /** The core Room mirror (decks, notes, cards, events) — read it, don't write it. */
     val db: LabDatabase,
-    /** True on a full resync (More → Full resync): refetch everything, ignore freshness. */
+    /** True on a full resync (Settings → Advanced → Full sync): refetch everything, ignore freshness. */
     val full: Boolean,
 )
 

@@ -70,7 +70,7 @@ Per user, organisation only (the deck queue / `study_priority` is the same with 
 `components/folders/` (`FolderGroups` + `useFolderUi`: the folder TREE — folders inside folders up to 5 levels, each level its own
 drag list (`FolderLevel`) — collapsible per folder with Unfiled last, ⋯ Rename / New folder inside (above level 5) / Move folder… /
 Delete, press-and-hold a folder header to reorder among its siblings, the move sheets as an indented tree with a "Now in …" breadcrumb, "＋ Folder", "☑ Select" → Move N to folder…,
-`MoveToFolderSheet`) on More → Decks (deck #N menu → 📁 Move to folder…; dragging a deck inside a folder splices the
+`MoveToFolderSheet`) on More → Decks & words → Decks (deck #N menu → 📁 Move to folder…; dragging a deck inside a folder splices the
 group's new order into the whole queue, `spliceGroupOrder`), the Library (⋯ → Move to folder…, Find a lesson filter)
 and the Readers list (📁 button, Find a story filter); a filter shows a flat list. The folder list is in IndexedDB
 (`db.folders`, Dexie v26), replaced whole by every sync (`folders` on `/api/sync/changes`; full sync →
@@ -266,7 +266,7 @@ would get, per-deck caps / introduced today / pools / allocation / counts, compa
 `[card_id, note_id, deck_id, card_type, queue, due_ms, reps, lapses, event_count, in_due_queue,
 first_review_ms]` and every event id as an 8-hex FNV-1a `eventIdHash` (same vectors tested in TS and
 Kotlin). Uploaded after a sync at most every 30 min, and on demand: web **Settings → Advanced → Send
-debug report**, Lab **More → Lab app → Send debug report**. `compareDebugReports` (pure, unit-tested) diffs two
+debug report**, Lab **Settings → Advanced → "Send debug report"**. `compareDebugReports` (pure, unit-tested) diffs two
 reports plus the server's own `review_events` (which side is missing events / holds unuploaded ones).
 - `POST /api/debug/reports` - `{ client: 'lab'|'web', app_version, install_kind?, report }`, JSON or gzip (`Content-Type: application/gzip`) → 201 `{ report: row }`
 - `GET /api/debug/reports?client=&limit=` - index rows newest first (with `summary`)

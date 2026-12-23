@@ -102,21 +102,24 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
     init {
         // After a sync the account budget / landing page may have changed elsewhere.
         viewModelScope.launch {
-            app.repo.dataVersion.collect {
-                val saved = app.prefs.budget
-                val savedCap = app.prefs.reviewLoadCap
-                _ui.update { u ->
-                    u.copy(
-                        budget = saved,
-                        budgetInfo = app.prefs.budgetInfo,
-                        budgetDraft = if (u.budgetDraft == u.budget) saved else u.budgetDraft,
-                        reviewCap = savedCap,
-                        reviewCapDraft = if (u.reviewCapDraft == u.reviewCap) savedCap else u.reviewCapDraft,
-                        landing = if (u.landingBusy.busy) u.landing else app.prefs.landingPage,
-                        appMode = if (u.appModeBusy.busy) u.appMode else app.prefs.appMode,
-                    )
-                }
-            }
+            app.repo.dataVersion.collect { reread() }
+        }
+    }
+
+    /** What the account says now (a sync, or another settings page, may have changed it); a draft being edited stays. */
+    fun reread() {
+        val saved = app.prefs.budget
+        val savedCap = app.prefs.reviewLoadCap
+        _ui.update { u ->
+            u.copy(
+                budget = saved,
+                budgetInfo = app.prefs.budgetInfo,
+                budgetDraft = if (u.budgetDraft == u.budget) saved else u.budgetDraft,
+                reviewCap = savedCap,
+                reviewCapDraft = if (u.reviewCapDraft == u.reviewCap) savedCap else u.reviewCapDraft,
+                landing = if (u.landingBusy.busy) u.landing else app.prefs.landingPage,
+                appMode = if (u.appModeBusy.busy) u.appMode else app.prefs.appMode,
+            )
         }
     }
 

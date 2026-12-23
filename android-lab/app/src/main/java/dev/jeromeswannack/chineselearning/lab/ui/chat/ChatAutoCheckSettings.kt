@@ -25,14 +25,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ChatPrefsBody(val chat_auto_check: Boolean?)
 
-/** Settings → Chat → "Check my Chinese automatically" (docs/CHAT.md "Auto-check"). */
+/** Settings → Claude & chat → "Check my Chinese automatically" (docs/CHAT.md "Auto-check"). */
 suspend fun Api.setChatAutoCheck(on: Boolean?): ChatPrefsBody = put("/api/profile/chat-prefs", ChatPrefsBody(on))
 
 /** Stateless for screenshots. */
 @Composable
 fun ChatAutoCheckSection(on: Boolean, note: String?, onChange: (Boolean) -> Unit) {
-    SettingsSection("Chat", "Help with the Chinese you write to your tutor.") {
-        ToggleRow("✎", "Check my Chinese automatically", on, onChange = onChange)
+    SettingsSection("Check my Chinese", "Help with the Chinese you write to your tutor.") {
+        ToggleRow("✎", "Automatically", on, onChange = onChange)
         Text(
             "Your Chinese chat messages get a quiet ✎ when they could be better",
             style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,

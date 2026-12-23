@@ -47,8 +47,8 @@ test('an everyday word comes before a formal one; the switch turns it off', asyn
   };
   await firstNewWord('搞定');
 
-  // Settings → New cards: the switch is on by default; off → the most common new character first.
-  await page.goto('/settings');
+  // Settings → Study: the switch is on by default; off → the most common new character first.
+  await page.goto('/settings/study');
   const toggle = page.getByTestId('nco-switch-everyday_first');
   await expect(toggle).toBeChecked({ timeout: 30000 });
   await page.getByTestId('nco-everyday_first').click();

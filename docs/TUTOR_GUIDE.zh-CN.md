@@ -20,8 +20,8 @@
 
 **新界面**
 
-- **底部标签栏**取代了原来点头像弹出的菜单——学生看到 Study · Chats · Progress · More（学习 · 聊天 · 进度 · 更多），老师看到 Students · Chats · Study · More（学生 · 聊天 · 学习 · 更多）。卡组（Decks）在 **More** 的第一行。原来藏在下拉菜单里的东西都在 **More（更多）** 页面上——见[第 3 节](#3-首页)。
-- 学生不再有 **Tutor（老师）** 标签：和老师的聊天就是入口。点聊天**顶部老师的名字**打开老师的页面，或在聊天里点 **⋯**，有 *About <老师>（关于老师）*、*Lesson board（课堂白板）*、*Homework from <老师>（老师布置的作业）*、*Cards you flagged（你标记的卡片）* 和 *Notes from <老师>（老师的批注）*。联系请求和邀请在 **More → Tutors & connections（老师与联系人）**，有待处理的请求时首页也会提示。
+- **底部标签栏**取代了原来点头像弹出的菜单——学生看到 Study · Chats · Progress · More（学习 · 聊天 · 进度 · 更多），老师看到 Students · Chats · Study · More（学生 · 聊天 · 学习 · 更多）。卡组（Decks）在 **More → Decks & words** 里。原来藏在下拉菜单里的东西都在 **More（更多）** 页面上——见[第 3 节](#3-首页)。
+- 学生不再有 **Tutor（老师）** 标签：和老师的聊天就是入口。点聊天**顶部老师的名字**打开老师的页面，或在聊天里点 **⋯**，有 *About <老师>（关于老师）*、*Lesson board（课堂白板）*、*Homework from <老师>（老师布置的作业）*、*Cards you flagged（你标记的卡片）* 和 *Notes from <老师>（老师的批注）*。联系请求和邀请在 **More → Lessons & homework → Tutors & connections（老师与联系人）**，有待处理的请求时首页也会提示。
 - **新首页**：一个 *Study today's cards*（学今天的卡片）按钮、一张 *From your tutor*（来自老师）的作业卡片、一个简短的卡组列表——见[第 3 节](#3-首页)。
 - 老师的 **Students dashboard（学生总览）**——每个学生一张卡片，显示需要注意的地方，带 *Message*（发消息）和 *Send homework*（布置作业）——见[第 7 节](#学生总览students-dashboard)。
 - **更简洁的学习卡片**（一行操作按钮，其余收进 ⋯）和**更简洁的卡组页面**（Study + ⋯）——见[第 5 节](#5-学习)和[第 6 节](#6-管理词汇)。
@@ -119,8 +119,8 @@
 ### 新学生的推荐设置
 
 1. 在手机上（用 Chrome 或 Safari，不要在微信里）打开老师的邀请链接，点 **Continue with Google**（用 Google 继续），然后安装应用（见上）。和老师的联系已经自动生效。
-2. 如果是没用链接登录的，点首页上的"🤝 <老师> wants to be your tutor"（或 **More → Tutors & connections**），接受老师的请求（也可以在那里通过邮箱和老师建立联系）。
-3. 第一次请在 Wi-Fi 下多停留一分钟——音频会自动下载；**Settings**（设置，在 More → Settings）页面会显示手机上已有多少段音频。
+2. 如果是没用链接登录的，点首页上的"🤝 <老师> wants to be your tutor"（或 **More → Lessons & homework → Tutors & connections**），接受老师的请求（也可以在那里通过邮箱和老师建立联系）。
+3. 第一次请在 Wi-Fi 下多停留一分钟——音频会自动下载；**Settings**（More → Settings → App）页面会显示手机上已有多少段音频。
 4. 每天点首页的 **Study today's cards**（学今天的卡片）。
 
 ---
@@ -135,7 +135,7 @@
 4. **ⓘ** —— 按颜色显示今天卡片的构成：**蓝色** 新卡片，**紫色** 次级新卡片，**橙色** 学习中的卡片，**绿色** 复习卡片（第 4 节详细解释）。
 5. **From〈老师〉（来自老师）** —— 作业卡片：老师最近发来的卡组或迷你课程、你在上面的进度（用文字表示，例如"All 24 cards started · 下雪 and 刮风 need work"，24 张卡片都已开始 · 下雪和刮风需要加强），以及老师最新的未读消息。**Reply**（回复）打开聊天；**Open deck**（打开卡组）进入卡组。
 6. **Your decks（你的卡组）** —— 到期卡片最多的五个卡组，每个都有一条细进度条（绿色 = 已掌握，蓝色 = 已见过）、词数，以及一个**图钉**，可以把卡组固定在最上面。
-7. **All decks →（全部卡组）** —— 完整列表（也可以从 **More → Decks** 打开）。
+7. **All decks →（全部卡组）** —— 完整列表（也可以从 **More → Decks & words → Decks** 打开）。
 8. **+ Add a deck（添加卡组）** —— 新建空卡组，或者让 Claude 生成一个（第 6 节）。
 9. **标签栏**，在每个普通页面上都有（学习过程中、读读物时和聊天时会隐藏，把整块屏幕留给当前的事）。
 
@@ -150,21 +150,24 @@
 | **Progress（进度）** | 30 天统计和每日记录（第 11 节） |
 | **More（更多）** | 其他所有功能——见下文 |
 
-老师账号的标签栏是 **Students · Chats · Decks · Library · More**（学生 · 聊天 · 卡组 · 课程库 · 更多）——卡组一点就到（**More** 的第一行也有）。自己也在学习、同时有学生的账号仍然使用学习者的标签栏，学生在 **More → My students**（更多 → 我的学生），也就是第 7 节的学生总览。在 **Settings → Use the app as**（设置 → 使用身份）里可以选择 **Learner**（学习者）或 **Teacher**（老师，学生排在最前）；在 **Settings → Start on**（设置 → 启动时打开）里可以选择应用打开时停在哪个标签。
+老师账号的标签栏是 **Students · Chats · Decks · Library · More**（学生 · 聊天 · 卡组 · 课程库 · 更多）——卡组一点就到。自己也在学习、同时有学生的账号仍然使用学习者的标签栏，学生在 **More → My students**（更多 → 我的学生），也就是第 7 节的学生总览。在 **Settings → App → Use the app as**（设置 → 使用身份）里可以选择 **Learner**（学习者）或 **Teacher**（老师，学生排在最前）；在 **Settings → App → Start on**（设置 → 启动时打开）里可以选择应用打开时停在哪个标签。
 
 ### More（更多）页面
 
 <img src="guide-images/more.png" width="300">
 
-1. **你的名字** —— 点击进入 **Settings（设置）**（第 12 节）。
-2. **Practice（练习）** —— **Sentence Coach**（句子教练：检查你写的句子）、**Sentence Breakdown**（句子分析：把任意句子拆成词）、**Readers**（分级读物：适合你水平的小故事）、**Mini Lessons**（迷你课程：为你定制的小课程，也显示在首页的作业卡片上）、**Claude conversations**（Claude 对话：你问过 Claude 的所有关于卡片的问题）、**Quests**（任务游戏：在一个小世界里执行中文指令）——都在第 9、10 节。
-3. **From your tutor（来自老师）** —— **Lesson Notes（课堂笔记）**：粘贴老师课后发的内容，作为 AI 功能的上下文。
-4. **Settings（设置）** 和 **Sign out（退出登录）**。
-5. **Advanced（高级）**（默认折叠）—— Duplicate Finder（重复查找）、Sentence Coverage（例句覆盖）、Full Sync（完整同步）、Update App（更新应用）和调试工具。平时很少用到。
+一屏就能看完，从上到下：
+
+- **你的名字** —— 打开**个人资料（Profile）**。既在学习又在教课的人，这里还有 **Learner ⇄**（学习者）或 **Teacher ⇄**（老师），点一下可以切换应用的使用身份。
+- **Find a feature or a setting（查找功能或设置）** —— 输入你要找的东西，中英文都可以（*homework*、*speed*、麻将）。找到的设置会直接打开到那一项。
+- **四个快捷方式** —— 你最近从这里打开过的功能。
+- **Lessons & homework（课程与作业）**（作业、视频通话、迷你课程、读物、老师的批注、课堂笔记、老师与联系人）、**Decks & words（卡组与词汇）**、**Watch & listen（看和听）**、**Games & practice（游戏与练习）**、**Claude & tools（Claude 与工具）** —— 每一项打开自己的页面。早期功能在页面最后的 *Experiments（实验）* 里。
+- **Settings（设置）** —— 见第 12 节。退出登录也在里面的 *Account & backup（账号与备份）*。
+- **Send feedback（发送反馈）**。
 
 <img src="guide-images/more-tutor.png" width="300">
 
-老师的 More 页面多一组 **Teaching（教学）**（1），里面是 **Lesson Library（课程库）**（2）（第 10 节），没有 *From your tutor* 这一组。
+老师的 More 页面有四个固定的快捷方式：**Students（学生）**、**Lesson library（课程库）**、**Readers（读物）** 和 **Video calls（视频通话）**，列表的第一组是 **Teaching（教学）**（第 10 节）。
 
 ---
 
@@ -294,7 +297,7 @@
 
 ### Decks（卡组）页面
 
-从 **More → Decks**（第一行）或首页的 **All decks →** 打开。
+从 **More → Decks & words → Decks**或首页的 **All decks →** 打开。
 
 <img src="guide-images/decks.png" width="300">
 
@@ -377,11 +380,11 @@
 
 ### 搜索、查重与移动词条
 
-**搜索**在 **Decks（卡组）** 页面的最上面（见上文）。**Duplicate Finder（重复查找）**（More → Advanced）扫描重复添加的汉字，并建议保留哪一个。
+**搜索**在 **Decks（卡组）** 页面的最上面（见上文）。**Duplicate Finder（重复查找）**（More → Decks & words）扫描重复添加的汉字，并建议保留哪一个。
 
 ### 导出与导入
 
-- **More → Settings → Backup → Download Backup**（更多 → 设置 → 备份 → 下载备份）把所有内容（卡组、词条、复习记录）保存为一个 JSON 文件。
+- **More → Settings → Account & backup → Download Backup**（更多 → 设置 → 备份 → 下载备份）把所有内容（卡组、词条、复习记录）保存为一个 JSON 文件。
 - 卡组可以从 JSON 导入——格式见 [IMPORT_EXPORT_FORMAT.md](./IMPORT_EXPORT_FORMAT.md)。
 
 **导出到 Anki。** 在卡组页面点 **⋯ → Export → Anki (.apkg)**，Anki 卡包直接在手机上生成（不经过服务器，所以音频已缓存时离线也能用）：
@@ -404,12 +407,12 @@
 
 ## 7. 老师篇：邀请学生与学生总览
 
-所有和老师相关的功能都在 **Students（学生）** 标签里。学生没有 Tutor 标签：他们从和你的聊天里找到你，联系请求和邀请在 **More → Tutors & connections**。
+所有和老师相关的功能都在 **Students（学生）** 标签里。学生没有 Tutor 标签：他们从和你的聊天里找到你，联系请求和邀请在 **More → Lessons & homework → Tutors & connections**。
 
 
 ### 你的个人资料
 
-点学生面板顶部你的头像（或 **More → Profile**），可以修改学生看到的你：**显示名称**、**头像**（选一张照片，拖动 / 双指缩放来取景，手机上会裁成正方形；**Use my Google photo** 或 **Remove photo** 可以恢复）、**About me for students（给学生的自我介绍）**（一两句话，显示在学生应用里你的页面和你的邀请链接上）以及 **时区**（学生发消息前能看到“你那边现在几点”）。在这里改过的名字和头像，下次用 Google 登录时不会被覆盖。在你写自我介绍之前，面板上会显示一张 *Introduce yourself* 小卡片。
+点学生面板顶部你的头像（或 **More** 顶部你的名字），可以修改学生看到的你：**显示名称**、**头像**（选一张照片，拖动 / 双指缩放来取景，手机上会裁成正方形；**Use my Google photo** 或 **Remove photo** 可以恢复）、**About me for students（给学生的自我介绍）**（一两句话，显示在学生应用里你的页面和你的邀请链接上）以及 **时区**（学生发消息前能看到“你那边现在几点”）。在这里改过的名字和头像，下次用 Google 登录时不会被覆盖。在你写自我介绍之前，面板上会显示一张 *Introduce yourself* 小卡片。
 
 ### 邀请学生
 
@@ -439,7 +442,7 @@
 
 学生打开链接，点 **Continue with Google（用 Google 继续）**，立刻就成为你的学生——不需要接受请求，也不用输入邮箱。他们的第一屏会写着你的名字、你的第一份作业卡组和你的欢迎语（见[第 2 节](#第一次打开看到的页面)）。除非在 **Options** 里改过，每个链接只能用一次。
 
-如果对方已经有账号，链接同样有效（会建立联系并分享卡组）；也可以改用 **Connect by email（通过邮箱联系）**：输入对方邮箱，选择 **Tutor**（"I'll teach them"，我教他们）或 **Student**（"They'll teach me"，他们教我）。对方会在首页看到"🤝 <你> wants to be your tutor"（也在 **More → Tutors & connections** 里），点 **Accept（接受）** 即可。没有开启邀请权限的老师，只能通过邮箱和已经在用这个应用的人建立联系。
+如果对方已经有账号，链接同样有效（会建立联系并分享卡组）；也可以改用 **Connect by email（通过邮箱联系）**：输入对方邮箱，选择 **Tutor**（"I'll teach them"，我教他们）或 **Student**（"They'll teach me"，他们教我）。对方会在首页看到"🤝 <你> wants to be your tutor"（也在 **More → Lessons & homework → Tutors & connections** 里），点 **Accept（接受）** 即可。没有开启邀请权限的老师，只能通过邮箱和已经在用这个应用的人建立联系。
 
 同一个人可以既是某些人的老师，又是另一些人的学生。
 
@@ -462,7 +465,7 @@
 
 ### 管理员篇：访问申请与邀请权限
 
-只有应用的管理员账号能看到 **Admin（管理）**（More → Advanced）。里面有两项和老师相关：
+只有应用的管理员账号能看到 **Admin（管理）**（More 页面底部）。里面有两项和老师相关：
 
 <img src="guide-images/admin-access-requests.png" width="300">
 
@@ -684,7 +687,7 @@
 
 <img src="guide-images/lesson-notes.png" width="300">
 
-课后，学生可以把你发给他们的任何内容（生词表、句子、作业要求——格式不限）粘贴到 **Lesson Notes**（More → From your tutor）（1），然后 **Save（保存）**（2）。这些笔记会作为 AI 功能的上下文，例如每日读物的故事会把最近一课的词编进去。**Past notes（以前的笔记）**（3）里也会出现你在 Insights 里**记录一次课**时写的笔记，标着 *[From tutor …]*——所以只要你记录上课时写了笔记，学生就不需要再自己粘贴。
+课后，学生可以把你发给他们的任何内容（生词表、句子、作业要求——格式不限）粘贴到 **Lesson Notes**（More → Lessons & homework）（1），然后 **Save（保存）**（2）。这些笔记会作为 AI 功能的上下文，例如每日读物的故事会把最近一课的词编进去。**Past notes（以前的笔记）**（3）里也会出现你在 Insights 里**记录一次课**时写的笔记，标着 *[From tutor …]*——所以只要你记录上课时写了笔记，学生就不需要再自己粘贴。
 
 ---
 
@@ -700,13 +703,13 @@
 
 <img src="guide-images/coach.png" width="300">
 
-**More → Sentence Coach。** 学生输入一句中文（1），会得到批改、简短点评和一两种其他说法；输入英文则会得到翻译和多种表达。第一条回复刻意保持简短，所以回来得很快。下面一排按钮，一点就能继续：**Make a card**（按卡片标准做一张完整的卡片——带解释和例句——放进 *Cards go to* 选中的卡组）、**Card for the whole sentence**（整句做卡）、**More examples**（更多例句）、**Other ways to say it**（其他说法）、**Explain the grammar**（讲解语法）。每个按钮都会把一条准备好的问题发进这段保存下来的对话里，学生也可以自己继续追问。深层链接：`/coach?text=…`；在安卓 App 里，在任何地方选中文字后选择 **Sentence Coach**。
+**More → Claude & tools → Ask Claude / Coach。** 学生输入一句中文（1），会得到批改、简短点评和一两种其他说法；输入英文则会得到翻译和多种表达。第一条回复刻意保持简短，所以回来得很快。下面一排按钮，一点就能继续：**Make a card**（按卡片标准做一张完整的卡片——带解释和例句——放进 *Cards go to* 选中的卡组）、**Card for the whole sentence**（整句做卡）、**More examples**（更多例句）、**Other ways to say it**（其他说法）、**Explain the grammar**（讲解语法）。每个按钮都会把一条准备好的问题发进这段保存下来的对话里，学生也可以自己继续追问。深层链接：`/coach?text=…`；在安卓 App 里，在任何地方选中文字后选择 **Sentence Coach**。
 
 ### Sentence Breakdown（句子分析 / Analyze）
 
 <img src="guide-images/analyze.png" width="300">
 
-**More → Sentence Breakdown**（Decks 页面上的 **Analyze** 也是它）。输入一句中文（或英文）（1），它会被拆成对齐的语块——汉字、拼音、英文并排显示——并附上助词和句式的语法说明。任何语块都可以加为卡片。
+**More → Claude & tools → Sentence breakdown**（Decks 页面上的 **Analyze** 也是它）。输入一句中文（或英文）（1），它会被拆成对齐的语块——汉字、拼音、英文并排显示——并附上助词和句式的语法说明。任何语块都可以加为卡片。
 
 ### 和 Claude 练习对话
 
@@ -720,7 +723,7 @@
 
 <img src="guide-images/readers.png" width="300">
 
-**Readers**（More → Practice）是只用学生已学词汇写成的带插图小故事。
+**Readers**（More → Lessons & homework）是只用学生已学词汇写成的带插图小故事。
 
 1. **Create New（新建）** 直接打开读物编辑器（见下文），新建一篇空白读物，供老师逐页手写。
 2. **AI Generate（AI 生成）** 从选定的卡组（或今天到期的卡片）生成一篇。旁边的 ⋯ 里有 **Import JSON（导入 JSON）**——把别处导出的读物导入自己的列表。
@@ -793,7 +796,7 @@
 
 <img src="guide-images/mini-lessons.png" width="300">
 
-迷你课程是简短的课程：带例句的讲解、词序排列、选择题、翻译、连线配对、看图说话、口语，以及听力辨析（例如 有 yǒu 和 又 yòu）。学生在任何有 Claude 的地方都可以要一节——在 Ask Claude 或句子教练里说"给我做一节关于把字句的迷你课程"；老师则用 **Send homework → A lesson**（布置作业 → 课程）布置（第 8 节）。新课程和复习课显示在首页的作业卡片上，并写明大小（"18 exercises · ~12 min"，18 道练习 · 约 12 分钟）。做到一半的课程不会丢失：哪怕隔了几天，也会从上次停下的地方继续。答错的题会在课程最后重新出现，直到答对。第一次就全部答对 → 这节课永久完成；否则一周后会以简短的**复习课**（Revision）回来（错过的题，再加几道答对过的），每周一次，直到某一遍第一次就全部答对。老师在学生的课程上会看到"Revision 2 due 29 Oct · 3 to get right"（第 2 次复习 · 10 月 29 日到期 · 还有 3 道要答对）。**Mini Lessons**（More → Practice）列出 *To do*（待做）、*Revision coming*（即将复习）和 *Done for good*（已永久完成）；点某节课可以看到它的练习：
+迷你课程是简短的课程：带例句的讲解、词序排列、选择题、翻译、连线配对、看图说话、口语，以及听力辨析（例如 有 yǒu 和 又 yòu）。学生在任何有 Claude 的地方都可以要一节——在 Ask Claude 或句子教练里说"给我做一节关于把字句的迷你课程"；老师则用 **Send homework → A lesson**（布置作业 → 课程）布置（第 8 节）。新课程和复习课显示在首页的作业卡片上，并写明大小（"18 exercises · ~12 min"，18 道练习 · 约 12 分钟）。做到一半的课程不会丢失：哪怕隔了几天，也会从上次停下的地方继续。答错的题会在课程最后重新出现，直到答对。第一次就全部答对 → 这节课永久完成；否则一周后会以简短的**复习课**（Revision）回来（错过的题，再加几道答对过的），每周一次，直到某一遍第一次就全部答对。老师在学生的课程上会看到"Revision 2 due 29 Oct · 3 to get right"（第 2 次复习 · 10 月 29 日到期 · 还有 3 道要答对）。**Mini Lessons**（More → Lessons & homework）列出 *To do*（待做）、*Revision coming*（即将复习）和 *Done for good*（已永久完成）；点某节课可以看到它的练习：
 
 1. 状态标签——*New*（新）、*🔁 Revision 1 · due today*（第 1 次复习 · 今天到期）、*✓ Done*（已完成）——以及做过几次。
 2. **Edit（编辑）** 用编辑器打开这节课（见下文）。学生也可以编辑老师布置给自己的副本。
@@ -895,7 +898,7 @@
 
 <img src="guide-images/quests.png" width="300">
 
-任务（More → Practice → Quests）是一个小小的方格世界，里面有一个可以走动的角色。每个目标都是一条中文祈使句（拿起钥匙、打开门、把杯子放在桌子上、先……然后……），学生通过移动、拾取和使用物品来完成——理解力是通过"做"来检验的，而不是通过"答"。Claude 根据主题（"厨房做早饭"）和难度生成整个关卡。没能生成的关卡会用一句大白话说明（"Couldn't build this one — tap Retry"，这关没建成——点 Retry 重试）。适合作为学习结束后的奖励。
+任务（More → Games & practice → Experiments → Quests）是一个小小的方格世界，里面有一个可以走动的角色。每个目标都是一条中文祈使句（拿起钥匙、打开门、把杯子放在桌子上、先……然后……），学生通过移动、拾取和使用物品来完成——理解力是通过"做"来检验的，而不是通过"答"。Claude 根据主题（"厨房做早饭"）和难度生成整个关卡。没能生成的关卡会用一句大白话说明（"Couldn't build this one — tap Retry"，这关没建成——点 Retry 重试）。适合作为学习结束后的奖励。
 
 ---
 
@@ -913,15 +916,19 @@
 
 <img src="guide-images/settings.png" width="300">
 
-**More → Settings**（或点头像，再点你的名字）：
+**More → Settings** 是一个简短的列表，每一行打开自己的页面。想找某一项设置，可以直接在 **More** 顶部的搜索框里输入它的名字。
 
-1. **Profile（个人资料）** —— 打开个人资料页面（也可以从 **More → Profile** 进入，或点 More 页顶部你的名字）：显示名称、头像、**About me（自我介绍）**、时区；学习者还有私密的 **Bio for Claude（给 Claude 的简介）**——一两句话，用于个性化生成例句和故事（爱好、职业、家庭、城市），别人看不到。
-2. **Use the app as（使用身份）** —— **Automatic**（自动）、**Learner**（学习者，先打开学习）或 **Teacher**（老师，学生排在最前）。自动：老师账号为老师，自己有卡片要学的账号为学习者。
-3. **Start on（启动时打开）** —— 应用打开时停在哪个标签：**Automatic**（自动：学习者打开 Study，老师打开 Students）、**Study**、**Decks** 或 **Students**。
-4. **Audio for your words（词汇音频）** —— 一行文字说明这部手机上已有多少段音频。每次同步后音频会自动下载；只有还缺东西时才会出现 **Download（下载）** 按钮。
-5. **Backup（备份）** —— 下载完整的 JSON 备份。
-6. **Sign out（退出登录）**。
-7. **Advanced（高级）**（默认折叠）—— 音频质量、播放质量、例句覆盖页面（多少词已有例句，以及在后台批量生成的按钮）、Feature Requests（功能建议）、Duplicate Finder（重复查找）、Full Sync（完整同步）、Update App（更新应用）和调试工具。
+- **Study（学习）** —— 每天的新卡数量、新卡的先后顺序、新的一天从几点开始、小目标。
+- **Cards & answers（卡片与答案）** —— 困难模式、口头回答和声调、例句风格、卡片上的标签和图片。
+- **Lessons & homework（课程与作业）** —— 每天复习多少、作业里的困难模式、手写练习。
+- **Listening & voices（听力与声音）** —— 听力速度、课程对话里的声音、音频课程的播客链接。
+- **Claude & chat（Claude 与聊天）** —— Claude 用哪种语言回答、检查你的聊天消息、老师能看到你和 Claude 的哪些聊天。
+- **Notifications（通知）** —— 消息、通话和邮件。
+- **App（应用）** —— **Use the app as（使用身份）**：**Automatic**（自动）、**Learner**（学习者，先打开学习）或 **Teacher**（老师，学生排在最前）；自动：老师账号为老师，自己有卡片要学的账号为学习者。**Start on（启动时打开）**：应用打开时停在哪个标签。还有这台设备上的音频数量和应用更新。
+- **Account & backup（账号与备份）** —— 把所有内容下载成一个文件；在这台设备或所有设备上退出登录。
+- **Advanced（高级）** —— 完整同步、例句覆盖（多少词已有例句）、音频质量、你发过的反馈和调试工具。平时很少用到。
+
+你的名字、头像、**About me（自我介绍）**、时区，以及学习者私密的 **Bio for Claude（给 Claude 的简介）** 都在**个人资料**里：点 **More** 顶部你的名字。
 
 ### 离线使用
 

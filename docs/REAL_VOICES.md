@@ -6,7 +6,7 @@ Soniox's token times) and Watch videos (Gemini's timed lines, played through You
 voices** indexes every word and sentence of that audio, so a word he is learning can be **heard said by
 real people**: the word alone, the sentence around it, more context on request, and the source to open it in.
 
-Behind Settings → Study → **"🎧 Real voices (experimental)"** (`users.real_voices`, NULL = the default:
+Behind Settings → Listening & voices → **"🎧 Real voices (experimental)"** (`users.real_voices`, NULL = the default:
 on for admins, off for everyone else; `PUT /api/profile/real-voices`, `real_voices` / `real_voices_setting`
 on `/api/auth/me`, cached on the device — web localStorage `realVoices`, Lab `Prefs.realVoices`).
 
@@ -202,7 +202,7 @@ segments, terms, clip, ms }`. Ids / enums / counts only.
 ## My audio (his own audio files)
 
 Jerome buys and downloads Chinese audio (courses, audiobooks) and wants its voices too. **🎧 My audio**
-(web `/my-audio` — More → Practice / Tools; Lab `/my-audio`, the system file picker): pick a file (mp3, m4a /
+(web `/my-audio` — More → Watch & listen; Lab `/my-audio`, the system file picker): pick a file (mp3, m4a /
 m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an optional series / source, upload.
 
 - **Upload** — an R2 multipart upload driven by the app in **8 MiB parts** (`POST /api/my-audio` →

@@ -1,6 +1,6 @@
 /**
  * The Sentence round (docs/STUDY_SESSION.md "Sentence round"; rules in shared/study/sentenceRound.ts,
- * Lab `ui/study/SentenceRoundUi.kt`): with Settings → Study → "Sentence round before the answer" on,
+ * Lab `ui/study/SentenceRoundUi.kt`): with Settings → Cards & answers → "Sentence round before the answer" on,
  * a reading or meaning card goes from its question to FOUR sentence exercises — two "Read it aloud"
  * (the Chinese up) and two "Say it in Chinese" (the English up; its Chinese and ▶ only once answered),
  * easiest → harder — and any two said right open the answer with Good / Easy unlocked. Skip is quiet
@@ -241,7 +241,7 @@ export function SentenceRound({ showingKey, noteId, question, questionIsChinese,
   // Live (a take or a hide updates it); the card's copy until the round's own read lands.
   const stats = useSentenceStats(noteId) ?? preloadedStats;
   const { isOnline } = useNetwork();
-  // Sentences by ear (Settings → Study, on by default): the read slots become listen exercises where the
+  // Sentences by ear (Settings → Cards & answers, on by default): the read slots become listen exercises where the
   // sentence can be heard — a clip, streamed online or on the device offline (shared/study/sentenceRound.ts).
   const byEar = useSentencesByEar() && !listen;
   const [cachedClips, setCachedClips] = useState<Record<string, boolean> | null>(null);

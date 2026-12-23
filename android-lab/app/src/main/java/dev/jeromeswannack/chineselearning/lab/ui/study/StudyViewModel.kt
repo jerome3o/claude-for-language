@@ -2442,7 +2442,7 @@ class StudyViewModel(
                 app.sounds.play(Sounds.Sfx.MILESTONE, 0.7f)
                 app.haptics.correct()
             }
-            // "Speed up slowly" (Settings → Listening speed) moved the audio up: one quiet line, once per step.
+            // "Speed up slowly" (Settings → Listening & voices → Listening speed) moved the audio up: one quiet line, once per step.
             val speedNote = dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.claimStepNote(app)
             _ui.update { it.copy(today = TodaySummary(dayStore.activeToday(), summary.reviews, summary.correct, celebrate, readerDone, allClear, speedNote)) }
             if (app.online.value) {

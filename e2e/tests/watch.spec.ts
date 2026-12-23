@@ -1,7 +1,7 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
 
 /**
- * 📺 Watch (docs/WATCH.md): More → Watch → paste a link → the player (the dev-build stand-in for
+ * 📺 Watch (docs/WATCH.md): More → Watch & listen → Watch → paste a link → the player (the dev-build stand-in for
  * YouTube's embed — `window.__watchStandIn`, a drawn colour clip, never a real video) → the video
  * is added with the length the player reports → the E2E stand-in transcript (worker
  * services/watch/transcribe.ts `fakeWatchTranscriber`) → ⏭ / 🔁 by line, Pause after each line,
@@ -40,7 +40,7 @@ test('watch: paste a link → transcript → line by line, pause after each line
 
   await page.goto(`/?session_token=${token}`);
   await page.waitForLoadState('networkidle');
-  await page.goto('/more');
+  await page.goto('/more/listen');
   await page.getByRole('link', { name: /Watch/ }).first().click();
   await expect(page).toHaveURL(/\/watch$/);
   await expect(page.getByText('No videos yet')).toBeVisible();

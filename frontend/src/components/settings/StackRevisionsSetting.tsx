@@ -20,7 +20,7 @@ export function useStackRevisions(): number {
 }
 
 /**
- * Settings → Study → "Revisions in the homework stack a day" (per account, 5 by default — shared/homework/stack.ts,
+ * Settings → Lessons & homework → "Revisions in the homework stack a day" (per account, 5 by default — shared/homework/stack.ts,
  * docs/HOMEWORK.md "Homework stack"): up to this many exercises of the mini lesson revisions due join the 📚 Homework
  * stack each study day as green cards; Off = homework only. Saved on the device at once.
  */

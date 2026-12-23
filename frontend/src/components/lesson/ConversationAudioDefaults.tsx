@@ -6,7 +6,7 @@ import { track } from '../../services/analytics';
 import './ConversationAudioSheet.css';
 
 /**
- * Settings → Conversation voices: the account's conversation speed and
+ * Settings → Listening & voices → Conversation voices: the account's conversation speed and
  * delivery (the same preferences as the ⚙︎ Audio menu on an exercise).
  */
 export function ConversationAudioDefaults() {

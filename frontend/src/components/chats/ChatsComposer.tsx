@@ -41,7 +41,7 @@ export interface ChatsComposerProps {
   language: AskLanguage;
   online: boolean;
   compact?: boolean;
-  /** Each new value > 0: open the box for typing (More → Ask Claude, ✏️ → Claude, a handed-over text). */
+  /** Each new value > 0: open the box for typing (More → Claude & tools → Ask Claude, ✏️ → Claude, a handed-over text). */
   openRequest?: number;
   /** A suggestion chip was tapped (learners only): send its question as a new thread. */
   onChip?: (chip: ClaudeChip) => void;

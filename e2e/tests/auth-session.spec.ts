@@ -4,7 +4,7 @@ import { test, expect, APIRequestContext } from '@playwright/test';
  * Sign-in hardening (CLAUDE.md "Sign-in & sessions"): "Sign in with Google" sends only a PKCE
  * challenge, the return carries a one-time `?code=` that the page trades (with the verifier it
  * kept) for the session; a code this browser didn't ask for signs nobody in; Sign out revokes the
- * session on the server; Settings → "Sign out of all devices" revokes every session.
+ * session on the server; Settings → Account & backup → "Sign out of all devices" revokes every session.
  * Google itself is stood in for by intercepting /api/auth/login and minting the code with
  * /api/test/auth-code (E2E_TEST_MODE).
  */
@@ -50,7 +50,7 @@ test('signs in with a one-time code, and sign-out revokes the session', async ({
   expect((await api(request, '/api/auth/me', { token: token! })).status).toBe(200);
 
   // Sign out → the server forgets that session.
-  await page.goto('/settings');
+  await page.goto('/settings/account');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('button', { name: /Sign in with Google/ })).toBeVisible({ timeout: 20000 });
   expect((await api(request, '/api/auth/me', { token: token! })).status).toBe(401);
@@ -69,7 +69,7 @@ test('a code this browser never asked for signs nobody in', async ({ page, reque
 test('sign out of all devices revokes every session of the account', async ({ page, request }) => {
   const user = await seedUser(request);
   const other = (await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email: user.email } })).body.session_token;
-  await page.goto(`/settings?session_token=${user.token}`);
+  await page.goto(`/settings/account?session_token=${user.token}`);
   await page.getByTestId('signout-all').click();
   await expect(page.getByTestId('signout-all-confirm')).toContainText('Sign out everywhere?');
   await page.getByTestId('signout-all-go').click();

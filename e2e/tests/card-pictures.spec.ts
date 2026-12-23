@@ -9,7 +9,7 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
  * - Edit card → Picture → ✨ Generate picture (E2E_TEST_MODE draws a fixed fake picture inline);
  * - in study the picture shows WITH the English on the meaning → hanzi question, and only on the
  *   answer side of hanzi → meaning (never giving the meaning away);
- * - Settings → Study → "Show pictures on cards" off hides them;
+ * - Settings → Cards & answers → "Show pictures on cards" off hides them;
  * - your own photo: choose → square crop → upload, then Remove;
  * - ⋯ → 🖼 Illustrate this deck: estimate first, then every card without a picture gets one.
  *
@@ -125,8 +125,8 @@ test('a generated picture shows with the English on meaning → hanzi and only o
   await page.getByTestId('note-image-lightbox').click();
   await expect(page.getByTestId('note-image-lightbox')).toHaveCount(0);
 
-  // Settings → Study → off: no pictures on cards.
-  await page.goto('/settings');
+  // Settings → Cards & answers → off: no pictures on cards.
+  await page.goto('/settings/cards');
   const toggle = page.getByTestId('card-pictures-toggle');
   await expect(toggle).toBeChecked();
   await toggle.uncheck();

@@ -63,10 +63,10 @@ interface AuthContextType {
   authError: string | null;
   login: () => void;
   logout: () => Promise<void>;
-  /** Settings → "Sign out of all devices": revokes every session of the account, then signs out here. */
+  /** Settings → Account & backup → "Sign out of all devices": revokes every session of the account, then signs out here. */
   logoutAllDevices: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  /** Settings → Sign out found data that hasn't uploaded: AccountGuards asks Sync first / Sign out anyway. */
+  /** Settings → Account & backup → Sign out found data that hasn't uploaded: AccountGuards asks Sync first / Sign out anyway. */
   signOutPrompt: UnsyncedCounts | null;
   /** Sign out now (nothing local is deleted either way). */
   confirmSignOut: () => Promise<void>;
@@ -290,7 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOutLocally();
   }, [signOutLocally]);
 
-  /** Settings / More → Sign out: asks first when something hasn't uploaded (AccountGuards). */
+  /** Settings → Account & backup → Sign out: asks first when something hasn't uploaded (AccountGuards). */
   const logout = useCallback(async () => {
     const counts = await countUnsynced().catch(() => ({ reviews: 0, recordings: 0, other: 0 }));
     if (unsyncedTotal(counts) > 0) {

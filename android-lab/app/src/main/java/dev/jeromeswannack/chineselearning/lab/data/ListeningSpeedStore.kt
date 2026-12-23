@@ -25,7 +25,7 @@ object ListeningSpeedStore {
     fun rateFor(key: String?): Double = ListeningSpeed.playbackRate(key, targetToday())
 
     /**
-     * Settings → Study → "Listening speed": Prefs at once (offline too), then the idempotent
+     * Settings → Listening & voices → "Listening speed": Prefs at once (offline too), then the idempotent
      * `PUT /api/profile/listening-speed` through the Outbox. The default is stored as NULL.
      */
     fun save(app: LabApp, change: ListeningSpeed.Change, field: String) {

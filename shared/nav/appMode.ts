@@ -5,7 +5,7 @@
  * what the menus lead with. It answers "how do I use this app", never "do I have students": who is connected
  * to whom still decides what a page about people shows.
  *
- * Settings → "Use the app as" stores the choice on the account (`users.app_mode`, NULL = Automatic).
+ * Settings → App → "Use the app as" stores the choice on the account (`users.app_mode`, NULL = Automatic).
  */
 
 export type AppMode = 'learner' | 'teacher';
@@ -32,7 +32,7 @@ export const APP_MODE_OPTIONS: readonly { value: AppMode | ''; label: string }[]
 export type AppLayout = 'learner' | 'teacher' | 'teacher_only' | 'tutor_account';
 
 export interface AppLayoutInputs {
-  /** Settings → "Use the app as" (null = Automatic). */
+  /** Settings → App → "Use the app as" (null = Automatic). */
   setting: AppMode | null;
   /** users.role. */
   accountRole: string | null | undefined;

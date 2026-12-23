@@ -11,7 +11,7 @@ import { SENTENCE_STYLE_CHANGED, readSentenceStyle, writeSentenceStyle } from '.
 import { track } from '../../services/analytics';
 
 /**
- * Settings → Study → "Example sentence style" (per account, Everyday by default; shared/study/sentenceStyle.ts,
+ * Settings → Cards & answers → "Example sentence style" (per account, Everyday by default; shared/study/sentenceStyle.ts,
  * docs/STUDY_SESSION.md "Example sentence style"): the register the example sentences are written in — Standard
  * (textbook-safe), Everyday (how people talk, the occasional common colloquialism) or Casual (chatty). New
  * sentences only. Shown from the device's cache (offline too), saved on the server.

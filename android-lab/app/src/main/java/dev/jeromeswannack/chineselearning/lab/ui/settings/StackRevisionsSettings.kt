@@ -23,7 +23,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * Settings → Study → "Revisions in the homework stack a day" (web components/settings/StackRevisionsSetting.tsx; core
+ * Settings → Lessons & homework → "Revisions in the homework stack a day" (web components/settings/StackRevisionsSetting.tsx; core
  * HomeworkStack): per account, 5 by default. Up to this many exercises of the mini lesson revisions due join the 📚
  * Homework stack each study day as green cards; Off = homework only. Saved on the phone at once (offline too).
  */

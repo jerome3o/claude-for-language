@@ -13,11 +13,11 @@ import dev.jeromeswannack.chineselearning.lab.ui.settings.SettingsSection
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.coroutines.launch
 
-/** Settings → Chat → "Listening mode in new chats" (docs/CHAT.md "Listening mode"). Stateless for screenshots. */
+/** Settings → Claude & chat → "Listening mode in new chats" (docs/CHAT.md "Listening mode"). Stateless for screenshots. */
 @Composable
 fun ChatListeningSection(on: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsSection("Chat", "Listening practice in your chats.") {
-        ToggleRow("🎧", "Listening mode in new chats", on, onChange = onChange)
+    SettingsSection("Listening mode", "Listening practice in your chats.") {
+        ToggleRow("🎧", "On in new chats", on, onChange = onChange)
         Text(
             if (on) "New messages from your tutor or student arrive hidden: tap to listen, hold to reveal. Change it per chat in the chat's ⋯ menu."
             else "Off — messages show as text. You can still turn listening mode on in one chat from its ⋯ menu.",

@@ -1,7 +1,7 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
 
 /**
- * 🎧 Tone ear (docs/TONES.md): More → Practice → Tone ear finds the learner's tone mates (买 / 卖, 汤 / 糖, 有 / 又,
+ * 🎧 Tone ear (docs/TONES.md): More → Tone ear finds the learner's tone mates (买 / 卖, 汤 / 糖, 有 / 又,
  * 时间 / 实践, 问 / 吻) in his own words; a Which word? round plays the word's clip, a right tap moves on by itself, a
  * wrong one shows the answer with both words side by side and Next →; ✕ → the end screen (score, the miss, a new
  * best, his tone ear in plain words). Opening it asks the server for In a sentence frames (the E2E stand-in writes
@@ -119,7 +119,7 @@ async function question(page: Page) {
 
 test('Which word?: his tone mates, a right and a wrong answer, side by side, the end screen, the answers uploaded', async ({ page, request }) => {
   const { token } = await setUp(request, page);
-  await page.goto('/more');
+  await page.goto('/more/games');
   await expect(page.getByRole('link', { name: /Tone ear/ })).toBeVisible();
   await page.getByRole('link', { name: /Tone ear/ }).click();
   await expect(page).toHaveURL(/\/practice\/tones$/);

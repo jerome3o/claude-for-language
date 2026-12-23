@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Settings → Conversation voices (web: pages/ConversationVoicesPage.tsx, `/settings/voices`). */
+/** Settings → Listening & voices → Conversation voices (web: pages/ConversationVoicesPage.tsx, `/settings/voices`). */
 data class ConversationVoicesUi(
     val enabled: List<String> = ConversationVoices.DEFAULT_IDS,
     /** Server state known (else the cached / shipped selection is shown). */
@@ -100,7 +100,7 @@ data class ConversationVoicesUi(
     val audio: ConversationAudioDefaultsUi = ConversationAudioDefaultsUi(),
 )
 
-/** Settings → Conversation voices → speed + delivery (web: components/lesson/ConversationAudioDefaults.tsx). */
+/** Settings → Listening & voices → Conversation voices → speed + delivery (web: components/lesson/ConversationAudioDefaults.tsx). */
 data class ConversationAudioDefaultsUi(
     val provider: String = "minimax",
     val providerName: String = TtsConversation.PROVIDER_NAMES.getValue("minimax"),

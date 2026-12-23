@@ -74,9 +74,8 @@ test('Suspend a card from the study card: gone from study (its slot goes to the 
     .toEqual([`${first}:suspend`]);
 
   // Settings → Suspended & snoozed cards → Unsuspend.
-  await page.goto('/settings');
-  await expect(page.getByTestId('held-cards-link')).toContainText('1 suspended', { timeout: 30000 });
-  await page.getByTestId('held-cards-link').click();
+  await page.goto('/more/decks');
+  await page.getByRole('link', { name: /Suspended & snoozed/ }).click();
   await expect(page.getByTestId('held-row')).toHaveCount(1);
   await expect(page.getByTestId('held-row')).toContainText(first);
   await expect(page.getByTestId('held-row')).toContainText('⏸️ Suspended');
