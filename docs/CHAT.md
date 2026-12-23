@@ -606,7 +606,7 @@ threads" below), merged by ONE pure rule — `mergeInbox` in `shared/claude/inbo
   (`/chats/claude/:id?source=chats`) with the reply streaming; offline it is queued in the Claude
   outbox and the thread opens under its client id. ✏️ (top right) = "New chat with…": ✦ Claude
   (focuses the box), 🎭 Practice a situation…, or a person.
-- **The tutor's view** (a tutor account or an account with students — `useNavRole`): the same layout
+- **The tutor's view** (the teacher's app: `useNavRole().teacherApp`, docs/ROUTES.md "Learner or teacher" — a learner who has a student keeps the learner's box): the same layout
   — her students (and her own tutor) first, newest first, no pinning; the divider; her Claude chats,
   unfolded (the folded "✦ Your Claude chats (N)" header was dropped: with one-line rows the divider
   already separates them, and the fold cost a tap and a row of its own). A student's row keeps

@@ -25,7 +25,7 @@ import org.junit.Test
 
 /** Folders on the Decks list, the Library and Readers (ui/folders/). */
 class FolderScreenshots : LabScreenshotTest() {
-    private val tutorTabs = NavRules.tabsFor(NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true))
+    private val tutorTabs = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true))
 
     /** Captures every window, so the bottom sheet is in the picture. */
     @OptIn(ExperimentalRoborazziApi::class)

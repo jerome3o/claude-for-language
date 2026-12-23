@@ -38,7 +38,7 @@ const chatList = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock('../hooks/useChatList', () => ({
   useChatList: () => ({ rows: chatList.rows, isLoading: false, error: null, markOpened: vi.fn(), isFetching: false, refetch: vi.fn() }),
 }));
-const role = vi.hoisted(() => ({ value: { hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false } }));
+const role = vi.hoisted(() => ({ value: { layout: 'learner', teacherApp: false, hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false } }));
 vi.mock('../components/nav/useNavRole', () => ({ useNavRole: () => role.value }));
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me', name: 'Jerome' }, isAuthenticated: true }) }));
 const net = vi.hoisted(() => ({ online: true }));
@@ -150,7 +150,7 @@ beforeEach(async () => {
   api.listClaudeThreads.mockResolvedValue({ threads: [], deleted_ids: [], server_time: new Date().toISOString() });
   track.mockClear();
   chatList.rows = [];
-  role.value = { hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false };
+  role.value = { layout: 'learner', teacherApp: false, hasStudents: false, hasTutor: true, isTutorOnly: false, loaded: true, isTutorAccount: false };
   setOnline(true);
   localStorage.clear();
   host = document.createElement('div');
@@ -331,7 +331,7 @@ describe('ChatsPage — the learner', () => {
 
 describe('ChatsPage — the tutor', () => {
   it('the same layout: students first (no pinning), the divider, her Claude chats; a box with Ask · Translate only', async () => {
-    role.value = { hasStudents: true, hasTutor: false, isTutorOnly: true, loaded: true, isTutorAccount: true };
+    role.value = { layout: 'tutor_account', teacherApp: true, hasStudents: true, hasTutor: false, isTutorOnly: true, loaded: true, isTutorAccount: true };
     chatList.rows = [
       person('s1', { other_role: 'student', other_user: { id: 'u-j', name: 'Jerome', picture_url: null }, unread: 1, last_activity_at: ago(300) }),
       person('s2', { other_role: 'student', other_user: { id: 'u-l', name: 'Lily', picture_url: null }, last_activity_at: ago(10) }),

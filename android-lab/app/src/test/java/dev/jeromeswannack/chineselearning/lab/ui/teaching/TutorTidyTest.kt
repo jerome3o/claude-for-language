@@ -34,7 +34,7 @@ class TutorTidyTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun moreHasNoHomeworkLibraryOrMaterials() {
-        val tutor = NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true)
+        val tutor = NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true)
         compose.setContent {
             LabTheme { MoreScreen(MoreUi(userName = "Minghui Wang", email = "m@example.com", role = tutor, sync = SyncStatus()), MoreActions()) }
         }

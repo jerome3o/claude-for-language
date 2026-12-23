@@ -58,6 +58,11 @@ class SettingsScreenshots : LabScreenshotTest() {
 
     @Test fun settings() = shoot("settings-01-main", settleMs = 1_000) { SettingsScreen(ui, env(), SettingsActions(onBack = {})) }
 
+    /** A learner with a student who chose "Use the app as: Learner". */
+    @Test fun useTheAppAs() = shoot("settings-12-use-the-app-as", settleMs = 1_000) {
+        SettingsScreen(ui.copy(appMode = dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode.LEARNER), env(NavRole(hasStudents = true, hasTutor = true, loaded = true)), SettingsActions(onBack = {}))
+    }
+
     @Test fun advanced() = shoot("settings-02-advanced", settleMs = 1_000) {
         SettingsScreen(ui, env(), SettingsActions(onBack = {}), startAdvanced = true, debugRow = { DebugReportRow(null, false) {} }, listState = androidx.compose.foundation.lazy.rememberLazyListState(8))
     }
@@ -72,7 +77,7 @@ class SettingsScreenshots : LabScreenshotTest() {
     }
 
     @Test fun tutorOnly() = shoot("settings-04-tutor", settleMs = 1_000) {
-        SettingsScreen(ui.copy(landing = "students"), env(NavRole(hasStudents = true, isTutorOnly = true, loaded = true)), SettingsActions(onBack = {}))
+        SettingsScreen(ui.copy(landing = "students"), env(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TEACHER_ONLY, hasStudents = true, loaded = true)), SettingsActions(onBack = {}))
     }
 
     @Test fun darkMain() = shoot("settings-05-dark", dark = true, settleMs = 1_000) { SettingsScreen(ui, env(), SettingsActions(onBack = {})) }

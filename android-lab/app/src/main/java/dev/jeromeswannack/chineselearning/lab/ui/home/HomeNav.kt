@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 fun NavGraphBuilder.homeGraph(nav: LabNav) {
     composable(Routes.route(Routes.HOME)) {
         val app = nav.app
-        if (app.prefs.accountRole == "tutor") {
+        if (app.prefs.tutorApp) {
             val relationships by app.cache.observe<MyRelationshipsDto>(NavKeys.RELATIONSHIPS).collectAsStateWithLifecycle(null)
             val decks by produceState(emptyList<Pair<String, String>>(), app.repo.dataVersion.collectAsState().value) {
                 value = withContext(Dispatchers.IO) {

@@ -22,15 +22,16 @@ import org.robolectric.annotation.Config
 /** The shell: tab bar per role, Home / More / Decks / placeholders. */
 class ShellScreenshots : LabScreenshotTest() {
     private val student = NavRole(hasTutor = true, loaded = true)
-    private val tutorAccount = NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true)
+    private val tutorAccount = NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true)
 
     private fun more(role: NavRole, admin: Boolean = false) = MoreUi(
-        userName = "Jerome Swannack", email = "jerome@example.com", role = role, isAdmin = admin,
+        userName = "Alex Chen", email = "alex@example.com", role = role, isAdmin = admin,
+        native = setOf(Routes.DECKS, Routes.UP_NEXT, Routes.HELD_CARDS, Routes.SETTINGS, Routes.CONNECTIONS, Routes.LIBRARY, Routes.readers(), Routes.lessons(), Routes.analyze(), Routes.claudeChats(), "/chats?compose=1"),
         sync = SyncStatus(lastSyncAt = System.currentTimeMillis(), unsynced = 2, audioTotal = 830, audioCached = 812), pendingWrites = 1,
     )
 
     @Test fun studyTab() = shootInShell("shell-01-study-tab", TabId.STUDY) {
-        HomeScreen(HomeUi(loaded = true, userName = "Jerome Swannack", due = Samples.counts, decks = Samples.decks, reviewedToday = 31), Samples.sync(), online = true, actions = HomeActions())
+        HomeScreen(HomeUi(loaded = true, userName = "Alex Chen", due = Samples.counts, decks = Samples.decks, reviewedToday = 31), Samples.sync(), online = true, actions = HomeActions())
     }
 
     @Test fun decksTab() = shootInShell("shell-02-decks-tab", TabId.MORE) {
@@ -62,8 +63,13 @@ class ShellScreenshots : LabScreenshotTest() {
         DecksTabScreen(dev.jeromeswannack.chineselearning.lab.ui.decks.DecksSamples.list, dev.jeromeswannack.chineselearning.lab.ui.decks.DecksActions())
     }
 
-    @Test fun studentWithStudentsDark() = shootInShell("shell-08-dark-more", TabId.MORE, tabs = NavRules.tabsFor(NavRole(hasStudents = true, loaded = true)), dark = true) {
+    @Test fun studentWithStudentsDark() = shootInShell("shell-08-dark-more", TabId.MORE, dark = true) {
         MoreScreen(more(NavRole(hasStudents = true, hasTutor = true, loaded = true), admin = true), MoreActions())
+    }
+
+    /** A learner with one student: the learner's tabs, "My students" and "Use the app as" under the profile card. */
+    @Test fun learnerWithAStudent() = shootInShell("shell-12-learner-with-student-more", TabId.MORE) {
+        MoreScreen(more(NavRole(hasStudents = true, hasTutor = true, loaded = true)), MoreActions())
     }
 
     /** More → Lab app scrolled to the sync rows: Last sync opened with per-step timings (Repository.sync). */

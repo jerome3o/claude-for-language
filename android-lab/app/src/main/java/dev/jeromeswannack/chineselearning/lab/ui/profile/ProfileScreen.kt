@@ -64,6 +64,8 @@ data class ProfileEnv(
     val teaches: Boolean = false,
     /** A learner: the private Bio for Claude. */
     val learns: Boolean = true,
+    /** A learner with students of their own: tutor and students read the same page. */
+    val both: Boolean = false,
     val online: Boolean = true,
     val deviceTimeZone: String? = runCatching { ZoneId.systemDefault().id }.getOrNull(),
     /** Fixed clock for screenshots. */
@@ -91,7 +93,7 @@ class ProfileActions(
 @Composable
 fun ProfileScreen(ui: ProfileUi, env: ProfileEnv, actions: ProfileActions, listState: LazyListState = rememberLazyListState()) {
     val p = ui.profile
-    val audience = if (env.teaches) "your students" else "your tutor"
+    val audience = if (env.both) "your tutor and your students" else if (env.teaches) "your students" else "your tutor"
     var zonePicker by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val changes = ui.changes
@@ -161,8 +163,9 @@ fun ProfileScreen(ui: ProfileUi, env: ProfileEnv, actions: ProfileActions, listS
             // ---------- about ----------
             item {
                 Field(
-                    if (env.teaches) "About me for students" else "About me for my tutor",
-                    desc = if (env.teaches) "Shown on your page in your students’ app and on your invite links. A line or two: who you are, how you teach, when to reach you."
+                    if (env.both) "About me" else if (env.teaches) "About me for students" else "About me for my tutor",
+                    desc = if (env.both) "Shown to your tutor and to your students, and on your invite links. A line or two about you."
+                    else if (env.teaches) "Shown on your page in your students’ app and on your invite links. A line or two: who you are, how you teach, when to reach you."
                     else "Shown to your tutor on your page. Why you’re learning, your level, what you’d like help with.",
                     problem = fieldProblem("About me"),
                 ) {
@@ -216,7 +219,7 @@ fun ProfileScreen(ui: ProfileUi, env: ProfileEnv, actions: ProfileActions, listS
             if (ui.error != null || other.isNotEmpty()) item { InlineNotice(listOfNotNull(ui.error).plus(other).joinToString("\n"), kind = NoticeKind.Error) }
             if (!env.online) item { InlineNotice("You're offline — your profile needs a connection to save.", kind = NoticeKind.Warning) }
             // ---------- preview ----------
-            item { SectionHeader(if (env.teaches) "How your students see you" else "How your tutor sees you") }
+            item { SectionHeader(if (env.both) "How your tutor and your students see you" else if (env.teaches) "How your students see you" else "How your tutor sees you") }
             item {
                 LabCard {
                     Column(Modifier.padding(16.dp)) {

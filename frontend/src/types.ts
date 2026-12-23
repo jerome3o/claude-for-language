@@ -3,6 +3,7 @@ import type { TtsProviderId } from '@shared/tts';
 import type { AutoCheckResult } from '@shared/chats/autoCheck';
 import type { CoachAction } from '@shared/coach';
 import type { NewCardOrderInfo, StudyBudgetInfo } from '@shared/decks';
+import type { AppMode } from '@shared/nav/appMode';
 // Card types
 export type CardType = 'hanzi_to_meaning' | 'meaning_to_hanzi' | 'audio_to_hanzi';
 
@@ -49,6 +50,8 @@ export interface AuthUser {
   can_invite?: boolean;
   /** Which tab the app opens on; null/undefined = automatic (see components/nav/landing.ts). */
   landing_page?: LandingPage | null;
+  /** "Use the app as"; null/undefined = automatic (shared/nav/appMode.ts). */
+  app_mode?: AppMode | null;
   /** Video-call alerts: 'ring' (ring in the app + push) or 'silent' (banner only). */
   call_alerts?: 'ring' | 'silent';
   /** A new chat message also sends an e-mail (default true; Settings → Notifications, or the e-mail's own link). */

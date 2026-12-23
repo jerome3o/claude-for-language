@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.AppModes
 import dev.jeromeswannack.chineselearning.lab.data.api.MyRelationshipsDto
 import dev.jeromeswannack.chineselearning.lab.data.api.myRelationships
 import dev.jeromeswannack.chineselearning.lab.data.platform.FeatureSync
@@ -40,7 +41,7 @@ data class ShellState(
 /**
  * The shell's view of the account — the Lab's `useNavRole` + `LandingResolver`.
  * Relationships come from the JSON cache (refreshed by [NavSync]), the account role and
- * "Start on" from Prefs (mirrored from /api/auth/me), deck and due counts from Room.
+ * "Use the app as" / "Start on" from Prefs (mirrored from /api/auth/me), deck and due counts from Room.
  */
 class ShellViewModel(private val app: LabApp) : ViewModel() {
     private val _state = MutableStateFlow<ShellState?>(null)
@@ -50,15 +51,23 @@ class ShellViewModel(private val app: LabApp) : ViewModel() {
         viewModelScope.launch {
             val relFlow = app.cache.observe<MyRelationshipsDto>(NavKeys.RELATIONSHIPS)
             combine(relFlow, app.repo.dataVersion) { rel, _ -> rel }.collect { rel ->
-                // Deck / due counts only matter to an account with students (isTutorOnly, the
-                // automatic landing) — skip the queue build for everyone else.
-                val needsCounts = app.prefs.accountRole != "tutor" && rel?.students?.any { it.status == "active" } == true
-                val counts = if (!needsCounts) 1 to 1 else app.safely("landing counts") {
-                    withContext(Dispatchers.IO) { app.repo.dao.decks().size to TodayCounts.compute(app).total }
-                } ?: (1 to 1)
-                val role = NavRules.deriveNavRole(rel, counts.first, counts.second, countsLoading = false, accountRole = app.prefs.accountRole)
+                val prefs = app.prefs
+                // Counts only matter to someone with students who has not said "Learner" and is not a tutor account;
+                // a deck settles it, so the queue is only built for an account without one.
+                val needsCounts = prefs.appMode != AppModes.Mode.LEARNER && !prefs.tutorApp &&
+                    (prefs.appMode == AppModes.Mode.TEACHER || rel == null || rel.students.any { it.status == "active" })
+                val counts = if (!needsCounts) 1 to 0 else app.safely("landing counts") {
+                    withContext(Dispatchers.IO) { app.repo.dao.decks().size.let { it to if (it > 0) 0 else TodayCounts.compute(app).total } }
+                }
+                // Before the first sync an empty phone says nothing about the account.
+                val counting = counts == null || prefs.lastSyncAt == 0L
+                val role = NavRules.deriveNavRole(
+                    rel, counts?.first ?: 0, counts?.second ?: 0, countsLoading = counting,
+                    accountRole = prefs.accountRole, appMode = prefs.appMode?.wire, lastKnown = AppModes.Layout.parse(prefs.navLayout),
+                )
+                if (role.loaded && !counting) prefs.navLayout = role.layout.wire
                 val landing = _state.value?.landing ?: NavRules.LANDING_PATHS.getValue(
-                    NavRules.resolveLanding(LandingPage.fromWire(app.prefs.landingPage), role.hasStudents, counts.second, countsLoading = false, isTutorAccount = role.isTutorAccount),
+                    NavRules.resolveLanding(LandingPage.fromWire(prefs.landingPage), role.layout),
                 )
                 _state.value = ShellState(role, NavRules.tabsFor(role), rel, landing)
             }

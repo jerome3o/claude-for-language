@@ -28,6 +28,7 @@
  *   Claude", `/connections/:relId/claude/:id` — pages/tutor/StudentClaudeThreadPage.tsx): the thread
  *   she was given, no composer, chips, 🎧 / 中文 | EN or ⋯; the card chip opens her card hub view.
  */
+import { isTutorApp } from '@shared/nav/appMode';
 import { prefetchCoachInstant } from '../../services/coachQuick';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -281,7 +282,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
   const readOnly = !!tutor || !!thread?.read_only || (ctx.kind === 'practice' && !!ctx.conversation_id);
   // ⋯ → Share with my tutor / Hide from my tutor: a learner's own chat once it is on the server.
   const visibility = parseTutorVisibility(auth?.user?.claude_tutor_visibility);
-  const canShare = !tutor && !!thread && !thread.local && auth?.user?.role !== 'tutor' && !!auth?.user;
+  const canShare = !tutor && !!thread && !thread.local && !!auth?.user && !isTutorApp(auth.user.role, auth.user.app_mode);
   const shareState = { context_kind: ctx.kind, tutor_visible: thread?.tutor_visible ?? null };
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);

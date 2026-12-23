@@ -47,7 +47,7 @@ object ChatsSamples {
 /** The Chats tab: inbox (unread, sections), search, empty, the new-chat picker, and the tab bars. */
 class ChatsScreenshots : LabScreenshotTest() {
     private val student = NavRules.tabsFor(NavRole(hasTutor = true, loaded = true))
-    private val tutorAccount = NavRules.tabsFor(NavRole(hasStudents = true, isTutorOnly = true, loaded = true, isTutorAccount = true))
+    private val tutorAccount = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TUTOR_ACCOUNT, hasStudents = true, loaded = true))
 
     private fun inShell(name: String, tabs: List<TabSpec> = student, unread: Int = 2, dark: Boolean = false, content: @Composable () -> Unit) =
         shoot(name, dark) { ShellFrame(tabs, TabId.CHATS, showBar = true, onSelect = {}, badges = mapOf(TabId.CHATS to unread)) { content() } }

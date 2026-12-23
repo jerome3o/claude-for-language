@@ -5,7 +5,7 @@ The tutor side of the app (besides homework — docs/HOMEWORK.md — and chat �
 ### Tutor accounts (users.role = 'tutor')
 Set by the admin (sheet or `admin_set_role`). `useNavRole` exposes `isTutorAccount` (from the signed-in user, never waits
 for relationships): tabs **Students · Chats · Decks · Library · More** (`tabsFor`; a `/decks` page lights Decks, not More), landing always Students unless "Start on" says
-otherwise (`resolveLanding`), `/` renders `components/home/TutorHome.tsx` (students, Make, "Try it as your student") instead
+otherwise (`resolveLanding`) — unless the account chose Settings → Use the app as: Learner (docs/ROUTES.md "Learner or teacher"), `/` renders `components/home/TutorHome.tsx` (students, Make, "Try it as your student") instead
 of the study home — no streak, due-card button, homework card or learner onboarding; More shows Teaching / Tools; the
 background sync generates no daily story (`services/accountRole.ts`). **Try it** previews record nothing:
 `/decks/:id/try` (`pages/DeckTryPage.tsx`, a card viewer over IndexedDB in any of the three card types; the tutor's deck

@@ -56,6 +56,10 @@ data class MoreUi(
     val pictureUrl: String? = null,
     val role: NavRole = NavRole(),
     val isAdmin: Boolean = false,
+    /** users.role is 'tutor', whichever app it uses. */
+    val tutorRole: Boolean = false,
+    /** "Use the app as" (null = automatic). */
+    val appMode: dev.jeromeswannack.chineselearning.lab.core.AppModes.Mode? = null,
     /** Admins: feature requests waiting for approval (the web header's / More row's badge). */
     val adminPending: Int = 0,
     val sync: SyncStatus = SyncStatus(),
@@ -104,6 +108,17 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
 
     LabScreen(title = "More", spacing = 4.dp, listState = listState) {
         item { UserCard(ui) { actions.open(Routes.profile()) } }
+
+        // "Use the app as" matters to someone on both sides; a learner who has students finds them here (no Students tab).
+        if (role.hasStudents || ui.tutorRole || ui.appMode != null) item {
+            LabCard(Modifier.padding(bottom = 8.dp)) {
+                if (!role.teacherApp && role.hasStudents) {
+                    row("👥", "My students", "Progress, homework, messages", Routes.CONNECTIONS)()
+                    RowDivider()
+                }
+                row("🔁", "Use the app as", "Now: " + (if (role.teacherApp) "a teacher" else "a learner") + (if (ui.appMode == null) " (automatic)" else ""), Routes.SETTINGS)()
+            }
+        }
 
         // Decks moved here when the Chats tab took their tab: the first row, one tap away.
         item {
@@ -197,7 +212,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                     ),
                 )
             }
-            if (role.hasStudents || ui.isAdmin) item {
+            if (role.hasStudents || role.teacherApp || ui.isAdmin) item {
                 NavSection(
                     "Teaching",
                     rows = buildList {

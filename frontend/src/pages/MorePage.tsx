@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavRole } from '../components/nav/useNavRole';
+import { APP_MODE_OPTIONS } from '@shared/nav/appMode';
 import { useMaintenanceActions } from '../components/nav/useMaintenanceActions';
 import { getPendingFeatureRequestCount } from '../api/client';
 import { listLibrary } from '../api/lessonEditor';
@@ -82,7 +83,7 @@ export function MorePage() {
     retry: false,
     staleTime: 5 * 60_000,
   });
-  const showTeaching = role.hasStudents || !!user?.is_admin || (libraryQuery.data ?? 0) > 0;
+  const showTeaching = role.hasStudents || role.teacherApp || !!user?.is_admin || (libraryQuery.data ?? 0) > 0;
 
   const pendingQuery = useQuery({
     queryKey: ['pending-feature-requests'],
@@ -91,6 +92,9 @@ export function MorePage() {
     retry: false,
   });
   const pendingCount = pendingQuery.data ?? 0;
+  // "Use the app as" matters to someone on both sides: shown under the profile card, set in Settings.
+  const showAppMode = role.hasStudents || user?.role === 'tutor' || !!user?.app_mode;
+  const appModeLabel = (role.teacherApp ? 'a teacher' : 'a learner') + (user?.app_mode ? '' : ` (${APP_MODE_OPTIONS[0].label.toLowerCase()})`);
 
   return (
     <div className="page">
@@ -112,6 +116,16 @@ export function MorePage() {
             </span>
             <span className="nav-row-chevron" aria-hidden="true">›</span>
           </Link>
+        )}
+
+        {/* A learner who has students: no Students tab, so their students are the first thing here. */}
+        {showAppMode && (
+          <div className="nav-list more-app-mode">
+            {!role.teacherApp && role.hasStudents && (
+              <NavRow icon="👥" label="My students" desc="Progress, homework, messages" to="/connections" />
+            )}
+            <NavRow icon="🔁" label="Use the app as" desc={`Now: ${appModeLabel}`} to="/settings" />
+          </div>
         )}
 
         {/* Decks left the tab bar for Chats (docs/CHAT.md "Chats tab"): first row here. */}

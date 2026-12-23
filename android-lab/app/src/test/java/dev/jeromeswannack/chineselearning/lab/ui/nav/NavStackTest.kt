@@ -169,7 +169,7 @@ class NavStackTest {
     // ---------------- the Study tab always lands on Study ----------------
 
     private val studentTabs = NavRules.tabsFor(NavRole(loaded = true))
-    private val withStudents = NavRules.tabsFor(NavRole(hasStudents = true, loaded = true))
+    private val withStudents = NavRules.tabsFor(NavRole(layout = dev.jeromeswannack.chineselearning.lab.core.AppModes.Layout.TEACHER, hasStudents = true, loaded = true))
     private fun tab(tabs: List<TabSpec>, id: TabId) = tabs.first { it.id == id }
 
     /** The failing case (v0.456): a cold start rebuilt [Home, Chats, Study]; ✕, then the Study tab stayed on Chats — every time. */

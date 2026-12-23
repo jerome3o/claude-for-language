@@ -27,6 +27,7 @@ import * as content from './services/content';
 import { enqueueSentenceSet, enqueueSentenceTopUp, ensureSentenceClueAudio, enqueueClueAudio, ContentError } from './services/content';
 import { listenTopUpCounts, listenTopUpPlan, needsSentenceTopUp, topUpCount } from '@shared/study/listenContext';
 import { appOf } from '@shared/es/app';
+import { APP_MODES, parseAppMode } from '@shared/nav/appMode';
 import { handleEsJobsBatch, type EsJobMessage } from './services/es/jobs';
 import esRoutes from './routes/es';
 import esVoiceSamplesPublic from './routes/es/samples';
@@ -610,6 +611,8 @@ app.get('/api/auth/me', async (c) => {
     voice_gender: parseVoiceGender(user.voice_gender),
     picture_source: user.picture_source || 'google',
     landing_page: user.landing_page || null,
+    // "Use the app as": 'learner' | 'teacher', null = automatic (shared/nav/appMode.ts).
+    app_mode: parseAppMode(user.app_mode),
     // Video-call alerts: 'ring' (ring in the app + push) or 'silent' (banner only).
     call_alerts: (user as { call_alerts?: string | null }).call_alerts === 'silent' ? 'silent' : 'ring',
     // A new chat message also sends an e-mail (Settings → Notifications; the e-mail's own "Turn off" link).
@@ -999,8 +1002,20 @@ app.put('/api/profile/bio', async (c) => {
   return c.json({ bio: trimmed });
 });
 
-// Which tab the app opens on. null = automatic (Students when the account has
-// active students and nothing due today, otherwise Study).
+// "Use the app as": learner | teacher, null = automatic (shared/nav/appMode.ts, docs/ROUTES.md "Learner or teacher").
+app.put('/api/profile/app-mode', async (c) => {
+  const userId = c.get('user').id;
+  const body = await c.req.json<{ app_mode?: unknown }>().catch(() => ({}) as { app_mode?: unknown });
+  if (body.app_mode !== null && parseAppMode(body.app_mode) === null) {
+    return c.json({ error: `app_mode must be one of ${APP_MODES.join(', ')} or null` }, 400);
+  }
+  const app_mode = parseAppMode(body.app_mode);
+  await c.env.DB.prepare('UPDATE users SET app_mode = ? WHERE id = ?').bind(app_mode, userId).run();
+  return c.json({ app_mode });
+});
+
+// Which tab the app opens on. null = automatic (Study for a learner, Students for a teacher:
+// resolveLandingPage in shared/nav/appMode.ts).
 app.put('/api/profile/landing-page', async (c) => {
   const userId = c.get('user').id;
   const { landing_page } = await c.req.json<{ landing_page: LandingPage | null }>();

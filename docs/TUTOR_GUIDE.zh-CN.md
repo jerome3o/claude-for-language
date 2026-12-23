@@ -150,7 +150,7 @@
 | **Progress（进度）** | 30 天统计和每日记录（第 11 节） |
 | **More（更多）** | 其他所有功能——见下文 |
 
-老师账号的标签栏是 **Students · Chats · Decks · Library · More**（学生 · 聊天 · 卡组 · 课程库 · 更多）——卡组一点就到（**More** 的第一行也有）。自己也在学习、同时有学生的账号看到的是 **Students · Chats · Study · More**（学生 · 聊天 · 学习 · 更多）（还在学习的话会多一个 **Progress**）。老师的 **Students** 标签就是第 7 节的学生总览。在 **Settings → Start on**（设置 → 启动时打开）里，任何人都可以选择应用打开时停在哪个标签。
+老师账号的标签栏是 **Students · Chats · Decks · Library · More**（学生 · 聊天 · 卡组 · 课程库 · 更多）——卡组一点就到（**More** 的第一行也有）。自己也在学习、同时有学生的账号仍然使用学习者的标签栏，学生在 **More → My students**（更多 → 我的学生），也就是第 7 节的学生总览。在 **Settings → Use the app as**（设置 → 使用身份）里可以选择 **Learner**（学习者）或 **Teacher**（老师，学生排在最前）；在 **Settings → Start on**（设置 → 启动时打开）里可以选择应用打开时停在哪个标签。
 
 ### More（更多）页面
 
@@ -916,11 +916,12 @@
 **More → Settings**（或点头像，再点你的名字）：
 
 1. **Profile（个人资料）** —— 打开个人资料页面（也可以从 **More → Profile** 进入，或点 More 页顶部你的名字）：显示名称、头像、**About me（自我介绍）**、时区；学习者还有私密的 **Bio for Claude（给 Claude 的简介）**——一两句话，用于个性化生成例句和故事（爱好、职业、家庭、城市），别人看不到。
-2. **Audio for your words（词汇音频）** —— 一行文字说明这部手机上已有多少段音频。每次同步后音频会自动下载；只有还缺东西时才会出现 **Download（下载）** 按钮。
-3. **Backup（备份）** —— 下载完整的 JSON 备份。
-4. **Start on（启动时打开）** —— 应用打开时停在哪个标签：**Automatic**（自动：有学生且今天没有到期卡片的老师打开 Students，否则打开 Study）、**Study**、**Decks** 或 **Students**。
-5. **Sign out（退出登录）**。
-6. **Advanced（高级）**（默认折叠）—— 音频质量、播放质量、例句覆盖页面（多少词已有例句，以及在后台批量生成的按钮）、Feature Requests（功能建议）、Duplicate Finder（重复查找）、Full Sync（完整同步）、Update App（更新应用）和调试工具。
+2. **Use the app as（使用身份）** —— **Automatic**（自动）、**Learner**（学习者，先打开学习）或 **Teacher**（老师，学生排在最前）。自动：老师账号为老师，自己有卡片要学的账号为学习者。
+3. **Start on（启动时打开）** —— 应用打开时停在哪个标签：**Automatic**（自动：学习者打开 Study，老师打开 Students）、**Study**、**Decks** 或 **Students**。
+4. **Audio for your words（词汇音频）** —— 一行文字说明这部手机上已有多少段音频。每次同步后音频会自动下载；只有还缺东西时才会出现 **Download（下载）** 按钮。
+5. **Backup（备份）** —— 下载完整的 JSON 备份。
+6. **Sign out（退出登录）**。
+7. **Advanced（高级）**（默认折叠）—— 音频质量、播放质量、例句覆盖页面（多少词已有例句，以及在后台批量生成的按钮）、Feature Requests（功能建议）、Duplicate Finder（重复查找）、Full Sync（完整同步）、Update App（更新应用）和调试工具。
 
 ### 离线使用
 

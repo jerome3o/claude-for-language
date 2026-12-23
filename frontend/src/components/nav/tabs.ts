@@ -1,6 +1,6 @@
-import type { NavRole } from './navRole';
+import { LAYOUT_TABS, type AppLayout, type AppTabId } from '@shared/nav/appMode';
 
-export type TabId = 'study' | 'chats' | 'add' | 'decks' | 'students' | 'library' | 'progress' | 'more';
+export type TabId = AppTabId;
 
 export interface TabSpec {
   id: TabId;
@@ -47,18 +47,20 @@ const MORE: TabSpec = {
  */
 export const LEARNER_TABS: readonly TabSpec[] = [STUDY, CHATS, ADD, PROGRESS, MORE];
 
+const TABS: Record<TabId, TabSpec> = {
+  study: STUDY, chats: CHATS, add: ADD, decks: DECKS, students: STUDENTS, library: LIBRARY, progress: PROGRESS, more: MORE,
+};
+
 /**
- * Tutor account (role):   Students · Chats · Decks · Library · More — no Study tab, whatever its decks
- * Student account:        Study · Chats · ＋ Add · Progress · More (LEARNER_TABS)
- * Account with students:  Students · Chats · Study · More (+ Progress if they also study)
+ * The tab bar of the account's layout (LAYOUT_TABS in shared/nav/appMode.ts):
+ *   learner        Study · Chats · ＋ Add · Progress · More — also a learner who has students
+ *   teacher        Students · Chats · Study · Progress · More
+ *   teacher_only   Students · Chats · Study · More
+ *   tutor_account  Students · Chats · Decks · Library · More
  * Decks are also the first row of More (and Home's "See all").
  */
-export function tabsFor(role: Pick<NavRole, 'hasStudents' | 'isTutorOnly'> & { isTutorAccount?: boolean }): TabSpec[] {
-  if (role.isTutorAccount) return [STUDENTS, CHATS, DECKS, LIBRARY, MORE];
-  if (!role.hasStudents) return [...LEARNER_TABS];
-  return role.isTutorOnly
-    ? [STUDENTS, CHATS, STUDY, MORE]
-    : [STUDENTS, CHATS, STUDY, PROGRESS, MORE];
+export function tabsFor({ layout }: { layout: AppLayout }): TabSpec[] {
+  return LAYOUT_TABS[layout].map((id) => TABS[id]);
 }
 
 /** Which tab is active for a pathname (the longest matching prefix wins). */
