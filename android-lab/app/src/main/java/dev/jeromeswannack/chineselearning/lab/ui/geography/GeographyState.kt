@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactCheck
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoFactsResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound
+import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyExplore
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeographyFacts
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoRoundResult
 import dev.jeromeswannack.chineselearning.lab.core.geography.GeoStageStatus
@@ -48,7 +49,7 @@ interface GeographyHost {
     suspend fun checkFacts(region: String, text: String): Result<GeoFactCheck>
 }
 
-enum class GeoScreen { HUB, PLAY, END, FACTS }
+enum class GeoScreen { HUB, PLAY, END, FACTS, EXPLORE }
 
 /** One feedback chip under the map. */
 data class GeoLine(val kind: String, val text: String)
@@ -79,7 +80,52 @@ class GeographyState(private val host: GeographyHost) {
     var pending by mutableStateOf<GeoRoundResult?>(null)
         private set
 
+    // ---------------------------------------------------------------- the explorable map
+    /** 🔎 Explore: the stage looked at (kind, scope). */
+    var explore by mutableStateOf<Pair<String, String>?>(null)
+        private set
+    /** The place whose card is open (on the end screen or in Explore). */
+    var place by mutableStateOf<String?>(null)
+        private set
+    var placeFull by mutableStateOf(false)
+        private set
+
     val today: String get() = host.studyDay()
+
+    /** 🔎 A stage's map to look around: nothing is played, nothing counts. */
+    fun openExplore(kind: String, scope: String) {
+        explore = kind to scope
+        closePlace()
+        screen = GeoScreen.EXPLORE
+        host.track("geography.explore_open", mapOf("round" to kind, "stage" to Geography.stageLabel(kind, scope).stage))
+    }
+
+    /** A place's card; [via] = map | chip | step. */
+    fun openPlace(id: String, via: String) {
+        if (id == place) return
+        val end = screen == GeoScreen.END
+        val (kind, scope) = (if (end) round?.let { it.kind to it.scope } else explore) ?: return
+        val card = GeographyExplore.card(id) ?: return
+        place = id
+        host.track(
+            "geography.place_open",
+            mapOf(
+                "round" to kind, "stage" to Geography.stageLabel(kind, scope).stage, "place" to id, "via" to via, "from" to if (end) "end" else "hub",
+                "facts" to card.facts.size, "photo" to (card.photo != null),
+            ),
+        )
+    }
+
+    fun showPlaceFull(full: Boolean) {
+        val id = place ?: return
+        if (full && !placeFull) host.track("geography.place_more", mapOf("place" to id, "from" to if (screen == GeoScreen.END) "end" else "hub"))
+        placeFull = full
+    }
+
+    fun closePlace() {
+        place = null
+        placeFull = false
+    }
 
     // ---------------------------------------------------------------- Round 3
     var factResults by mutableStateOf<List<GeoFactsResult>>(emptyList())
@@ -175,8 +221,18 @@ class GeographyState(private val host: GeographyHost) {
         pendingFacts = pendingFacts.filter { it !in waiting }
     }
 
-    fun start(kind: String, scope: String, suggested: Boolean = false) {
-        val r = Geography.start(kind, scope, host.now())
+    fun start(kind: String, scope: String, suggested: Boolean = false) = play(Geography.start(kind, scope, host.now()), suggested)
+
+    /** "Practise these N": only the places he needed help with in the round that just ended; never kept. */
+    fun practise(ids: List<String>) {
+        val of = round ?: return
+        val r = Geography.practise(of.kind, of.scope, ids, host.now())
+        if (r.required.isNotEmpty()) play(r, suggested = false)
+    }
+
+    private fun play(r: GeoRound, suggested: Boolean) {
+        val kind = r.kind
+        closePlace()
         val status = Geography.stageStatus(results, kind, r.scope, host.studyDay())
         round = r
         draft = ""
@@ -186,7 +242,7 @@ class GeographyState(private val host: GeographyHost) {
         screen = GeoScreen.PLAY
         host.track(
             "geography.round_start",
-            mapOf("round" to kind, "stage" to Geography.stageLabel(kind, r.scope).stage, "state" to status.state, "suggested" to suggested, "offline" to !host.online()),
+            mapOf("round" to kind, "stage" to Geography.stageLabel(kind, r.scope).stage, "state" to status.state, "suggested" to suggested, "offline" to !host.online(), "practice" to (r.practice == true)),
         )
     }
 
@@ -201,9 +257,9 @@ class GeographyState(private val host: GeographyHost) {
         val fresh = out.matches.filter { it.kind == "new" && it.hinted != true }
         val shown = mutableListOf<GeoLine>()
         if (fresh.isNotEmpty()) shown += GeoLine("new", "✓ " + fresh.joinToString(" · ") { m -> m.id?.let { Geography.place(it) }?.hanzi ?: m.text })
-        for (m in out.matches) if (!(m.kind == "new" && m.hinted != true)) shown += GeoLine(m.kind, Geography.matchLine(out.round, m))
+        for (m in out.matches) if (!(m.kind == "new" && m.hinted != true)) shown += GeoLine(if (m.revealed == true) "unknown" else m.kind, Geography.matchLine(out.round, m))
         lines = if (shown.isEmpty()) listOf(GeoLine("unknown", "No characters there — type or say the names in 汉字")) else shown.take(6)
-        if (out.matches.any { it.kind == "new" }) host.feelRight()
+        if (out.finished || out.matches.any { it.kind == "new" && it.revealed != true }) host.feelRight()
         if (out.finished) finishing = true
     }
 
@@ -213,7 +269,7 @@ class GeographyState(private val host: GeographyHost) {
         if (next == r) return
         round = next
         shakeKey += 1
-        host.track("geography.hint", mapOf("round" to r.kind, "level" to (next.hint?.level ?: 0), "another" to another))
+        host.track("geography.hint", mapOf("round" to r.kind, "level" to (next.hint?.level ?: 0), "another" to another, "revealed" to (Geography.revealNote(next) != null)))
     }
 
     fun giveUp() {
@@ -240,6 +296,17 @@ class GeographyState(private val host: GeographyHost) {
 
     private fun end(r: GeoRound) {
         if (screen != GeoScreen.PLAY) return
+        closePlace()
+        if (r.practice == true) {
+            // Practice is only practice: nothing is kept or uploaded, so it is neither a perfect day nor a day without one.
+            before = null
+            round = r
+            finishing = false
+            screen = GeoScreen.END
+            trackEnd(r, known = false)
+            if (Geography.summary(r).perfect) host.feelDone()
+            return
+        }
         val day = host.studyDay()
         val was = Geography.stageStatus(results, r.kind, r.scope, day)
         val result = Geography.result(r, host.newId(), day, client = "lab")
@@ -251,16 +318,21 @@ class GeographyState(private val host: GeographyHost) {
         finishing = false
         screen = GeoScreen.END
         val s = Geography.summary(r)
+        trackEnd(r, known = was.knownOn == null && after.knownOn != null)
+        if (s.perfect) host.feelDone()
+        pending = result
+    }
+
+    private fun trackEnd(r: GeoRound, known: Boolean) {
+        val s = Geography.summary(r)
         host.track(
             "geography.round_end",
             mapOf(
                 "round" to r.kind, "stage" to Geography.stageLabel(r.kind, r.scope).stage, "named" to s.unaided.size + s.hinted.size,
-                "total" to s.total, "hinted" to s.hinted.size, "hints" to s.hints, "gave_up" to r.gaveUp, "perfect" to s.perfect,
-                "known" to (was.knownOn == null && after.knownOn != null),
+                "total" to s.total, "hinted" to s.hinted.size, "revealed" to r.revealed.size, "hints" to s.hints, "gave_up" to r.gaveUp,
+                "perfect" to s.perfect, "known" to known, "practice" to (r.practice == true),
             ),
         )
-        if (s.perfect) host.feelDone()
-        pending = result
     }
 
     /**
@@ -282,6 +354,8 @@ class GeographyState(private val host: GeographyHost) {
     }
 
     fun toHub() {
+        closePlace()
+        explore = null
         round = null
         screen = GeoScreen.HUB
     }

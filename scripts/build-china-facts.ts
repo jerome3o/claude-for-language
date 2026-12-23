@@ -13,9 +13,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { appPinyin } from '../worker/src/services/answer-check';
-import { FACT_SOURCES } from '../shared/geography/facts-source';
+import { FACT_SOURCES, type FactSource } from '../shared/geography/facts-source';
+import { CITY_FACT_NAMES, CITY_FACT_SOURCES } from '../shared/geography/city-facts-source';
 import { REGION_SOURCES } from '../shared/geography/places';
-import { factIds, factPinyinCapitalised, factPinyinTidied } from '../shared/geography/facts-build';
+import { factIds, factPinyinCapitalised, factPinyinTidied, factPinyinWithNames } from '../shared/geography/facts-build';
 
 const root = resolve(dirname(process.argv[1] ?? '.'), '..');
 const repoRoot = existsSync(join(root, 'shared')) ? root : process.cwd();
@@ -46,13 +47,24 @@ for (const r of REGION_SOURCES) {
   }
 }
 
-const out: Record<string, Array<{ id: string; topic: string; zh: string; pinyin: string; en: string }>> = {};
+type Built = Array<{ id: string; topic: string; zh: string; pinyin: string; en: string }>;
+function build(place: string, src: FactSource[], line: (zh: string) => string): Built {
+  const ids = factIds(place, src.map((f) => f[0]));
+  return src.map(([topic, zh, en, written], i) => ({ id: ids[i], topic, zh, pinyin: written ?? line(zh), en }));
+}
+const regionLine = (zh: string) => factPinyinTidied(factPinyinCapitalised(appPinyin(zh), proper));
+const out: Record<string, Built> = {};
 for (const r of REGION_SOURCES) {
   const src = FACT_SOURCES[r.id];
-  if (!src) continue;
-  const ids = factIds(r.id, src.map((f) => f[0]));
-  out[r.id] = src.map(([topic, zh, en, written], i) => ({ id: ids[i], topic, zh, pinyin: written ?? factPinyinTidied(factPinyinCapitalised(appPinyin(zh), proper)), en }));
+  if (src) out[r.id] = build(r.id, src, regionLine);
 }
+// The cities' own facts (their place cards): city-facts-source.ts.
+const names = new Map<string, string>();
+for (const r of REGION_SOURCES) for (const { hanzi, pinyin } of [r, ...r.cities]) if (!names.has(hanzi)) names.set(hanzi, pinyin);
+names.set('中国', 'Zhōngguó');
+for (const [hanzi, pinyin] of Object.entries(CITY_FACT_NAMES)) names.set(hanzi, pinyin);
+const cities: Record<string, Built> = {};
+for (const [id, c] of Object.entries(CITY_FACT_SOURCES)) cities[id] = build(id, c.facts, (zh) => factPinyinTidied(factPinyinWithNames(zh, names, appPinyin)));
 mkdirSync(dirname(outFile), { recursive: true });
-writeFileSync(outFile, JSON.stringify({ version: 1, facts: out }, null, 1) + '\n');
-console.log(`wrote ${outFile} (${Object.values(out).reduce((n, f) => n + f.length, 0)} facts, ${Object.keys(out).length} places)`);
+writeFileSync(outFile, JSON.stringify({ version: 1, facts: out, cities }, null, 1) + '\n');
+console.log(`wrote ${outFile} (${Object.values(out).reduce((n, f) => n + f.length, 0)} facts, ${Object.keys(out).length} places; ${Object.values(cities).reduce((n, f) => n + f.length, 0)} facts, ${Object.keys(cities).length} cities)`);

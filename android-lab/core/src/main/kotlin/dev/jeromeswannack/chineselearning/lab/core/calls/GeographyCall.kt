@@ -267,7 +267,7 @@ object GeographyCall {
             GeoClue(c.key, c.kind, c.text, ids = ids.filter { it in named }, spots = ids.filter { it !in named }.mapNotNull { spotOf(it, map) })
         }
         val view = geo.copy(
-            round = round.copy(hint = null, hinted = round.hinted.filter { it in named }),
+            round = round.copy(hint = null, hinted = round.hinted.filter { it in named }, revealed = round.revealed.filter { it in named }),
             clues = clues,
             spot = round.hint?.let { spotOf(it.id, map, round.kind) },
         )

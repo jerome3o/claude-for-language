@@ -1,0 +1,527 @@
+{
+ "version": 1,
+ "photos": {
+  "shanghai": {
+   "file": "shanghai-1.webp",
+   "shows": "The Pudong skyline across the Huangpu River",
+   "title": "20045-Shanghai-Pano (cropped)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:20045-Shanghai-Pano_(cropped).jpg"
+  },
+  "beijing": {
+   "file": "beijing-1.webp",
+   "shows": "A corner tower of the Forbidden City",
+   "title": "Forbidden City (25737200388)",
+   "author": "A_Peach",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Forbidden_City_(25737200388).jpg"
+  },
+  "guangdong.shenzhen": {
+   "file": "guangdong-shenzhen-1.webp",
+   "shows": "The Futian skyline and the Ping An Finance Centre",
+   "title": "Commercial area of futian to east2020",
+   "author": "Charlie fong",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Commercial_area_of_futian_to_east2020.jpg"
+  },
+  "guangdong.guangzhou": {
+   "file": "guangdong-guangzhou-1.webp",
+   "shows": "The Canton Tower and the Haixin Bridge",
+   "title": "Hai Xin Bridge of Guangzhou 01",
+   "author": "Shujianyang",
+   "licence": "CC0 1.0",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "source": "https://commons.wikimedia.org/wiki/File:Hai_Xin_Bridge_of_Guangzhou_01.jpg"
+  },
+  "sichuan.chengdu": {
+   "file": "sichuan-chengdu-1.webp",
+   "shows": "The Anshun Bridge at dusk",
+   "title": "Anshun Bridge (20250403192915)",
+   "author": "N509FZ",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Anshun_Bridge_(20250403192915).jpg"
+  },
+  "zhejiang.hangzhou": {
+   "file": "zhejiang-hangzhou-1.webp",
+   "shows": "West Lake and Leifeng Pagoda at sunset",
+   "title": "Leifang Pagoda Sunset",
+   "author": "PromoteMyCity",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Leifang_Pagoda_Sunset.jpg"
+  },
+  "chongqing": {
+   "file": "chongqing-1.webp",
+   "shows": "The Yuzhong skyline at night",
+   "title": "September 2025 in Chongqing 05",
+   "author": "Renek78",
+   "licence": "CC0 1.0",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "source": "https://commons.wikimedia.org/wiki/File:September_2025_in_Chongqing_05.jpg"
+  },
+  "hubei.wuhan": {
+   "file": "hubei-wuhan-1.webp",
+   "shows": "The Yellow Crane Tower",
+   "title": "Yellow Crane Tower, 2013 photo",
+   "author": "Meraj Chhaya",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Yellow_Crane_Tower,_2013_photo.jpg"
+  },
+  "jiangsu.suzhou": {
+   "file": "jiangsu-suzhou-1.webp",
+   "shows": "The Humble Administrator’s Garden",
+   "title": "拙政园见山楼2024.11 (1)",
+   "author": "ScareCriterion12",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E6%8B%99%E6%94%BF%E5%9B%AD%E8%A7%81%E5%B1%B1%E6%A5%BC2024.11_(1).jpg"
+  },
+  "shaanxi.xian": {
+   "file": "shaanxi-xian-1.webp",
+   "shows": "The Ming dynasty city wall",
+   "title": "City wall of Xi'an 51550-Xian (27959363326)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:City_wall_of_Xi%27an_51550-Xian_(27959363326).jpg"
+  },
+  "jiangsu.nanjing": {
+   "file": "jiangsu-nanjing-1.webp",
+   "shows": "The Sun Yat-sen Mausoleum",
+   "title": "Sun Yat-sen Mausoleum - 54400198691",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Sun_Yat-sen_Mausoleum_-_54400198691.jpg"
+  },
+  "hunan.changsha": {
+   "file": "hunan-changsha-1.webp",
+   "shows": "The gate of Yuelu Academy",
+   "title": "Changsha Yuelu Shuyuan 2014.03.04 08-10-05",
+   "author": "Zhangzhugang",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Changsha_Yuelu_Shuyuan_2014.03.04_08-10-05.jpg"
+  },
+  "henan.zhengzhou": {
+   "file": "henan-zhengzhou-1.webp",
+   "shows": "The Pagoda Forest at the Shaolin Temple",
+   "title": "Pagoda Forest, Shaolin Temple",
+   "author": "kevinmcgill",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Pagoda_Forest,_Shaolin_Temple.jpg"
+  },
+  "tianjin": {
+   "file": "tianjin-1.webp",
+   "shows": "The Tianjin Eye on the Hai River",
+   "title": "Tianjin Eye and Tianjin",
+   "author": "KangTyngrwey",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Tianjin_Eye_and_Tianjin.jpg"
+  },
+  "anhui.hefei": {
+   "file": "anhui-hefei-1.webp",
+   "shows": "Swan Lake and the new city centre",
+   "title": "天鹅湖",
+   "author": "钉钉",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E5%A4%A9%E9%B9%85%E6%B9%96.jpg"
+  },
+  "shandong.qingdao": {
+   "file": "shandong-qingdao-1.webp",
+   "shows": "The seafront skyline",
+   "title": "Qingdao Harbour 51341-Qingdao (49055637186)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Qingdao_Harbour_51341-Qingdao_(49055637186).jpg"
+  },
+  "guangdong.dongguan": {
+   "file": "guangdong-dongguan-1.webp",
+   "shows": "The Humen Bridge over the Pearl River",
+   "title": "11582-Humen (49067614523)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:11582-Humen_(49067614523).jpg"
+  },
+  "zhejiang.ningbo": {
+   "file": "zhejiang-ningbo-1.webp",
+   "shows": "The gate of Tianyi Ge, the old library",
+   "title": "Ningbo - Tianyi Pavilion Museum 04",
+   "author": "Nablazzz",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Ningbo_-_Tianyi_Pavilion_Museum_04.jpg"
+  },
+  "guangdong.foshan": {
+   "file": "guangdong-foshan-1.webp",
+   "shows": "The Foshan Ancestral Temple",
+   "title": "Foshan Ancestral Temple 39539-Foshan (49042475643)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Foshan_Ancestral_Temple_39539-Foshan_(49042475643).jpg"
+  },
+  "shandong.jinan": {
+   "file": "shandong-jinan-1.webp",
+   "shows": "Baotu Spring",
+   "title": "China Jinan 5196975",
+   "author": "Ermell",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:China_Jinan_5196975.jpg"
+  },
+  "liaoning.shenyang": {
+   "file": "liaoning-shenyang-1.webp",
+   "shows": "The Dazheng Hall of the Mukden Palace",
+   "title": "沈阳故宫大政殿",
+   "author": "KangTyngrwey",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E6%B2%88%E9%98%B3%E6%95%85%E5%AE%AB%E5%A4%A7%E6%94%BF%E6%AE%BF.jpg"
+  },
+  "hebei.shijiazhuang": {
+   "file": "hebei-shijiazhuang-1.webp",
+   "shows": "The Zhaozhou Bridge, built in the Sui dynasty",
+   "title": "Anji Bridge, Zhao County, 2020-09-06 05",
+   "author": "Siyuwj",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Anji_Bridge,_Zhao_County,_2020-09-06_05.jpg"
+  },
+  "liaoning.dalian": {
+   "file": "liaoning-dalian-1.webp",
+   "shows": "Xinghai Square from the air",
+   "title": "Xinghai Square",
+   "author": "HSJ233",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Xinghai_Square_.jpg"
+  },
+  "heilongjiang.haerbin": {
+   "file": "heilongjiang-haerbin-1.webp",
+   "shows": "The Songhua River and the city",
+   "title": "26935-Harbin (29661238117)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:26935-Harbin_(29661238117).jpg"
+  },
+  "jilin.changchun": {
+   "file": "jilin-changchun-1.webp",
+   "shows": "The Geological Palace, now a museum",
+   "title": "Changchun Geological Palace (20230723154904)",
+   "author": "N509FZ",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Changchun_Geological_Palace_(20230723154904).jpg"
+  },
+  "jiangsu.xuzhou": {
+   "file": "jiangsu-xuzhou-1.webp",
+   "shows": "Yunlong Lake",
+   "title": "20260131 Yunlong Lake in Xuzhou 01",
+   "author": "Windmemories",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:20260131_Yunlong_Lake_in_Xuzhou_01.jpg"
+  },
+  "shanxi.taiyuan": {
+   "file": "shanxi-taiyuan-1.webp",
+   "shows": "The Jinci temple gardens",
+   "title": "Jinci Temple (54572159327)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Jinci_Temple_(54572159327).jpg"
+  },
+  "shandong.yantai": {
+   "file": "shandong-yantai-1.webp",
+   "shows": "The seafront",
+   "title": "Yantai2017",
+   "author": "HaoLinFotos",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Yantai2017.jpg"
+  },
+  "shandong.linyi": {
+   "file": "shandong-linyi-1.webp",
+   "shows": "A bridge over the Yi River in Yishui County",
+   "title": "沂水县金澜湾沂河大桥俯瞰",
+   "author": "WPTO",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E6%B2%82%E6%B0%B4%E5%8E%BF%E9%87%91%E6%BE%9C%E6%B9%BE%E6%B2%82%E6%B2%B3%E5%A4%A7%E6%A1%A5%E4%BF%AF%E7%9E%B0.jpg"
+  },
+  "hebei.baoding": {
+   "file": "hebei-baoding-1.webp",
+   "shows": "The Ancient Lotus Pond garden",
+   "title": "保定莲池2019",
+   "author": "ScareCriterion12",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E4%BF%9D%E5%AE%9A%E8%8E%B2%E6%B1%A02019.jpg"
+  },
+  "henan.luoyang": {
+   "file": "henan-luoyang-1.webp",
+   "shows": "The Longmen Grottoes",
+   "title": "27427-Luoyang (49067744628)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:27427-Luoyang_(49067744628).jpg"
+  },
+  "shandong.weifang": {
+   "file": "shandong-weifang-1.webp",
+   "shows": "The international kite festival",
+   "title": "第42届潍坊国际风筝会06",
+   "author": "Sprt98",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E7%AC%AC42%E5%B1%8A%E6%BD%8D%E5%9D%8A%E5%9B%BD%E9%99%85%E9%A3%8E%E7%AD%9D%E4%BC%9A06.jpg"
+  },
+  "jiangsu.wuxi": {
+   "file": "jiangsu-wuxi-1.webp",
+   "shows": "The old canal by Qingming Bridge",
+   "title": "清名桥历史文化街区（南长街）夜景20200911 06",
+   "author": "西安兵马俑",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E6%B8%85%E5%90%8D%E6%A1%A5%E5%8E%86%E5%8F%B2%E6%96%87%E5%8C%96%E8%A1%97%E5%8C%BA%EF%BC%88%E5%8D%97%E9%95%BF%E8%A1%97%EF%BC%89%E5%A4%9C%E6%99%AF20200911_06.jpg"
+  },
+  "yunnan.kunming": {
+   "file": "yunnan-kunming-1.webp",
+   "shows": "The Stone Forest",
+   "title": "Shilin, Yunnan 24740",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Shilin,_Yunnan_24740.jpg"
+  },
+  "fujian.fuzhou": {
+   "file": "fujian-fuzhou-1.webp",
+   "shows": "The old roofs of Three Lanes and Seven Alleys",
+   "title": "东百中心A馆10楼瞭望台西三坊七巷",
+   "author": "董辰兴",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E4%B8%9C%E7%99%BE%E4%B8%AD%E5%BF%83A%E9%A6%8610%E6%A5%BC%E7%9E%AD%E6%9C%9B%E5%8F%B0%E8%A5%BF%E4%B8%89%E5%9D%8A%E4%B8%83%E5%B7%B7.jpg"
+  },
+  "fujian.xiamen": {
+   "file": "fujian-xiamen-1.webp",
+   "shows": "The Shimao Twin Towers and the sea",
+   "title": "Xiamen night cityscape 2018 - Flickr - Jaykhuang",
+   "author": "Jay Huang",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Xiamen_night_cityscape_2018_-_Flickr_-_Jaykhuang.jpg"
+  },
+  "zhejiang.wenzhou": {
+   "file": "zhejiang-wenzhou-1.webp",
+   "shows": "The Jiangxin Temple on Jiangxin Island",
+   "title": "Jiangxin Temple 07 2018-10",
+   "author": "猫猫的日记本",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Jiangxin_Temple_07_2018-10.jpg"
+  },
+  "zhejiang.jinhua": {
+   "file": "zhejiang-jinhua-1.webp",
+   "shows": "The Wanfo Pagoda across the river",
+   "title": "202403 South Hongji Bridge Wharf and Wanfo Pagoda",
+   "author": "MNXANL",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:202403_South_Hongji_Bridge_Wharf_and_Wanfo_Pagoda.jpg"
+  },
+  "fujian.quanzhou": {
+   "file": "fujian-quanzhou-1.webp",
+   "shows": "The Luoyang Bridge, built in the Song dynasty",
+   "title": "Quanzhou Luoyang Bridge 20170727",
+   "author": "Tyg728",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Quanzhou_Luoyang_Bridge_20170727.jpg"
+  },
+  "guangxi.nanning": {
+   "file": "guangxi-nanning-1.webp",
+   "shows": "The skyline of Qingxiu District",
+   "title": "Skyline of China-ASEAN Business Center in Qingxiu District",
+   "author": "EditQ",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Skyline_of_China-ASEAN_Business_Center_in_Qingxiu_District.jpg"
+  },
+  "jiangsu.changzhou": {
+   "file": "jiangsu-changzhou-1.webp",
+   "shows": "Tianning Temple and its pagoda",
+   "title": "Tianning Temple with Tianning Pagoda",
+   "author": "Chen Yihan",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Tianning_Temple_with_Tianning_Pagoda.jpg"
+  },
+  "jiangxi.nanchang": {
+   "file": "jiangxi-nanchang-1.webp",
+   "shows": "The Pavilion of Prince Teng",
+   "title": "南昌滕王阁",
+   "author": "上海道台",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E5%8D%97%E6%98%8C%E6%BB%95%E7%8E%8B%E9%98%81.jpg"
+  },
+  "jiangsu.nantong": {
+   "file": "jiangsu-nantong-1.webp",
+   "shows": "The city skyline",
+   "title": "The skyline of Nantong City in July, 2022",
+   "author": "Wangcheni97",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:The_skyline_of_Nantong_City_in_July,_2022.jpg"
+  },
+  "guizhou.guiyang": {
+   "file": "guizhou-guiyang-1.webp",
+   "shows": "Jiaxiu Tower on the Nanming River",
+   "title": "Nanming River 85296-Guiyang (49047014516)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Nanming_River_85296-Guiyang_(49047014516).jpg"
+  },
+  "zhejiang.jiaxing": {
+   "file": "zhejiang-jiaxing-1.webp",
+   "shows": "The water town of Wuzhen",
+   "title": "1 wuzhen aerial 2023",
+   "author": "Chensiyuan",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:1_wuzhen_aerial_2023.jpg"
+  },
+  "guangdong.huizhou": {
+   "file": "guangdong-huizhou-1.webp",
+   "shows": "Hejiang Tower and the Dongxin Bridge",
+   "title": "合江楼、东新桥 6068",
+   "author": "Cangminzho",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:%E5%90%88%E6%B1%9F%E6%A5%BC%E3%80%81%E4%B8%9C%E6%96%B0%E6%A1%A5_6068.jpg"
+  },
+  "zhejiang.taizhou": {
+   "file": "zhejiang-taizhou-1.webp",
+   "shows": "The old city wall of Linhai",
+   "title": "Linhai Ancient City Wall 06",
+   "author": "黑揍红",
+   "licence": "CC BY 2.5",
+   "licence_url": "https://creativecommons.org/licenses/by/2.5",
+   "source": "https://commons.wikimedia.org/wiki/File:Linhai_Ancient_City_Wall_06.jpg"
+  },
+  "zhejiang.shaoxing": {
+   "file": "zhejiang-shaoxing-1.webp",
+   "shows": "The canal at Bazi Bridge",
+   "title": "Shaoxing Bazi Qiao 2017.12.09 16-16-06",
+   "author": "Zhangzhugang",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Shaoxing_Bazi_Qiao_2017.12.09_16-16-06.jpg"
+  },
+  "guangdong.zhuhai": {
+   "file": "guangdong-zhuhai-1.webp",
+   "shows": "The Fisher Girl statue, by Pan He",
+   "title": "Zhuhai Fisher Girl statue dllu",
+   "author": "Dllu",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Zhuhai_Fisher_Girl_statue_dllu.jpg"
+  },
+  "xizang.lasa": {
+   "file": "xizang-lasa-1.webp",
+   "shows": "The Potala Palace",
+   "title": "Lhasa - Potála - panoramio",
+   "author": "Pavel Špindler",
+   "licence": "CC BY 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Lhasa_-_Pot%C3%A1la_-_panoramio.jpg"
+  },
+  "xinjiang.wulumuqi": {
+   "file": "xinjiang-wulumuqi-1.webp",
+   "shows": "The city centre from Hongshan Hill",
+   "title": "Urumqi Skyline July 2019",
+   "author": "Albertaont",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Urumqi_Skyline_July_2019.jpg"
+  },
+  "hainan.haikou": {
+   "file": "hainan-haikou-1.webp",
+   "shows": "The old arcade streets",
+   "title": "Altstadt von Haikou (Hainan)",
+   "author": "Yolanda Yao",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Altstadt_von_Haikou_(Hainan).jpg"
+  },
+  "neimenggu.huhehaote": {
+   "file": "neimenggu-huhehaote-1.webp",
+   "shows": "Dazhao Temple",
+   "title": "Dazhao Temple (54071493586)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Dazhao_Temple_(54071493586).jpg"
+  },
+  "gansu.lanzhou": {
+   "file": "gansu-lanzhou-1.webp",
+   "shows": "The Yellow River through the city",
+   "title": "Skyline Lanzhou August 2025",
+   "author": "Megalizard29",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Skyline_Lanzhou_August_2025.jpg"
+  },
+  "qinghai.xining": {
+   "file": "qinghai-xining-1.webp",
+   "shows": "The stupa gate at Kumbum Monastery",
+   "title": "Kumbum Monastery",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Kumbum_Monastery.jpg"
+  },
+  "ningxia.yinchuan": {
+   "file": "ningxia-yinchuan-1.webp",
+   "shows": "The Xixia Imperial Tombs and the Helan Mountains",
+   "title": "Xi Xia Imperial Tombs (54154641924)",
+   "author": "xiquinhosilva",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Xi_Xia_Imperial_Tombs_(54154641924).jpg"
+  },
+  "xianggang": {
+   "file": "xianggang-1.webp",
+   "shows": "Victoria Harbour from the Peak at night",
+   "title": "Hong Kong Skyline viewed from Victoria Peak",
+   "author": "Haydn Hsin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "source": "https://commons.wikimedia.org/wiki/File:Hong_Kong_Skyline_viewed_from_Victoria_Peak.jpg"
+  },
+  "aomen": {
+   "file": "aomen-1.webp",
+   "shows": "The Ruins of St. Paul’s",
+   "title": "大三巴牌坊",
+   "author": "GG001213",
+   "licence": "CC0 1.0",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "source": "https://commons.wikimedia.org/wiki/File:%E5%A4%A7%E4%B8%89%E5%B7%B4%E7%89%8C%E5%9D%8A.jpg"
+  }
+ }
+}

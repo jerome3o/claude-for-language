@@ -16,9 +16,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * 🗺️ The summary's places open the explorer (Jerome: "make these clickable so I can pull up the characters"): a "To learn"
- * name and a tap on the map (any region, a tiny one's ring, a city dot) name the place; the web's twin is in
- * e2e/tests/geography.spec.ts.
+ * 🗺️ The summary's places open the word explorer (Jerome: "make these clickable so I can pull up the characters") — one tap
+ * away on the place's card: its 汉字. The in-call map's own tap (any region, a tiny one's ring, a city dot) names the
+ * place. The web's twin is in e2e/tests/geography-explore.spec.ts.
  */
 class GeographyLookUpTest : LabScreenshotTest() {
     private val map = ChinaMapData.map
@@ -37,18 +37,18 @@ class GeographyLookUpTest : LabScreenshotTest() {
     }
 
     @Test
-    fun aToLearnNameOpensItsWord() {
+    fun aToLearnNameOpensItsCard() {
         var r = Geography.start("provinces", "china", 1_766_000_000_000L)
         r = Geography.answer(r, "广东 四川", 1_766_000_001_000L).round
         r = Geography.end(r, 1_766_000_002_000L, gaveUp = true)
         val tapped = mutableListOf<String>()
         compose.setContent {
-            LabTheme { GeographyScreen(GeographyUi(screen = GeoScreen.END, round = r, today = "2026-12-19"), GeographyActions(onPlace = { tapped += it })) }
+            LabTheme { GeographyScreen(GeographyUi(screen = GeoScreen.END, round = r, today = "2026-12-19"), GeographyActions(onOpenPlace = { id, via -> tapped += "$id $via" })) }
         }
         compose.waitForIdle()
         compose.onNodeWithTag("geo-missed-fujian").performScrollTo().performClick()
         compose.waitForIdle()
-        assertEquals(listOf("fujian"), tapped)
+        assertEquals(listOf("fujian chip"), tapped)
     }
 
     @Test
@@ -65,6 +65,9 @@ class GeographyLookUpTest : LabScreenshotTest() {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("geo-missed-sichuan.mianyang").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("sichuan.mianyang", state.place)
+        compose.onNodeWithTag("geo-place-characters").performClick()
         compose.waitForIdle()
         assertEquals(ExplorerItem.Word("绵阳", "Miányáng", "Mianyang"), controller.stack.lastOrNull())
     }

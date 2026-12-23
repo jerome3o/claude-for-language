@@ -2139,5 +2139,2316 @@
     "en": "Ningxia is in northwest China."
    }
   ]
+ },
+ "cities": {
+  "guangdong.guangzhou": [
+   {
+    "id": "guangdong.guangzhou.capital",
+    "topic": "capital",
+    "zh": "广州是广东的省会。",
+    "pinyin": "Guǎngzhōu shì Guǎngdōng de shěnghuì.",
+    "en": "Guangzhou is the capital of Guangdong."
+   },
+   {
+    "id": "guangdong.guangzhou.culture",
+    "topic": "culture",
+    "zh": "广州又叫羊城。",
+    "pinyin": "Guǎngzhōu yòu jiào Yángchéng.",
+    "en": "Guangzhou is also called the City of Goats (羊城)."
+   },
+   {
+    "id": "guangdong.guangzhou.geography",
+    "topic": "geography",
+    "zh": "珠江从广州市中心流过。",
+    "pinyin": "Zhūjiāng cóng Guǎngzhōu shì zhōngxīn liúguò.",
+    "en": "The Pearl River flows through the centre of Guangzhou."
+   },
+   {
+    "id": "guangdong.guangzhou.language",
+    "topic": "language",
+    "zh": "广州话是粤语的标准音。",
+    "pinyin": "Guǎngzhōuhuà shì Yuèyǔ de biāozhǔnyīn.",
+    "en": "Guangzhou's dialect is the standard form of Cantonese."
+   },
+   {
+    "id": "guangdong.guangzhou.food",
+    "topic": "food",
+    "zh": "广州人爱喝早茶，吃点心。",
+    "pinyin": "Guǎngzhōu rén ài hē zǎochá, chī diǎnxin.",
+    "en": "People in Guangzhou love morning tea with dim sum."
+   },
+   {
+    "id": "guangdong.guangzhou.economy",
+    "topic": "economy",
+    "zh": "广交会每年在广州举办两次。",
+    "pinyin": "Guǎngjiāohuì měinián zài Guǎngzhōu jǔbàn liǎng cì.",
+    "en": "The Canton Fair is held in Guangzhou twice a year."
+   },
+   {
+    "id": "guangdong.guangzhou.history",
+    "topic": "history",
+    "zh": "清朝时，广州曾经是唯一对西方开放的港口。",
+    "pinyin": "Qīngcháo shí, Guǎngzhōu céngjīng shì wéiyī duì Xīfāng kāifàng de gǎngkǒu.",
+    "en": "In the Qing dynasty Guangzhou was for a time the only port open to Western trade."
+   },
+   {
+    "id": "guangdong.guangzhou.culture2",
+    "topic": "culture",
+    "zh": "广州塔高六百米。",
+    "pinyin": "Guǎngzhōu Tǎ gāo liùbǎi mǐ.",
+    "en": "The Canton Tower is 600 metres tall."
+   }
+  ],
+  "guangdong.shenzhen": [
+   {
+    "id": "guangdong.shenzhen.economy",
+    "topic": "economy",
+    "zh": "深圳一九八零年成为经济特区。",
+    "pinyin": "Shēnzhèn yījiǔbālíng nián chéngwéi jīngjì tèqū.",
+    "en": "Shenzhen became a special economic zone in 1980."
+   },
+   {
+    "id": "guangdong.shenzhen.economy2",
+    "topic": "economy",
+    "zh": "华为、腾讯和比亚迪的总部都在深圳。",
+    "pinyin": "Huáwéi, Téngxùn hé Bǐyàdí de zǒngbù dōu zài Shēnzhèn.",
+    "en": "Huawei, Tencent and BYD all have their headquarters in Shenzhen."
+   },
+   {
+    "id": "guangdong.shenzhen.geography",
+    "topic": "geography",
+    "zh": "深圳和香港隔着一条深圳河。",
+    "pinyin": "Shēnzhèn hé Xiānggǎng gé zhe yì tiáo Shēnzhènhé.",
+    "en": "Only the Shenzhen River lies between Shenzhen and Hong Kong."
+   },
+   {
+    "id": "guangdong.shenzhen.people",
+    "topic": "people",
+    "zh": "深圳是一座移民城市，很多人来自外地。",
+    "pinyin": "Shēnzhèn shì yí zuò yímín chéngshì, hěnduō rén láizì wàidì.",
+    "en": "Shenzhen is a city of migrants: many people come from other places."
+   },
+   {
+    "id": "guangdong.shenzhen.history",
+    "topic": "history",
+    "zh": "一九七九年，宝安县改成了深圳市。",
+    "pinyin": "Yījiǔqījiǔ nián, Bǎo'ān Xiàn gǎichéng le Shēnzhèn Shì.",
+    "en": "In 1979 Bao'an County became the city of Shenzhen."
+   },
+   {
+    "id": "guangdong.shenzhen.economy3",
+    "topic": "economy",
+    "zh": "做无人机的大疆也在深圳。",
+    "pinyin": "Zuò wúrénjī de Dàjiāng yě zài Shēnzhèn.",
+    "en": "The drone maker DJI is in Shenzhen too."
+   },
+   {
+    "id": "guangdong.shenzhen.culture",
+    "topic": "culture",
+    "zh": "平安金融中心高五百九十九米。",
+    "pinyin": "Píng'ān Jīnróng Zhōngxīn gāo wǔbǎi jiǔshíjiǔ mǐ.",
+    "en": "The Ping An Finance Centre is 599 metres tall."
+   }
+  ],
+  "sichuan.chengdu": [
+   {
+    "id": "sichuan.chengdu.capital",
+    "topic": "capital",
+    "zh": "成都是四川的省会。",
+    "pinyin": "Chéngdū shì Sìchuān de shěnghuì.",
+    "en": "Chengdu is the capital of Sichuan."
+   },
+   {
+    "id": "sichuan.chengdu.culture",
+    "topic": "culture",
+    "zh": "成都有大熊猫繁育研究基地。",
+    "pinyin": "Chéngdū yǒu dàxióngmāo fányù yánjiū jīdì.",
+    "en": "Chengdu has the Research Base of Giant Panda Breeding."
+   },
+   {
+    "id": "sichuan.chengdu.food",
+    "topic": "food",
+    "zh": "成都是联合国教科文组织的美食之都。",
+    "pinyin": "Chéngdū shì Liánhéguó Jiàokēwén Zǔzhī de měishí zhī dū.",
+    "en": "Chengdu is a UNESCO City of Gastronomy."
+   },
+   {
+    "id": "sichuan.chengdu.culture2",
+    "topic": "culture",
+    "zh": "成都人喜欢在茶馆喝茶、聊天。",
+    "pinyin": "Chéngdū rén xǐhuan zài cháguǎn hēchá, liáotiān.",
+    "en": "People in Chengdu like to drink tea and chat in teahouses."
+   },
+   {
+    "id": "sichuan.chengdu.history",
+    "topic": "history",
+    "zh": "三国时期，成都是蜀汉的都城。",
+    "pinyin": "Sānguó shíqī, Chéngdū shì Shǔ Hàn de dūchéng.",
+    "en": "In the Three Kingdoms period Chengdu was the capital of Shu Han."
+   },
+   {
+    "id": "sichuan.chengdu.history2",
+    "topic": "history",
+    "zh": "世界上最早的纸币交子出现在成都。",
+    "pinyin": "Shìjiè shàng zuìzǎo de zhǐbì jiāozǐ chūxiàn zài Chéngdū.",
+    "en": "The world's earliest paper money, the jiaozi, appeared in Chengdu."
+   },
+   {
+    "id": "sichuan.chengdu.culture3",
+    "topic": "culture",
+    "zh": "诗人杜甫在成都住过几年。",
+    "pinyin": "Shīrén Dù Fǔ zài Chéngdū zhù guò jǐ nián.",
+    "en": "The poet Du Fu lived in Chengdu for some years."
+   }
+  ],
+  "zhejiang.hangzhou": [
+   {
+    "id": "zhejiang.hangzhou.capital",
+    "topic": "capital",
+    "zh": "杭州是浙江的省会。",
+    "pinyin": "Hángzhōu shì Zhèjiāng de shěnghuì.",
+    "en": "Hangzhou is the capital of Zhejiang."
+   },
+   {
+    "id": "zhejiang.hangzhou.geography",
+    "topic": "geography",
+    "zh": "西湖在杭州，是世界文化遗产。",
+    "pinyin": "Xīhú zài Hángzhōu, shì shìjiè wénhuà yíchǎn.",
+    "en": "West Lake, a World Heritage site, is in Hangzhou."
+   },
+   {
+    "id": "zhejiang.hangzhou.economy",
+    "topic": "economy",
+    "zh": "阿里巴巴的总部在杭州。",
+    "pinyin": "Ālǐbābā de zǒngbù zài Hángzhōu.",
+    "en": "Alibaba has its headquarters in Hangzhou."
+   },
+   {
+    "id": "zhejiang.hangzhou.food",
+    "topic": "food",
+    "zh": "龙井茶产自杭州的西湖附近。",
+    "pinyin": "Lóngjǐng chá chǎn zì Hángzhōu de Xīhú fùjìn.",
+    "en": "Longjing (Dragon Well) tea comes from near West Lake in Hangzhou."
+   },
+   {
+    "id": "zhejiang.hangzhou.history",
+    "topic": "history",
+    "zh": "南宋的都城在杭州，那时候叫临安。",
+    "pinyin": "Nán Sòng de dūchéng zài Hángzhōu, nà shíhou jiào Lín'ān.",
+    "en": "The Southern Song capital was Hangzhou, then called Lin'an."
+   },
+   {
+    "id": "zhejiang.hangzhou.geography2",
+    "topic": "geography",
+    "zh": "京杭大运河从北京一直到杭州。",
+    "pinyin": "Jīng-Háng Dà Yùnhé cóng Běijīng yìzhí dào Hángzhōu.",
+    "en": "The Grand Canal runs all the way from Beijing to Hangzhou."
+   },
+   {
+    "id": "zhejiang.hangzhou.history2",
+    "topic": "history",
+    "zh": "二零二三年，杭州举办了亚运会。",
+    "pinyin": "Èrlíngèrsān nián, Hángzhōu jǔbàn le Yàyùnhuì.",
+    "en": "Hangzhou hosted the Asian Games in 2023."
+   }
+  ],
+  "hubei.wuhan": [
+   {
+    "id": "hubei.wuhan.capital",
+    "topic": "capital",
+    "zh": "武汉是湖北的省会。",
+    "pinyin": "Wǔhàn shì Húběi de shěnghuì.",
+    "en": "Wuhan is the capital of Hubei."
+   },
+   {
+    "id": "hubei.wuhan.geography",
+    "topic": "geography",
+    "zh": "长江和汉江在武汉汇合。",
+    "pinyin": "Chángjiāng hé Hànjiāng zài Wǔhàn huìhé.",
+    "en": "The Yangtze and the Han River meet in Wuhan."
+   },
+   {
+    "id": "hubei.wuhan.geography2",
+    "topic": "geography",
+    "zh": "武汉由武昌、汉口和汉阳三镇组成。",
+    "pinyin": "Wǔhàn yóu Wǔchāng, Hànkǒu hé Hànyáng sān zhèn zǔchéng.",
+    "en": "Wuhan is made up of three towns: Wuchang, Hankou and Hanyang."
+   },
+   {
+    "id": "hubei.wuhan.food",
+    "topic": "food",
+    "zh": "热干面是武汉有名的早餐。",
+    "pinyin": "Règānmiàn shì Wǔhàn yǒumíng de zǎocān.",
+    "en": "Hot dry noodles are Wuhan's famous breakfast."
+   },
+   {
+    "id": "hubei.wuhan.culture",
+    "topic": "culture",
+    "zh": "黄鹤楼在武昌的蛇山上。",
+    "pinyin": "Huánghèlóu zài Wǔchāng de Shéshān shàng.",
+    "en": "The Yellow Crane Tower stands on Snake Hill in Wuchang."
+   },
+   {
+    "id": "hubei.wuhan.history",
+    "topic": "history",
+    "zh": "一九一一年，辛亥革命从武昌开始。",
+    "pinyin": "Yījiǔyīyī nián, Xīnhài Gémìng cóng Wǔchāng kāishǐ.",
+    "en": "The Revolution of 1911 began in Wuchang."
+   },
+   {
+    "id": "hubei.wuhan.geography3",
+    "topic": "geography",
+    "zh": "武汉长江大桥是长江上第一座大桥。",
+    "pinyin": "Wǔhàn Chángjiāng Dàqiáo shì Chángjiāng shàng dì yī zuò dàqiáo.",
+    "en": "The Wuhan Yangtze River Bridge was the first bridge over the Yangtze."
+   },
+   {
+    "id": "hubei.wuhan.culture2",
+    "topic": "culture",
+    "zh": "春天，很多人去武汉大学看樱花。",
+    "pinyin": "Chūntiān, hěnduō rén qù Wǔhàn Dàxué kàn yīnghuā.",
+    "en": "In spring many people go to Wuhan University to see the cherry blossoms."
+   }
+  ],
+  "jiangsu.suzhou": [
+   {
+    "id": "jiangsu.suzhou.culture",
+    "topic": "culture",
+    "zh": "苏州的古典园林是世界文化遗产。",
+    "pinyin": "Sūzhōu de gǔdiǎn yuánlín shì shìjiè wénhuà yíchǎn.",
+    "en": "Suzhou's classical gardens are a World Heritage site."
+   },
+   {
+    "id": "jiangsu.suzhou.culture2",
+    "topic": "culture",
+    "zh": "拙政园是苏州最有名的园林之一。",
+    "pinyin": "Zhuōzhèngyuán shì Sūzhōu zuì yǒumíng de yuánlín zhīyī.",
+    "en": "The Humble Administrator's Garden is one of Suzhou's most famous gardens."
+   },
+   {
+    "id": "jiangsu.suzhou.geography",
+    "topic": "geography",
+    "zh": "太湖在苏州的西边。",
+    "pinyin": "Tàihú zài Sūzhōu de xībiān.",
+    "en": "Lake Tai is to the west of Suzhou."
+   },
+   {
+    "id": "jiangsu.suzhou.economy",
+    "topic": "economy",
+    "zh": "苏州是江苏的经济中心。",
+    "pinyin": "Sūzhōu shì Jiāngsū de jīngjì zhōngxīn.",
+    "en": "Suzhou is the economic centre of Jiangsu."
+   },
+   {
+    "id": "jiangsu.suzhou.culture3",
+    "topic": "culture",
+    "zh": "苏州的丝绸和刺绣很有名。",
+    "pinyin": "Sūzhōu de sīchóu hé cìxiù hěn yǒumíng.",
+    "en": "Suzhou's silk and embroidery are famous."
+   },
+   {
+    "id": "jiangsu.suzhou.history",
+    "topic": "history",
+    "zh": "春秋时期，苏州是吴国的都城。",
+    "pinyin": "Chūnqiū shíqī, Sūzhōu shì Wúguó de dūchéng.",
+    "en": "In the Spring and Autumn period Suzhou was the capital of the state of Wu."
+   },
+   {
+    "id": "jiangsu.suzhou.culture4",
+    "topic": "culture",
+    "zh": "昆曲起源于苏州的昆山。",
+    "pinyin": "Kūnqǔ qǐyuányú Sūzhōu de Kūnshān.",
+    "en": "Kunqu opera comes from Kunshan, in Suzhou."
+   },
+   {
+    "id": "jiangsu.suzhou.economy2",
+    "topic": "economy",
+    "zh": "苏州工业园区是中国和新加坡一起建的。",
+    "pinyin": "Sūzhōu Gōngyè Yuánqū shì Zhōngguó hé Xīnjiāpō yìqǐ jiàn de.",
+    "en": "Suzhou Industrial Park was built by China and Singapore together."
+   }
+  ],
+  "shaanxi.xian": [
+   {
+    "id": "shaanxi.xian.capital",
+    "topic": "capital",
+    "zh": "西安是陕西的省会。",
+    "pinyin": "Xī'ān shì Shǎnxī de shěnghuì.",
+    "en": "Xi'an is the capital of Shaanxi."
+   },
+   {
+    "id": "shaanxi.xian.culture",
+    "topic": "culture",
+    "zh": "兵马俑在西安的临潼区。",
+    "pinyin": "Bīngmǎyǒng zài Xī'ān de Líntóng Qū.",
+    "en": "The Terracotta Army is in Xi'an's Lintong District."
+   },
+   {
+    "id": "shaanxi.xian.history",
+    "topic": "history",
+    "zh": "西安古时候叫长安，是十三朝古都。",
+    "pinyin": "Xī'ān gǔ shíhou jiào Cháng'ān, shì shísān cháo gǔdū.",
+    "en": "In ancient times Xi'an was called Chang'an; thirteen dynasties had their capital here."
+   },
+   {
+    "id": "shaanxi.xian.history2",
+    "topic": "history",
+    "zh": "丝绸之路从长安开始。",
+    "pinyin": "Sīchóuzhīlù cóng Cháng'ān kāishǐ.",
+    "en": "The Silk Road began in Chang'an."
+   },
+   {
+    "id": "shaanxi.xian.culture2",
+    "topic": "culture",
+    "zh": "西安城墙是明朝修建的。",
+    "pinyin": "Xī'ān chéngqiáng shì Míngcháo xiūjiàn de.",
+    "en": "Xi'an's city wall was built in the Ming dynasty."
+   },
+   {
+    "id": "shaanxi.xian.food",
+    "topic": "food",
+    "zh": "羊肉泡馍和肉夹馍是西安的名吃。",
+    "pinyin": "Yángròu pàomó hé ròujiāmó shì Xī'ān de míngchī.",
+    "en": "Lamb stew with torn bread and roujiamo are Xi'an's famous dishes."
+   },
+   {
+    "id": "shaanxi.xian.culture3",
+    "topic": "culture",
+    "zh": "大雁塔是唐朝修建的。",
+    "pinyin": "Dàyàntǎ shì Tángcháo xiūjiàn de.",
+    "en": "The Giant Wild Goose Pagoda was built in the Tang dynasty."
+   }
+  ],
+  "jiangsu.nanjing": [
+   {
+    "id": "jiangsu.nanjing.capital",
+    "topic": "capital",
+    "zh": "南京是江苏的省会。",
+    "pinyin": "Nánjīng shì Jiāngsū de shěnghuì.",
+    "en": "Nanjing is the capital of Jiangsu."
+   },
+   {
+    "id": "jiangsu.nanjing.history",
+    "topic": "history",
+    "zh": "南京是六朝古都。",
+    "pinyin": "Nánjīng shì Liùcháo gǔdū.",
+    "en": "Nanjing was the capital of six dynasties."
+   },
+   {
+    "id": "jiangsu.nanjing.history2",
+    "topic": "history",
+    "zh": "明朝刚建立的时候，首都在南京。",
+    "pinyin": "Míngcháo gāng jiànlì de shíhou, shǒudū zài Nánjīng.",
+    "en": "When the Ming dynasty was founded its capital was Nanjing."
+   },
+   {
+    "id": "jiangsu.nanjing.geography",
+    "topic": "geography",
+    "zh": "长江从南京流过。",
+    "pinyin": "Chángjiāng cóng Nánjīng liúguò.",
+    "en": "The Yangtze flows through Nanjing."
+   },
+   {
+    "id": "jiangsu.nanjing.food",
+    "topic": "food",
+    "zh": "盐水鸭是南京的特产。",
+    "pinyin": "Yánshuǐyā shì Nánjīng de tèchǎn.",
+    "en": "Salted duck is Nanjing's speciality."
+   },
+   {
+    "id": "jiangsu.nanjing.culture",
+    "topic": "culture",
+    "zh": "中山陵是孙中山的陵墓。",
+    "pinyin": "Zhōngshānlíng shì Sūn Zhōngshān de língmù.",
+    "en": "The Sun Yat-sen Mausoleum is the tomb of Sun Yat-sen."
+   },
+   {
+    "id": "jiangsu.nanjing.culture2",
+    "topic": "culture",
+    "zh": "夫子庙在秦淮河边。",
+    "pinyin": "Fūzǐmiào zài Qínhuáihé biān.",
+    "en": "The Confucius Temple is beside the Qinhuai River."
+   },
+   {
+    "id": "jiangsu.nanjing.history3",
+    "topic": "history",
+    "zh": "南京大屠杀遇难同胞纪念馆在南京。",
+    "pinyin": "Nánjīng Dàtúshā Yùnàn Tóngbāo Jìniànguǎn zài Nánjīng.",
+    "en": "The memorial hall for the victims of the 1937 Nanjing Massacre is here."
+   }
+  ],
+  "hunan.changsha": [
+   {
+    "id": "hunan.changsha.capital",
+    "topic": "capital",
+    "zh": "长沙是湖南的省会。",
+    "pinyin": "Chángshā shì Húnán de shěnghuì.",
+    "en": "Changsha is the capital of Hunan."
+   },
+   {
+    "id": "hunan.changsha.geography",
+    "topic": "geography",
+    "zh": "湘江从长沙流过。",
+    "pinyin": "Xiāngjiāng cóng Chángshā liúguò.",
+    "en": "The Xiang River flows through Changsha."
+   },
+   {
+    "id": "hunan.changsha.geography2",
+    "topic": "geography",
+    "zh": "橘子洲是湘江里的一个小岛。",
+    "pinyin": "Júzizhōu shì Xiāngjiāng lǐ de yí gè xiǎo dǎo.",
+    "en": "Orange Isle is a small island in the Xiang River."
+   },
+   {
+    "id": "hunan.changsha.food",
+    "topic": "food",
+    "zh": "臭豆腐是长沙有名的小吃。",
+    "pinyin": "Chòudòufu shì Chángshā yǒumíng de xiǎochī.",
+    "en": "Stinky tofu is a famous Changsha snack."
+   },
+   {
+    "id": "hunan.changsha.history",
+    "topic": "history",
+    "zh": "马王堆汉墓是在长沙发现的。",
+    "pinyin": "Mǎwángduī Hànmù shì zài Chángshā fāxiàn de.",
+    "en": "The Han tombs of Mawangdui were found in Changsha."
+   },
+   {
+    "id": "hunan.changsha.culture",
+    "topic": "culture",
+    "zh": "岳麓书院有一千多年的历史。",
+    "pinyin": "Yuèlù Shūyuàn yǒu yìqiān duō nián de lìshǐ.",
+    "en": "Yuelu Academy has a history of over a thousand years."
+   },
+   {
+    "id": "hunan.changsha.food2",
+    "topic": "food",
+    "zh": "奶茶品牌茶颜悦色来自长沙。",
+    "pinyin": "Nǎichá pǐnpái Cháyán Yuèsè láizì Chángshā.",
+    "en": "The milk-tea brand Chayan Yuese (Sexy Tea) comes from Changsha."
+   }
+  ],
+  "henan.zhengzhou": [
+   {
+    "id": "henan.zhengzhou.capital",
+    "topic": "capital",
+    "zh": "郑州是河南的省会。",
+    "pinyin": "Zhèngzhōu shì Hénán de shěnghuì.",
+    "en": "Zhengzhou is the capital of Henan."
+   },
+   {
+    "id": "henan.zhengzhou.geography",
+    "topic": "geography",
+    "zh": "黄河在郑州的北边。",
+    "pinyin": "Huánghé zài Zhèngzhōu de běibiān.",
+    "en": "The Yellow River is to the north of Zhengzhou."
+   },
+   {
+    "id": "henan.zhengzhou.economy",
+    "topic": "economy",
+    "zh": "郑州是中国重要的铁路枢纽。",
+    "pinyin": "Zhèngzhōu shì Zhōngguó zhòngyào de tiělù shūniǔ.",
+    "en": "Zhengzhou is an important railway hub."
+   },
+   {
+    "id": "henan.zhengzhou.culture",
+    "topic": "culture",
+    "zh": "少林寺在郑州的登封市。",
+    "pinyin": "Shàolínsì zài Zhèngzhōu de Dēngfēng Shì.",
+    "en": "The Shaolin Temple is in Dengfeng, part of Zhengzhou."
+   },
+   {
+    "id": "henan.zhengzhou.history",
+    "topic": "history",
+    "zh": "郑州有三千多年前的商代城墙。",
+    "pinyin": "Zhèngzhōu yǒu sānqiān duō nián qián de Shāngdài chéngqiáng.",
+    "en": "Zhengzhou has Shang dynasty city walls over three thousand years old."
+   },
+   {
+    "id": "henan.zhengzhou.economy2",
+    "topic": "economy",
+    "zh": "富士康在郑州生产苹果手机。",
+    "pinyin": "Fùshìkāng zài Zhèngzhōu shēngchǎn píngguǒ shǒujī.",
+    "en": "Foxconn makes iPhones in Zhengzhou."
+   },
+   {
+    "id": "henan.zhengzhou.food",
+    "topic": "food",
+    "zh": "烩面是郑州有名的面食。",
+    "pinyin": "Huìmiàn shì Zhèngzhōu yǒumíng de miànshí.",
+    "en": "Huimian (braised noodles) are a famous Zhengzhou dish."
+   },
+   {
+    "id": "henan.zhengzhou.economy3",
+    "topic": "economy",
+    "zh": "蜜雪冰城的总部在郑州。",
+    "pinyin": "Mìxuě Bīngchéng de zǒngbù zài Zhèngzhōu.",
+    "en": "Mixue, the ice cream and tea chain, has its headquarters in Zhengzhou."
+   }
+  ],
+  "anhui.hefei": [
+   {
+    "id": "anhui.hefei.capital",
+    "topic": "capital",
+    "zh": "合肥是安徽的省会。",
+    "pinyin": "Héféi shì Ānhuī de shěnghuì.",
+    "en": "Hefei is the capital of Anhui."
+   },
+   {
+    "id": "anhui.hefei.geography",
+    "topic": "geography",
+    "zh": "巢湖在合肥，是中国五大淡水湖之一。",
+    "pinyin": "Cháohú zài Héféi, shì Zhōngguó wǔ dà dànshuǐhú zhīyī.",
+    "en": "Chaohu, one of China's five great freshwater lakes, is in Hefei."
+   },
+   {
+    "id": "anhui.hefei.culture",
+    "topic": "culture",
+    "zh": "中国科学技术大学在合肥。",
+    "pinyin": "Zhōngguó Kēxué Jìshù Dàxué zài Héféi.",
+    "en": "The University of Science and Technology of China is in Hefei."
+   },
+   {
+    "id": "anhui.hefei.people",
+    "topic": "people",
+    "zh": "宋朝的包公是合肥人。",
+    "pinyin": "Sòngcháo de Bāo Gōng shì Héféi rén.",
+    "en": "Bao Gong, the just judge of the Song dynasty, was from Hefei."
+   },
+   {
+    "id": "anhui.hefei.economy",
+    "topic": "economy",
+    "zh": "科大讯飞的总部在合肥。",
+    "pinyin": "Kēdà Xùnfēi de zǒngbù zài Héféi.",
+    "en": "The speech technology company iFlytek has its headquarters in Hefei."
+   },
+   {
+    "id": "anhui.hefei.economy2",
+    "topic": "economy",
+    "zh": "电动汽车公司蔚来的中国总部在合肥。",
+    "pinyin": "Diàndòng qìchē gōngsī Wèilái de Zhōngguó zǒngbù zài Héféi.",
+    "en": "The electric car maker NIO has its China headquarters in Hefei."
+   },
+   {
+    "id": "anhui.hefei.history",
+    "topic": "history",
+    "zh": "三国时期，合肥是重要的战场。",
+    "pinyin": "Sānguó shíqī, Héféi shì zhòngyào de zhànchǎng.",
+    "en": "In the Three Kingdoms period Hefei was an important battlefield."
+   }
+  ],
+  "shandong.qingdao": [
+   {
+    "id": "shandong.qingdao.geography",
+    "topic": "geography",
+    "zh": "青岛在黄海边上。",
+    "pinyin": "Qīngdǎo zài Huánghǎi biān shàng.",
+    "en": "Qingdao is on the Yellow Sea."
+   },
+   {
+    "id": "shandong.qingdao.food",
+    "topic": "food",
+    "zh": "青岛啤酒一九零三年在这里创立。",
+    "pinyin": "Qīngdǎo píjiǔ yījiǔlíngsān nián zài zhèlǐ chuànglì.",
+    "en": "Tsingtao beer was founded here in 1903."
+   },
+   {
+    "id": "shandong.qingdao.history",
+    "topic": "history",
+    "zh": "青岛曾经是德国的租借地。",
+    "pinyin": "Qīngdǎo céngjīng shì Déguó de zūjièdì.",
+    "en": "Qingdao was once leased by Germany."
+   },
+   {
+    "id": "shandong.qingdao.economy",
+    "topic": "economy",
+    "zh": "海尔和海信的总部都在青岛。",
+    "pinyin": "Hǎi'ěr hé Hǎixìn de zǒngbù dōu zài Qīngdǎo.",
+    "en": "Haier and Hisense both have their headquarters in Qingdao."
+   },
+   {
+    "id": "shandong.qingdao.geography2",
+    "topic": "geography",
+    "zh": "崂山在青岛，是道教名山。",
+    "pinyin": "Láoshān zài Qīngdǎo, shì Dàojiào míngshān.",
+    "en": "Mount Lao, a famous Taoist mountain, is in Qingdao."
+   },
+   {
+    "id": "shandong.qingdao.history2",
+    "topic": "history",
+    "zh": "二零零八年奥运会的帆船比赛在青岛举行。",
+    "pinyin": "Èrlínglíngbā nián Àoyùnhuì de fānchuán bǐsài zài Qīngdǎo jǔxíng.",
+    "en": "The sailing events of the 2008 Olympics were held in Qingdao."
+   },
+   {
+    "id": "shandong.qingdao.food2",
+    "topic": "food",
+    "zh": "青岛人喜欢吃蛤蜊，喝啤酒。",
+    "pinyin": "Qīngdǎo rén xǐhuan chī gélí, hē píjiǔ.",
+    "en": "People in Qingdao like eating clams and drinking beer."
+   }
+  ],
+  "guangdong.dongguan": [
+   {
+    "id": "guangdong.dongguan.geography",
+    "topic": "geography",
+    "zh": "东莞在广州和深圳之间。",
+    "pinyin": "Dōngguǎn zài Guǎngzhōu hé Shēnzhèn zhījiān.",
+    "en": "Dongguan is between Guangzhou and Shenzhen."
+   },
+   {
+    "id": "guangdong.dongguan.economy",
+    "topic": "economy",
+    "zh": "东莞的制造业很发达，有很多工厂。",
+    "pinyin": "Dōngguǎn de zhìzàoyè hěn fādá, yǒu hěnduō gōngchǎng.",
+    "en": "Dongguan is a manufacturing city with many factories."
+   },
+   {
+    "id": "guangdong.dongguan.people",
+    "topic": "people",
+    "zh": "东莞的常住人口超过一千万。",
+    "pinyin": "Dōngguǎn de chángzhù rénkǒu chāoguò yìqiānwàn.",
+    "en": "More than ten million people live in Dongguan."
+   },
+   {
+    "id": "guangdong.dongguan.history",
+    "topic": "history",
+    "zh": "林则徐在东莞的虎门销毁了鸦片。",
+    "pinyin": "Lín Zéxú zài Dōngguǎn de Hǔmén xiāohuǐ le yāpiàn.",
+    "en": "Lin Zexu destroyed the opium at Humen, in Dongguan."
+   },
+   {
+    "id": "guangdong.dongguan.economy2",
+    "topic": "economy",
+    "zh": "华为在东莞的松山湖有一个大园区。",
+    "pinyin": "Huáwéi zài Dōngguǎn de Sōngshānhú yǒu yí gè dà yuánqū.",
+    "en": "Huawei has a large campus at Songshan Lake in Dongguan."
+   },
+   {
+    "id": "guangdong.dongguan.economy3",
+    "topic": "economy",
+    "zh": "手机品牌OPPO的总部在东莞。",
+    "pinyin": "Shǒujī pǐnpái OPPO de zǒngbù zài Dōngguǎn.",
+    "en": "The phone brand OPPO has its headquarters in Dongguan."
+   },
+   {
+    "id": "guangdong.dongguan.culture",
+    "topic": "culture",
+    "zh": "广东宏远篮球队来自东莞。",
+    "pinyin": "Guǎngdōng Hóngyuǎn lánqiúduì láizì Dōngguǎn.",
+    "en": "The Guangdong Southern Tigers basketball team is from Dongguan."
+   }
+  ],
+  "zhejiang.ningbo": [
+   {
+    "id": "zhejiang.ningbo.geography",
+    "topic": "geography",
+    "zh": "宁波在浙江的东部，靠近东海。",
+    "pinyin": "Níngbō zài Zhèjiāng de dōngbù, kàojìn Dōnghǎi.",
+    "en": "Ningbo is in the east of Zhejiang, by the East China Sea."
+   },
+   {
+    "id": "zhejiang.ningbo.economy",
+    "topic": "economy",
+    "zh": "宁波舟山港的货物吞吐量是世界第一。",
+    "pinyin": "Níngbō Zhōushān Gǎng de huòwù tūntǔliáng shì shìjiè dì yī.",
+    "en": "Ningbo-Zhoushan Port handles more cargo than any other port in the world."
+   },
+   {
+    "id": "zhejiang.ningbo.food",
+    "topic": "food",
+    "zh": "宁波汤圆很有名，里面是芝麻馅。",
+    "pinyin": "Níngbō tāngyuán hěn yǒumíng, lǐmiàn shì zhīma xiàn.",
+    "en": "Ningbo's rice-ball dumplings with sesame filling are famous."
+   },
+   {
+    "id": "zhejiang.ningbo.culture",
+    "topic": "culture",
+    "zh": "天一阁是中国现存最古老的私家藏书楼。",
+    "pinyin": "Tiānyīgé shì Zhōngguó xiàncún zuì gǔlǎo de sījiā cángshū lóu.",
+    "en": "Tianyi Ge is China's oldest surviving private library."
+   },
+   {
+    "id": "zhejiang.ningbo.geography2",
+    "topic": "geography",
+    "zh": "杭州湾跨海大桥连接宁波和嘉兴。",
+    "pinyin": "Hángzhōu Wān Kuàhǎi Dàqiáo liánjiē Níngbō hé Jiāxīng.",
+    "en": "The Hangzhou Bay Bridge links Ningbo and Jiaxing."
+   },
+   {
+    "id": "zhejiang.ningbo.history",
+    "topic": "history",
+    "zh": "唐朝的时候，宁波叫明州。",
+    "pinyin": "Tángcháo de shíhou, Níngbō jiào Míngzhōu.",
+    "en": "In the Tang dynasty Ningbo was called Mingzhou."
+   },
+   {
+    "id": "zhejiang.ningbo.history2",
+    "topic": "history",
+    "zh": "河姆渡遗址在宁波，有约七千年历史。",
+    "pinyin": "Hémǔdù yízhǐ zài Níngbō, yǒu yuē qīqiān nián lìshǐ.",
+    "en": "The Hemudu site, about seven thousand years old, is in Ningbo."
+   }
+  ],
+  "guangdong.foshan": [
+   {
+    "id": "guangdong.foshan.geography",
+    "topic": "geography",
+    "zh": "佛山紧挨着广州，两个城市有地铁相连。",
+    "pinyin": "Fóshān jǐn'āizhe Guǎngzhōu, liǎng gè chéngshì yǒu dìtiě xiānglián.",
+    "en": "Foshan is right next to Guangzhou; a metro line links the two cities."
+   },
+   {
+    "id": "guangdong.foshan.people",
+    "topic": "people",
+    "zh": "武术家黄飞鸿是佛山人。",
+    "pinyin": "Wǔshùjiā Huáng Fēihóng shì Fóshān rén.",
+    "en": "The martial artist Wong Fei-hung was from Foshan."
+   },
+   {
+    "id": "guangdong.foshan.people2",
+    "topic": "people",
+    "zh": "叶问也是佛山人，他教过李小龙。",
+    "pinyin": "Yè Wèn yě shì Fóshān rén, tā jiào guò Lǐ Xiǎolóng.",
+    "en": "Ip Man was from Foshan too; he taught Bruce Lee."
+   },
+   {
+    "id": "guangdong.foshan.food",
+    "topic": "food",
+    "zh": "佛山的顺德是联合国教科文组织的美食之都。",
+    "pinyin": "Fóshān de Shùndé shì Liánhéguó Jiàokēwén Zǔzhī de měishí zhī dū.",
+    "en": "Shunde, in Foshan, is a UNESCO City of Gastronomy."
+   },
+   {
+    "id": "guangdong.foshan.economy",
+    "topic": "economy",
+    "zh": "海天酱油的总部在佛山。",
+    "pinyin": "Hǎitiān jiàngyóu de zǒngbù zài Fóshān.",
+    "en": "The soy sauce maker Haitian has its headquarters in Foshan."
+   },
+   {
+    "id": "guangdong.foshan.culture",
+    "topic": "culture",
+    "zh": "佛山的石湾以陶瓷出名。",
+    "pinyin": "Fóshān de Shíwān yǐ táocí chūmíng.",
+    "en": "Shiwan, in Foshan, is famous for its ceramics."
+   },
+   {
+    "id": "guangdong.foshan.history",
+    "topic": "history",
+    "zh": "明清时期，佛山是中国四大名镇之一。",
+    "pinyin": "Míng Qīng shíqī, Fóshān shì Zhōngguó sì dà míngzhèn zhīyī.",
+    "en": "In Ming and Qing times Foshan was one of China's four famous towns."
+   }
+  ],
+  "shandong.jinan": [
+   {
+    "id": "shandong.jinan.capital",
+    "topic": "capital",
+    "zh": "济南是山东的省会。",
+    "pinyin": "Jǐnán shì Shāndōng de shěnghuì.",
+    "en": "Jinan is the capital of Shandong."
+   },
+   {
+    "id": "shandong.jinan.geography",
+    "topic": "geography",
+    "zh": "济南有很多泉水，又叫泉城。",
+    "pinyin": "Jǐnán yǒu hěnduō quánshuǐ, yòu jiào Quánchéng.",
+    "en": "Jinan has many springs and is also called the City of Springs."
+   },
+   {
+    "id": "shandong.jinan.geography2",
+    "topic": "geography",
+    "zh": "趵突泉是济南最有名的泉。",
+    "pinyin": "Bàotūquán shì Jǐnán zuì yǒumíng de quán.",
+    "en": "Baotu Spring is Jinan's most famous spring."
+   },
+   {
+    "id": "shandong.jinan.geography3",
+    "topic": "geography",
+    "zh": "大明湖在济南的老城区。",
+    "pinyin": "Dàmínghú zài Jǐnán de lǎo chéngqū.",
+    "en": "Daming Lake is in Jinan's old town."
+   },
+   {
+    "id": "shandong.jinan.people",
+    "topic": "people",
+    "zh": "女词人李清照是济南人。",
+    "pinyin": "Nǚ círén Lǐ Qīngzhào shì Jǐnán rén.",
+    "en": "The poet Li Qingzhao was from Jinan."
+   }
+  ],
+  "liaoning.shenyang": [
+   {
+    "id": "liaoning.shenyang.capital",
+    "topic": "capital",
+    "zh": "沈阳是辽宁的省会。",
+    "pinyin": "Shěnyáng shì Liáoníng de shěnghuì.",
+    "en": "Shenyang is the capital of Liaoning."
+   },
+   {
+    "id": "liaoning.shenyang.culture",
+    "topic": "culture",
+    "zh": "沈阳故宫是清朝早期的皇宫。",
+    "pinyin": "Shěnyáng Gùgōng shì Qīngcháo zǎoqī de huánggōng.",
+    "en": "The Mukden Palace in Shenyang was the palace of the early Qing."
+   },
+   {
+    "id": "liaoning.shenyang.economy",
+    "topic": "economy",
+    "zh": "沈阳是中国重要的重工业城市。",
+    "pinyin": "Shěnyáng shì Zhōngguó zhòngyào de zhònggōngyè chéngshì.",
+    "en": "Shenyang is an important city for heavy industry."
+   },
+   {
+    "id": "liaoning.shenyang.history",
+    "topic": "history",
+    "zh": "沈阳以前叫盛京，也叫奉天。",
+    "pinyin": "Shěnyáng yǐqián jiào Shèngjīng, yě jiào Fèngtiān.",
+    "en": "Shenyang used to be called Shengjing, and also Fengtian."
+   },
+   {
+    "id": "liaoning.shenyang.history2",
+    "topic": "history",
+    "zh": "一九三一年，九一八事变在沈阳发生。",
+    "pinyin": "Yījiǔsānyī nián, Jiǔ-Yībā Shìbiàn zài Shěnyáng fāshēng.",
+    "en": "The Mukden Incident of 18 September 1931 happened in Shenyang."
+   }
+  ],
+  "hebei.shijiazhuang": [
+   {
+    "id": "hebei.shijiazhuang.capital",
+    "topic": "capital",
+    "zh": "石家庄是河北的省会。",
+    "pinyin": "Shíjiāzhuāng shì Héběi de shěnghuì.",
+    "en": "Shijiazhuang is the capital of Hebei."
+   },
+   {
+    "id": "hebei.shijiazhuang.history",
+    "topic": "history",
+    "zh": "石家庄是因为铁路发展起来的城市。",
+    "pinyin": "Shíjiāzhuāng shì yīnwèi tiělù fāzhǎn qǐlái de chéngshì.",
+    "en": "Shijiazhuang is a city that grew up because of the railway."
+   },
+   {
+    "id": "hebei.shijiazhuang.culture",
+    "topic": "culture",
+    "zh": "赵州桥在石家庄的赵县，是隋朝修建的。",
+    "pinyin": "Zhàozhōuqiáo zài Shíjiāzhuāng de Zhào Xiàn, shì Suícháo xiūjiàn de.",
+    "en": "The Zhaozhou Bridge in Zhao County was built in the Sui dynasty."
+   },
+   {
+    "id": "hebei.shijiazhuang.culture2",
+    "topic": "culture",
+    "zh": "石家庄的正定有很多古老的寺庙。",
+    "pinyin": "Shíjiāzhuāng de Zhèngdìng yǒu hěnduō gǔlǎo de sìmiào.",
+    "en": "Zhengding, in Shijiazhuang, has many old temples."
+   },
+   {
+    "id": "hebei.shijiazhuang.economy",
+    "topic": "economy",
+    "zh": "石家庄的制药工业很发达。",
+    "pinyin": "Shíjiāzhuāng de zhìyào gōngyè hěn fādá.",
+    "en": "Shijiazhuang has a big pharmaceutical industry."
+   }
+  ],
+  "liaoning.dalian": [
+   {
+    "id": "liaoning.dalian.geography",
+    "topic": "geography",
+    "zh": "大连在辽东半岛的南端。",
+    "pinyin": "Dàlián zài Liáodōng Bàndǎo de nánduān.",
+    "en": "Dalian is at the southern tip of the Liaodong Peninsula."
+   },
+   {
+    "id": "liaoning.dalian.economy",
+    "topic": "economy",
+    "zh": "大连是中国东北重要的港口。",
+    "pinyin": "Dàlián shì Zhōngguó Dōngběi zhòngyào de gǎngkǒu.",
+    "en": "Dalian is an important port in north-east China."
+   },
+   {
+    "id": "liaoning.dalian.history",
+    "topic": "history",
+    "zh": "俄国和日本都占领过大连。",
+    "pinyin": "Éguó hé Rìběn dōu zhànlǐng guò Dàlián.",
+    "en": "Both Russia and Japan once occupied Dalian."
+   },
+   {
+    "id": "liaoning.dalian.culture",
+    "topic": "culture",
+    "zh": "大连的足球很有名。",
+    "pinyin": "Dàlián de zúqiú hěn yǒumíng.",
+    "en": "Dalian is well known for football."
+   },
+   {
+    "id": "liaoning.dalian.food",
+    "topic": "food",
+    "zh": "大连的海鲜很有名。",
+    "pinyin": "Dàlián de hǎixiān hěn yǒumíng.",
+    "en": "Dalian's seafood is well known."
+   }
+  ],
+  "heilongjiang.haerbin": [
+   {
+    "id": "heilongjiang.haerbin.capital",
+    "topic": "capital",
+    "zh": "哈尔滨是黑龙江的省会。",
+    "pinyin": "Hā'ěrbīn shì Hēilóngjiāng de shěnghuì.",
+    "en": "Harbin is the capital of Heilongjiang."
+   },
+   {
+    "id": "heilongjiang.haerbin.geography",
+    "topic": "geography",
+    "zh": "哈尔滨的冬天很冷，又叫冰城。",
+    "pinyin": "Hā'ěrbīn de dōngtiān hěn lěng, yòu jiào Bīngchéng.",
+    "en": "Harbin's winters are very cold; it is also called the Ice City."
+   },
+   {
+    "id": "heilongjiang.haerbin.culture",
+    "topic": "culture",
+    "zh": "哈尔滨每年冬天都有冰雪节。",
+    "pinyin": "Hā'ěrbīn měinián dōngtiān dōu yǒu bīngxuějié.",
+    "en": "Harbin has an ice and snow festival every winter."
+   },
+   {
+    "id": "heilongjiang.haerbin.culture2",
+    "topic": "culture",
+    "zh": "圣索菲亚教堂是俄式建筑。",
+    "pinyin": "Shèng Suǒfēiyà Jiàotáng shì éshì jiànzhù.",
+    "en": "Saint Sophia's is a Russian-style church."
+   },
+   {
+    "id": "heilongjiang.haerbin.geography2",
+    "topic": "geography",
+    "zh": "松花江从哈尔滨流过。",
+    "pinyin": "Sōnghuājiāng cóng Hā'ěrbīn liúguò.",
+    "en": "The Songhua River flows through Harbin."
+   },
+   {
+    "id": "heilongjiang.haerbin.food",
+    "topic": "food",
+    "zh": "哈尔滨红肠很有名。",
+    "pinyin": "Hā'ěrbīn hóngcháng hěn yǒumíng.",
+    "en": "Harbin's red sausage is famous."
+   },
+   {
+    "id": "heilongjiang.haerbin.history",
+    "topic": "history",
+    "zh": "二零二五年，哈尔滨举办了亚冬会。",
+    "pinyin": "Èrlíngèrwǔ nián, Hā'ěrbīn jǔbàn le Yàdōnghuì.",
+    "en": "Harbin hosted the Asian Winter Games in 2025."
+   }
+  ],
+  "jilin.changchun": [
+   {
+    "id": "jilin.changchun.capital",
+    "topic": "capital",
+    "zh": "长春是吉林的省会。",
+    "pinyin": "Chángchūn shì Jílín de shěnghuì.",
+    "en": "Changchun is the capital of Jilin."
+   },
+   {
+    "id": "jilin.changchun.economy",
+    "topic": "economy",
+    "zh": "长春以汽车工业出名。",
+    "pinyin": "Chángchūn yǐ qìchē gōngyè chūmíng.",
+    "en": "Changchun is famous for making cars."
+   },
+   {
+    "id": "jilin.changchun.economy2",
+    "topic": "economy",
+    "zh": "红旗汽车是在长春生产的。",
+    "pinyin": "Hóngqí qìchē shì zài Chángchūn shēngchǎn de.",
+    "en": "Hongqi (Red Flag) cars are made in Changchun."
+   },
+   {
+    "id": "jilin.changchun.culture",
+    "topic": "culture",
+    "zh": "长春有历史悠久的电影制片厂。",
+    "pinyin": "Chángchūn yǒu lìshǐ yōujiǔ de diànyǐng zhìpiànchǎng.",
+    "en": "Changchun has a film studio with a long history."
+   },
+   {
+    "id": "jilin.changchun.history",
+    "topic": "history",
+    "zh": "溥仪在长春的伪满皇宫住过。",
+    "pinyin": "Pǔyí zài Chángchūn de Wěi-Mǎn Huánggōng zhù guò.",
+    "en": "Puyi, the last emperor, lived in Changchun's Manchukuo palace."
+   },
+   {
+    "id": "jilin.changchun.geography",
+    "topic": "geography",
+    "zh": "净月潭是长春有名的森林公园。",
+    "pinyin": "Jìngyuètán shì Chángchūn yǒumíng de sēnlín gōngyuán.",
+    "en": "Jingyuetan is a well-known forest park in Changchun."
+   }
+  ],
+  "jiangsu.xuzhou": [
+   {
+    "id": "jiangsu.xuzhou.geography",
+    "topic": "geography",
+    "zh": "徐州在江苏的西北部。",
+    "pinyin": "Xúzhōu zài Jiāngsū de xīběibù.",
+    "en": "Xuzhou is in the north-west of Jiangsu."
+   },
+   {
+    "id": "jiangsu.xuzhou.economy",
+    "topic": "economy",
+    "zh": "徐州是中国重要的铁路枢纽。",
+    "pinyin": "Xúzhōu shì Zhōngguó zhòngyào de tiělù shūniǔ.",
+    "en": "Xuzhou is an important railway hub."
+   },
+   {
+    "id": "jiangsu.xuzhou.history",
+    "topic": "history",
+    "zh": "汉高祖刘邦的老家在徐州。",
+    "pinyin": "Hàn Gāozǔ Liú Bāng de lǎojiā zài Xúzhōu.",
+    "en": "Liu Bang, the first Han emperor, came from Xuzhou."
+   },
+   {
+    "id": "jiangsu.xuzhou.culture",
+    "topic": "culture",
+    "zh": "徐州也有兵马俑，是汉朝的。",
+    "pinyin": "Xúzhōu yě yǒu bīngmǎyǒng, shì Hàncháo de.",
+    "en": "Xuzhou has terracotta warriors too, from the Han dynasty."
+   },
+   {
+    "id": "jiangsu.xuzhou.economy2",
+    "topic": "economy",
+    "zh": "生产工程机械的徐工集团在徐州。",
+    "pinyin": "Shēngchǎn gōngchéng jīxiè de Xúgōng Jítuán zài Xúzhōu.",
+    "en": "XCMG, which makes construction machinery, is in Xuzhou."
+   }
+  ],
+  "shanxi.taiyuan": [
+   {
+    "id": "shanxi.taiyuan.capital",
+    "topic": "capital",
+    "zh": "太原是山西的省会。",
+    "pinyin": "Tàiyuán shì Shānxī de shěnghuì.",
+    "en": "Taiyuan is the capital of Shanxi."
+   },
+   {
+    "id": "shanxi.taiyuan.geography",
+    "topic": "geography",
+    "zh": "汾河从太原流过。",
+    "pinyin": "Fénhé cóng Tàiyuán liúguò.",
+    "en": "The Fen River flows through Taiyuan."
+   },
+   {
+    "id": "shanxi.taiyuan.culture",
+    "topic": "culture",
+    "zh": "晋祠在太原，有宋朝的建筑。",
+    "pinyin": "Jìncí zài Tàiyuán, yǒu Sòngcháo de jiànzhù.",
+    "en": "The Jinci temple in Taiyuan has buildings from the Song dynasty."
+   },
+   {
+    "id": "shanxi.taiyuan.food",
+    "topic": "food",
+    "zh": "太原人爱吃刀削面，也爱吃醋。",
+    "pinyin": "Tàiyuán rén ài chī dāoxiāomiàn, yě ài chīcù.",
+    "en": "People in Taiyuan love knife-cut noodles, and vinegar."
+   },
+   {
+    "id": "shanxi.taiyuan.history",
+    "topic": "history",
+    "zh": "太原古时候叫晋阳。",
+    "pinyin": "Tàiyuán gǔ shíhou jiào Jìnyáng.",
+    "en": "In ancient times Taiyuan was called Jinyang."
+   },
+   {
+    "id": "shanxi.taiyuan.economy",
+    "topic": "economy",
+    "zh": "太原生产很多不锈钢。",
+    "pinyin": "Tàiyuán shēngchǎn hěnduō búxiùgāng.",
+    "en": "Taiyuan makes a lot of stainless steel."
+   }
+  ],
+  "shandong.yantai": [
+   {
+    "id": "shandong.yantai.geography",
+    "topic": "geography",
+    "zh": "烟台在山东半岛，靠近黄海和渤海。",
+    "pinyin": "Yāntái zài Shāndōng Bàndǎo, kàojìn Huánghǎi hé Bóhǎi.",
+    "en": "Yantai is on the Shandong Peninsula, by the Yellow Sea and the Bohai Sea."
+   },
+   {
+    "id": "shandong.yantai.economy",
+    "topic": "economy",
+    "zh": "张裕葡萄酒一八九二年在烟台创立。",
+    "pinyin": "Zhāngyù pútáojiǔ yībājiǔ'èr nián zài Yāntái chuànglì.",
+    "en": "Changyu wine was founded in Yantai in 1892."
+   },
+   {
+    "id": "shandong.yantai.food",
+    "topic": "food",
+    "zh": "烟台苹果很有名。",
+    "pinyin": "Yāntái píngguǒ hěn yǒumíng.",
+    "en": "Yantai's apples are famous."
+   },
+   {
+    "id": "shandong.yantai.culture",
+    "topic": "culture",
+    "zh": "蓬莱阁在烟台的海边。",
+    "pinyin": "Péngláigé zài Yāntái de hǎibiān.",
+    "en": "The Penglai Pavilion is by the sea in Yantai."
+   },
+   {
+    "id": "shandong.yantai.history",
+    "topic": "history",
+    "zh": "烟台一八六一年开埠。",
+    "pinyin": "Yāntái yībāliùyī nián kāibù.",
+    "en": "Yantai was opened as a treaty port in 1861."
+   }
+  ],
+  "shandong.linyi": [
+   {
+    "id": "shandong.linyi.people",
+    "topic": "people",
+    "zh": "临沂是山东人口最多的城市。",
+    "pinyin": "Línyí shì Shāndōng rénkǒu zuì duō de chéngshì.",
+    "en": "Linyi has the largest population of any city in Shandong."
+   },
+   {
+    "id": "shandong.linyi.people2",
+    "topic": "people",
+    "zh": "书法家王羲之出生在临沂。",
+    "pinyin": "Shūfǎjiā Wáng Xīzhī chūshēng zài Línyí.",
+    "en": "The calligrapher Wang Xizhi was born in Linyi."
+   },
+   {
+    "id": "shandong.linyi.economy",
+    "topic": "economy",
+    "zh": "临沂有很大的批发市场。",
+    "pinyin": "Línyí yǒu hěn dà de pīfā shìchǎng.",
+    "en": "Linyi has very large wholesale markets."
+   },
+   {
+    "id": "shandong.linyi.geography",
+    "topic": "geography",
+    "zh": "沂河从临沂流过。",
+    "pinyin": "Yíhé cóng Línyí liúguò.",
+    "en": "The Yi River flows through Linyi."
+   },
+   {
+    "id": "shandong.linyi.history",
+    "topic": "history",
+    "zh": "临沂出土过《孙子兵法》的竹简。",
+    "pinyin": "Línyí chūtǔ guò Sūnzǐ Bīngfǎ de zhújiǎn.",
+    "en": "Bamboo slips of Sun Tzu's Art of War were unearthed in Linyi."
+   }
+  ],
+  "hebei.baoding": [
+   {
+    "id": "hebei.baoding.geography",
+    "topic": "geography",
+    "zh": "保定在北京和石家庄之间。",
+    "pinyin": "Bǎodìng zài Běijīng hé Shíjiāzhuāng zhījiān.",
+    "en": "Baoding is between Beijing and Shijiazhuang."
+   },
+   {
+    "id": "hebei.baoding.food",
+    "topic": "food",
+    "zh": "驴肉火烧是保定有名的小吃。",
+    "pinyin": "Lǘròu huǒshāo shì Bǎodìng yǒumíng de xiǎochī.",
+    "en": "Donkey burgers are a famous Baoding snack."
+   },
+   {
+    "id": "hebei.baoding.history",
+    "topic": "history",
+    "zh": "清朝的直隶总督住在保定。",
+    "pinyin": "Qīngcháo de Zhílì zǒngdū zhù zài Bǎodìng.",
+    "en": "The Qing governors of Zhili lived in Baoding."
+   },
+   {
+    "id": "hebei.baoding.economy",
+    "topic": "economy",
+    "zh": "长城汽车的总部在保定。",
+    "pinyin": "Chángchéng Qìchē de zǒngbù zài Bǎodìng.",
+    "en": "Great Wall Motor has its headquarters in Baoding."
+   },
+   {
+    "id": "hebei.baoding.culture",
+    "topic": "culture",
+    "zh": "清西陵在保定，是清朝皇帝的陵墓。",
+    "pinyin": "Qīng Xīlíng zài Bǎodìng, shì Qīngcháo huángdì de língmù.",
+    "en": "The Western Qing Tombs, where Qing emperors are buried, are in Baoding."
+   }
+  ],
+  "henan.luoyang": [
+   {
+    "id": "henan.luoyang.culture",
+    "topic": "culture",
+    "zh": "龙门石窟在洛阳，是世界文化遗产。",
+    "pinyin": "Lóngmén Shíkū zài Luòyáng, shì shìjiè wénhuà yíchǎn.",
+    "en": "The Longmen Grottoes, a World Heritage site, are in Luoyang."
+   },
+   {
+    "id": "henan.luoyang.history",
+    "topic": "history",
+    "zh": "洛阳是十三朝古都。",
+    "pinyin": "Luòyáng shì shísān cháo gǔdū.",
+    "en": "Luoyang was the capital of thirteen dynasties."
+   },
+   {
+    "id": "henan.luoyang.culture2",
+    "topic": "culture",
+    "zh": "洛阳的牡丹花很有名。",
+    "pinyin": "Luòyáng de mǔdān huā hěn yǒumíng.",
+    "en": "Luoyang's peonies are famous."
+   },
+   {
+    "id": "henan.luoyang.culture3",
+    "topic": "culture",
+    "zh": "白马寺是中国最早的佛教寺庙。",
+    "pinyin": "Báimǎsì shì Zhōngguó zuìzǎo de Fójiào sìmiào.",
+    "en": "The White Horse Temple is China's earliest Buddhist temple."
+   },
+   {
+    "id": "henan.luoyang.food",
+    "topic": "food",
+    "zh": "洛阳水席有很多汤菜。",
+    "pinyin": "Luòyáng shuǐxí yǒu hěnduō tāngcài.",
+    "en": "Luoyang's water banquet has many soupy dishes."
+   }
+  ],
+  "shandong.weifang": [
+   {
+    "id": "shandong.weifang.culture",
+    "topic": "culture",
+    "zh": "潍坊是有名的风筝之都。",
+    "pinyin": "Wéifāng shì yǒumíng de fēngzheng zhī dū.",
+    "en": "Weifang is known as the kite capital."
+   },
+   {
+    "id": "shandong.weifang.culture2",
+    "topic": "culture",
+    "zh": "潍坊每年春天都有国际风筝节。",
+    "pinyin": "Wéifāng měinián chūntiān dōu yǒu guójì fēngzheng jié.",
+    "en": "Weifang has an international kite festival every spring."
+   },
+   {
+    "id": "shandong.weifang.people",
+    "topic": "people",
+    "zh": "作家莫言来自潍坊的高密。",
+    "pinyin": "Zuòjiā Mò Yán láizì Wéifāng de Gāomì.",
+    "en": "The Nobel-winning writer Mo Yan comes from Gaomi, in Weifang."
+   },
+   {
+    "id": "shandong.weifang.economy",
+    "topic": "economy",
+    "zh": "潍坊的寿光种很多蔬菜。",
+    "pinyin": "Wéifāng de Shòuguāng zhòng hěnduō shūcài.",
+    "en": "Shouguang, in Weifang, grows a lot of vegetables."
+   },
+   {
+    "id": "shandong.weifang.geography",
+    "topic": "geography",
+    "zh": "潍坊在山东的中部。",
+    "pinyin": "Wéifāng zài Shāndōng de zhōngbù.",
+    "en": "Weifang is in the middle of Shandong."
+   }
+  ],
+  "jiangsu.wuxi": [
+   {
+    "id": "jiangsu.wuxi.geography",
+    "topic": "geography",
+    "zh": "无锡在太湖的北边。",
+    "pinyin": "Wúxī zài Tàihú de běibiān.",
+    "en": "Wuxi is on the north side of Lake Tai."
+   },
+   {
+    "id": "jiangsu.wuxi.culture",
+    "topic": "culture",
+    "zh": "灵山大佛高八十八米。",
+    "pinyin": "Língshān Dàfó gāo bāshíbā mǐ.",
+    "en": "The Lingshan Grand Buddha is 88 metres tall."
+   },
+   {
+    "id": "jiangsu.wuxi.food",
+    "topic": "food",
+    "zh": "无锡排骨又甜又香。",
+    "pinyin": "Wúxī páigǔ yòu tián yòu xiāng.",
+    "en": "Wuxi's spare ribs are sweet and fragrant."
+   },
+   {
+    "id": "jiangsu.wuxi.people",
+    "topic": "people",
+    "zh": "写《二泉映月》的阿炳是无锡人。",
+    "pinyin": "Xiě Èrquán Yìngyuè de Ābǐng shì Wúxī rén.",
+    "en": "Abing, who composed the erhu piece Erquan Yingyue, was from Wuxi."
+   },
+   {
+    "id": "jiangsu.wuxi.culture2",
+    "topic": "culture",
+    "zh": "无锡的惠山泥人很有名。",
+    "pinyin": "Wúxī de Huìshān nírén hěn yǒumíng.",
+    "en": "Wuxi's Huishan clay figures are famous."
+   },
+   {
+    "id": "jiangsu.wuxi.economy",
+    "topic": "economy",
+    "zh": "无锡的芯片产业很发达。",
+    "pinyin": "Wúxī de xīnpiàn chǎnyè hěn fādá.",
+    "en": "Wuxi has a strong chip industry."
+   }
+  ],
+  "yunnan.kunming": [
+   {
+    "id": "yunnan.kunming.capital",
+    "topic": "capital",
+    "zh": "昆明是云南的省会。",
+    "pinyin": "Kūnmíng shì Yúnnán de shěnghuì.",
+    "en": "Kunming is the capital of Yunnan."
+   },
+   {
+    "id": "yunnan.kunming.geography",
+    "topic": "geography",
+    "zh": "昆明四季如春，又叫春城。",
+    "pinyin": "Kūnmíng sìjì rú chūn, yòu jiào Chūnchéng.",
+    "en": "It is like spring all year in Kunming, so it is called the Spring City."
+   },
+   {
+    "id": "yunnan.kunming.geography2",
+    "topic": "geography",
+    "zh": "滇池是昆明的一个大湖。",
+    "pinyin": "Diānchí shì Kūnmíng de yí gè dà hú.",
+    "en": "Dianchi is a large lake in Kunming."
+   },
+   {
+    "id": "yunnan.kunming.geography3",
+    "topic": "geography",
+    "zh": "石林在昆明，是世界自然遗产。",
+    "pinyin": "Shílín zài Kūnmíng, shì shìjiè zìrán yíchǎn.",
+    "en": "The Stone Forest in Kunming is a natural World Heritage site."
+   },
+   {
+    "id": "yunnan.kunming.economy",
+    "topic": "economy",
+    "zh": "昆明的斗南是亚洲最大的鲜花市场。",
+    "pinyin": "Kūnmíng de Dǒunán shì Yàzhōu zuìdà de xiānhuā shìchǎng.",
+    "en": "Kunming's Dounan is the largest fresh-flower market in Asia."
+   },
+   {
+    "id": "yunnan.kunming.food",
+    "topic": "food",
+    "zh": "昆明人爱吃米线。",
+    "pinyin": "Kūnmíng rén ài chī mǐxiàn.",
+    "en": "People in Kunming love rice noodles."
+   },
+   {
+    "id": "yunnan.kunming.history",
+    "topic": "history",
+    "zh": "抗战时期，西南联大在昆明。",
+    "pinyin": "Kàngzhàn shíqī, Xīnán Liándà zài Kūnmíng.",
+    "en": "During the war against Japan, the National Southwestern Associated University was in Kunming."
+   }
+  ],
+  "fujian.fuzhou": [
+   {
+    "id": "fujian.fuzhou.capital",
+    "topic": "capital",
+    "zh": "福州是福建的省会。",
+    "pinyin": "Fúzhōu shì Fújiàn de shěnghuì.",
+    "en": "Fuzhou is the capital of Fujian."
+   },
+   {
+    "id": "fujian.fuzhou.culture",
+    "topic": "culture",
+    "zh": "三坊七巷是福州的老街区。",
+    "pinyin": "Sānfāng Qīxiàng shì Fúzhōu de lǎo jiēqū.",
+    "en": "Three Lanes and Seven Alleys is Fuzhou's old quarter."
+   },
+   {
+    "id": "fujian.fuzhou.geography",
+    "topic": "geography",
+    "zh": "福州有很多榕树，又叫榕城。",
+    "pinyin": "Fúzhōu yǒu hěnduō róngshù, yòu jiào Róngchéng.",
+    "en": "Fuzhou has many banyan trees and is also called the Banyan City."
+   },
+   {
+    "id": "fujian.fuzhou.geography2",
+    "topic": "geography",
+    "zh": "闽江从福州流过。",
+    "pinyin": "Mǐnjiāng cóng Fúzhōu liúguò.",
+    "en": "The Min River flows through Fuzhou."
+   },
+   {
+    "id": "fujian.fuzhou.food",
+    "topic": "food",
+    "zh": "佛跳墙是福州的名菜。",
+    "pinyin": "Fótiàoqiáng shì Fúzhōu de míngcài.",
+    "en": "Buddha Jumps Over the Wall is a famous Fuzhou dish."
+   },
+   {
+    "id": "fujian.fuzhou.language",
+    "topic": "language",
+    "zh": "福州话和闽南话不一样。",
+    "pinyin": "Fúzhōuhuà hé Mǐnnánhuà bù yíyàng.",
+    "en": "The Fuzhou dialect is different from Hokkien."
+   },
+   {
+    "id": "fujian.fuzhou.people",
+    "topic": "people",
+    "zh": "林则徐是福州人。",
+    "pinyin": "Lín Zéxú shì Fúzhōu rén.",
+    "en": "Lin Zexu was from Fuzhou."
+   }
+  ],
+  "fujian.xiamen": [
+   {
+    "id": "fujian.xiamen.culture",
+    "topic": "culture",
+    "zh": "鼓浪屿是厦门的小岛，也是世界文化遗产。",
+    "pinyin": "Gǔlàngyǔ shì Xiàmén de xiǎo dǎo, yě shì shìjiè wénhuà yíchǎn.",
+    "en": "Gulangyu, a small island in Xiamen, is a World Heritage site."
+   },
+   {
+    "id": "fujian.xiamen.economy",
+    "topic": "economy",
+    "zh": "厦门是中国最早的经济特区之一。",
+    "pinyin": "Xiàmén shì Zhōngguó zuìzǎo de jīngjì tèqū zhīyī.",
+    "en": "Xiamen was one of China's first special economic zones."
+   },
+   {
+    "id": "fujian.xiamen.language",
+    "topic": "language",
+    "zh": "厦门人说闽南话。",
+    "pinyin": "Xiàmén rén shuō Mǐnnánhuà.",
+    "en": "People in Xiamen speak Hokkien (Southern Min)."
+   },
+   {
+    "id": "fujian.xiamen.culture2",
+    "topic": "culture",
+    "zh": "厦门大学是陈嘉庚创办的。",
+    "pinyin": "Xiàmén Dàxué shì Chén Jiāgēng chuàngbàn de.",
+    "en": "Xiamen University was founded by Tan Kah Kee."
+   },
+   {
+    "id": "fujian.xiamen.food",
+    "topic": "food",
+    "zh": "沙茶面是厦门有名的小吃。",
+    "pinyin": "Shāchá miàn shì Xiàmén yǒumíng de xiǎochī.",
+    "en": "Satay noodles are a famous Xiamen snack."
+   }
+  ],
+  "zhejiang.wenzhou": [
+   {
+    "id": "zhejiang.wenzhou.people",
+    "topic": "people",
+    "zh": "温州人很会做生意。",
+    "pinyin": "Wēnzhōu rén hěn huì zuò shēngyi.",
+    "en": "People from Wenzhou are known for doing business."
+   },
+   {
+    "id": "zhejiang.wenzhou.language",
+    "topic": "language",
+    "zh": "温州话很难懂，属于吴语。",
+    "pinyin": "Wēnzhōuhuà hěn nándǒng, shǔyú Wúyǔ.",
+    "en": "The Wenzhou dialect, a kind of Wu, is hard to understand."
+   },
+   {
+    "id": "zhejiang.wenzhou.geography",
+    "topic": "geography",
+    "zh": "雁荡山在温州。",
+    "pinyin": "Yàndàngshān zài Wēnzhōu.",
+    "en": "The Yandang Mountains are in Wenzhou."
+   },
+   {
+    "id": "zhejiang.wenzhou.economy",
+    "topic": "economy",
+    "zh": "温州生产很多皮鞋。",
+    "pinyin": "Wēnzhōu shēngchǎn hěnduō píxié.",
+    "en": "Wenzhou makes a lot of leather shoes."
+   },
+   {
+    "id": "zhejiang.wenzhou.people2",
+    "topic": "people",
+    "zh": "很多欧洲华人的老家在温州。",
+    "pinyin": "Hěnduō Ōuzhōu Huárén de lǎojiā zài Wēnzhōu.",
+    "en": "Many Chinese people in Europe have their roots in Wenzhou."
+   }
+  ],
+  "zhejiang.jinhua": [
+   {
+    "id": "zhejiang.jinhua.food",
+    "topic": "food",
+    "zh": "金华火腿非常有名。",
+    "pinyin": "Jīnhuá huǒtuǐ fēicháng yǒumíng.",
+    "en": "Jinhua ham is very famous."
+   },
+   {
+    "id": "zhejiang.jinhua.economy",
+    "topic": "economy",
+    "zh": "金华的义乌有世界最大的小商品市场。",
+    "pinyin": "Jīnhuá de Yìwū yǒu shìjiè zuìdà de xiǎo shāngpǐn shìchǎng.",
+    "en": "Yiwu, in Jinhua, has the world's largest market for small goods."
+   },
+   {
+    "id": "zhejiang.jinhua.culture",
+    "topic": "culture",
+    "zh": "很多古装剧在金华的横店拍摄。",
+    "pinyin": "Hěnduō gǔzhuāngjù zài Jīnhuá de Héngdiàn pāishè.",
+    "en": "Many costume dramas are filmed at Hengdian, in Jinhua."
+   },
+   {
+    "id": "zhejiang.jinhua.geography",
+    "topic": "geography",
+    "zh": "金华在浙江的中部。",
+    "pinyin": "Jīnhuá zài Zhèjiāng de zhōngbù.",
+    "en": "Jinhua is in the middle of Zhejiang."
+   },
+   {
+    "id": "zhejiang.jinhua.geography2",
+    "topic": "geography",
+    "zh": "双龙洞是金华有名的山洞。",
+    "pinyin": "Shuānglóngdòng shì Jīnhuá yǒumíng de shāndòng.",
+    "en": "Double Dragon Cave is a well-known cave in Jinhua."
+   }
+  ],
+  "fujian.quanzhou": [
+   {
+    "id": "fujian.quanzhou.history",
+    "topic": "history",
+    "zh": "宋朝和元朝时，泉州是世界大港。",
+    "pinyin": "Sòngcháo hé Yuáncháo shí, Quánzhōu shì shìjiè dà gǎng.",
+    "en": "In the Song and Yuan dynasties Quanzhou was one of the great ports of the world."
+   },
+   {
+    "id": "fujian.quanzhou.culture",
+    "topic": "culture",
+    "zh": "泉州二零二一年成为世界文化遗产。",
+    "pinyin": "Quánzhōu èrlíngèryī nián chéngwéi shìjiè wénhuà yíchǎn.",
+    "en": "Quanzhou became a World Heritage site in 2021."
+   },
+   {
+    "id": "fujian.quanzhou.culture2",
+    "topic": "culture",
+    "zh": "泉州的清净寺是一座古老的清真寺。",
+    "pinyin": "Quánzhōu de Qīngjìngsì shì yí zuò gǔlǎo de qīngzhēnsì.",
+    "en": "Quanzhou's Qingjing Mosque is very old."
+   },
+   {
+    "id": "fujian.quanzhou.food",
+    "topic": "food",
+    "zh": "铁观音茶来自泉州的安溪。",
+    "pinyin": "Tiěguānyīn chá láizì Quánzhōu de Ānxī.",
+    "en": "Tieguanyin tea comes from Anxi, in Quanzhou."
+   },
+   {
+    "id": "fujian.quanzhou.economy",
+    "topic": "economy",
+    "zh": "运动品牌安踏来自泉州的晋江。",
+    "pinyin": "Yùndòng pǐnpái Āntà láizì Quánzhōu de Jìnjiāng.",
+    "en": "The sports brand Anta comes from Jinjiang, in Quanzhou."
+   },
+   {
+    "id": "fujian.quanzhou.language",
+    "topic": "language",
+    "zh": "泉州人说闽南话。",
+    "pinyin": "Quánzhōu rén shuō Mǐnnánhuà.",
+    "en": "People in Quanzhou speak Hokkien (Southern Min)."
+   }
+  ],
+  "guangxi.nanning": [
+   {
+    "id": "guangxi.nanning.capital",
+    "topic": "capital",
+    "zh": "南宁是广西的首府。",
+    "pinyin": "Nánníng shì Guǎngxī de shǒufǔ.",
+    "en": "Nanning is the capital of Guangxi."
+   },
+   {
+    "id": "guangxi.nanning.geography",
+    "topic": "geography",
+    "zh": "南宁又叫绿城。",
+    "pinyin": "Nánníng yòu jiào Lǜchéng.",
+    "en": "Nanning is also called the Green City."
+   },
+   {
+    "id": "guangxi.nanning.people",
+    "topic": "people",
+    "zh": "南宁的壮族人很多。",
+    "pinyin": "Nánníng de Zhuàngzú rén hěnduō.",
+    "en": "Many Zhuang people live in Nanning."
+   },
+   {
+    "id": "guangxi.nanning.economy",
+    "topic": "economy",
+    "zh": "东盟博览会每年在南宁举办。",
+    "pinyin": "Dōngméng Bólǎnhuì měinián zài Nánníng jǔbàn.",
+    "en": "The China–ASEAN Expo is held in Nanning every year."
+   },
+   {
+    "id": "guangxi.nanning.food",
+    "topic": "food",
+    "zh": "老友粉是南宁有名的米粉。",
+    "pinyin": "Lǎoyǒufěn shì Nánníng yǒumíng de mǐfěn.",
+    "en": "Laoyou rice noodles are a famous Nanning dish."
+   },
+   {
+    "id": "guangxi.nanning.geography2",
+    "topic": "geography",
+    "zh": "邕江从南宁流过。",
+    "pinyin": "Yōngjiāng cóng Nánníng liúguò.",
+    "en": "The Yong River flows through Nanning."
+   }
+  ],
+  "jiangsu.changzhou": [
+   {
+    "id": "jiangsu.changzhou.culture",
+    "topic": "culture",
+    "zh": "常州有一个恐龙主题公园。",
+    "pinyin": "Chángzhōu yǒu yí gè kǒnglóng zhǔtí gōngyuán.",
+    "en": "Changzhou has a dinosaur theme park."
+   },
+   {
+    "id": "jiangsu.changzhou.culture2",
+    "topic": "culture",
+    "zh": "常州的天宁宝塔高一百五十多米。",
+    "pinyin": "Chángzhōu de Tiānníng Bǎotǎ gāo yìbǎiwǔshí duō mǐ.",
+    "en": "Changzhou's Tianning Pagoda is over 150 metres tall."
+   },
+   {
+    "id": "jiangsu.changzhou.people",
+    "topic": "people",
+    "zh": "参与制定汉语拼音的周有光是常州人。",
+    "pinyin": "Cānyù zhìdìng Hànyǔ Pīnyīn de Zhōu Yǒuguāng shì Chángzhōu rén.",
+    "en": "Zhou Youguang, who helped create pinyin, was from Changzhou."
+   },
+   {
+    "id": "jiangsu.changzhou.economy",
+    "topic": "economy",
+    "zh": "理想汽车在常州有工厂。",
+    "pinyin": "Lǐxiǎng Qìchē zài Chángzhōu yǒu gōngchǎng.",
+    "en": "The car maker Li Auto has its factory in Changzhou."
+   },
+   {
+    "id": "jiangsu.changzhou.geography",
+    "topic": "geography",
+    "zh": "常州在南京和上海之间。",
+    "pinyin": "Chángzhōu zài Nánjīng hé Shànghǎi zhījiān.",
+    "en": "Changzhou is between Nanjing and Shanghai."
+   }
+  ],
+  "jiangxi.nanchang": [
+   {
+    "id": "jiangxi.nanchang.capital",
+    "topic": "capital",
+    "zh": "南昌是江西的省会。",
+    "pinyin": "Nánchāng shì Jiāngxī de shěnghuì.",
+    "en": "Nanchang is the capital of Jiangxi."
+   },
+   {
+    "id": "jiangxi.nanchang.culture",
+    "topic": "culture",
+    "zh": "滕王阁在赣江边上。",
+    "pinyin": "Téngwánggé zài Gànjiāng biān shàng.",
+    "en": "The Pavilion of Prince Teng stands by the Gan River."
+   },
+   {
+    "id": "jiangxi.nanchang.history",
+    "topic": "history",
+    "zh": "南昌起义发生在一九二七年。",
+    "pinyin": "Nánchāng Qǐyì fāshēng zài yījiǔ'èrqī nián.",
+    "en": "The Nanchang Uprising took place in 1927."
+   },
+   {
+    "id": "jiangxi.nanchang.history2",
+    "topic": "history",
+    "zh": "海昏侯墓是在南昌发现的。",
+    "pinyin": "Hǎihūnhóu mù shì zài Nánchāng fāxiàn de.",
+    "en": "The tomb of the Marquis of Haihun was found in Nanchang."
+   },
+   {
+    "id": "jiangxi.nanchang.food",
+    "topic": "food",
+    "zh": "南昌人早上爱吃拌粉，喝瓦罐汤。",
+    "pinyin": "Nánchāng rén zǎoshàng ài chī bànfěn, hē wǎguàntāng.",
+    "en": "For breakfast people in Nanchang like mixed rice noodles and clay-pot soup."
+   }
+  ],
+  "jiangsu.nantong": [
+   {
+    "id": "jiangsu.nantong.geography",
+    "topic": "geography",
+    "zh": "南通在长江的北岸，对面是苏州。",
+    "pinyin": "Nántōng zài Chángjiāng de běi'àn, duìmiàn shì Sūzhōu.",
+    "en": "Nantong is on the north bank of the Yangtze, across from Suzhou."
+   },
+   {
+    "id": "jiangsu.nantong.geography2",
+    "topic": "geography",
+    "zh": "苏通大桥连接南通和苏州。",
+    "pinyin": "Sū Tōng Dàqiáo liánjiē Nántōng hé Sūzhōu.",
+    "en": "The Sutong Bridge links Nantong and Suzhou."
+   },
+   {
+    "id": "jiangsu.nantong.culture",
+    "topic": "culture",
+    "zh": "南通博物苑是中国人办的第一座博物馆。",
+    "pinyin": "Nántōng Bówùyuàn shì Zhōngguó rén bàn de dì yī zuò bówùguǎn.",
+    "en": "Nantong Museum was the first museum founded by a Chinese person."
+   },
+   {
+    "id": "jiangsu.nantong.economy",
+    "topic": "economy",
+    "zh": "南通的纺织业很有名。",
+    "pinyin": "Nántōng de fǎngzhīyè hěn yǒumíng.",
+    "en": "Nantong's textile industry is well known."
+   },
+   {
+    "id": "jiangsu.nantong.geography3",
+    "topic": "geography",
+    "zh": "狼山是南通有名的风景区。",
+    "pinyin": "Lángshān shì Nántōng yǒumíng de fēngjǐngqū.",
+    "en": "Langshan (Wolf Hill) is a well-known beauty spot in Nantong."
+   }
+  ],
+  "guizhou.guiyang": [
+   {
+    "id": "guizhou.guiyang.capital",
+    "topic": "capital",
+    "zh": "贵阳是贵州的省会。",
+    "pinyin": "Guìyáng shì Guìzhōu de shěnghuì.",
+    "en": "Guiyang is the capital of Guizhou."
+   },
+   {
+    "id": "guizhou.guiyang.geography",
+    "topic": "geography",
+    "zh": "贵阳夏天很凉快。",
+    "pinyin": "Guìyáng xiàtiān hěn liángkuai.",
+    "en": "Summers in Guiyang are cool."
+   },
+   {
+    "id": "guizhou.guiyang.culture",
+    "topic": "culture",
+    "zh": "甲秀楼是贵阳的标志。",
+    "pinyin": "Jiǎxiùlóu shì Guìyáng de biāozhì.",
+    "en": "Jiaxiu Tower is Guiyang's landmark."
+   },
+   {
+    "id": "guizhou.guiyang.food",
+    "topic": "food",
+    "zh": "老干妈辣椒酱来自贵阳。",
+    "pinyin": "Lǎogānmā làjiāojiàng láizì Guìyáng.",
+    "en": "Lao Gan Ma chilli sauce comes from Guiyang."
+   },
+   {
+    "id": "guizhou.guiyang.economy",
+    "topic": "economy",
+    "zh": "贵阳有很多大数据公司。",
+    "pinyin": "Guìyáng yǒu hěnduō dàshùjù gōngsī.",
+    "en": "Guiyang has many big-data companies."
+   },
+   {
+    "id": "guizhou.guiyang.food2",
+    "topic": "food",
+    "zh": "丝娃娃和肠旺面是贵阳小吃。",
+    "pinyin": "Sīwáwa hé chángwàng miàn shì Guìyáng xiǎochī.",
+    "en": "Siwawa wraps and changwang noodles are Guiyang snacks."
+   }
+  ],
+  "zhejiang.jiaxing": [
+   {
+    "id": "zhejiang.jiaxing.food",
+    "topic": "food",
+    "zh": "嘉兴的粽子很有名。",
+    "pinyin": "Jiāxīng de zòngzi hěn yǒumíng.",
+    "en": "Jiaxing's zongzi are famous."
+   },
+   {
+    "id": "zhejiang.jiaxing.culture",
+    "topic": "culture",
+    "zh": "水乡乌镇在嘉兴。",
+    "pinyin": "Shuǐxiāng Wūzhèn zài Jiāxīng.",
+    "en": "The water town of Wuzhen is in Jiaxing."
+   },
+   {
+    "id": "zhejiang.jiaxing.economy",
+    "topic": "economy",
+    "zh": "世界互联网大会在乌镇举办。",
+    "pinyin": "Shìjiè Hùliánwǎng Dàhuì zài Wūzhèn jǔbàn.",
+    "en": "The World Internet Conference is held in Wuzhen."
+   },
+   {
+    "id": "zhejiang.jiaxing.geography",
+    "topic": "geography",
+    "zh": "很多人去嘉兴的海宁看钱塘江大潮。",
+    "pinyin": "Hěnduō rén qù Jiāxīng de Hǎiníng kàn Qiántángjiāng dàcháo.",
+    "en": "Many people go to Haining, in Jiaxing, to see the Qiantang tidal bore."
+   },
+   {
+    "id": "zhejiang.jiaxing.people",
+    "topic": "people",
+    "zh": "写武侠小说的金庸是嘉兴海宁人。",
+    "pinyin": "Xiě wǔxiá xiǎoshuō de Jīn Yōng shì Jiāxīng Hǎiníng rén.",
+    "en": "Jin Yong, the author of martial arts novels, was from Haining in Jiaxing."
+   }
+  ],
+  "guangdong.huizhou": [
+   {
+    "id": "guangdong.huizhou.geography",
+    "topic": "geography",
+    "zh": "惠州也有一个西湖。",
+    "pinyin": "Huìzhōu yě yǒu yí gè Xīhú.",
+    "en": "Huizhou has a West Lake too."
+   },
+   {
+    "id": "guangdong.huizhou.history",
+    "topic": "history",
+    "zh": "苏东坡在惠州住过。",
+    "pinyin": "Sū Dōngpō zài Huìzhōu zhù guò.",
+    "en": "The poet Su Dongpo once lived in Huizhou."
+   },
+   {
+    "id": "guangdong.huizhou.geography2",
+    "topic": "geography",
+    "zh": "罗浮山是惠州的道教名山。",
+    "pinyin": "Luófúshān shì Huìzhōu de Dàojiào míngshān.",
+    "en": "Mount Luofu is a famous Taoist mountain in Huizhou."
+   },
+   {
+    "id": "guangdong.huizhou.language",
+    "topic": "language",
+    "zh": "很多惠州人说客家话。",
+    "pinyin": "Hěnduō Huìzhōu rén shuō Kèjiāhuà.",
+    "en": "Many people in Huizhou speak Hakka."
+   },
+   {
+    "id": "guangdong.huizhou.economy",
+    "topic": "economy",
+    "zh": "生产电视机的TCL在惠州。",
+    "pinyin": "Shēngchǎn diànshìjī de TCL zài Huìzhōu.",
+    "en": "TCL, which makes televisions, is in Huizhou."
+   }
+  ],
+  "zhejiang.taizhou": [
+   {
+    "id": "zhejiang.taizhou.language",
+    "topic": "language",
+    "zh": "台州的台读第一声，不读第二声。",
+    "pinyin": "Tāizhōu de tāi dú dì yī shēng, bù dú dì èr shēng.",
+    "en": "The 台 in Taizhou is read in the first tone, not the second."
+   },
+   {
+    "id": "zhejiang.taizhou.culture",
+    "topic": "culture",
+    "zh": "台州的天台山是佛教天台宗的发源地。",
+    "pinyin": "Tāizhōu de Tiāntāishān shì Fójiào Tiāntāi Zōng de fāyuándì.",
+    "en": "Taizhou's Mount Tiantai is where Tiantai Buddhism began."
+   },
+   {
+    "id": "zhejiang.taizhou.economy",
+    "topic": "economy",
+    "zh": "吉利汽车是在台州创立的。",
+    "pinyin": "Jílì Qìchē shì zài Tāizhōu chuànglì de.",
+    "en": "The car maker Geely was founded in Taizhou."
+   },
+   {
+    "id": "zhejiang.taizhou.history",
+    "topic": "history",
+    "zh": "台州府城墙被叫作江南长城。",
+    "pinyin": "Tāizhōu fǔ chéngqiáng bèi jiàozuò Jiāngnán Chángchéng.",
+    "en": "The old city wall of Taizhou is called the Great Wall of the south."
+   },
+   {
+    "id": "zhejiang.taizhou.geography",
+    "topic": "geography",
+    "zh": "台州在浙江的海边。",
+    "pinyin": "Tāizhōu zài Zhèjiāng de hǎibiān.",
+    "en": "Taizhou is on the coast of Zhejiang."
+   }
+  ],
+  "zhejiang.shaoxing": [
+   {
+    "id": "zhejiang.shaoxing.people",
+    "topic": "people",
+    "zh": "绍兴是鲁迅的故乡。",
+    "pinyin": "Shàoxīng shì Lǔ Xùn de gùxiāng.",
+    "en": "Shaoxing is Lu Xun's home town."
+   },
+   {
+    "id": "zhejiang.shaoxing.food",
+    "topic": "food",
+    "zh": "绍兴黄酒很有名。",
+    "pinyin": "Shàoxīng huángjiǔ hěn yǒumíng.",
+    "en": "Shaoxing's rice wine is famous."
+   },
+   {
+    "id": "zhejiang.shaoxing.culture",
+    "topic": "culture",
+    "zh": "绍兴是水乡，有很多小河和乌篷船。",
+    "pinyin": "Shàoxīng shì shuǐxiāng, yǒu hěnduō xiǎo hé hé wūpéngchuán.",
+    "en": "Shaoxing is a water town with many small rivers and black-awning boats."
+   },
+   {
+    "id": "zhejiang.shaoxing.culture2",
+    "topic": "culture",
+    "zh": "王羲之在绍兴写了《兰亭集序》。",
+    "pinyin": "Wáng Xīzhī zài Shàoxīng xiě le Lántíng Jí Xù.",
+    "en": "Wang Xizhi wrote the Preface to the Orchid Pavilion in Shaoxing."
+   },
+   {
+    "id": "zhejiang.shaoxing.history",
+    "topic": "history",
+    "zh": "春秋时期，绍兴是越国的都城。",
+    "pinyin": "Chūnqiū shíqī, Shàoxīng shì Yuèguó de dūchéng.",
+    "en": "In the Spring and Autumn period Shaoxing was the capital of the state of Yue."
+   }
+  ],
+  "guangdong.zhuhai": [
+   {
+    "id": "guangdong.zhuhai.geography",
+    "topic": "geography",
+    "zh": "珠海紧挨着澳门。",
+    "pinyin": "Zhūhǎi jǐn'āizhe Àomén.",
+    "en": "Zhuhai is right next to Macao."
+   },
+   {
+    "id": "guangdong.zhuhai.economy",
+    "topic": "economy",
+    "zh": "珠海是中国最早的经济特区之一。",
+    "pinyin": "Zhūhǎi shì Zhōngguó zuìzǎo de jīngjì tèqū zhīyī.",
+    "en": "Zhuhai was one of China's first special economic zones."
+   },
+   {
+    "id": "guangdong.zhuhai.geography2",
+    "topic": "geography",
+    "zh": "港珠澳大桥连接香港、珠海和澳门。",
+    "pinyin": "Gǎng Zhū Ào Dàqiáo liánjiē Xiānggǎng, Zhūhǎi hé Àomén.",
+    "en": "The Hong Kong–Zhuhai–Macao Bridge links the three places."
+   },
+   {
+    "id": "guangdong.zhuhai.culture",
+    "topic": "culture",
+    "zh": "珠海每两年举办一次航展。",
+    "pinyin": "Zhūhǎi měi liǎng nián jǔbàn yícì hángzhǎn.",
+    "en": "Zhuhai holds an air show every two years."
+   },
+   {
+    "id": "guangdong.zhuhai.economy2",
+    "topic": "economy",
+    "zh": "格力空调的总部在珠海。",
+    "pinyin": "Gélì kōngtiáo de zǒngbù zài Zhūhǎi.",
+    "en": "Gree, the air conditioner maker, has its headquarters in Zhuhai."
+   }
+  ],
+  "xizang.lasa": [
+   {
+    "id": "xizang.lasa.capital",
+    "topic": "capital",
+    "zh": "拉萨是西藏的首府。",
+    "pinyin": "Lāsà shì Xīzàng de shǒufǔ.",
+    "en": "Lhasa is the capital of Tibet."
+   },
+   {
+    "id": "xizang.lasa.culture",
+    "topic": "culture",
+    "zh": "布达拉宫在拉萨。",
+    "pinyin": "Bùdálāgōng zài Lāsà.",
+    "en": "The Potala Palace is in Lhasa."
+   },
+   {
+    "id": "xizang.lasa.geography",
+    "topic": "geography",
+    "zh": "拉萨的海拔有三千六百多米。",
+    "pinyin": "Lāsà de hǎibá yǒu sānqiānliùbǎi duō mǐ.",
+    "en": "Lhasa is over 3,600 metres above sea level."
+   },
+   {
+    "id": "xizang.lasa.geography2",
+    "topic": "geography",
+    "zh": "拉萨阳光很多，又叫日光城。",
+    "pinyin": "Lāsà yángguāng hěnduō, yòu jiào Rìguāngchéng.",
+    "en": "Lhasa has a lot of sunshine and is also called the Sunlight City."
+   },
+   {
+    "id": "xizang.lasa.culture2",
+    "topic": "culture",
+    "zh": "大昭寺是藏传佛教的重要寺庙。",
+    "pinyin": "Dàzhāosì shì Zàngchuán Fójiào de zhòngyào sìmiào.",
+    "en": "The Jokhang is an important temple of Tibetan Buddhism."
+   },
+   {
+    "id": "xizang.lasa.history",
+    "topic": "history",
+    "zh": "青藏铁路二零零六年通到拉萨。",
+    "pinyin": "Qīng-Zàng Tiělù èrlínglíngliù nián tōng dào Lāsà.",
+    "en": "The Qinghai–Tibet railway reached Lhasa in 2006."
+   },
+   {
+    "id": "xizang.lasa.food",
+    "topic": "food",
+    "zh": "拉萨人常喝酥油茶和甜茶。",
+    "pinyin": "Lāsà rén cháng hē sūyóuchá hé tián chá.",
+    "en": "People in Lhasa often drink butter tea and sweet tea."
+   }
+  ],
+  "xinjiang.wulumuqi": [
+   {
+    "id": "xinjiang.wulumuqi.capital",
+    "topic": "capital",
+    "zh": "乌鲁木齐是新疆的首府。",
+    "pinyin": "Wūlǔmùqí shì Xīnjiāng de shǒufǔ.",
+    "en": "Urumqi is the capital of Xinjiang."
+   },
+   {
+    "id": "xinjiang.wulumuqi.geography",
+    "topic": "geography",
+    "zh": "乌鲁木齐是世界上离海最远的大城市。",
+    "pinyin": "Wūlǔmùqí shì shìjiè shàng lí hǎi zuì yuǎn de dà chéngshì.",
+    "en": "Urumqi is the big city farthest from the sea in the world."
+   },
+   {
+    "id": "xinjiang.wulumuqi.geography2",
+    "topic": "geography",
+    "zh": "乌鲁木齐在天山的北边。",
+    "pinyin": "Wūlǔmùqí zài Tiānshān de běibiān.",
+    "en": "Urumqi is on the north side of the Tian Shan mountains."
+   },
+   {
+    "id": "xinjiang.wulumuqi.culture",
+    "topic": "culture",
+    "zh": "国际大巴扎是乌鲁木齐有名的市场。",
+    "pinyin": "Guójì Dà Bāzhā shì Wūlǔmùqí yǒumíng de shìchǎng.",
+    "en": "The International Grand Bazaar is a famous market in Urumqi."
+   },
+   {
+    "id": "xinjiang.wulumuqi.people",
+    "topic": "people",
+    "zh": "乌鲁木齐有汉族、维吾尔族、回族等民族。",
+    "pinyin": "Wūlǔmùqí yǒu Hànzú, Wéiwú'ěrzú, Huízú děng mínzú.",
+    "en": "Han, Uyghur, Hui and other peoples live in Urumqi."
+   },
+   {
+    "id": "xinjiang.wulumuqi.food",
+    "topic": "food",
+    "zh": "乌鲁木齐人爱吃烤羊肉和馕。",
+    "pinyin": "Wūlǔmùqí rén ài chī kǎo yángròu hé náng.",
+    "en": "People in Urumqi like roast lamb and nang bread."
+   }
+  ],
+  "hainan.haikou": [
+   {
+    "id": "hainan.haikou.capital",
+    "topic": "capital",
+    "zh": "海口是海南的省会。",
+    "pinyin": "Hǎikǒu shì Hǎinán de shěnghuì.",
+    "en": "Haikou is the capital of Hainan."
+   },
+   {
+    "id": "hainan.haikou.geography",
+    "topic": "geography",
+    "zh": "海口和广东隔着琼州海峡。",
+    "pinyin": "Hǎikǒu hé Guǎngdōng gé zhe Qióngzhōu Hǎixiá.",
+    "en": "The Qiongzhou Strait lies between Haikou and Guangdong."
+   },
+   {
+    "id": "hainan.haikou.culture",
+    "topic": "culture",
+    "zh": "海口的骑楼老街很有特色。",
+    "pinyin": "Hǎikǒu de qílóu lǎojiē hěn yǒu tèsè.",
+    "en": "Haikou's old arcade streets have a character of their own."
+   },
+   {
+    "id": "hainan.haikou.geography2",
+    "topic": "geography",
+    "zh": "海口有一个火山公园。",
+    "pinyin": "Hǎikǒu yǒu yí gè huǒshān gōngyuán.",
+    "en": "Haikou has a volcano park."
+   },
+   {
+    "id": "hainan.haikou.food",
+    "topic": "food",
+    "zh": "清补凉是海口人爱吃的甜品。",
+    "pinyin": "Qīngbǔliáng shì Hǎikǒu rén ài chī de tiánpǐn.",
+    "en": "Qingbuliang is a cold dessert people in Haikou love."
+   },
+   {
+    "id": "hainan.haikou.geography3",
+    "topic": "geography",
+    "zh": "海口有很多椰子树，又叫椰城。",
+    "pinyin": "Hǎikǒu yǒu hěnduō yēzishù, yòu jiào Yēchéng.",
+    "en": "Haikou has many coconut palms and is also called the Coconut City."
+   }
+  ],
+  "neimenggu.huhehaote": [
+   {
+    "id": "neimenggu.huhehaote.capital",
+    "topic": "capital",
+    "zh": "呼和浩特是内蒙古的首府。",
+    "pinyin": "Hūhéhàotè shì Nèi Měnggǔ de shǒufǔ.",
+    "en": "Hohhot is the capital of Inner Mongolia."
+   },
+   {
+    "id": "neimenggu.huhehaote.language",
+    "topic": "language",
+    "zh": "呼和浩特在蒙古语里的意思是青色的城。",
+    "pinyin": "Hūhéhàotè zài Měnggǔyǔ lǐ de yìsi shì qīngsè de chéng.",
+    "en": "In Mongolian, Hohhot means \"blue city\"."
+   },
+   {
+    "id": "neimenggu.huhehaote.economy",
+    "topic": "economy",
+    "zh": "伊利和蒙牛的总部都在呼和浩特。",
+    "pinyin": "Yīlì hé Měngniú de zǒngbù dōu zài Hūhéhàotè.",
+    "en": "The dairy companies Yili and Mengniu both have their headquarters in Hohhot."
+   },
+   {
+    "id": "neimenggu.huhehaote.culture",
+    "topic": "culture",
+    "zh": "大召是呼和浩特有名的寺庙。",
+    "pinyin": "Dàzhào shì Hūhéhàotè yǒumíng de sìmiào.",
+    "en": "Dazhao is a famous temple in Hohhot."
+   },
+   {
+    "id": "neimenggu.huhehaote.history",
+    "topic": "history",
+    "zh": "王昭君的墓在呼和浩特。",
+    "pinyin": "Wáng Zhāojūn de mù zài Hūhéhàotè.",
+    "en": "The tomb of Wang Zhaojun is in Hohhot."
+   },
+   {
+    "id": "neimenggu.huhehaote.food",
+    "topic": "food",
+    "zh": "呼和浩特人早上爱吃烧卖。",
+    "pinyin": "Hūhéhàotè rén zǎoshàng ài chī shāomài.",
+    "en": "People in Hohhot like shaomai for breakfast."
+   }
+  ],
+  "gansu.lanzhou": [
+   {
+    "id": "gansu.lanzhou.capital",
+    "topic": "capital",
+    "zh": "兰州是甘肃的省会。",
+    "pinyin": "Lánzhōu shì Gānsù de shěnghuì.",
+    "en": "Lanzhou is the capital of Gansu."
+   },
+   {
+    "id": "gansu.lanzhou.food",
+    "topic": "food",
+    "zh": "兰州牛肉面全国有名。",
+    "pinyin": "Lánzhōu niúròumiàn quánguó yǒumíng.",
+    "en": "Lanzhou's beef noodles are famous all over China."
+   },
+   {
+    "id": "gansu.lanzhou.geography",
+    "topic": "geography",
+    "zh": "黄河从兰州市中心流过。",
+    "pinyin": "Huánghé cóng Lánzhōu shì zhōngxīn liúguò.",
+    "en": "The Yellow River flows through the centre of Lanzhou."
+   },
+   {
+    "id": "gansu.lanzhou.history",
+    "topic": "history",
+    "zh": "中山桥是一座黄河上的老铁桥。",
+    "pinyin": "Zhōngshānqiáo shì yí zuò Huánghé shàng de lǎo tiěqiáo.",
+    "en": "Zhongshan Bridge is an old iron bridge over the Yellow River."
+   },
+   {
+    "id": "gansu.lanzhou.culture",
+    "topic": "culture",
+    "zh": "有名的铜奔马在甘肃省博物馆。",
+    "pinyin": "Yǒumíng de Tóng Bēnmǎ zài Gānsù Shěng Bówùguǎn.",
+    "en": "The famous bronze galloping horse is in the Gansu Provincial Museum."
+   },
+   {
+    "id": "gansu.lanzhou.culture2",
+    "topic": "culture",
+    "zh": "《读者》杂志是在兰州出版的。",
+    "pinyin": "Dúzhě zázhì shì zài Lánzhōu chūbǎn de.",
+    "en": "The magazine Duzhe (Readers) is published in Lanzhou."
+   }
+  ],
+  "qinghai.xining": [
+   {
+    "id": "qinghai.xining.capital",
+    "topic": "capital",
+    "zh": "西宁是青海的省会。",
+    "pinyin": "Xīníng shì Qīnghǎi de shěnghuì.",
+    "en": "Xining is the capital of Qinghai."
+   },
+   {
+    "id": "qinghai.xining.geography",
+    "topic": "geography",
+    "zh": "西宁在高原上，海拔两千多米。",
+    "pinyin": "Xīníng zài gāoyuán shàng, hǎibá liǎngqiān duō mǐ.",
+    "en": "Xining is on the plateau, over 2,000 metres above sea level."
+   },
+   {
+    "id": "qinghai.xining.geography2",
+    "topic": "geography",
+    "zh": "西宁夏天很凉快，又叫夏都。",
+    "pinyin": "Xīníng xiàtiān hěn liángkuai, yòu jiào Xiàdū.",
+    "en": "Summers in Xining are cool; it is also called the Summer Capital."
+   },
+   {
+    "id": "qinghai.xining.culture",
+    "topic": "culture",
+    "zh": "塔尔寺在西宁，是藏传佛教的名寺。",
+    "pinyin": "Tǎ'ěrsì zài Xīníng, shì Zàngchuán Fójiào de míngsì.",
+    "en": "Kumbum (Ta'er Monastery), a famous Tibetan Buddhist monastery, is in Xining."
+   },
+   {
+    "id": "qinghai.xining.culture2",
+    "topic": "culture",
+    "zh": "东关清真大寺是西宁最大的清真寺。",
+    "pinyin": "Dōngguān Qīngzhēn Dàsì shì Xīníng zuìdà de qīngzhēnsì.",
+    "en": "The Dongguan Mosque is the largest mosque in Xining."
+   },
+   {
+    "id": "qinghai.xining.geography3",
+    "topic": "geography",
+    "zh": "青海湖在西宁的西边。",
+    "pinyin": "Qīnghǎihú zài Xīníng de xībiān.",
+    "en": "Qinghai Lake is to the west of Xining."
+   }
+  ],
+  "ningxia.yinchuan": [
+   {
+    "id": "ningxia.yinchuan.capital",
+    "topic": "capital",
+    "zh": "银川是宁夏的首府。",
+    "pinyin": "Yínchuān shì Níngxià de shǒufǔ.",
+    "en": "Yinchuan is the capital of Ningxia."
+   },
+   {
+    "id": "ningxia.yinchuan.history",
+    "topic": "history",
+    "zh": "银川曾经是西夏的都城。",
+    "pinyin": "Yínchuān céngjīng shì Xīxià de dūchéng.",
+    "en": "Yinchuan was once the capital of Western Xia."
+   },
+   {
+    "id": "ningxia.yinchuan.culture",
+    "topic": "culture",
+    "zh": "西夏陵二零二五年成为世界文化遗产。",
+    "pinyin": "Xīxiàlíng èrlíngèrwǔ nián chéngwéi shìjiè wénhuà yíchǎn.",
+    "en": "The Xixia Imperial Tombs became a World Heritage site in 2025."
+   },
+   {
+    "id": "ningxia.yinchuan.geography",
+    "topic": "geography",
+    "zh": "贺兰山在银川的西边。",
+    "pinyin": "Hèlánshān zài Yínchuān de xībiān.",
+    "en": "The Helan Mountains are to the west of Yinchuan."
+   },
+   {
+    "id": "ningxia.yinchuan.people",
+    "topic": "people",
+    "zh": "银川有很多回族人。",
+    "pinyin": "Yínchuān yǒu hěnduō Huízú rén.",
+    "en": "Many Hui people live in Yinchuan."
+   },
+   {
+    "id": "ningxia.yinchuan.economy",
+    "topic": "economy",
+    "zh": "银川附近生产葡萄酒。",
+    "pinyin": "Yínchuān fùjìn shēngchǎn pútáojiǔ.",
+    "en": "Wine is made near Yinchuan."
+   }
+  ]
  }
 }

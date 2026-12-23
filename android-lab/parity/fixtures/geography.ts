@@ -14,6 +14,10 @@ import {
   geoPerfectDays, geoRoundResult, geoRoundSummary, geoStageStatus, hintGeoRound, mergeGeoResults, geoProvinceRounds,
   geoSuggestedStage, geoStageLabel, geoStageStatusLine, geoStageEndLine, geoDayLabel, geoStageDots, geoStageFrame,
   geoStageOfPlace, geoDaysBetween, startGeoRound, type GeoRound, type GeoRoundKind, type GeoRoundResult,
+  GEO_CITY_FACTS, GEO_PHOTOS, geoCameraBetween, geoCameraFor, geoClampCamera, geoEndHeadline, geoExploreMap, geoExploreOrder,
+  geoBriefFacts, geoHomeCamera, geoLabelCorner, geoNextHintReveals, geoPhotoCredit, geoPlaceCard, geoPlaceLabels, geoPlaceOutcome,
+  geoPracticeIds, geoRevealNote, geoRoundMarks, geoStepPlace, geoTapPlace, geoToScreen, geoZoomAbout, geoZoomRange,
+  practiseGeoRound, type GeoLabelBox, type GeoViewport,
   GEO_FACTS, fakeGeoFactCheck, geoFactCheckSummary, geoFactRegions, geoFactsProgress, isFactSaidRight, mergeGeoFactsResults,
   type GeoFactsResult,
 } from '../../../shared/geography';
@@ -26,7 +30,8 @@ type Op =
   | { op: 'hint'; revealChar?: boolean; another?: boolean }
   | { op: 'end'; now: number; gaveUp: boolean };
 
-interface Script { kind: GeoRoundKind; scope: string; now: number; ops: Op[] }
+/** `practise`: a round of only these places. */
+interface Script { kind: GeoRoundKind; scope: string; now: number; ops: Op[]; practise?: string[] }
 
 const T0 = 1_766_000_000_000;
 const names = (ids: string[]) => ids.map((id) => CHINA_MAP.regions.find((r) => r.id === id)?.hanzi ?? CHINA_MAP.regions.flatMap((r) => r.cities).find((c) => c.id === id)!.hanzi);
@@ -70,6 +75,23 @@ const scripts: Script[] = [
   { kind: 'national', scope: 'tier2_north', now: T0, ops: [{ op: 'answer', text: '济南 沈阳市 苏州 北京 无锡 石家庄', now: T0 + 1 }, { op: 'hint' }, { op: 'hint', another: true }] },
   { kind: 'national', scope: 'tier2_south', now: T0, ops: [{ op: 'answer', text: '无锡常州南通 济南 重庆', now: T0 + 1 }, { op: 'hint' }] },
   { kind: 'national', scope: 'capitals', now: T0, ops: [{ op: 'hint' }, { op: 'answer', text: '拉萨 乌鲁木齐 海口 呼和浩特 兰州 西宁 银川', now: T0 + 1 }] },
+  // Shown in full: typed in all the same it counts as missed; left alone it comes back in full.
+  {
+    kind: 'national', scope: 'capitals', now: T0, ops: [
+      { op: 'hint' }, { op: 'answer', text: '拉萨', now: T0 + 1 }, { op: 'hint' }, { op: 'hint' }, { op: 'hint' }, { op: 'hint' },
+      { op: 'hint', another: true }, { op: 'answer', text: '海口', now: T0 + 2 }, { op: 'hint' }, { op: 'answer', text: '乌鲁木齐 兰州 西宁 银川', now: T0 + 3 },
+      { op: 'hint' }, { op: 'hint' }, { op: 'hint' }, { op: 'answer', text: '呼和浩特', now: T0 + 4 },
+    ],
+  },
+  // Practice rounds: the stage's other places are "not one of these".
+  {
+    kind: 'national', scope: 'major', now: T0, practise: ['guangdong.foshan', 'jiangsu.nanjing', 'chongqing'], ops: [
+      { op: 'answer', text: '上海 南京市 无锡 四川 火星', now: T0 + 1 }, { op: 'hint' }, { op: 'answer', text: '重庆', now: T0 + 2 },
+      { op: 'hint' }, { op: 'hint' }, { op: 'answer', text: '佛山', now: T0 + 3 },
+    ],
+  },
+  { kind: 'provinces', scope: 'china', now: T0, practise: ['ningxia'], ops: [{ op: 'answer', text: '四川 成都 宁夏', now: T0 + 1 }] },
+  { kind: 'cities', scope: 'jilin', now: T0, practise: ['jilin.jilin', 'jilin.baishan'], ops: [{ op: 'answer', text: '长春 四平 延吉 吉林', now: T0 + 1 }, { op: 'end', now: T0 + 2, gaveUp: true }] },
 ];
 
 // Every province: all its cities at once, then a full round's summary (each city list's answers, end to end).
@@ -85,12 +107,18 @@ function step(round: GeoRound, extra: Record<string, unknown> = {}) {
     canHintQuiet: geoCanHintMore(round, { revealChar: false }),
     canAnother: geoCanHintMore(round, { another: true }),
     summary: geoRoundSummary(round),
+    willReveal: geoNextHintReveals(round),
+    note: geoRevealNote(round),
+    headline: geoEndHeadline(round),
+    marks: geoRoundMarks(round),
+    endMarks: geoRoundMarks(round, true),
+    practiceIds: geoPracticeIds(geoRoundSummary(round)),
     ...extra,
   };
 }
 
 const rounds = scripts.map((s) => {
-  let round = startGeoRound(s.kind, s.scope, s.now);
+  let round = s.practise ? practiseGeoRound(s, s.practise, s.now) : startGeoRound(s.kind, s.scope, s.now);
   const steps = [step(round)];
   for (const op of s.ops) {
     if (op.op === 'answer') {
@@ -236,4 +264,77 @@ const factSets = [[], factResults(10), factResults(40)].map((results) => ({
 }));
 const facts = { regions: factRegions, all: GEO_FACTS, saidRight, summaries, sets: factSets };
 
-writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, stages, progress, endSets: endSets.map((x) => sets.indexOf(x)), endLines, facts }));
+// ------------------------------------------------------------------------------------------- the explorable map
+
+const views: GeoViewport[] = [
+  { w: 412, h: 780, top: 0, right: 0, bottom: 390, left: 0 },
+  { w: 412, h: 560, top: 0, right: 0, bottom: 46, left: 0 },
+  { w: 1180, h: 700, top: 0, right: 0, bottom: 0, left: 380 },
+];
+const erand = datesRng(2029);
+const exploreMaps = ([['provinces', 'china'], ...GEO_NATIONAL_STAGE_IDS.map((id) => ['national', id]), ['cities', 'jiangsu'], ['cities', 'shanghai'], ['cities', 'jilin']] as Array<[GeoRoundKind, string]>)
+  .map(([kind, scope]) => {
+    const m = geoExploreMap(kind, scope);
+    const order = geoExploreOrder(kind, scope);
+    return {
+      map: m,
+      order,
+      steps: [geoStepPlace(order, order[0], -1), geoStepPlace(order, order[0], 1), geoStepPlace(order, order[order.length - 1], 1), geoStepPlace(order, 'nowhere', 1)],
+      views: views.map((view) => {
+        const range = geoZoomRange(m, view);
+        const home = geoHomeCamera(m, view);
+        let cam = home;
+        const seen = order.slice(0, 8).map((id) => {
+          const from = cam;
+          cam = geoCameraFor(m, id, cam, view, range);
+          return { id, cam, mid: geoCameraBetween(from, cam, 0.4) };
+        });
+        const moves = Array.from({ length: 6 }, () => {
+          const op = { px: erand() * view.w, py: erand() * view.h, factor: 0.3 + erand() * 4, toX: erand() * view.w, toY: erand() * view.h };
+          cam = geoZoomAbout(cam, view, op.px, op.py, op.factor, range, op.toX, op.toY);
+          return { ...op, cam };
+        });
+        const taps = [home, seen[1].cam, cam].flatMap((c) => Array.from({ length: 10 }, () => {
+          const px = erand() * view.w;
+          const py = erand() * view.h;
+          return { cam: c, px, py, id: geoTapPlace(m, px, py, c, view) };
+        }));
+        // On and near every place's own dot.
+        for (const p of m.points.slice(0, 12)) {
+          const s = geoToScreen(p.x, p.y, seen[2].cam, view);
+          taps.push({ cam: seen[2].cam, px: s.x + 9, py: s.y - 7, id: geoTapPlace(m, s.x + 9, s.y - 7, seen[2].cam, view) });
+        }
+        const boxes: GeoLabelBox[] = m.points.map((p, i) => ({ id: p.id, ...geoToScreen(p.x, p.y, home, view), r: 5, w: 28 + (i % 3) * 12, h: 15 + (i % 2) * 12, rank: i % 4, centre: i % 7 === 6 }));
+        return {
+          view, range, home, seen, moves, taps, boxes,
+          clamped: geoClampCamera({ cx: -500, cy: 5000, scale: 1e6 }, view, range),
+          labels: [...geoPlaceLabels(boxes)].map(([id, side]) => ({ id, side, at: geoLabelCorner(boxes.find((b) => b.id === id)!, side) })),
+        };
+      }),
+    };
+  });
+const cardIds = [
+  ...CHINA_MAP.regions.map((r) => r.id), ...GEO_NATIONAL_STAGE_IDS.flatMap((s) => geoStageDots(s).map((d) => d.id)),
+  'gansu.dunhuang', 'zhejiang.yiwu', 'qinghai.haixi', 'xinjiang.kashi', 'beijing.haidian', 'nowhere',
+];
+let explored = startGeoRound('national', 'major', T0);
+explored = hintGeoRound(hintGeoRound(explored)); // 上海 in full
+explored = answerGeoRound(explored, '上海 深圳', T0 + 1).round;
+explored = hintGeoRound(explored);
+explored = answerGeoRound(explored, '北京 成都 杭州', T0 + 2).round;
+explored = endGeoRound(explored, T0 + 3, true);
+let extra = answerGeoRound(startGeoRound('cities', 'zhejiang', T0), '义乌 杭州', T0 + 1).round;
+extra = endGeoRound(extra, T0 + 2, true);
+const explore = {
+  maps: exploreMaps,
+  cards: cardIds.map((id) => ({ id, card: geoPlaceCard(id), brief: geoBriefFacts(geoPlaceCard(id)?.facts ?? []).map((f) => f.id) })),
+  credits: Object.entries(GEO_PHOTOS).map(([id, p]) => ({ id, credit: geoPhotoCredit(p) })),
+  cityFacts: GEO_CITY_FACTS,
+  rounds: [explored, extra].map((round) => ({
+    round,
+    order: geoExploreOrder(round.kind, round.scope, round),
+    outcomes: [...round.items, 'sichuan'].map((id) => ({ id, outcome: geoPlaceOutcome(round, id) })),
+  })),
+};
+
+writeFileSync(join(OUT, 'geography.json'), JSON.stringify({ rounds, runs, stages, progress, endSets: endSets.map((x) => sets.indexOf(x)), endLines, facts, explore }));

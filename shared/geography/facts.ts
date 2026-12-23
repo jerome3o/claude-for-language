@@ -26,7 +26,10 @@ export interface GeoFact {
   en: string;
 }
 
-export const GEO_FACTS: Record<string, GeoFact[]> = (raw as unknown as { facts: Record<string, GeoFact[]> }).facts;
+const data = raw as unknown as { facts: Record<string, GeoFact[]>; cities: Record<string, GeoFact[]> };
+export const GEO_FACTS: Record<string, GeoFact[]> = data.facts;
+/** The big cities' own facts, for their place cards (city-facts-source.ts) — not a Round 3 place, so nothing to master. */
+export const GEO_CITY_FACTS: Record<string, GeoFact[]> = data.cities;
 
 /** Accurate claims a recall round asks for ("Say 3 things about 四川"). */
 export const GEO_RECALL_TARGET = 3;

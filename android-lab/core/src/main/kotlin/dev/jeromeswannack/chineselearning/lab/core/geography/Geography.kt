@@ -86,6 +86,10 @@ data class GeoRound(
     val startedAt: Long,
     val endedAt: Long?,
     val gaveUp: Boolean,
+    /** Places whose whole name a hint showed: they count as missed, named or not. */
+    val revealed: List<String> = emptyList(),
+    /** A practice round: only the places he needed help with; never kept as a result. */
+    val practice: Boolean? = null,
 )
 
 /** Port of GeoPlace. */
@@ -99,6 +103,8 @@ data class GeoMatch(
     val id: String? = null,
     val where: String? = null,
     val hinted: Boolean? = null,
+    /** Named after a hint that showed the whole name: it counts as missed. */
+    val revealed: Boolean? = null,
 )
 
 data class GeoAnswerOutcome(val round: GeoRound, val matches: List<GeoMatch>, val finished: Boolean)
@@ -222,6 +228,16 @@ object Geography {
         )
     }
 
+    /** Port of geoPracticeIds(): the places worth practising — the missed first, then the ones named with a hint. */
+    fun practiceIds(s: GeoRoundSummary): List<String> = s.missed + s.hinted
+
+    /** Port of practiseGeoRound(): "Practise these N" — a round of only [ids], in the stage's order of fame. */
+    fun practise(kind: String, scope: String, ids: List<String>, now: Long, map: ChinaMap = ChinaMapData.map): GeoRound {
+        val full = start(kind, scope, now, map)
+        val items = full.items.filter { it in ids }
+        return full.copy(items = items, required = items, practice = true)
+    }
+
     // ------------------------------------------------------------------------------------------- answers
 
     private fun isHan(cp: Int): Boolean = Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN
@@ -305,6 +321,8 @@ object Geography {
     private fun elsewhereIndex(round: GeoRound, map: ChinaMap): Map<String, Hit> {
         val index = LinkedHashMap<String, Hit>()
         val regions = map.regions.sortedBy { it.fame }
+        // Practice: the stage's other places first (they are "not one of these", whatever else shares the name).
+        if (round.practice == true) for (p in roundPlaces(round.kind, round.scope, map)) addIndex(index, p.answers, p.id, round.scope)
         if (round.kind != "provinces") for (r in regions) addIndex(index, r.answers, r.id, r.id)
         for (r in regions) {
             if (round.kind == "cities" && r.id == round.scope) continue
@@ -329,7 +347,7 @@ object Geography {
                         matches += GeoMatch("repeat", piece.text, hit.id)
                     } else {
                         named += hit.id
-                        matches += GeoMatch("new", piece.text, hit.id, hinted = round.hinted.contains(hit.id))
+                        matches += GeoMatch("new", piece.text, hit.id, hinted = round.hinted.contains(hit.id), revealed = if (isRevealed(round, hit.id)) true else null)
                         if (hint != null && hint.id == hit.id) hint = null
                     }
                     continue
@@ -346,6 +364,21 @@ object Geography {
     }
 
     // ------------------------------------------------------------------------------------------- hints
+
+    /** Port of isGeoRevealed(): a hint showed this place's whole name (it counts as missed). */
+    fun isRevealed(round: GeoRound, id: String): Boolean = round.revealed.contains(id)
+
+    private fun withReveal(round: GeoRound, map: ChinaMap): GeoRound {
+        val h = round.hint ?: return round
+        if (h.level < 1 || h.level < hintMax(h.id, map) || isRevealed(round, h.id)) return round
+        return round.copy(revealed = round.revealed + h.id)
+    }
+
+    /** Port of geoNextHintReveals(): the next press of Hint shows the whole name — the button says so. */
+    fun nextHintReveals(round: GeoRound, map: ChinaMap = ChinaMapData.map): Boolean {
+        val h = round.hint ?: return false
+        return canHintMore(round, map = map) && !isRevealed(round, h.id) && h.level + 1 >= hintMax(h.id, map)
+    }
 
     /** Port of geoHintMax(). */
     fun hintMax(id: String, map: ChinaMap = ChinaMapData.map): Int = place(id, map)?.let { codePoints(it.hanzi).size } ?: 0
@@ -366,7 +399,7 @@ object Geography {
             if (!revealChar) return round.copy(hints = round.hints + 1)
             val max = hintMax(cur.id, map)
             if (cur.level >= max) return round
-            return round.copy(hint = GeoHint(cur.id, cur.level + 1), hints = round.hints + 1)
+            return withReveal(round.copy(hint = GeoHint(cur.id, cur.level + 1), hints = round.hints + 1), map)
         }
         val unnamed = round.required.filter { !round.named.contains(it) }
         if (unnamed.isEmpty()) return round
@@ -379,10 +412,15 @@ object Geography {
         } else {
             pick = unnamed.firstOrNull { round.hinted.contains(it) } ?: unnamed[0]
         }
-        return round.copy(
-            hint = GeoHint(pick, if (revealChar) 1 else 0),
-            hinted = if (round.hinted.contains(pick)) round.hinted else round.hinted + pick,
-            hints = round.hints + 1,
+        // A place shown in full before comes back in full: it is missed already, he may just want to type it and go on.
+        val level = if (!revealChar) 0 else if (isRevealed(round, pick)) hintMax(pick, map) else 1
+        return withReveal(
+            round.copy(
+                hint = GeoHint(pick, level),
+                hinted = if (round.hinted.contains(pick)) round.hinted else round.hinted + pick,
+                hints = round.hints + 1,
+            ),
+            map,
         )
     }
 
@@ -407,14 +445,36 @@ object Geography {
     fun summary(round: GeoRound): GeoRoundSummary {
         val req = round.required.toSet()
         val unaided = round.named.filter { req.contains(it) && !round.hinted.contains(it) }
-        val hinted = round.named.filter { req.contains(it) && round.hinted.contains(it) }
-        val missed = round.required.filter { !round.named.contains(it) }
+        val hinted = round.named.filter { req.contains(it) && round.hinted.contains(it) && !isRevealed(round, it) }
+        val missed = round.required.filter { !round.named.contains(it) || isRevealed(round, it) }
         val bonus = round.named.filter { !req.contains(it) }
         val complete = missed.isEmpty()
         return GeoRoundSummary(round.required.size, unaided, hinted, missed, bonus, round.hints, complete, complete && hinted.isEmpty())
     }
 
+    /** Port of geoRoundMarks(): named = unaided / hinted, shown in full = missed; with [end], the never named too. */
+    fun marks(round: GeoRound, end: Boolean = false): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        for (id in round.named) m[id] = if (isRevealed(round, id)) "missed" else if (round.hinted.contains(id)) "hinted" else "unaided"
+        if (end) for (id in summary(round).missed) m[id] = "missed"
+        return m
+    }
+
     // ------------------------------------------------------------------------------------------- copy
+
+    /** Port of geoEndHeadline(). */
+    fun endHeadline(round: GeoRound): String {
+        val s = summary(round)
+        return when {
+            s.perfect -> if (round.practice == true) "Got them all, no hints! 🎉" else "Every one, no hints! 🎉"
+            s.complete -> "All named — some with a hint"
+            else -> "${s.missed.size} to learn"
+        }
+    }
+
+    /** Port of geoRevealNote(): said when a hint shows the whole name. */
+    fun revealNote(round: GeoRound): String? =
+        if (round.hint != null && isRevealed(round, round.hint.id)) "That’s the whole name, so it counts as missed. Type it to go on." else null
 
     private fun scopeName(round: GeoRound, map: ChinaMap): String = when (round.kind) {
         "provinces" -> "中国"
@@ -439,9 +499,12 @@ object Geography {
 
     /** Port of geoMatchLine(). */
     fun matchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = ChinaMapData.map): String = when (m.kind) {
-        "new" -> "✓ ${m.id?.let { place(it, map) }?.hanzi ?: m.text}${if (m.hinted == true) " (with a hint)" else ""}"
+        "new" -> if (m.revealed == true) "${m.id?.let { place(it, map) }?.hanzi ?: m.text} — filled in, counts as missed" else "✓ ${m.id?.let { place(it, map) }?.hanzi ?: m.text}${if (m.hinted == true) " (with a hint)" else ""}"
         "repeat" -> "${m.id?.let { place(it, map) }?.hanzi ?: m.text} — already named"
-        "elsewhere" -> if (round.kind == "national") nationalElsewhereLine(round, m, map) else {
+        "elsewhere" -> if (round.practice == true && m.where == round.scope) {
+            val n = round.required.size
+            "${m.id?.let { place(it, map) }?.hanzi ?: m.text} — not ${if (n == 1) "this one" else "one of these $n"}"
+        } else if (round.kind == "national") nationalElsewhereLine(round, m, map) else {
             val where = map.regions.firstOrNull { it.id == m.where }
             if (m.id == m.where) {
                 "${where?.hanzi ?: m.text} is a province — name the places in ${scopeName(round, map)}"

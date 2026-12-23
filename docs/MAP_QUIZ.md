@@ -97,7 +97,9 @@ usa` rebuilds one) from:
    remembered); the named / total count; **💡 Hint** highlights, pulses and shakes a random unnamed region (a small one
    also gets a ring) and shows its first letter — for China its first 汉字, or pinyin's first letter with "Hints in:
    Pinyin" — another press one more letter, **↻ Another** a different region. A region named after a hint on it counts
-   **with a hint** (🟨). **Give up** (tap twice). The end: the map — named green, with a hint yellow, **missed red and
+   **with a hint** (🟨) — unless the hints had already shown its **whole name** (`hintShowsName`): then it can still be
+   typed to fill it in, but it counts as **missed** (🟥, "To learn"), the same rule as the app's own China map
+   (docs/GEOGRAPHY.md). Best rounds already saved on a device are left as they are. **Give up** (tap twice). The end: the map — named green, with a hint yellow, **missed red and
    labelled** (China in 汉字; labels where they fit, zoom in for the rest) — the counts, a "New best" badge, the list to
    learn (China: 汉字 · pinyin · English), confetti when perfect, the share box, ↻ Play again, 📅 Today's Daily.
    Labels appear on named regions while playing (where they fit).
@@ -105,8 +107,9 @@ usa` rebuilds one) from:
    country** — `dailyRegionIds` shuffles the counted regions (sorted by id, so file order never matters) with mulberry32
    seeded by FNV-1a of `"<YYYY-MM-DD>:<country>"`. **Changing a list or this function changes everyone's Daily** (a
    test pins one day's pick). One at a time: the region is highlighted and zoomed into view; type its name, 💡 for its
-   first letter, or Skip. 🟩 first try, no hint · 🟨 after a wrong guess or with the hint · 🟥 skipped or three wrong
-   (`DAILY_MAX_WRONG`); text that names no region doesn't count as a guess ("check the spelling"). The answer shows (with
+   first letter (each press one more), or Skip. 🟩 first try, no hint · 🟨 after a wrong guess or with the hint · 🟥 skipped, three wrong
+   (`DAILY_MAX_WRONG`) or its whole name shown by the hints (typing it then moves on; a Daily already played keeps its
+   saved marks); text that names no region doesn't count as a guess ("check the spelling"). The answer shows (with
    汉字 + pinyin for China) and it moves on. One go a day per country; reopening shows the result.
 
 The map (`MapView.tsx`): SVG, `vector-effect: non-scaling-stroke`; pinch / ctrl-wheel (plain wheel in a game) / ＋ − to

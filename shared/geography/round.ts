@@ -11,6 +11,10 @@
  * - Hints: the best-known unnamed place is highlighted (and shaken) and its first character shown; another hint on the
  *   same place shows one more character, the whole name with pinyin at the end. `revealChar: false` (in a call: the
  *   tutor prompts him herself) only highlights. A place named after a hint counts as "with a hint", not unaided.
+ * - A hint that showed the WHOLE name (`revealed`) is a miss: he can still type it to go on, but the place counts as
+ *   missed (Jerome, Dec 2026). A partial hint — at least one character still his own — stays "with a hint".
+ * - A practice round (`practiseGeoRound`) asks for only a few places of a round (the ones he needed help with); it is
+ *   never kept as a result, so it counts neither as a perfect day nor against one.
  */
 import { CHINA_MAP, type ChinaMap, type GeoCity, type GeoRegion } from './data';
 import { geoNationalStage, geoStageOfPlace } from './stages';
@@ -39,6 +43,13 @@ export interface GeoRound {
   named: string[];
   /** Places that got a hint this round (named later = "with a hint"). */
   hinted: string[];
+  /**
+   * Places whose whole name a hint showed: they count as missed, named or not. Absent = none (a round that was under
+   * way in a call before Dec 2026).
+   */
+  revealed?: string[];
+  /** A practice round: only the places he needed help with; never kept as a result. */
+  practice?: boolean;
   /** The place hinted at now (cleared when it is named). */
   hint: GeoHint | null;
   /** Hints given (each press that showed something new). */
@@ -105,12 +116,25 @@ export function startGeoRound(kind: GeoRoundKind, scope: string, now: number, ma
     required: places.filter((p) => !p.bonus).map((p) => p.id),
     named: [],
     hinted: [],
+    revealed: [],
     hint: null,
     hints: 0,
     startedAt: now,
     endedAt: null,
     gaveUp: false,
   };
+}
+
+/** The places of a finished round worth practising: the missed first, then the ones named with a hint. */
+export function geoPracticeIds(s: Pick<GeoRoundSummary, 'missed' | 'hinted'>): string[] {
+  return [...s.missed, ...s.hinted];
+}
+
+/** "Practise these N": a round of only `ids` (places of `round`'s stage), in the stage's order of fame. */
+export function practiseGeoRound(round: Pick<GeoRound, 'kind' | 'scope'>, ids: readonly string[], now: number, map: ChinaMap = CHINA_MAP): GeoRound {
+  const full = startGeoRound(round.kind, round.scope, now, map);
+  const items = full.items.filter((id) => ids.includes(id));
+  return { ...full, items, required: items, practice: true };
 }
 
 // ------------------------------------------------------------------------------------------------ answers
@@ -127,6 +151,8 @@ export interface GeoMatch {
   where?: string;
   /** new: named after a hint. */
   hinted?: boolean;
+  /** new: named after a hint that showed the whole name — it counts as missed. */
+  revealed?: boolean;
 }
 
 const HAN = /\p{Script=Han}/u;
@@ -201,6 +227,8 @@ function roundIndex(round: GeoRound, map: ChinaMap): Index {
 function elsewhereIndex(round: GeoRound, map: ChinaMap): Index {
   const index: Index = new Map();
   const regions = [...map.regions].sort((a, b) => a.fame - b.fame);
+  // Practice: the stage's other places first (they are "not one of these", whatever else shares the name).
+  if (round.practice) for (const p of geoRoundPlaces(round.kind, round.scope, map)) addIndex(index, p.answers, p.id, round.scope);
   if (round.kind !== 'provinces') for (const r of regions) addIndex(index, r.answers, r.id, r.id);
   for (const r of regions) {
     if (round.kind === 'cities' && r.id === round.scope) continue;
@@ -232,7 +260,7 @@ export function answerGeoRound(round: GeoRound, text: string, now: number, map: 
           matches.push({ kind: 'repeat', text: piece.text, id });
         } else {
           named.push(id);
-          matches.push({ kind: 'new', text: piece.text, id, hinted: round.hinted.includes(id) });
+          matches.push({ kind: 'new', text: piece.text, id, hinted: round.hinted.includes(id), ...(isGeoRevealed(round, id) ? { revealed: true } : {}) });
           if (hint && hint.id === id) hint = null;
         }
         continue;
@@ -256,6 +284,23 @@ export interface GeoHintOptions {
   revealChar?: boolean;
   /** Skip the place hinted at now and hint at the next one. */
   another?: boolean;
+}
+
+/** Whether a hint showed this place's whole name (it counts as missed). */
+export function isGeoRevealed(round: Pick<GeoRound, 'revealed'>, id: string): boolean {
+  return round.revealed?.includes(id) ?? false;
+}
+
+function withReveal(round: GeoRound, map: ChinaMap): GeoRound {
+  const h = round.hint;
+  if (!h || h.level < 1 || h.level < geoHintMax(h.id, map) || isGeoRevealed(round, h.id)) return round;
+  return { ...round, revealed: [...(round.revealed ?? []), h.id] };
+}
+
+/** Whether the next press of Hint shows the whole name — the place will count as missed (the button says so). */
+export function geoNextHintReveals(round: GeoRound, map: ChinaMap = CHINA_MAP): boolean {
+  const h = round.hint;
+  return !!h && geoCanHintMore(round, {}, map) && !isGeoRevealed(round, h.id) && h.level + 1 >= geoHintMax(h.id, map);
 }
 
 /** Characters a hint can show for this place (its short name's length). */
@@ -284,7 +329,7 @@ export function hintGeoRound(round: GeoRound, opts: GeoHintOptions = {}, map: Ch
     if (!reveal) return { ...round, hints: round.hints + 1 }; // shake it again
     const max = geoHintMax(cur.id, map);
     if (cur.level >= max) return round;
-    return { ...round, hint: { id: cur.id, level: cur.level + 1 }, hints: round.hints + 1 };
+    return withReveal({ ...round, hint: { id: cur.id, level: cur.level + 1 }, hints: round.hints + 1 }, map);
   }
   const unnamed = round.required.filter((id) => !round.named.includes(id));
   if (unnamed.length === 0) return round;
@@ -299,13 +344,14 @@ export function hintGeoRound(round: GeoRound, opts: GeoHintOptions = {}, map: Ch
     // Places hinted at before (and still unnamed) come back first, then the best known.
     pick = unnamed.find((id) => round.hinted.includes(id)) ?? unnamed[0];
   }
-  const level = reveal ? 1 : 0;
-  return {
+  // A place shown in full before comes back in full: it is missed already, and he may just want to type it and go on.
+  const level = !reveal ? 0 : isGeoRevealed(round, pick) ? geoHintMax(pick, map) : 1;
+  return withReveal({
     ...round,
     hint: { id: pick, level },
     hinted: round.hinted.includes(pick) ? round.hinted : [...round.hinted, pick],
     hints: round.hints + 1,
-  };
+  }, map);
 }
 
 /** What a hint shows: 广＿ (one character), 广东 + pinyin once complete. */
@@ -331,14 +377,14 @@ export interface GeoRoundSummary {
   total: number;
   /** Named without a hint (needed places only). */
   unaided: string[];
-  /** Named after a hint. */
+  /** Named after a partial hint (at least one character was his own). */
   hinted: string[];
-  /** Not named (needed places only), best known first. */
+  /** Not named, or its whole name was shown by hints (needed places only), best known first. */
   missed: string[];
   /** Extras named. */
   bonus: string[];
   hints: number;
-  /** Every needed place named. */
+  /** Every needed place named, none shown in full. */
   complete: boolean;
   /** Every needed place named without a hint — what counts towards mastery. */
   perfect: boolean;
@@ -347,8 +393,8 @@ export interface GeoRoundSummary {
 export function geoRoundSummary(round: GeoRound): GeoRoundSummary {
   const req = new Set(round.required);
   const unaided = round.named.filter((id) => req.has(id) && !round.hinted.includes(id));
-  const hinted = round.named.filter((id) => req.has(id) && round.hinted.includes(id));
-  const missed = round.required.filter((id) => !round.named.includes(id));
+  const hinted = round.named.filter((id) => req.has(id) && round.hinted.includes(id) && !isGeoRevealed(round, id));
+  const missed = round.required.filter((id) => !round.named.includes(id) || isGeoRevealed(round, id));
   const bonus = round.named.filter((id) => !req.has(id));
   const complete = missed.length === 0;
   return {
@@ -363,7 +409,28 @@ export function geoRoundSummary(round: GeoRound): GeoRoundSummary {
   };
 }
 
+/** Each place's mark on the map: named = unaided / hinted, shown in full = missed; with `end`, the never named too. */
+export function geoRoundMarks(round: GeoRound, end = false): Record<string, 'unaided' | 'hinted' | 'missed'> {
+  const m: Record<string, 'unaided' | 'hinted' | 'missed'> = {};
+  for (const id of round.named) m[id] = isGeoRevealed(round, id) ? 'missed' : round.hinted.includes(id) ? 'hinted' : 'unaided';
+  if (end) for (const id of geoRoundSummary(round).missed) m[id] = 'missed';
+  return m;
+}
+
 // ------------------------------------------------------------------------------------------------ copy
+
+/** The end screen's headline. */
+export function geoEndHeadline(round: GeoRound): string {
+  const s = geoRoundSummary(round);
+  if (s.perfect) return round.practice ? 'Got them all, no hints! 🎉' : 'Every one, no hints! 🎉';
+  if (s.complete) return 'All named — some with a hint';
+  return `${s.missed.length} to learn`;
+}
+
+/** Said when a hint shows the whole name: it counts as missed now; typing it goes on. Null while it's only partial. */
+export function geoRevealNote(round: GeoRound): string | null {
+  return round.hint && isGeoRevealed(round, round.hint.id) ? 'That’s the whole name, so it counts as missed. Type it to go on.' : null;
+}
 
 /** The scope's name in a sentence: 中国 / 四川 / the major cities. */
 function scopeName(round: GeoRound, map: ChinaMap): string {
@@ -377,6 +444,7 @@ export function geoMatchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = CHINA
   switch (m.kind) {
     case 'new': {
       const p = m.id ? geoPlace(m.id, map) : null;
+      if (m.revealed) return `${p?.hanzi ?? m.text} — filled in, counts as missed`;
       return `✓ ${p?.hanzi ?? m.text}${m.hinted ? ' (with a hint)' : ''}`;
     }
     case 'repeat': {
@@ -385,6 +453,10 @@ export function geoMatchLine(round: GeoRound, m: GeoMatch, map: ChinaMap = CHINA
     }
     case 'elsewhere': {
       const where = map.regions.find((r) => r.id === m.where);
+      if (round.practice && m.where === round.scope) {
+        const n = round.required.length;
+        return `${(m.id ? geoPlace(m.id, map)?.hanzi : null) ?? m.text} — not ${n === 1 ? 'this one' : `one of these ${n}`}`;
+      }
       if (round.kind === 'national') return nationalElsewhereLine(round, m, map);
       if (m.id === m.where) return `${where?.hanzi ?? m.text} is a province — name the places in ${scopeName(round, map)}`;
       const city = m.id ? geoPlace(m.id, map) : null;

@@ -505,9 +505,12 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `tone_ear.finish` | `mode`, `right`, `total`, `streak`, `best`, `ended_early` | A Tone ear round ended (`best` = a new best for the mode on this device; `ended_early` = ✕). |
 | `tone_ear.sentences_queued` | `count` | Server: opening Tone ear queued In a sentence frames for `count` tone-mate groups (capped per day). |
 | `tone_ear.answers_uploaded` | `count`, `rejected` | Server: a device uploaded Tone ear answers (`count` newly stored, `rejected` = refused as malformed). |
-| `geography.round_start` | `round`, `offline` | Started a 🗺️ China map round (docs/GEOGRAPHY.md; `round` = provinces / cities). |
-| `geography.round_end` | `round`, `named`, `total`, `hinted`, `hints`, `gave_up`, `perfect`, `mastered` | A China map round ended (`named` / `total` = needed places; `perfect` = all unaided; `mastered` = this made the scope mastered). |
-| `geography.hint` | `round`, `level`, `another` | 💡 Hint in a China map round (`level` = characters shown; `another` = moved to another place). |
+| `geography.round_start` | `round`, `stage`, `state`, `suggested`, `offline`, `practice` | Started a 🗺️ China map round (docs/GEOGRAPHY.md; `round` = provinces / national / cities; `practice` = "Practise these N", never kept). |
+| `geography.round_end` | `round`, `stage`, `named`, `total`, `hinted`, `revealed`, `hints`, `gave_up`, `perfect`, `known`, `practice` | A China map round ended (`named` / `total` = needed places; `revealed` = places a hint showed in full, which count as missed; `perfect` = all unaided; `known` = this made the stage known). |
+| `geography.hint` | `round`, `level`, `another`, `revealed` | 💡 Hint in a China map round (`level` = characters shown; `another` = moved to another place; `revealed` = the whole name is showing now). |
+| `geography.explore_open` | `round`, `stage` | 🔎 Explore from the China map hub: a stage's map to look around without playing. |
+| `geography.place_open` | `round`, `stage`, `place`, `via`, `from`, `facts`, `photo` | A place's card on the explorable China map (`place` = its id in the map data; `via` = map / chip / step; `from` = end / hub; `facts` = how many it has). |
+| `geography.place_more` | `place`, `from` | All of a place card's facts opened. |
 | `geography.fact_said` | `result`, `topic`, `first` | Round 3 Learn: a fact said back (`result` = the practise check's state; `first` = first time said right). |
 | `geography.fact_check` | `claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang` | Round 3 Recall: one check of what he said (counts; `facts` = listed facts ticked off; `lang` = zh / en). |
 | `geography.results_uploaded` | `count`, `rejected` | Server: a device uploaded China map round results. |

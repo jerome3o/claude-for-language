@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { GEO_PHOTOS, geoPlace } from '@shared/geography';
 import './PrivacyPage.css';
 
 /**
@@ -88,6 +89,19 @@ export function LicencesPage() {
             City points: <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>, licensed{' '}
             <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
           </li>
+        </ul>
+        <h3>Pictures of places</h3>
+        <p>
+          From <a href="https://commons.wikimedia.org/" target="_blank" rel="noreferrer">Wikimedia Commons</a>, each cropped and
+          made smaller for the app. A picture under a CC BY-SA licence stays under that licence here.
+        </p>
+        <ul data-testid="licences-photos">
+          {Object.entries(GEO_PHOTOS).map(([id, p]) => (
+            <li key={id}>
+              <span lang="zh-CN">{geoPlace(id)?.hanzi}</span> — <a href={p.source} target="_blank" rel="noreferrer">{p.title}</a>, {p.author},{' '}
+              {p.licence_url ? <a href={p.licence_url} target="_blank" rel="noreferrer">{p.licence}</a> : p.licence}
+            </li>
+          ))}
         </ul>
 
         <p className="privacy-back">

@@ -1670,7 +1670,7 @@ guide's clues off the namer's screen — `inPersonGames()` leaves it out).
   neighbours outlined (`neighbours` in the map data, computed from shared borders by `build-china-map.ts`), the English
   name; for a city: a character, the pinyin, what kind of place it is and where (四川的省会 / 海南的一个地级市), a fact of its
   province that mentions it, the English name. A clue she picks (`geo_clue`) shows on both screens as a chip until the
-  place is named (or she moves on). Named after a highlight = "after a hint". **I give up** (`geo_end`, either) shows the
+  place is named (or she moves on). Named after a highlight = "after a hint" (the solo game's "whole name shown = missed" can't arise: no clue shows every character). **I give up** (`geo_end`, either) shows the
   missed places on both maps and as a list; tap one to open the explorer.
 - **The secret stays with the guide** — the room holds the whole session but every socket gets `geoCallViewFor(session,
   userId)` (`CallRoom.send` → `activityFor`): anyone but the guide gets, until the map round has ended (in every phase,

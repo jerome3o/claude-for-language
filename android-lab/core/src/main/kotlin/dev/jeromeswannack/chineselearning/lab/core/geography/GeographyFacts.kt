@@ -14,7 +14,7 @@ import kotlinx.serialization.json.Json
 data class GeoFact(val id: String, val topic: String, val zh: String, val pinyin: String, val en: String)
 
 @Serializable
-private data class FactsFile(val version: Int, val facts: Map<String, List<GeoFact>>)
+private data class FactsFile(val version: Int, val facts: Map<String, List<GeoFact>>, val cities: Map<String, List<GeoFact>> = emptyMap())
 
 /** Port of GeoClaim. */
 @Serializable
@@ -70,12 +70,17 @@ object GeographyFacts {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Port of GEO_FACTS: the bundled facts, read once. */
-    val facts: Map<String, List<GeoFact>> by lazy {
+    private val file: FactsFile by lazy {
         val text = GeographyFacts::class.java.getResourceAsStream("/geography/china-facts.json")!!
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
-        json.decodeFromString(FactsFile.serializer(), text).facts
+        json.decodeFromString(FactsFile.serializer(), text)
     }
+
+    /** Port of GEO_FACTS: the bundled facts, read once. */
+    val facts: Map<String, List<GeoFact>> get() = file.facts
+
+    /** Port of GEO_CITY_FACTS: the big cities' own facts, for their place cards. */
+    val cities: Map<String, List<GeoFact>> get() = file.cities
 
     /** Port of geoFactsOf(). */
     fun of(region: String): List<GeoFact> = facts[region].orEmpty()
