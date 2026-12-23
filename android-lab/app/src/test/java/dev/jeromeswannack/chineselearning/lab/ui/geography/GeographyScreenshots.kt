@@ -132,7 +132,7 @@ class GeographyScreenshots : LabScreenshotTest() {
 
     // ---------------------------------------------------------------- the explorable map
 
-    /** The pictures from the web app's own folder (the phone fetches them from there). */
+    /** The pictures from the web app's own folder (the phone fetches them from there); none where the checkout has no frontend/ (CI). */
     private val photo: suspend (String) -> androidx.compose.ui.graphics.ImageBitmap? = { f ->
         android.graphics.BitmapFactory.decodeFile("../../frontend/public/geography/photos/$f")?.asImageBitmap()
     }

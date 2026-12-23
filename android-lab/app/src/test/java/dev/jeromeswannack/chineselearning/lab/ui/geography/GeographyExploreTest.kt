@@ -28,7 +28,6 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
-import java.io.File
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -201,7 +200,10 @@ class GeographyExploreTest : LabScreenshotTest() {
     @Test
     fun aPictureIsFetchedOnceThenKept() = runBlocking {
         val dir = Files.createTempDirectory("geo-photos").toFile()
-        val webp = File("../../frontend/public/geography/photos/guangdong-guangzhou-1.webp").readBytes()
+        // A picture of its own: the Lab's CI checkout has no frontend/ folder.
+        val webp = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(96, 54, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 80, it)
+        }.toByteArray()
         var asked = 0
         var online = true
         val http = OkHttpClient.Builder().addInterceptor { chain ->
@@ -213,7 +215,7 @@ class GeographyExploreTest : LabScreenshotTest() {
                 .body((if (known) webp else "<html>".toByteArray()).toResponseBody((if (known) "image/webp" else "text/html").toMediaType())).build()
         }.build()
         val store = GeoPhotoStore(dir, "https://app.example", http)
-        assertEquals(960, assertNotNull(store.image("guangdong-guangzhou-1.webp")).width)
+        assertEquals(96, assertNotNull(store.image("guangdong-guangzhou-1.webp")).width)
         online = false
         assertNotNull(store.image("guangdong-guangzhou-1.webp"))
         assertEquals(1, asked)
