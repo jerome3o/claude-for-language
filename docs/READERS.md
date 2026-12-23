@@ -48,6 +48,25 @@ A generated story is `ready` as soon as its pages are stored (one batch: all or 
   "timed out after 30 minutes"; today's story is checked on read too. One older than a day goes to the end of "Up next".
 - A queue delivery repeated after the text was saved never writes the story twice.
 
+### Chips you can trust, and the word list (Dec 2026)
+The first real level story had 不太 "búfàitài", 还 "háishi" and 便宜 "piányí" in its word list, no words at all from five of
+its ten pages, and half-width commas (下雨了,她).
+- **A chip's pinyin comes from its page** (`services/chip-pinyin.ts` `settleChipPinyin`): the page's own line, lined up
+  character by syllable (clause by clause when a number or an odd clause breaks the whole). Where that can't tell, the
+  model's is kept only if every syllable is a possible reading of its character, else the dictionary's. A capital is kept for
+  names only. Correcting a page's pinyin in the editor reaches its chips.
+- **No page left out**: the missing pages had got no answer from the API (4 calls at once; the cause isn't in any log we can
+  read, but about two at a time got through). Two at a time now, and failed pages are tried again (after a story: 2 s, 10 s,
+  30 s). The clients' lazy backfill stays the last resort.
+- **The word list follows the chips** (`graded_readers.glossary_auto`, migration 0200): for a level story it is rebuilt from
+  all pages, in reading order, whenever chips arrive or are corrected (`refreshGlossary`). Changing the list in the editor or
+  through MCP makes it yours: never rebuilt again. Every other reader's list is never touched.
+- **Chinese punctuation**: a generated story is saved with full-width marks next to Chinese (`shared/chinese/punctuation.ts`;
+  3,000 · 8:30 · English stay).
+- **Existing readers**: chips are settled once more by the lazy backfill (`words_checked` 2); level stories made before the
+  migration are marked by it; the hourly cron (`repairStoryPunctuation`) fixes half-width marks in GENERATED stories, one
+  character for one, so no word, pinyin or edit changes. Hand-written and imported readers keep their text as typed.
+
 ### Graded readers & reader editor (`worker/src/routes/reader-editor.ts`, mounted at `/api`)
 Readers (`graded_readers` + `reader_pages`, per-user) are generated on `story-generation-queue`
 (`services/graded-reader.ts`) or written by hand. The **reader editor** (`/readers/:id/edit`,

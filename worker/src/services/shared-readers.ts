@@ -53,6 +53,8 @@ interface ReaderRow {
   topic: string | null;
   source_deck_ids: string;
   vocabulary_used: string;
+  /** 1 = the word list follows the chips (migration 0200). */
+  glossary_auto?: number;
   status: string;
   is_published: number | null;
   creator_role: string | null;
@@ -102,8 +104,8 @@ export async function shareReader(
   await db
     .prepare(`
       INSERT INTO graded_readers (id, user_id, title_chinese, title_english, difficulty_level, topic,
-        source_deck_ids, vocabulary_used, status, is_published, creator_role)
-      VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 'ready', 1, 'tutor')
+        source_deck_ids, vocabulary_used, status, is_published, creator_role, glossary_auto)
+      VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 'ready', 1, 'tutor', ?)
     `)
     .bind(
       targetReaderId,
@@ -112,7 +114,8 @@ export async function shareReader(
       source.title_english,
       source.difficulty_level,
       source.topic,
-      source.vocabulary_used
+      source.vocabulary_used,
+      source.glossary_auto ?? 0
     )
     .run();
 
@@ -120,7 +123,7 @@ export async function shareReader(
   for (const page of pages.results) {
     const pageId = generateId();
     // The word chips travel with the copy (same text), their pinyin checked on the way.
-    const pageWords = await checkedWordsJson(typeof page.words === 'string' ? page.words : null, page.content_chinese).catch(() =>
+    const pageWords = await checkedWordsJson(typeof page.words === 'string' ? page.words : null, page.content_chinese, page.content_pinyin).catch(() =>
       typeof page.words === 'string' ? page.words : null,
     );
     // image_url is the same R2 key on both copies — no bytes are copied.
@@ -338,13 +341,13 @@ export async function updateSharedReaderCopy(db: D1Database, sourceReaderId: str
   ]);
   const stmts: D1PreparedStatement[] = [
     db
-      .prepare('UPDATE graded_readers SET title_chinese = ?, title_english = ?, difficulty_level = ?, topic = ?, vocabulary_used = ? WHERE id = ?')
-      .bind(source.title_chinese, source.title_english, source.difficulty_level, source.topic, source.vocabulary_used, targetReaderId),
+      .prepare('UPDATE graded_readers SET title_chinese = ?, title_english = ?, difficulty_level = ?, topic = ?, vocabulary_used = ?, glossary_auto = ? WHERE id = ?')
+      .bind(source.title_chinese, source.title_english, source.difficulty_level, source.topic, source.vocabulary_used, source.glossary_auto ?? 0, targetReaderId),
   ];
   const result: ReaderCopyUpdate = { changed: 0, added: 0, removed: 0 };
   const raw = (p: ReaderPage) => (typeof p.words === 'string' ? p.words : p.words ? JSON.stringify(p.words) : null);
   // The word chips travel with the text, their pinyin checked on the way.
-  const checked = await Promise.all(srcPages.results.map((p) => checkedWordsJson(raw(p), p.content_chinese).catch(() => raw(p))));
+  const checked = await Promise.all(srcPages.results.map((p) => checkedWordsJson(raw(p), p.content_chinese, p.content_pinyin).catch(() => raw(p))));
   const words = (p: ReaderPage) => checked[srcPages.results.indexOf(p)] ?? null;
   srcPages.results.forEach((page, i) => {
     const copy = copyPages.results[i];

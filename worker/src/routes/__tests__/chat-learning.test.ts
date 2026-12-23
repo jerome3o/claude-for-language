@@ -164,7 +164,8 @@ describe('word chips on chat messages', () => {
     expect(msg.translation).toBe('EN: 我们明天见！');
     expect(msg.words_source).toBe('content');
     expect(msg.words!.map((x) => x.text).join('')).toBe('我们明天见！');
-    expect(msg.words![0]).toEqual({ text: '我', pinyin: 'py(我)', gloss: 'g(我)' });
+    // The model's "py(我)" is no reading of 我: the dictionary's (services/chip-pinyin.ts).
+    expect(msg.words![0]).toEqual({ text: '我', pinyin: 'wǒ', gloss: 'g(我)' });
     expect(msg.updated_at! > msg.created_at).toBe(true);
     const updates = w.hubs.events.filter((e) => e.event.type === 'message_updated');
     expect(updates.map((e) => e.user).sort()).toEqual([STUDENT, TUTOR]);

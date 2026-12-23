@@ -321,7 +321,7 @@ function reduplicationFits(han: readonly string[], h: number, syllable: string, 
 const WILDCARD = '\u0000';
 
 /** The authored check's idea of "this syllable can be right" before the character dictionary is asked. */
-function authoredFits(han: readonly string[]): SlotFits {
+export function authoredFits(han: readonly string[]): SlotFits {
   return (h, s) => {
     const ch = han[h];
     if (ch === WILDCARD) return true;
