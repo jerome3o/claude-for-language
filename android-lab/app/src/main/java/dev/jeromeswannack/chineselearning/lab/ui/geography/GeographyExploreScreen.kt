@@ -370,19 +370,19 @@ internal fun GeoEnd(ui: GeographyUi, actions: GeographyActions) {
         title = scopeTitle(round), subtitle = null, kind = round.kind, scope = round.scope, round = round, marks = remember(round) { Geography.marks(round, end = true) },
         ui = ui, actions = actions, onBack = actions.onDone,
         footer = {
-            SecondaryPill("Done", Modifier.weight(if (next != null) 0.85f else 1f).height(52.dp).testTag("geo-done"), onClick = actions.onDone)
+            SecondaryPill("Done", Modifier.weight(if (next != null) 0.85f else 1f).height(52.dp).testTag("geo-done"), horizontalPadding = 8.dp, onClick = actions.onDone)
             val again = { if (practice) actions.onPractise(round.required) else actions.onStart(round.kind, round.scope, false) }
             if (practice) {
-                SecondaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = again)
+                SecondaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), horizontalPadding = 8.dp, onClick = again)
                 PrimaryPill("▶ All ${Geography.stageLabel(round.kind, round.scope).count}", Modifier.weight(1.3f).height(52.dp).testTag("geo-whole"), onClick = { actions.onStart(round.kind, round.scope, false) })
             } else if (next != null) {
-                SecondaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = again)
+                SecondaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), horizontalPadding = 8.dp, onClick = again)
                 PrimaryPill(
-                    "Next: ${Geography.stageLabel(next.kind, next.scope).title} →", Modifier.weight(1.75f).height(52.dp).testTag("geo-next"),
+                    "Next: ${Geography.stageLabel(next.kind, next.scope).title} →", Modifier.weight(1.75f).height(52.dp).testTag("geo-next"), horizontalPadding = 12.dp,
                     onClick = { actions.onStart(next.kind, next.scope, true) },
                 )
             } else {
-                PrimaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), onClick = again)
+                PrimaryPill("↻ Again", Modifier.weight(1f).height(52.dp).testTag("geo-again"), horizontalPadding = 8.dp, onClick = again)
             }
         },
     ) {
