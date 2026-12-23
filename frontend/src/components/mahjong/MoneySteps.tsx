@@ -37,7 +37,9 @@ export function SayButton({ text, label, onPlay }: { text: string; label: string
 /** The English, hidden until tapped. */
 export function EnglishTap({ en, testId }: { en: string; testId?: string }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [en]);
+  useEffect(() => {
+    setOpen(false);
+  }, [en]);
   return (
     <button type="button" className={`mj-en${open ? ' open' : ''}`} aria-expanded={open} aria-label={open ? en : 'Show the English'} onClick={() => setOpen((x) => !x)} data-testid={testId ?? 'mj-en'}>
       {open ? en : 'EN'}

@@ -94,7 +94,9 @@ export function GuideSheet({ inCall, from, rules, tab: first = 'hands', myMove =
   useEffect(() => {
     if (sheet.current) sheet.current.scrollTop = 0;
   }, [tab]);
-  useEffect(() => prefetchGuideVoice(), []);
+  useEffect(() => {
+    prefetchGuideVoice();
+  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
