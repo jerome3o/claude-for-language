@@ -210,7 +210,8 @@ test('Strong: chosen before joining, she hears me through it; muted stays silent
   await expect.poll(() => openContexts(me)).toBe(1);
   await me.getByTestId('noise-standard').check();
   await expect.poll(() => openContexts(me)).toBe(0);
-  expect(await sentIsMic(me)).toBe(true);
+  // replaceTrack and the engine's close both finish later, in either order.
+  await expect.poll(() => sentIsMic(me)).toBe(true);
   await expect.poll(() => heard(her), { timeout: 15000 }).toBeGreaterThan(HEARD);
   await me.getByTestId('noise-strong').check();
   await expect(me.getByTestId('noise-setting')).toHaveAttribute('data-active', 'strong', { timeout: 15000 });
