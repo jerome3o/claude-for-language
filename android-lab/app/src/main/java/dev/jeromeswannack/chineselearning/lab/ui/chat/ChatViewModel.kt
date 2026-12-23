@@ -702,6 +702,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         _ui.update {
             it.copy(loading = false, loadError = null, offlineHistory = false, otherReadAt = ChatRich.laterOf(it.otherReadAt, page.read_state?.other))
         }
+        // Right after a sign-in: whose bubbles are whose (and whose copy it is) comes with the header.
+        if (_ui.value.myId == null) { loadHeader(); headerJob?.join() }
         // Even when the chat closes now: the phone's copy is what the next open shows.
         withContext(kotlinx.coroutines.NonCancellable) { runCatching { ChatThreads.apply(app, convId, page, asked) } }
         if (!headerLoaded) loadHeader()
@@ -752,6 +754,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     /** `chat.open` with how long it took (docs/CHAT.md "Opening a chat fast"). */
     private fun trackOpen(readyMs: Long?, unread: Boolean, load: String) {
+        if (openProps != null) return // once per open: a first try that failed has said so
         val first = firstShownMs ?: readyMs
         val props = buildMap<String, Any> {
             put("unread", unread)

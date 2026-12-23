@@ -66,7 +66,8 @@ async function hold(page: Page, match: (url: URL, method: string) => boolean) {
   const urls: string[] = [];
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
-    if (!match(url, route.request().method())) return route.fallback();
+    // (The dev server's own modules live under /src/api/.)
+    if (!url.pathname.startsWith('/api/') || !match(url, route.request().method())) return route.fallback();
     urls.push(url.search);
     if (open) return route.continue();
     waiting.push(route);
