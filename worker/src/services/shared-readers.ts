@@ -152,6 +152,17 @@ export async function shareReader(
     `)
     .bind(shareId, relationshipId, readerId, targetReaderId, now)
     .run();
+  // A picture drawn while the pages were being copied (later ones: updateReaderPageImage).
+  await db
+    .prepare(`
+      UPDATE reader_pages SET image_url = (
+        SELECT src.image_url FROM reader_pages src
+        WHERE src.reader_id = ? AND src.page_number = reader_pages.page_number AND src.image_prompt = reader_pages.image_prompt
+      )
+      WHERE reader_id = ? AND image_url IS NULL
+    `)
+    .bind(readerId, targetReaderId)
+    .run();
 
   let vocabulary: VocabularyItem[] = [];
   try {
