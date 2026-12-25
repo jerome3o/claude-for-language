@@ -84,6 +84,7 @@ object AppMenu {
         Item("strokes", "games", "✍️", "Write characters", "/practice/strokes", zh = "写汉字", show = Rule.LEARNER, keywords = "stroke order handwriting hanzi draw 笔顺"),
         Item("mahjong", "games", "🀄", "Mahjong", "/mahjong", zh = "麻将", keywords = "majiang game bots"),
         Item("in-person", "games", "🎲", "Games in person", "/in-person", desc = "For two people on two phones", keywords = "qr code together party friend"),
+        Item("party", "games", "🎉", "Family party games", "/party-games", desc = "With people who speak no Chinese", keywords = "family friends english kids remote control bad subtitles guess qr code together"),
         Item("picture-hunt", "games", "🔎", "Picture hunt", "/picture-hunt", zh = "看图找词", show = Rule.LEARNER, keywords = "image vocabulary"),
         Item("phone", "games", "📱", "Phone practice", "/phone", zh = "手机练习", desc = "Everyday tasks on a Chinese phone", keywords = "app train order food taxi simulator"),
         Item("map-quiz", "games", "🌍", "Map quiz", "/maps", desc = "A public daily quiz to share", external = true, show = Rule.LEARNER, keywords = "countries india usa brazil geography"),

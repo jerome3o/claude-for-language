@@ -110,6 +110,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'game_plays', sql: `DELETE FROM game_plays WHERE user_id = ?1 OR (source = 'call' AND source_id IN ${CALLS})` },
   // 🤝 In-person games the user hosted (migration 0187; their recordings are collected below).
   { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
+  // 🎉 Party rooms the user hosted (migration 0201; what was played was only ever in the room).
+  { label: 'party_rooms', sql: `DELETE FROM party_rooms WHERE host_id = ?1` },
   // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
   // 🎧 Tone ear answers uploaded by the devices (migration 0191).
@@ -508,8 +510,15 @@ export async function purgeInPersonRooms(env: Pick<Env, 'PLAY_ROOM'>, ids: strin
   return done.reduce<number>((a, b) => a + b, 0);
 }
 
+/** 🎉 The same for his party rooms that may still be open (docs/PARTY_GAMES.md): closed and emptied. Never throws. */
+export async function endPartyRooms(env: Pick<Env, 'PARTY_ROOM'>, ids: string[]): Promise<void> {
+  const ns = env.PARTY_ROOM;
+  if (!ns) return;
+  await Promise.all(ids.map((id) => ns.get(ns.idFromName(id)).end().catch((err: unknown) => console.error('[delete-user] party room end failed:', err))));
+}
+
 export async function deleteUserAccount(
-  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> & Partial<Pick<Env, 'PLAY_ROOM'>>,
+  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> & Partial<Pick<Env, 'PLAY_ROOM' | 'PARTY_ROOM'>>,
   userId: string,
   guard: DeletionGuardInput & { confirmEmail: string | null | undefined },
   bg?: { waitUntil(p: Promise<unknown>): void }
@@ -523,7 +532,12 @@ export async function deleteUserAccount(
     throw new AccountDeletionError('Type the account\'s email exactly to confirm the deletion.', 400);
   }
 
-  const [kept, keys, rooms] = await Promise.all([countAll(env.DB, userId, KEEP_COUNTS), collectR2Keys(env.DB, userId), inPersonRoomsToPurge(env.DB, userId)]);
+  const [kept, keys, rooms, parties] = await Promise.all([
+    countAll(env.DB, userId, KEEP_COUNTS),
+    collectR2Keys(env.DB, userId),
+    inPersonRoomsToPurge(env.DB, userId),
+    env.DB.prepare('SELECT id FROM party_rooms WHERE host_id = ?1').bind(userId).all<{ id: string }>(),
+  ]);
 
   // One transaction: all of it or none of it.
   const results = await env.DB.batch(DELETE_STEPS.map((s) => env.DB.prepare(s.sql).bind(userId)));
@@ -536,6 +550,7 @@ export async function deleteUserAccount(
 
   // 🤝 Their in-person games' rooms: closed and emptied (names, answers, the guest seat).
   await purgeInPersonRooms(env, rooms);
+  await endPartyRooms(env, (parties.results ?? []).map((r) => r.id));
   const cleanup = deleteR2Keys(env.AUDIO_BUCKET, keys);
   let r2Deleted = keys.length;
   if (bg) bg.waitUntil(cleanup);

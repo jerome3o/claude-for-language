@@ -109,6 +109,7 @@ export const MENU_ITEMS: readonly MenuItem[] = [
   { id: 'strokes', group: 'games', icon: '✍️', label: 'Write characters', zh: '写汉字', to: '/practice/strokes', show: 'learner', keywords: 'stroke order handwriting hanzi draw 笔顺' },
   { id: 'mahjong', group: 'games', icon: '🀄', label: 'Mahjong', zh: '麻将', to: '/mahjong', keywords: 'majiang game bots' },
   { id: 'in-person', group: 'games', icon: '🎲', label: 'Games in person', desc: 'For two people on two phones', to: '/in-person', keywords: 'qr code together party friend' },
+  { id: 'party', group: 'games', icon: '🎉', label: 'Family party games', desc: 'With people who speak no Chinese', to: '/party-games', keywords: 'family friends english kids remote control bad subtitles guess qr code together' },
   { id: 'picture-hunt', group: 'games', icon: '🔎', label: 'Picture hunt', zh: '看图找词', to: '/picture-hunt', show: 'learner', keywords: 'image vocabulary' },
   { id: 'phone', group: 'games', icon: '📱', label: 'Phone practice', zh: '手机练习', desc: 'Everyday tasks on a Chinese phone', to: '/phone', keywords: 'app train order food taxi simulator' },
   { id: 'map-quiz', group: 'games', icon: '🌍', label: 'Map quiz', desc: 'A public daily quiz to share', to: '/maps', external: true, show: 'learner', keywords: 'countries india usa brazil geography' },

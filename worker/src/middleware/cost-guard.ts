@@ -6,7 +6,7 @@
  *    when present, else a per-isolate fixed window with the same numbers (dev, tests):
  *    - `ai`   — model calls a person waits for (Ask Claude, Coach, Explain, transcription,
  *               answer checks, /api/ai/*, idioms, phone-practice persona chats): 60 a minute;
- *    - `tts`  — /api/practice/tts (mostly R2 hits; the TTS limiter paces real calls): 600 a minute;
+ *    - `tts`  — /api/practice/tts, /api/party/:id/speech (mostly R2 hits; the TTS limiter paces real calls): 600 a minute;
  *               also 🔁 New audio (POST /api/sentences/:id/regenerate-audio: a real provider call every
  *               time; its voice + speed picker's /audio-preview and /audio-preview/use), which on top has its own cap of CLIP_REMAKE_PER_HOUR an hour (a stuck finger can't
  *               remake a thousand clips; the hour in D1);
@@ -121,6 +121,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/calls\/[^/]+\/game-feedback$/,
   // …and the same from the host's phone in a 🤝 in-person game (the after-game feedback lands in his game history).
   /^\/api\/in-person\/[^/]+\/game-feedback$/,
+  // 🎉 Party games: what he said in a round + one better way to say it (one small call, once a round, his phone only).
+  /^\/api\/party\/[^/]+\/better$/,
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
@@ -192,6 +194,8 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
+  // 🎉 Party games: his phone speaks the family's command (the practice TTS, mostly R2 hits; docs/PARTY_GAMES.md).
+  if (/^\/api\/party\/[^/]+\/speech$/.test(path)) return 'tts';
   if (isClipRemake(m, path)) return 'tts';
   // The admin's voice-pool ▶ (docs/AUDIO.md "Voice pool"): one MiniMax call the first time per voice + speed, then R2.
   if (path === '/api/admin/audio/pool-sample') return 'tts';

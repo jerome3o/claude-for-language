@@ -24,6 +24,8 @@ export interface Env {
   GROUP_ROOM?: DurableObjectNamespace<import('./durable/group-room').GroupRoom>;
   /** 🤝 In-person games (docs/IN_PERSON_GAMES.md): one PlayRoom per game. */
   PLAY_ROOM?: DurableObjectNamespace<import('./durable/play-room').PlayRoom>;
+  /** 🎉 Party games (docs/PARTY_GAMES.md): one PartyRoom per room. */
+  PARTY_ROOM?: DurableObjectNamespace<import('./durable/party-room').PartyRoom>;
   /** 'off' switches the group-class prototype off (every /api/groups route answers 404). */
   GROUP_CLASSES?: string;
   TUTOR_NOTES_QUEUE: Queue<TutorNotesJobMessage>;
@@ -31,7 +33,7 @@ export interface Env {
   AUDIO_LESSON_QUEUE: Queue<import('./services/audio-lessons/job').AudioLessonJobMessage | import('./services/companion-lesson').CompanionJobMessage | import('./services/podcasts/job').PodcastEpisodeMessage | import('./services/podcasts/lesson').PodcastLessonMessage>;
   /** Workers rate-limit binding for the podcast feed (wrangler.toml [[ratelimits]]); absent in tests. */
   PODCAST_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
-  /** 🤝 The in-person guest page's POST /api/play/join, per IP. */
+  /** 🤝 The in-person guest page's POST /api/play/join, and 🎉 the party page's POST /api/party/join, per IP. */
   PLAY_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   /** 🔗 Guest links for video calls: the public guest routes, per IP / token / seat (routes/guest-calls.ts). */
   GUEST_CALL_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;

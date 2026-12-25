@@ -50,6 +50,6 @@ export function isStudyLikePath(pathname: string): boolean {
  * it is not shown there — the card's ⋯ menu has "Send feedback" instead.
  */
 export function hidesFeedbackFab(pathname: string): boolean {
-  // 📅 Dates by ear / 🎧 Tone ear / 🗺️ China map: rounds whose Check / Next / choices fill the bottom edge — a stray tap must not open feedback.
-  return pathname === '/study' || pathname === '/tutor-notes/practice' || /^\/practice\/(dates|tones|geography)\/?$/.test(pathname);
+  // 📅 Dates by ear / 🎧 Tone ear / 🗺️ China map / 🎉 a party: rounds whose Check / Next / choices fill the bottom edge — a stray tap must not open feedback.
+  return /^\/party-games\/[^/]+\/?$/.test(pathname) || pathname === '/study' || pathname === '/tutor-notes/practice' || /^\/practice\/(dates|tones|geography)\/?$/.test(pathname);
 }
