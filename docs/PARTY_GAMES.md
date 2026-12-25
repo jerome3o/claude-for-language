@@ -21,7 +21,9 @@ by a QR code / link on a public web page: no account, no app, a first name. 1–
 2. **Each phone is an animal** (🐼 熊猫, 🦊 狐狸, 🐰 兔子 …; tap to change). His phone calls people by it — "把勺子拿给熊猫" — so a typed
    name never goes into a voice clip and he learns eight animals. **Who's who** (🐼 熊猫 xióngmāo = Ana) is on his screen.
 3. He picks a game and **Easy Chinese / Harder**. Late joiners, leaving, locking the phone and coming back all work, in any
-   phase. ⋯ → ➕ Invite someone else (the QR again), 🏁 Stop this game, 👋 End the party. ✕ on a face (Lab: tap it) removes a phone.
+   phase. ⋯ → who is in, ➕ Invite someone else (the QR again), 🏁 Stop this game, 👋 End the party. **✕ on a face** (Lab: tap it),
+   in the lobby and in ⋯, removes a phone; it may scan the code again. To keep it out: **🔄 New link (the old one stops
+   working)** under the QR — phones already in stay in, by their seat key.
 4. After the last round: scores, **2–3 silly awards** from what really happened (`awards.ts`), 🔁 Again, the other game — no
    rescanning — and, on his phone only, "Your Chinese from this game" with ▶ and + Add as card.
 
@@ -39,7 +41,8 @@ by a QR code / link on a public web page: no account, no app, a first name. 1–
 - **Hints cost**: 🐢 −10, 汉字 −25, pinyin −25, 🆘 English −60. Doing it right = 100 + up to 50 for speed − hints (never under 20);
   so close = half, and the boss gets 40; nope = 0, and **the boss gets 100**.
 - **The majority decides; a tie goes to him.** ✗ / 😂 open after 8 s or when he says Done (nobody can fail him before he has
-  moved). 8 s after the first vote it is decided, whoever is asleep; when everyone here has voted, at once. Nobody votes at
+  moved). 8 s after the first vote — counted from when ✗ opens, if that is later (`voteDeadline`), so an early ✓ never shuts the
+  others out — it is decided, whoever is asleep; when everyone here has voted, at once. Nobody votes at
   all → no points, and the game waits for a tap instead of playing on alone.
 - The boss is whoever has set the fewest, never the same phone twice running when there is another. 5–8 rounds (`roundsFor`).
 
@@ -76,6 +79,8 @@ innocent word whose English gives the answer away → `▇▇▇`, free. English
 
 **The microphone**: only his phone, only from Start talking to the reveal — the family is told so. The conversation helper's live
 stream (Soniox, a temporary key; web `services/party/listen.ts`, Lab `PartyMic`), folded into lines by `shared/party/listen.ts`.
+A line's number always follows the room's last one (`lastLineId`): a page reloaded in the middle of his turn, or a microphone that
+comes back after he typed, goes on after what is there.
 No audio is recorded. Blocked / no provider → he types his Chinese and it gets the same treatment. His phone is silent meanwhile.
 
 **After the round**, on his phone only: what he said, and — when it arrives, never waited for — a normal translation and one better
@@ -104,7 +109,8 @@ way to say it (`POST /api/party/:id/better`, one `structuredCall` per round, pin
 - The link's token: 256 bits, SHA-256 in D1 (`party_rooms`, migration 0201), in the URL **fragment**, then a POST body — never in a URL
   the worker sees, never logged. It opens a one-minute socket ticket for `party:<room>` only. A new link (`/link`) replaces it.
 - Each phone's **seat key** (256 bits, hashed in the room, in that phone's localStorage) is the only way back to its seat; it works
-  after the link changed. Seven seats; a phone gone 90 s gives its seat up when the room is full.
+  after the link changed. The page gives it up only when the server says it is gone (404; `services/party/enter.ts`) — no Wi-Fi, 429
+  or a 5xx keeps it and offers Try again. One socket takes one seat, however many hellos it sends. Seven seats; a phone gone 90 s gives its seat up when the room is full.
 - **Raw messages are tested** (`party-room.test.ts`): a command before it is sent, the command on his phone before a hint, the secret,
   anything he said in Chinese, and other people's votes never go over a socket that shouldn't have them.
 - Limits: 1,000 characters a frame, 15 frames a second a socket (guesses, names, reactions 3), 24 sockets, 300 guesses a round, every

@@ -287,6 +287,16 @@ describe('seats, limits and forgetting', () => {
     expect(new Set(g.host.view.players.map((p) => p.avatar)).size).toBe(2);
   });
 
+  it('one socket saying hello many times at once gets one seat', async () => {
+    const g = await open();
+    const ws = g.connect('guest');
+    await Promise.all(Array.from({ length: 6 }, (_, i) => g.say(ws, { type: 'hello', name: `S${i}` })));
+    expect(g.host.view.players).toHaveLength(1);
+    expect(ws.closed).toBeNull();
+    expect(Object.keys(g.ctx.store.get('keys') as object)).toEqual([ws.view.you]);
+    expect(ws.sent.filter((m) => m.type === 'view' && m.key)).toHaveLength(1);
+  });
+
   it('big, broken, unknown and too many messages are dropped; names are cleaned', async () => {
     const g = await open();
     const ana = await g.guest('  A\u202ena\n<script> xxxxxxxxxxxxxxxxxxxxxxx');

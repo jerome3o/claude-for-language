@@ -61,8 +61,17 @@ interface Token {
   language?: unknown;
 }
 
-/** Fold one Soniox message (raw JSON); the lines to send come back in order. `flush` = his turn is over. */
-export function foldListen(state: ListenState, raw: string, flush = false): { state: ListenState; send: PartyLine[] } {
+/** The last line the room has (the one being said now included): what he types and what is heard next come after it. */
+export function lastLineId(lines: readonly { id: number }[], live: { id: number } | null): number {
+  return Math.max(0, lines[lines.length - 1]?.id ?? 0, live?.id ?? 0);
+}
+
+/**
+ * Fold one Soniox message (raw JSON); the lines to send come back in order. `flush` = his turn is over. `after` = the
+ * room's last line (`lastLineId`): a page reloaded in the middle of his turn, or lines he typed while the microphone was
+ * away, have used numbers this state doesn't know — the room drops a line that isn't after its last.
+ */
+export function foldListen(state: ListenState, raw: string, flush = false, after = 0): { state: ListenState; send: PartyLine[] } {
   let tokens: Token[] = [];
   if (raw) {
     try {
@@ -73,6 +82,12 @@ export function foldListen(state: ListenState, raw: string, flush = false): { st
     }
   }
   let { id, pending, sent } = state;
+  // The room's last line is a later one, or not this state's own: go on after it. What was already sent of ours stays there.
+  if (after > id || (after === id && !sent)) {
+    if (sent) pending = '';
+    sent = '';
+    id = after + 1;
+  }
   const send: PartyLine[] = [];
   const close = () => {
     const text = trimStart(pending);

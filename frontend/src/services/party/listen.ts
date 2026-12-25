@@ -45,10 +45,11 @@ export class PartyListener {
   private fold: ListenState = EMPTY_LISTEN;
   private stopped = false;
 
-  constructor(private readonly onLine: (l: PartyLine) => void, private readonly onState: (s: StreamState | ListenProblem) => void) {}
+  /** `lastId` = the room's last line right now (`lastLineId`). */
+  constructor(private readonly lastId: () => number, private readonly onLine: (l: PartyLine) => void, private readonly onState: (s: StreamState | ListenProblem) => void) {}
 
   private take(raw: string, flush = false) {
-    const r = foldListen(this.fold, raw, flush);
+    const r = foldListen(this.fold, raw, flush, this.lastId());
     this.fold = r.state;
     if (!this.stopped || flush) r.send.forEach(this.onLine);
   }

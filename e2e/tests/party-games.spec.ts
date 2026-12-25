@@ -185,6 +185,58 @@ test('one phone between them, and a phone that joins late', async ({ browser, re
   await expect(host.getByTestId('party-reveal')).toBeVisible({ timeout: 20000 });
 });
 
+test('his page reloads while he talks, a phone is removed and the link replaced in the middle of a game', async ({ browser, request }) => {
+  test.setTimeout(150_000);
+  const host = await openHost(browser, request);
+  await host.goto('/party-games');
+  await host.getByTestId('party-create').click();
+  const link = (await host.getByTestId('party-copy').getAttribute('data-link'))!;
+  const ana = await openGuest(browser, link, 'Ana');
+  const ben = await openGuest(browser, link, 'Ben');
+  await host.getByTestId('party-game-subs').click();
+  await host.getByTestId('party-start').click();
+  await host.getByTestId('party-talk').click();
+  const read = ana.page.getByTestId('party-subtitles');
+  await say(host, '这个东西很大。');
+  await expect(read).toContainText('this thing very big.');
+  await say(host, '我很喜欢。');
+  await expect(read).toContainText('I very like.');
+
+  // The page starts again in the middle of his turn: what he says next still arrives, after what was there.
+  await host.reload();
+  await expect(host.getByTestId('party-mic')).toHaveAttribute('data-mic', 'listening', { timeout: 20000 });
+  await say(host, '你也喜欢。');
+  await expect(read).toContainText('you also like.');
+  await expect(read).toContainText('this thing very big.');
+
+  // ⋯ in the middle of the game: a phone is removed, and the link it came by replaced.
+  await host.getByTestId('party-menu').click();
+  await expect(host.getByTestId('party-player')).toHaveCount(2);
+  await host.getByRole('button', { name: 'Remove Ben' }).click();
+  await expect(host.getByTestId('party-player')).toHaveCount(1);
+  await expect(ben.page.getByText('You’ve left the party')).toBeVisible({ timeout: 15000 });
+  await host.getByTestId('party-invite-more').click();
+  await host.getByTestId('party-renew-link').click();
+  await expect(host.getByText('Phones already in stay in')).toBeVisible();
+  const fresh = (await host.getByTestId('party-copy').getAttribute('data-link'))!;
+  expect(fresh).not.toBe(link);
+  // The old link is dead for the removed phone; the one that stayed comes back by its own seat, the new link lets anyone in.
+  await ben.page.reload();
+  await expect(ben.page.getByText('This party is over')).toBeVisible({ timeout: 20000 });
+  await ana.page.reload();
+  await expect(state(ana.page)).toHaveAttribute('data-state', 'talk', { timeout: 20000 });
+  const back = await openGuestLate(browser, fresh);
+  await expect(state(back)).toHaveAttribute('data-state', 'talk', { timeout: 20000 });
+
+  // No answer from the server: the phone keeps its seat and offers another try.
+  await ana.page.route('**/api/party/join', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"busy"}' }));
+  await ana.page.reload();
+  await expect(ana.page.getByText('Can’t get in')).toBeVisible({ timeout: 20000 });
+  await ana.page.unroute('**/api/party/join');
+  await ana.page.getByRole('button', { name: 'Try again' }).click();
+  await expect(state(ana.page)).toHaveAttribute('data-state', 'talk', { timeout: 20000 });
+});
+
 async function openGuestLate(browser: Browser, link: string): Promise<Page> {
   const ctx = await browser.newContext({ viewport: PHONE });
   const page = await ctx.newPage();

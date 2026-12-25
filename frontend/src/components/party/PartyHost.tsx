@@ -20,7 +20,8 @@ export interface HostProps {
   room: Pick<PartyRoomApi, 'now' | 'live' | 'flying' | 'status'>;
   act: (a: HostAction) => void;
   link: string | null;
-  onNewLink: () => void;
+  /** A new guest link; the old one stops working. false = it couldn't be made. */
+  onNewLink: () => Promise<boolean>;
   onShare: (method: 'qr' | 'copy' | 'share') => void;
   onStart: (game: PartyGameId, level: PartyLevel) => void;
   onPlay: (round: number, slow: boolean) => void;
@@ -51,6 +52,7 @@ export function PartyHost(p: HostProps) {
       <FlyingReactions flying={room.flying} />
       {menu && (
         <Sheet onClose={() => setMenu(false)}>
+          {inGame && <Crowd view={view} act={act} />}
           <button type="button" className="pt-btn" onClick={() => { setMenu(false); setInviting(true); }} data-testid="party-invite-more">➕ Invite someone else</button>
           {inGame && <button type="button" className="pt-btn ghost" onClick={() => { setMenu(false); act({ t: 'finish' }); }} data-testid="party-finish">🏁 Stop this game · the scores</button>}
           <button type="button" className="pt-btn ghost" onClick={p.onClose} data-testid="party-close">👋 End the party</button>
@@ -178,10 +180,18 @@ function Sheet({ children, onClose }: { children: ReactNode; onClose: () => void
 
 function Invite({ link, onNewLink, onShare, size }: Pick<HostProps, 'link' | 'onNewLink' | 'onShare'> & { size: number }) {
   const [copied, setCopied] = useState(false);
+  const [renewed, setRenewed] = useState<'busy' | 'done' | 'failed' | null>(null);
+  const renew = () => {
+    setCopied(false);
+    setRenewed('busy');
+    void onNewLink().then((ok) => setRenewed(ok ? 'done' : 'failed'));
+  };
+  const failed = renewed === 'failed' && <p className="pt-problem" role="alert">Couldn’t make a new link. Try again.</p>;
   if (!link) {
     return (
       <div className="pt-invite" data-testid="party-invite">
-        <button type="button" className="pt-btn" onClick={onNewLink} data-testid="party-new-link">🔗 Show a QR code</button>
+        <button type="button" className="pt-btn" disabled={renewed === 'busy'} onClick={renew} data-testid="party-new-link">🔗 Show a QR code</button>
+        {failed}
       </div>
     );
   }
@@ -194,6 +204,28 @@ function Invite({ link, onNewLink, onShare, size }: Pick<HostProps, 'link' | 'on
         <button type="button" className="pt-btn ghost small" data-testid="party-copy" data-link={link} onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => undefined); onShare('copy'); }}>{copied ? '✓ Copied' : '📋 Copy link'}</button>
         {canShare && <button type="button" className="pt-btn ghost small" onClick={() => { onShare('share'); void navigator.share({ title: 'Play with me', url: link }).catch(() => undefined); }}>📤 Send</button>}
       </div>
+      <button type="button" className="pt-btn ghost small pt-renew" disabled={renewed === 'busy'} onClick={renew} data-testid="party-renew-link">🔄 New link <span>(the old one stops working)</span></button>
+      {renewed === 'done' && <p className="pt-fine" role="status">✓ New link. Phones already in stay in.</p>}
+      {failed}
+    </div>
+  );
+}
+
+/** Who is in, each with a ✕: in the lobby, and in the ⋯ sheet during a game. */
+function Crowd({ view, act }: Pick<HostProps, 'view' | 'act'>) {
+  const remove = (id: string, name: string) => {
+    if (window.confirm(`Remove ${name} from the party? They can scan the code again, unless you make a new link.`)) act({ t: 'kick', id });
+  };
+  return (
+    <div className="pt-crowd" data-testid="party-players">
+      {view.players.length === 0 && <span className="pt-pulse">Waiting for the first phone…</span>}
+      {view.players.map((x) => (
+        <span key={x.id} data-testid="party-player">
+          <button type="button" className="pt-kick" aria-label={`Remove ${x.name}`} onClick={() => remove(x.id, x.name)}>✕</button>
+          <Face player={x} size="m" />
+          {x.name}
+        </span>
+      ))}
     </div>
   );
 }
@@ -207,16 +239,7 @@ function Lobby(p: HostProps & { over: ReactNode }) {
     <Stage tone="lobby" testId="party-host" state="lobby" top={<div className="pt-top"><div className="pt-top-row"><span className="pt-round">🎉 Party</span><button type="button" className="pt-menu" onClick={p.onClose} data-testid="party-close">End</button></div></div>}>
       {p.over}
       <Invite {...p} size={here ? 168 : 230} />
-      <div className="pt-crowd" data-testid="party-players">
-        {view.players.length === 0 && <span className="pt-pulse">Waiting for the first phone…</span>}
-        {view.players.map((x) => (
-          <span key={x.id} data-testid="party-player">
-            <button type="button" className="pt-kick" aria-label={`Remove ${x.name}`} onClick={() => window.confirm(`Remove ${x.name} from the party?`) && act({ t: 'kick', id: x.id })}>✕</button>
-            <Face player={x} size="m" />
-            {x.name}
-          </span>
-        ))}
-      </div>
+      <Crowd view={view} act={act} />
       <div className="pt-games" role="radiogroup" aria-label="Game">
         {(Object.keys(GAMES) as PartyGameId[]).map((g) => (
           <button key={g} type="button" role="radio" aria-checked={game === g} className={`pt-gamecard ${g}${game === g ? ' on' : ''}`} onClick={() => { partyFeel('tap'); setGame(g); }} data-testid={`party-game-${g}`}>

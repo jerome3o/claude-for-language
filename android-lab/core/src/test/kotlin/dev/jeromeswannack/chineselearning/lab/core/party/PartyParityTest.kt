@@ -57,13 +57,16 @@ class PartyParityTest {
             var state = PartyListen.State()
             for (step in c.jsonObject["steps"]!!.jsonArray) {
                 val o = step.jsonObject
-                val (next, send) = PartyListen.fold(state, o.s("raw"), o["flush"]!!.jsonPrimitive.boolean)
+                if (o["restarted"]!!.jsonPrimitive.boolean) state = PartyListen.State()
+                val (next, send) = PartyListen.fold(state, o.s("raw"), o["flush"]!!.jsonPrimitive.boolean, o.i("after"))
                 state = next
                 assertEquals(o["send"]!!.jsonArray.map { it.jsonObject.run { PartyListen.Line(i("id"), s("text"), this["final"]!!.jsonPrimitive.boolean) } }, send, "$o")
                 sent += send.size
             }
         }
         assertTrue(sent > 300, "sent $sent")
+        val lines = listOf(PartySubtitle(1, "a"), PartySubtitle(4, "b"))
+        assertEquals(listOf(0, 4, 5, 2), listOf(PartyListen.lastLineId(emptyList(), null), PartyListen.lastLineId(lines, null), PartyListen.lastLineId(lines, PartySubtitle(5, "c")), PartyListen.lastLineId(emptyList(), PartySubtitle(2, "d"))))
     }
 
     /** Nothing the room sends him is lost or misread: decoded and encoded again, every field this phone knows is the same. */

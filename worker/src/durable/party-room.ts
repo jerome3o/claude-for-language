@@ -203,7 +203,9 @@ export class PartyRoom extends DurableObject<Env> {
     const [hash, key, seats] = await Promise.all([isPartySecret(msg.key) ? hashSecret(msg.key) : null, newSecret(), this.seats()]);
     const newHash = await hashSecret(key);
     const s = await this.state();
-    if (!s || a.left) return;
+    // Another hello from this socket may have been let in meanwhile (`a` is this message's own copy): one socket, one seat.
+    const now = ws.deserializeAttachment() as Attachment | null;
+    if (!s || !now || now.left || now.player) return;
     let player = hash ? this.seatOf(hash, seats, s) : null;
     if (!player) {
       const id = `p${crypto.randomUUID().slice(0, 8)}`;

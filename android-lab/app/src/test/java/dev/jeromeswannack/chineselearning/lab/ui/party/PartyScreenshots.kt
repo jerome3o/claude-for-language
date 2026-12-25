@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +24,8 @@ import dev.jeromeswannack.chineselearning.lab.core.party.PartySubtitle
 import dev.jeromeswannack.chineselearning.lab.core.party.PartyView
 import dev.jeromeswannack.chineselearning.lab.core.party.PartyVote
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
+import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Test
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
@@ -94,6 +97,35 @@ class PartyScreenshots : LabScreenshotTest() {
     )
     @Test fun over() = shoot("lab-party-15-over", content = room(base) { copy(gone = "over") })
     @Config(qualifiers = UNFOLDED) @Test fun unfolded() = shoot("lab-party-16-unfolded", content = room(base.copy(phase = "act", deadline = t0 + 45_000, remote = PartyRemote(setter = "a", startedAt = t0)), at = t0 + 9_000))
+
+    /** ⋯ in the middle of a game: who is in (a tap removes), and the QR with a new link. */
+    @Test fun menuInAGame() {
+        val did = ArrayList<String>()
+        val a = PartyRoomActions(onKick = { did += "kick $it" }, onNewLink = { did += "new link" })
+        val renewing = androidx.compose.runtime.mutableStateOf<String?>(null)
+        compose.setContent {
+            LabTheme { PartyRoomScreen(PartyRoomUi(view = base.copy(phase = "build", remote = PartyRemote(setter = "a")), link = link, renewing = renewing.value), a, now = { t0 }) }
+        }
+        fun shot(name: String) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.waitForIdle()
+            captureScreenRoboImage("screenshots/$name.png")
+        }
+        compose.onNodeWithTag("party-menu").performClick()
+        shot("lab-party-18-menu")
+        compose.onAllNodesWithTag("party-player")[1].performClick()
+        compose.onNodeWithText("Remove Grandad?").assertExists()
+        compose.onNodeWithText("Remove").performClick()
+        compose.onNodeWithTag("party-invite-more").performClick()
+        compose.onNodeWithTag("party-renew-link").performClick()
+        assertEquals(listOf("kick b", "new link"), did)
+        shot("lab-party-19-invite")
+        renewing.value = "failed"
+        compose.onNodeWithText("Couldn’t make a new link. Try again.").assertExists()
+        renewing.value = "done"
+        compose.onNodeWithText("✓ New link. Phones already in stay in.").assertExists()
+    }
 
     /** What the buttons send. */
     @Test fun actions() {

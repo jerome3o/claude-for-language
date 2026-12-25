@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { partyLink, type HostAction } from '@shared/party/protocol';
 import type { PartyGameId, PartyLevel } from '@shared/party/types';
-import { MAX_LINE_CHARS, chineseOnly } from '@shared/party/listen';
+import { MAX_LINE_CHARS, chineseOnly, lastLineId } from '@shared/party/listen';
 import { AddChunkModal, type Chunk } from '../components/AddChunkModal';
 import { PartyHost, type HostProps } from '../components/party/PartyHost';
 import { Stage, useVisibleHeight } from '../components/party/PartyParts';
@@ -77,12 +77,16 @@ export function PartyRoomPage() {
     play(round, false);
   }, [phase, round, play, view?.phase_at]);
 
+  // The room's last line: what he says after a reload or types comes after it.
+  const lastLine = useRef(0);
+  lastLine.current = lastLineId(view?.subs?.lines ?? [], room.live);
+
   // 🎬 The microphone, only while he describes; his phone is silent then.
   useEffect(() => {
     if (phase === 'ready') warmPartyListen();
     if (phase !== 'talk') return;
     mutePartySound(true);
-    const listener = new PartyListener((l) => act({ t: 'line', id: l.id, text: l.text, final: l.final }), setMic);
+    const listener = new PartyListener(() => lastLine.current, (l) => act({ t: 'line', id: l.id, text: l.text, final: l.final }), setMic);
     setMic('connecting');
     void listener.start();
     return () => {
@@ -95,8 +99,9 @@ export function PartyRoomPage() {
   const onType = (text: string) => {
     const zh = chineseOnly(text).slice(0, MAX_LINE_CHARS);
     // Typed lines follow whatever was heard.
-    if (zh) act({ t: 'line', id: Math.max(typed.current, view?.subs?.lines.at(-1)?.id ?? 0) + 1, text: zh, final: true });
-    typed.current = Math.max(typed.current, view?.subs?.lines.at(-1)?.id ?? 0) + 1;
+    if (!zh) return;
+    typed.current = Math.max(typed.current, lastLine.current) + 1;
+    act({ t: 'line', id: typed.current, text: zh, final: true });
   };
   useEffect(() => {
     typed.current = 0;
@@ -191,7 +196,7 @@ export function PartyRoomPage() {
         onShare={(method) => track('party.share', { method })}
         onNewLink={() => {
           track('party.share', { method: 'new_link' });
-          void newPartyLink(id).then((r) => {
+          return newPartyLink(id).then((r) => {
             const l = partyLink(r.app_url || window.location.origin, r.token);
             setLink(l);
             try {
@@ -199,7 +204,8 @@ export function PartyRoomPage() {
             } catch {
               /* private mode */
             }
-          }, () => undefined);
+            return true;
+          }, () => false);
         }}
         onClose={() => {
           if (!window.confirm('End the party for everyone?')) return;

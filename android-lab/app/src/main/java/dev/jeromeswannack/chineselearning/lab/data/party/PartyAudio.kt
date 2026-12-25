@@ -100,9 +100,9 @@ class PartySpeech(private val app: LabApp, private val room: String, private val
 /**
  * 🎬 His microphone, only while it is his turn (docs/PARTY_GAMES.md; web services/party/listen.ts): the conversation
  * helper's live stream (Soniox, a temporary key; [ConversationListener]) folded into lines ([PartyListen]). Nothing is
- * recorded or kept; [stop] closes the microphone at once. While it is open the phone plays nothing ([PlaybackBus]).
+ * recorded or kept; `lastId` is the room's last line right now ([PartyListen.lastLineId]); [stop] closes the microphone at once. While it is open the phone plays nothing ([PlaybackBus]).
  */
-class PartyMic(private val app: LabApp, private val scope: CoroutineScope, private val onLine: (PartyListen.Line) -> Unit, private val onState: (String) -> Unit) {
+class PartyMic(private val app: LabApp, private val scope: CoroutineScope, private val lastId: () -> Int, private val onLine: (PartyListen.Line) -> Unit, private val onState: (String) -> Unit) {
     private var listener: ConversationListener? = null
     private var mic: ConversationMic? = null
     private var hold: PlaybackBus.MicHold? = null
@@ -134,7 +134,7 @@ class PartyMic(private val app: LabApp, private val scope: CoroutineScope, priva
             onUtterance = {},
             onState = { s, _ -> if (s == "unavailable") cached = null; onState(s) },
             onMessage = { raw ->
-                val lines = synchronized(lock) { if (mine != turn) emptyList() else PartyListen.fold(fold, raw).let { (s, out) -> fold = s; out } }
+                val lines = synchronized(lock) { if (mine != turn) emptyList() else PartyListen.fold(fold, raw, after = lastId()).let { (s, out) -> fold = s; out } }
                 lines.forEach(onLine)
             },
         )

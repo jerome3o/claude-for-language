@@ -123,8 +123,7 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
     private val _ui = MutableStateFlow(PartyRoomUi(link = PartyLinks.get(app, id), online = app.online.value))
     val ui: StateFlow<PartyRoomUi> = _ui
     private val speech = PartySpeech(app, id, viewModelScope)
-    private val mic: PartyMic = PartyMic(app, viewModelScope, onLine = { l -> send(Party.line(l)) }, onState = { s -> _ui.update { it.copy(mic = s) } })
-    private var micAllowed = false
+    private val mic: PartyMic = PartyMic(app, viewModelScope, lastId = ::lastLine, onLine = { l -> send(Party.line(l)) }, onState = { s -> _ui.update { it.copy(mic = s) } })
     private var typed = 0
     private var games = 0
     private var hints = 0
@@ -148,7 +147,12 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
     fun now(): Long = System.currentTimeMillis() + socket.clockOffset
     fun send(text: String): Boolean = socket.send(text)
 
-    private fun hear(m: Party.ServerMessage) {
+    /** The room's last line: what he says after a restart or types comes after it. */
+    private fun lastLine(): Int = _ui.value.let { PartyListen.lastLineId(it.view?.subs?.lines.orEmpty(), it.live) }
+
+    private fun canListen() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    internal fun hear(m: Party.ServerMessage) {
         when (m) {
             is Party.ServerMessage.View -> {
                 val before = _ui.value.view
@@ -203,7 +207,8 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
                 typed = 0
                 viewModelScope.launch { mic.warm() }
             }
-            "talk" -> if (micAllowed) mic.start() else _ui.update { it.copy(mic = "denied") }
+            // Asked now, not remembered: this may be the room opened again in the middle of his turn.
+            "talk" -> if (canListen()) mic.start() else _ui.update { it.copy(mic = "denied") }
             "reveal" -> v.reveal?.let { r ->
                 val good = r.verdict == "yes" || r.winner != null
                 when {
@@ -266,9 +271,8 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
         if (kind == "slow") say(v.round, slow = true)
     }
 
-    fun start(game: String, level: String, micGranted: Boolean) {
+    fun start(game: String, level: String) {
         val v = _ui.value.view ?: return
-        micAllowed = micGranted
         games++
         speech.forget()
         app.haptics.tick()
@@ -277,7 +281,6 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
     }
 
     fun allowMic(granted: Boolean) {
-        micAllowed = granted
         if (!granted) _ui.update { it.copy(mic = "denied") } else _ui.update { it.copy(mic = if (it.mic == "denied") "off" else it.mic) }
     }
 
@@ -285,18 +288,23 @@ class PartyRoomViewModel(private val app: LabApp, private val id: String) : View
     fun type(text: String) {
         val zh = PartyListen.chineseOnly(text).take(PartyListen.MAX_LINE_CHARS)
         if (zh.isEmpty()) return
-        typed = maxOf(typed, _ui.value.view?.subs?.lines?.lastOrNull()?.id ?: 0) + 1
+        typed = maxOf(typed, lastLine()) + 1
         send(Party.line(PartyListen.Line(typed, zh, true)))
     }
 
+    /** A new guest link; the old one stops working, phones already in stay in. */
     fun newLink() {
+        if (_ui.value.renewing == "busy") return
+        _ui.update { it.copy(renewing = "busy") }
         viewModelScope.launch {
             runCatching { app.repo.api.newPartyLink(id) }.onSuccess { r ->
                 val link = Party.link(r.app_url ?: Config.WEB_URL, r.token)
                 PartyLinks.put(app, id, link)
-                _ui.update { it.copy(link = link) }
+                _ui.update { it.copy(link = link, renewing = "done") }
                 app.analytics.track("party.share", mapOf("method" to "new_link"))
-            }
+            }.onFailure { _ui.update { it.copy(renewing = "failed") } }
+            delay(6_000)
+            _ui.update { if (it.renewing == "done") it.copy(renewing = null) else it }
         }
     }
 
@@ -347,7 +355,7 @@ private fun PartyRoomRoute(nav: LabNav, id: String) {
     fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        pending?.let { (g, l) -> vm.start(g, l, ok) }
+        pending?.let { (g, l) -> vm.start(g, l) }
         pending = null
         vm.allowMic(ok)
     }
@@ -364,7 +372,7 @@ private fun PartyRoomRoute(nav: LabNav, id: String) {
                 if (game == "subs" && !granted()) {
                     pending = game to level
                     ask.launch(Manifest.permission.RECORD_AUDIO)
-                } else vm.start(game, level, granted())
+                } else vm.start(game, level)
             },
             send = { t -> app.haptics.tick(); vm.send(Party.act(t)) },
             onHint = vm::hint,

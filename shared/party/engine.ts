@@ -14,7 +14,7 @@ import { cleanPartyName, nextAvatar, uniquePartyName, type AvatarId } from './na
 import { MAX_GUESTS, type AwardView, type BetterLine, type GuessView, type GuestAction, type HostAction, type PartyPhase, type PartyView, type RevealView, type SecretCard, type SubtitleLine } from './protocol';
 import {
   ACT_MS, BUILD_MS, CUE_MS, CUE_WAIT_MS, NOPE_AFTER_MS, REVEAL_MS, TALK_MS, VOTE_GRACE_MS, WRONG_PICK_MS,
-  remoteScores, roundsFor, subsScores, voteVerdict, type HintKind, type Verdict,
+  remoteScores, roundsFor, subsScores, voteDeadline, voteVerdict, type HintKind, type Verdict,
 } from './score';
 import { choicesFor, findSecret, pickSecret, type Secret } from './secrets';
 import { funniestLines, type Subtitle } from './subtitles';
@@ -481,7 +481,7 @@ export function guestAct(state: PartyState, id: string, a: GuestAction, c: Ctx):
       if (a.v !== 'yes' && !nopeOpen(r, c.now)) return null;
       r.votes[id] = a.v;
       r.stopped_at ??= c.now;
-      s.deadline = Math.min(s.deadline ?? Infinity, c.now + VOTE_GRACE_MS);
+      s.deadline = Math.min(s.deadline ?? Infinity, voteDeadline(c.now, nopeAt(r) ?? c.now));
       return settle(s, c);
     }
     case 'guess': {
@@ -515,8 +515,15 @@ export function guestAct(state: PartyState, id: string, a: GuestAction, c: Ctx):
   }
 }
 
+/** When ✗ and 😂 open (null = the clock hasn't started). */
+function nopeAt(r: RemoteRound): number | null {
+  if (r.started_at === null) return null;
+  return r.done || r.time_up ? r.started_at : r.started_at + NOPE_AFTER_MS;
+}
+
 function nopeOpen(r: RemoteRound, now: number): boolean {
-  return r.done || r.time_up || (r.started_at !== null && now >= r.started_at + NOPE_AFTER_MS);
+  const at = nopeAt(r);
+  return at !== null && now >= at;
 }
 
 function guessed(s: PartyState, sub: SubsRound, me: PartyPlayer, text: string, right: boolean, warm: boolean, picked: boolean, c: Ctx) {
@@ -588,7 +595,7 @@ export function viewFor(s: PartyState, who: string, c: Pick<Ctx, 'online' | 'hos
           started_at: r.started_at,
           done: r.done,
           time_up: r.time_up,
-          nope_at: r.done || r.time_up ? r.started_at : r.started_at === null ? null : r.started_at + NOPE_AFTER_MS,
+          nope_at: nopeAt(r),
           voted: Object.keys(r.votes),
           my_vote: host ? null : r.votes[who] ?? null,
         }

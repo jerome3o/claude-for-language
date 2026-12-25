@@ -12,6 +12,10 @@ Made-up names; the lines he "says" are a test script, the same whatever the secr
 
 ![You're the Panda](web-guest-02-lobby.png)
 
+**No answer from the server: the seat is kept (Chromium)**
+
+![No answer from the server: the seat is kept (Chromium)](web-guest-03-cant-get-in.png)
+
 **🎮 The boss taps a command together**
 
 ![🎮 The boss taps a command together](web-guest-10-build-1.png)
@@ -106,9 +110,13 @@ Made-up names; the lines he "says" are a test script, the same whatever the secr
 
 ![The Chinese, ▶, + Add as card](web-host-16-reveal.png)
 
-**⋯**
+**⋯ in a game: who is in, ✕ removes a phone**
 
-![⋯](web-host-18-menu.png)
+![⋯ in a game: who is in, ✕ removes a phone](web-host-18-menu.png)
+
+**The QR again, and a new link**
+
+![The QR again, and a new link](web-host-19-new-link.png)
 
 **🎬 The secret and the words he may not say**
 
@@ -199,3 +207,11 @@ Made-up names; the lines he "says" are a test script, the same whatever the secr
 **Unfolded**
 
 ![Unfolded](lab-party-16-unfolded.png)
+
+**⋯ in a game: who is in, a tap removes a phone**
+
+![⋯ in a game: who is in, a tap removes a phone](lab-party-18-menu.png)
+
+**The QR again, and a new link**
+
+![The QR again, and a new link](lab-party-19-invite.png)

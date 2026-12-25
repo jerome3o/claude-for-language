@@ -149,6 +149,8 @@ data class PartyRoomUi(
     /** 🎬 the line he is saying right now. */
     val live: PartySubtitle? = null,
     val link: String? = null,
+    /** A new link: "busy" | "done" (for a moment) | "failed". */
+    val renewing: String? = null,
     val connected: Boolean = true,
     val online: Boolean = true,
     /** "over" | "elsewhere" */
@@ -216,13 +218,14 @@ fun PartyRoomScreen(ui: PartyRoomUi, actions: PartyRoomActions, now: () -> Long)
     if (menu && v != null) {
         LabBottomSheet(onDismiss = { menu = false }) {
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (v.phase != "lobby" && v.phase != "end") Crowd(v, Lab.colors.ink, actions.onKick)
                 Chunky("➕ Invite someone else", Modifier.testTag("party-invite-more")) { menu = false; inviting = true }
                 if (v.phase != "lobby" && v.phase != "end") Chunky("🏁 Stop this game · the scores", Modifier.testTag("party-finish"), color = Violet, ink = Color.White) { menu = false; actions.send("finish") }
                 Chunky("👋 End the party", color = Color(0xFFE5E7EB), ink = Ink) { menu = false; ending = true }
             }
         }
     }
-    if (inviting) LabBottomSheet(onDismiss = { inviting = false }) { Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) { Invite(ui.link, 240.dp, Lab.colors.ink, actions) } }
+    if (inviting) LabBottomSheet(onDismiss = { inviting = false }) { Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) { Invite(ui.link, ui.renewing, 240.dp, Lab.colors.ink, actions) } }
     if (ending) ConfirmDialog(title = "End the party?", text = "Everyone’s page closes and nothing of it is kept.", confirmLabel = "End it", onConfirm = { ending = false; actions.onEnd() }, onDismiss = { ending = false })
 }
 
@@ -412,10 +415,12 @@ private fun Reactions(flying: List<Flying>) {
 // ------------------------------------------------------------------ the lobby
 
 @Composable
-private fun Invite(link: String?, size: Dp, ink: Color, a: PartyRoomActions) {
+private fun Invite(link: String?, renewing: String?, size: Dp, ink: Color, a: PartyRoomActions) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val failed: @Composable () -> Unit = { if (renewing == "failed") Problem("Couldn’t make a new link. Try again.") }
         if (link == null) {
-            Chunky("🔗 Show a QR code", Modifier.testTag("party-new-link"), onClick = a.onNewLink)
+            Chunky("🔗 Show a QR code", Modifier.testTag("party-new-link"), enabled = renewing != "busy", onClick = a.onNewLink)
+            failed()
             return@Column
         }
         QrCode(link, sizeDp = size)
@@ -424,14 +429,36 @@ private fun Invite(link: String?, size: Dp, ink: Color, a: PartyRoomActions) {
             PillOn(ink, "📋 Copy link") { a.onCopy(link) }
             PillOn(ink, "📤 Send") { a.onShare(link) }
         }
+        PillOn(ink, "🔄 New link (the old one stops working)", Modifier.testTag("party-renew-link"), a.onNewLink)
+        if (renewing == "done") Text("✓ New link. Phones already in stay in.", color = ink, fontSize = 16.sp, textAlign = TextAlign.Center)
+        failed()
     }
 }
 
 @Composable
-private fun PillOn(ink: Color, label: String, onClick: () -> Unit) {
-    Box(Modifier.bouncyClickable(onClick = onClick).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.18f)).heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+private fun PillOn(ink: Color, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.bouncyClickable(onClick = onClick).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.18f)).heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Text(label, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** Who is in; a tap removes that phone: in the lobby, and in the ⋯ sheet during a game. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Crowd(v: PartyView, ink: Color, onKick: (String) -> Unit) {
+    var kicking by remember { mutableStateOf<PartyPlayer?>(null) }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        v.players.forEach { p ->
+            Column(Modifier.widthIn(max = 100.dp).bouncyClickable { kicking = p }.semantics { contentDescription = "Remove ${p.name}" }.testTag("party-player"), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    Face(p, 60.dp, 32.sp)
+                    Box(Modifier.align(Alignment.TopEnd).size(24.dp).clip(CircleShape).background(Color(0xCC111827)), contentAlignment = Alignment.Center) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                }
+                Text(p.name, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            }
+        }
+    }
+    kicking?.let { p -> ConfirmDialog(title = "Remove ${p.name}?", text = "Their phone leaves the party. They can scan the code again, unless you make a new link.", confirmLabel = "Remove", onConfirm = { onKick(p.id); kicking = null }, onDismiss = { kicking = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -439,7 +466,6 @@ private fun PillOn(ink: Color, label: String, onClick: () -> Unit) {
 private fun Lobby(v: PartyView, ui: PartyRoomUi, a: PartyRoomActions, onEnd: () -> Unit) {
     var game by remember { mutableStateOf(if (v.game == "remote") "subs" else "remote") }
     var level by remember { mutableStateOf(v.level) }
-    var kicking by remember { mutableStateOf<PartyPlayer?>(null) }
     val here = v.onlineCount
     Stage(
         LOBBY,
@@ -453,16 +479,9 @@ private fun Lobby(v: PartyView, ui: PartyRoomUi, a: PartyRoomActions, onEnd: () 
             Chunky(if (here == 0) "Get someone in first" else "Start with $here ${if (here == 1) "phone" else "phones"}", Modifier.testTag("party-start"), enabled = here > 0) { a.onStart(game, level) }
         },
     ) {
-        Invite(ui.link, if (here > 0) 176.dp else 240.dp, Color.White, a)
+        Invite(ui.link, ui.renewing, if (here > 0) 176.dp else 240.dp, Color.White, a)
         if (v.players.isEmpty()) Plain("Waiting for the first phone…")
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            v.players.forEach { p ->
-                Column(Modifier.widthIn(max = 100.dp).bouncyClickable { kicking = p }.testTag("party-player"), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Face(p, 60.dp, 32.sp)
-                    Text(p.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                }
-            }
-        }
+        Crowd(v, Color.White, a.onKick)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GAMES.forEach { g ->
                 val on = game == g.id
@@ -485,7 +504,6 @@ private fun Lobby(v: PartyView, ui: PartyRoomUi, a: PartyRoomActions, onEnd: () 
             }
         }
     }
-    kicking?.let { p -> ConfirmDialog(title = "Remove ${p.name}?", text = "Their phone leaves the party. They can scan the code again.", confirmLabel = "Remove", onConfirm = { a.onKick(p.id); kicking = null }, onDismiss = { kicking = null }) }
 }
 
 // ------------------------------------------------------------------ 🎮

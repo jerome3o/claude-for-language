@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { pinyin } from 'pinyin-pro';
 import { buildSegmentDictionary, parseSegmentWords } from '../chinese/segment';
 import { parseFrequencyList } from '../decks/frequency';
-import { CENSORED, CHEATING, CURATED, SECRETS, badSubtitle, choicesFor, findSecret, foldListen, EMPTY_LISTEN, funniestLines, guessIsRight, guessIsWarm, parseGlosses, pickSecret, plainGloss, type ListenState, type PartyLine } from './index';
+import { CENSORED, CHEATING, CURATED, SECRETS, badSubtitle, choicesFor, findSecret, foldListen, lastLineId, EMPTY_LISTEN, funniestLines, guessIsRight, guessIsWarm, parseGlosses, pickSecret, plainGloss, type ListenState, type PartyLine } from './index';
 
 const data = (f: string) => readFileSync(resolve(__dirname, '..', f), 'utf8');
 const glosses = parseGlosses(data('party/data/gloss.txt'));
@@ -178,5 +178,20 @@ describe('his live transcript → lines', () => {
     const out = run([[tok(long), tok('每天吃草')]]);
     expect(out.filter((l) => l.final).map((l) => l.text)).toEqual([long, '每天吃草']);
     expect(foldListen(EMPTY_LISTEN, 'nonsense').send).toEqual([]);
+  });
+  it('started again in the middle of his turn, it goes on after the room’s last line', () => {
+    const msg = JSON.stringify({ tokens: [tok('它很大。')] });
+    expect(foldListen(EMPTY_LISTEN, msg, false, 3).send).toEqual([{ id: 4, text: '它很大。', final: true }]);
+    expect(lastLineId([{ id: 1 }, { id: 3 }], null)).toBe(3);
+    expect(lastLineId([{ id: 1 }], { id: 2 })).toBe(2);
+    expect(lastLineId([], null)).toBe(0);
+  });
+  it('lines he typed while the microphone was away: the next one heard comes after them, what was sent isn’t said twice', () => {
+    const half = foldListen(EMPTY_LISTEN, JSON.stringify({ tokens: [tok('这个')] }));
+    expect(half.send).toEqual([{ id: 1, text: '这个', final: false }]);
+    // Its own line in the room is not somebody else's.
+    expect(foldListen(half.state, JSON.stringify({ tokens: [tok('动物')] }), false, 1).send).toEqual([{ id: 1, text: '这个动物', final: false }]);
+    // He typed 2 and 3.
+    expect(foldListen(half.state, JSON.stringify({ tokens: [tok('有四条腿。')] }), false, 3).send).toEqual([{ id: 4, text: '有四条腿。', final: true }]);
   });
 });

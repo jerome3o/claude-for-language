@@ -80,8 +80,8 @@ describe('🎮 remote control', () => {
     g.wait(5_000);
     expect(g.guest(other, { t: 'vote', v: 'yes' })).toBe(true);
     expect(g.s.phase).toBe('act');
-    g.wait(NOPE_AFTER_MS);
-    // One yes, one no: a tie goes to him, and the clock stopped at the first vote.
+    g.wait(NOPE_AFTER_MS + VOTE_GRACE_MS - 5_000);
+    // Only the yes: the other never voted. The clock stopped at the first vote.
     expect(g.s.phase).toBe('reveal');
     expect(g.s.host.score).toBe(remotePoints(5_000, []));
     g.wait(REVEAL_MS);
@@ -97,10 +97,11 @@ describe('🎮 remote control', () => {
     expect(g.s.players.find((p) => p.id === other)!.score).toBe(100);
   });
 
-  it('a sleeping phone is not waited for: 8 s after the first vote it is decided', () => {
+  it('a sleeping phone is not waited for: 8 s after the first vote (once Nope is open) it is decided', () => {
     const g = new Game(['Ana', 'Ben', 'Cat']);
     g.host({ t: 'start', game: 'remote', level: 'easy' });
     g.toAct();
+    g.wait(NOPE_AFTER_MS);
     g.guest('g1', { t: 'vote', v: 'yes' });
     g.wait(VOTE_GRACE_MS - 1);
     expect(g.s.phase).toBe('act');
@@ -114,6 +115,27 @@ describe('🎮 remote control', () => {
     g.guest('g1', { t: 'vote', v: 'yes' });
     g.guest('g2', { t: 'vote', v: 'yes' });
     expect(g.s.phase).toBe('reveal');
+  });
+
+  it('an early ✓ doesn’t close the round before the others could say Nope', () => {
+    const g = new Game(['Ana', 'Ben', 'Cat']);
+    g.host({ t: 'start', game: 'remote', level: 'easy' });
+    g.toAct();
+    g.wait(300);
+    g.guest('g1', { t: 'vote', v: 'yes' });
+    // ✗ opens at 8 s; the others have the full grace after that.
+    expect(g.s.deadline).toBe(g.s.remote!.started_at! + NOPE_AFTER_MS + VOTE_GRACE_MS);
+    g.wait(NOPE_AFTER_MS + VOTE_GRACE_MS - 1_000);
+    expect(g.s.phase).toBe('act');
+    expect(g.guest('g2', { t: 'vote', v: 'no' })).toBe(true);
+    expect(g.guest('g3', { t: 'vote', v: 'no' })).toBe(true);
+    expect(g.s.log[0]).toMatchObject({ verdict: 'no', host_points: 0 });
+    // Done! opens ✗ at once: 8 s from the vote again.
+    g.wait(REVEAL_MS);
+    g.toAct();
+    g.host({ t: 'done' });
+    g.guest('g1', { t: 'vote', v: 'yes' });
+    expect(g.s.deadline).toBe(g.now + VOTE_GRACE_MS);
   });
 
   it('nobody votes: the time runs out, a last chance, then no points and it waits for a tap', () => {
@@ -296,6 +318,16 @@ describe('🎬 bad subtitles', () => {
     expect(JSON.stringify(g.view('g1'))).not.toContain('better_zh');
   });
 
+  it('his page starts again, or he types: later numbers are taken, a used one is not', () => {
+    const g = start();
+    g.host({ t: 'talk' });
+    g.host({ t: 'line', id: 1, text: '它很大', final: true });
+    g.host({ t: 'line', id: 2, text: '它有', final: false });
+    expect(g.host({ t: 'line', id: 1, text: '丢了', final: true })).toBe(false);
+    expect(g.host({ t: 'line', id: 3, text: '四条腿', final: true })).toBe(true);
+    expect(g.view('host').subs!.lines.map((l) => [l.id, l.final])).toEqual([[1, true], [2, true], [3, true]]);
+  });
+
   it('five rounds, then scores and awards; again without rejoining', () => {
     const g = start(['Ana', 'Ben', 'Cat']);
     for (let i = 0; i < 5; i++) {
@@ -332,6 +364,18 @@ describe('who is playing', () => {
     g.now += SEAT_KEPT_MS;
     expect(g.join('g8', 'Late')).toBe(true);
     expect(g.s.players.map((p) => p.id)).not.toContain('g3');
+  });
+
+  it('a phone removed in the middle of a round: its vote goes, the round goes on', () => {
+    const g = new Game(['Ana', 'Ben']);
+    g.host({ t: 'start', game: 'remote', level: 'easy' });
+    g.toAct();
+    g.wait(NOPE_AFTER_MS);
+    g.guest('g1', { t: 'vote', v: 'no' });
+    expect(g.host({ t: 'kick', id: 'g1' })).toBe(true);
+    expect(g.s).toMatchObject({ phase: 'act', remote: { votes: {} } });
+    g.guest('g2', { t: 'vote', v: 'yes' });
+    expect(g.s.log[0]).toMatchObject({ verdict: 'yes', votes: [{ by: 'g2', v: 'yes' }] });
   });
 
   it('everyone gone at the start of a round: it waits, and the first one back is the boss', () => {

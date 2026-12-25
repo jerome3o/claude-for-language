@@ -83,6 +83,8 @@
 .pt-crowd { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; font-weight: 700; }
 .pt-crowd > span { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 68px; max-width: 96px; overflow-wrap: anywhere; animation: pt-pop 0.35s cubic-bezier(0.3, 1.7, 0.5, 1); }
 .pt-crowd > .pt-pulse { max-width: none; }
+/* The ✕ is small; what a finger hits is 44px. */
+.pt-kick::after { content: ''; position: absolute; inset: -6px; }
 .pt-kick { position: absolute; top: -10px; right: -6px; z-index: 1; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 0.8rem; cursor: pointer; }
 
 /* ---- buttons ---- */
@@ -298,6 +300,7 @@ form .pt-input { text-align: center; max-width: 420px; }
 
 /* ---- lobby ---- */
 .pt-invite { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.pt-renew span { font-weight: 500; opacity: 0.85; }
 .pt-qr { background: #fff; padding: 12px; border-radius: 22px; line-height: 0; box-shadow: 0 7px 0 rgba(0, 0, 0, 0.22); }
 .pt-games { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .pt-gamecard { border: 4px solid transparent; border-radius: 22px; padding: 14px 12px; color: #fff; font: inherit; font-size: 0.95rem; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; opacity: 0.65; }

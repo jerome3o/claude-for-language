@@ -167,12 +167,21 @@ object PartyListen {
     private fun hanCount(s: String) = codePoints(s).count(::isHan)
     private fun trimStart(s: String) = codePoints(s).dropWhile { !isHan(it) }.joinToString("")
 
-    /** Fold one Soniox message (raw JSON); [flush] = his turn is over. */
-    fun fold(state: State, raw: String, flush: Boolean = false): Pair<State, List<Line>> {
+    /** Port of `lastLineId`: the last line the room has, the one being said now included. */
+    fun lastLineId(lines: List<PartySubtitle>, live: PartySubtitle?): Int = maxOf(0, lines.lastOrNull()?.id ?: 0, live?.id ?: 0)
+
+    /** Fold one Soniox message (raw JSON); [flush] = his turn is over; [after] = the room's last line ([lastLineId]). */
+    fun fold(state: State, raw: String, flush: Boolean = false, after: Int = 0): Pair<State, List<Line>> {
         val tokens = ((if (raw.isEmpty()) null else Party.parse(raw)) as? JsonObject)?.get("tokens") as? JsonArray
         var id = state.id
         var pending = state.pending
         var sent = state.sent
+        // The room's last line is a later one, or not this state's own: go on after it.
+        if (after > id || (after == id && sent.isEmpty())) {
+            if (sent.isNotEmpty()) pending = ""
+            sent = ""
+            id = after + 1
+        }
         val send = ArrayList<Line>()
         fun close() {
             val text = trimStart(pending)

@@ -6,7 +6,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ACT_MS, AVATARS, CUE_MS, EMPTY_LISTEN, HINTS, LINE_HARD_MAX, LINE_SOFT_MAX, MAX_LINE_CHARS, NOPE_AFTER_MS, PARTY_GUEST_PATH, REACTIONS, TALK_MS,
-  addPlayer, chineseOnly, findSecret, foldListen, guestAct, hostAct, newParty, partyLink, presence, randomCommand, remotePoints, secondsLeft, setBetter, tick, viewFor,
+  addPlayer, chineseOnly, findSecret, foldListen, guestAct, hostAct, lastLineId, newParty, partyLink, presence, randomCommand, remotePoints, secondsLeft, setBetter, tick, viewFor,
   type Ctx, type GuestAction, type HintKind, type HostAction, type PartyLine, type PartyState, type PartyView,
 } from '../../../shared/party';
 
@@ -34,7 +34,8 @@ const seconds = Array.from({ length: 120 }, () => {
 const BITS = ['这个', '动物', '很大', '，', '。', '它有四条腿', '鼻子', '嗯，', 'elephant', ' is it a dog? ', '？', '我不知道怎么说', '𠮷', '3', '、', '住在非洲的很大的草地上面', '!', '；'];
 const listens = Array.from({ length: 200 }, () => {
   let state = EMPTY_LISTEN;
-  const steps: { raw: string; flush: boolean; send: PartyLine[] }[] = [];
+  const steps: { raw: string; flush: boolean; restarted: boolean; after: number; send: PartyLine[] }[] = [];
+  let after = 0;
   const n = 1 + Math.floor(rnd() * 8);
   for (let i = 0; i <= n; i++) {
     const flush = i === n;
@@ -42,9 +43,14 @@ const listens = Array.from({ length: 200 }, () => {
       rnd() < 0.12 ? { text: pick(['<end>', '<fin>']), is_final: rnd() < 0.8 } : { text: pick(BITS), is_final: rnd() < 0.6, ...(rnd() < 0.3 ? { language: pick(['zh', 'en']) } : {}) },
     );
     const raw = flush ? '' : rnd() < 0.05 ? 'not json' : rnd() < 0.05 ? '{"finished":true}' : JSON.stringify({ tokens });
-    const r = foldListen(state, raw, flush);
+    // Now and then the room has lines this phone didn't fold: typed ones, or those from before a restart.
+    if (rnd() < 0.25) after += 1 + Math.floor(rnd() * 2);
+    if (rnd() < 0.1) state = EMPTY_LISTEN;
+    const restarted = state === EMPTY_LISTEN;
+    const r = foldListen(state, raw, flush, after);
     state = r.state;
-    steps.push({ raw, flush, send: r.send });
+    steps.push({ raw, flush, restarted, after, send: r.send });
+    after = lastLineId([{ id: after }], r.send.at(-1) ?? null);
   }
   return { steps };
 });
@@ -86,6 +92,8 @@ for (const level of ['easy', 'harder'] as const) {
     host({ t: 'clip_ready', round: s.round });
     wait(CUE_MS);
     for (const k of KINDS) if (rnd() < 0.4) host({ t: 'hint', kind: k });
+    // Somebody says ✓ at once: the others still get their ✗.
+    if (rnd() < 0.3) guest('g1', { t: 'vote', v: 'yes' });
     wait(NOPE_AFTER_MS + Math.floor(rnd() * 9000));
     if (rnd() < 0.5) host({ t: 'done' });
     for (const p of ['g1', 'g2', 'g3']) if (s.phase === 'act') guest(p, { t: 'vote', v: pick(['yes', 'yes', 'close', 'no'] as const) });

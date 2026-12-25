@@ -22,10 +22,14 @@ export const BUILD_MS = 60_000;
 /** The countdown before his phone speaks, and how long it waits for the voice clip after that. */
 export const CUE_MS = 3_000;
 export const CUE_WAIT_MS = 9_000;
-/** After the first vote (or "Done!"), the others have this long. */
+/** After the first vote (or "Done!"), the others have this long — counted from when ✗ opens, if that is later (`voteDeadline`). */
 export const VOTE_GRACE_MS = 8_000;
 /** ✗ and 😂 open after this long, or as soon as he says he's done: nobody can fail him before he has moved. */
 export const NOPE_AFTER_MS = 8_000;
+/** When the votes are counted after one at `now`: an early ✓ never closes the round before the others could say ✗. `nopeAt` = when ✗ opens. */
+export function voteDeadline(now: number, nopeAt: number): number {
+  return Math.max(now, nopeAt) + VOTE_GRACE_MS;
+}
 /** One turn of describing. */
 export const TALK_MS = 75_000;
 /** The reveal moves on by itself after this long. */

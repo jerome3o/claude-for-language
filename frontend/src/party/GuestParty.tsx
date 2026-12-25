@@ -11,6 +11,7 @@ import { ACT_MS, BUILD_MS, TALK_MS, secondsLeft, type Verdict } from '@shared/pa
 import { API_BASE } from '../api/client';
 import { playSocketUrl } from '../api/inPerson';
 import { usePartyRoom, useTicker, type PartyRoomApi } from '../hooks/usePartyRoom';
+import { enterParty, enterProblem, type JoinError, type Joined, type Seat } from '../services/party/enter';
 import { keepAwake, partyFeel, unlockPartySound } from '../services/party/feel';
 import {
   Awards, CountIn, Face, FlyingReactions, Guesses, NextButton, ReactionBar, RevealHead, Scores, Stage, SubtitleScreen, TopBar, linesWith, nameOf, playerOf, revealTone, usePhaseSound, useVisibleHeight, winnerLine,
@@ -51,10 +52,6 @@ function takeToken(): string | null {
   return t;
 }
 
-interface Seat {
-  room: string;
-  key: string;
-}
 function readSeat(): Seat | null {
   try {
     const s = JSON.parse(read(phone, SEAT_KEY) ?? 'null') as Partial<Seat> | null;
@@ -64,12 +61,6 @@ function readSeat(): Seat | null {
   }
 }
 
-interface Joined {
-  ticket: string;
-  ws_path: string;
-  room: string;
-  host_name: string;
-}
 async function join(body: { token: string } | Seat): Promise<Joined> {
   const res = await fetch(`${API_BASE}/api/party/join`, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const json = (await res.json().catch(() => ({}))) as Partial<Joined> & { error?: string };
@@ -95,24 +86,25 @@ export function GuestParty() {
     void (async () => {
       const kept = readSeat();
       try {
-        const link = token ? await join({ token }).catch((err: Error & { status?: number }) => (kept && err.status === 404 ? null : Promise.reject(err))) : null;
-        if (kept && (!link || link.room === kept.room)) {
-          const back = await join(kept).catch(() => null);
-          if (back && !off) {
-            first.current = back;
-            setSeat(kept);
-            setInfo(back);
-            setPlaying(true);
-            return;
-          }
-          write(phone, SEAT_KEY, null);
-        }
+        const r = await enterParty(token, kept, join);
         if (off) return;
-        if (!link) throw Object.assign(new Error('Ask for the QR code and scan it again.'), { status: 404 });
-        first.current = link;
-        setInfo(link);
+        if (r.way === 'back') {
+          first.current = r.joined;
+          setSeat(kept);
+          setInfo(r.joined);
+          setPlaying(true);
+          return;
+        }
+        // The seat is really gone (or it was in another party).
+        if (kept) write(phone, SEAT_KEY, null);
+        if (r.way === 'gone') {
+          setError({ message: 'Ask for the QR code and scan it again.', status: 404 });
+          return;
+        }
+        first.current = r.joined;
+        setInfo(r.joined);
       } catch (err) {
-        if (!off) setError({ message: navigator.onLine === false ? 'This phone is offline.' : (err as Error).message, status: (err as { status?: number }).status });
+        if (!off) setError({ message: enterProblem(err as JoinError, navigator.onLine !== false), status: (err as JoinError).status });
       }
     })();
     return () => {
