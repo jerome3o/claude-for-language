@@ -67,7 +67,11 @@ data class IncomingChat(
 
 /** What an FCM data message asks for (docs/CHAT.md §3 / §2 `chat_read`). */
 sealed interface PushEvent {
-    data class Message(val chat: IncomingChat) : PushEvent
+    /**
+     * [whole] = the message itself, when the push carries all of it (never a preview, a hidden text or a
+     * cut-off one — the worker's `pushIsWholeMessage`); [recipientId] = whose message it is.
+     */
+    data class Message(val chat: IncomingChat, val whole: ChatMessageDto? = null, val recipientId: String? = null) : PushEvent
     data class Read(val conversationId: String, val lastReadAt: String?) : PushEvent
 
     /**
@@ -87,7 +91,9 @@ object ChatPushData {
             val rel = data["relationship_id"].orEmpty().ifEmpty { relFromUrl(data["url"]).orEmpty() }
             if (conv.isEmpty() || id.isEmpty() || rel.isEmpty()) null
             else PushEvent.Message(
-                IncomingChat(
+                whole = wholeMessage(data, id, conv),
+                recipientId = data["recipient_id"]?.takeIf { it.isNotEmpty() },
+                chat = IncomingChat(
                     messageId = id,
                     conversationId = conv,
                     relationshipId = rel,
@@ -122,6 +128,19 @@ object ChatPushData {
             )
         }
         else -> null
+    }
+
+    /** The message as stored on the server, when `whole` says `content` is exactly that (and whose it is). */
+    private fun wholeMessage(data: Map<String, String>, id: String, conv: String): ChatMessageDto? {
+        if (data["whole"] != "1" || data["recipient_id"].isNullOrEmpty()) return null
+        val sender = data["sender_id"].orEmpty()
+        val at = data["created_at"].orEmpty()
+        val content = data["content"].orEmpty()
+        if (sender.isEmpty() || at.isEmpty() || content.isBlank()) return null
+        return ChatMessageDto(
+            id = id, conversation_id = conv, sender_id = sender, content = content, created_at = at,
+            sender = dev.jeromeswannack.chineselearning.lab.data.api.ChatSenderDto(sender, data["sender_name"], data["sender_picture_url"]?.takeIf { it.isNotBlank() }),
+        )
     }
 
     /** The notification line's dedupe key for a correction of message [messageId] (one line per message). */

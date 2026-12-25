@@ -1210,6 +1210,20 @@ export interface MessagesResponse {
   read_state?: ChatReadState;
 }
 
+/** A bounded part of a chat (docs/CHAT.md "Opening a chat fast"); an older server leaves the extras out and sends everything. */
+export interface MessagesPageResponse extends MessagesResponse {
+  /** There are messages older than this page's first. */
+  has_older?: boolean;
+  /** Every pinned message of the chat (the newest page only). */
+  pinned?: MessageWithSender[];
+  /** `since` had more changes than `limit`: this is the newest page instead. */
+  reset?: boolean;
+  /** The chat that answered: another id than the one asked for = it was merged into that chat. */
+  conversation_id?: string;
+  /** An old Claude practice chat (it lives in its Claude thread now). */
+  is_ai?: boolean;
+}
+
 export interface MarkReadResponse {
   conversation_id: string;
   last_read_at: string;
@@ -1224,16 +1238,40 @@ export async function markConversationRead(conversationId: string, upTo?: string
   });
 }
 
-export async function getMessages(
+/**
+ * A page of messages is given up after this long: chats ask one request at a time, so one that never
+ * answers would stop the catching up until the app is reloaded.
+ */
+export const MESSAGES_PAGE_TIMEOUT_MS = 15_000;
+
+/** At most `limit` messages: the newest, what changed `since`, or the ones before `before`. Rejects after MESSAGES_PAGE_TIMEOUT_MS. */
+export async function getMessagesPage(
   conversationId: string,
-  since?: string
-): Promise<MessagesResponse> {
-  const params = new URLSearchParams();
-  if (since) params.set('since', since);
-  const query = params.toString();
-  return fetchJSON<MessagesResponse>(
-    `/conversations/${conversationId}/messages${query ? `?${query}` : ''}`
-  );
+  q: { limit: number; since?: string; before?: { id: string; created_at: string } },
+): Promise<MessagesPageResponse> {
+  const params = new URLSearchParams({ limit: String(q.limit) });
+  if (q.since) params.set('since', q.since);
+  if (q.before) {
+    params.set('before', q.before.created_at);
+    params.set('before_id', q.before.id);
+  }
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The server took too long to answer.'));
+      abort.abort();
+    }, MESSAGES_PAGE_TIMEOUT_MS);
+  });
+  try {
+    // (The race too: the answer's body may hang after its headers came.)
+    return await Promise.race([
+      fetchJSON<MessagesPageResponse>(`/conversations/${conversationId}/messages?${params.toString()}`, { signal: abort.signal }),
+      tooLong,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function sendMessage(

@@ -181,7 +181,12 @@ class ChatLive(private val app: LabApp) {
                 val rel = obj.str("relationship_id")
                 _events.emit(LiveEvent.Message(m.conversation_id, m, rel))
                 val me = myId ?: Connections.myId(app.cache)
-                if (m.sender_id == me || m.sender.id == me) {
+                val mine = m.sender_id == me || m.sender.id == me
+                // On the phone before the notification: a tap finds it. A chat this phone has nothing of
+                // yet is fetched whole behind it.
+                runCatching { ChatThreads.merge(app, m.conversation_id, listOf(m), create = !mine && m.sender_id != dev.jeromeswannack.chineselearning.lab.data.api.CLAUDE_USER_ID) }
+                if (!mine) app.scope.launch { runCatching { if (ChatThreads.read(app, m.conversation_id)?.let { it.cursor == null } == true) ChatThreads.catchUp(app, m.conversation_id) } }
+                if (mine) {
                     // Sent from my other device: I've seen this chat.
                     ChatNotifier.cancel(app, m.conversation_id)
                 } else {
@@ -198,14 +203,18 @@ class ChatLive(private val app: LabApp) {
             "message_updated" -> {
                 val m = obj["message"]?.let { runCatching { app.repo.api.json.decodeFromJsonElement(ChatMessageDto.serializer(), it) }.getOrNull() } ?: return
                 _events.emit(LiveEvent.Updated(m.conversation_id, m))
+                runCatching { ChatThreads.merge(app, m.conversation_id, listOf(m)) }
                 // A clip made after the send (or for an edit) arrives as an update.
                 if (m.sender_id != (myId ?: Connections.myId(app.cache))) prefetchClip(m, obj.str("relationship_id"))
             }
             "read" -> {
                 val conv = obj.str("conversation_id") ?: return
                 val user = obj.str("user_id").orEmpty()
-                _events.emit(LiveEvent.Read(conv, user, obj.str("last_read_at")))
-                if (user == (myId ?: Connections.myId(app.cache))) ChatNotifier.cancel(app, conv)
+                val at = obj.str("last_read_at")
+                _events.emit(LiveEvent.Read(conv, user, at))
+                val mine = user == (myId ?: Connections.myId(app.cache))
+                if (mine) ChatNotifier.cancel(app, conv)
+                runCatching { if (mine) ChatThreads.noteRead(app, conv, me = at) else ChatThreads.noteRead(app, conv, other = at) }
             }
             "typing" -> {
                 val conv = obj.str("conversation_id") ?: return

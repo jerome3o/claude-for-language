@@ -133,6 +133,7 @@ object NavRules {
         Regex("^/practice/geography/?$"), // 🗺️ China map: the map + input, its own chrome
         Regex("^/conversation/?$"), // 💬 Conversation helper: the dark live screen
         Regex("^/in-person/[^/]+/?$"), // 🤝 Games in person: one game
+        Regex("^/party-games/[^/]+/?$"), // 🎉 Family party games: one party
         Regex("^/coach/chat/[^/]+(/recap)?/?$"),
         Regex("^/chats/claude/[^/]+(/recap)?/?$"),
         Regex("^/connections/[^/]+/claude/[^/]+/?$"),

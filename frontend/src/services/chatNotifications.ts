@@ -9,6 +9,7 @@
 
 import { useEffect, useRef } from 'react';
 import { markConversationRead } from '../api/client';
+import { noteStoredRead } from './chatThreadStore';
 
 export interface WindowClientInfo {
   url: string;
@@ -30,6 +31,22 @@ export function chatOpenInFront(data: { url?: string | null } | null | undefined
   const target = data?.url ? chatPathOf(data.url) : null;
   if (!target) return false;
   return clients.some((c) => !!c.focused && c.visibilityState === 'visible' && chatPathOf(c.url) === target);
+}
+
+let notificationTap: { path: string; at: number } | null = null;
+
+/** A chat notification was tapped (`at` = `performance.now()`; 0 = the tap started the app). For `chat.open`'s timings. */
+export function noteNotificationTap(url: string, at: number): void {
+  const path = chatPathOf(url);
+  if (path) notificationTap = { path, at };
+}
+
+/** The tap that opened this chat, once. */
+export function takeNotificationTap(conversationId: string | undefined): { at: number } | null {
+  const t = notificationTap;
+  if (!t || !conversationId || !t.path.endsWith(`/chat/${conversationId}`)) return null;
+  notificationTap = null;
+  return performance.now() - t.at < 60_000 ? { at: t.at } : null;
 }
 
 export const chatNotificationTag = (conversationId: string) => `chat-${conversationId}`;
@@ -105,9 +122,12 @@ export function useChatReadMarker(conversationId: string | undefined, newest: st
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const sent = upTo!;
       lastSent.current = sent;
-      markConversationRead(id, sent).catch(() => {
-        if (lastSent.current === sent) lastSent.current = null; // retry on the next change / visibility
-      });
+      markConversationRead(id, sent).then(
+        () => void noteStoredRead(id, { me: sent }), // the next open places the divider by it
+        () => {
+          if (lastSent.current === sent) lastSent.current = null; // retry on the next change / visibility
+        },
+      );
     };
     const schedule = () => {
       if (timer.current) clearTimeout(timer.current);
@@ -146,7 +166,7 @@ export function useChatReadMarker(conversationId: string | undefined, newest: st
       if (!send) return;
       const timer = setTimeout(() => {
         if (pendingLeave.current?.timer === timer) pendingLeave.current = null;
-        markConversationRead(id, send.upTo).catch(() => {});
+        markConversationRead(id, send.upTo).then(() => send.upTo && void noteStoredRead(id, { me: send.upTo }), () => {});
       }, 0);
       pendingLeave.current = { id, timer };
     };

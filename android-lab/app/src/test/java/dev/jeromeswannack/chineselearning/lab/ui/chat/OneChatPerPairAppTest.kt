@@ -72,6 +72,8 @@ class OneChatPerPairAppTest {
                     path.startsWith("/api/conversations/c1/messages") -> ok(page)
                     path == "/api/conversations/c1/read" -> ok("""{"ok":true}""")
                     path.startsWith("/api/conversations/empty-old/messages") -> ok("""{"messages":[]}""")
+                    path.startsWith("/api/conversations/c-ai2/messages") -> ok("""{"messages":[{"id":"p1","conversation_id":"c-ai2","sender_id":"claude-ai","content":"欢迎！","created_at":"2026-09-02T09:00:00.000Z"}],"conversation_id":"c-ai2","is_ai":true,"has_older":false}""")
+                    path.startsWith("/api/conversations/old2/messages") -> ok("""{"messages":[],"conversation_id":"c1","is_ai":false}""")
                     path == "/api/conversations/empty-old" -> ok("""{"id":"c9","relationship_id":"rel1","is_ai_conversation":false,"merged_from":"empty-old"}""")
                     path == "/api/relationships/rel1/conversations/open" -> ok("""{"conversation_id":"c1","created":false}""")
                     else -> MockResponse().setResponseCode(404).setBody("""{"error":"not here"}""")
@@ -101,6 +103,21 @@ class OneChatPerPairAppTest {
         }
     }
 
+    /** The messages' own answer says it, before the conversation list is in. */
+    @Test fun thePageItselfSaysItIsAPracticeChat() {
+        val vm = ChatViewModel(app, "rel-ai", "c-ai2")
+        idle("the swap") { vm.ui.value.movedToThread != null }
+        assertEquals("/chats/claude/pc-c-ai2", vm.ui.value.movedToThread)
+        assertTrue(vm.ui.value.messages.isEmpty())
+    }
+
+    /** The server names the chat that answered, so an old id with nothing new in it is caught too. */
+    @Test fun aMergedIdIsCaughtByTheAnsweringChatsId() {
+        val vm = ChatViewModel(app, "rel1", "old2")
+        idle("the merge") { vm.ui.value.mergedInto != null }
+        assertEquals("c1", vm.ui.value.mergedInto)
+    }
+
     @Test fun anEmptyOldChatIsAskedAbout() {
         val vm = ChatViewModel(app, "rel1", "empty-old")
         idle("the lookup") { vm.ui.value.mergedInto != null }
@@ -115,12 +132,12 @@ class OneChatPerPairAppTest {
         assertNull(vm.ui.value.movedToThread)
     }
 
-    /** An old Claude practice chat opens its Claude thread (docs/CHAT.md "Practice with Claude"): its messages never load here. */
+    /** An old Claude practice chat opens its Claude thread (docs/CHAT.md "Practice with Claude"): its messages never show here. */
     @Test fun anOldPracticeChatMovesToItsClaudeThread() {
         val vm = ChatViewModel(app, "rel-ai", "c-ai")
         idle("the swap") { vm.ui.value.movedToThread != null }
         assertEquals("/chats/claude/pc-c-ai", vm.ui.value.movedToThread)
-        assertTrue(paths.none { it.startsWith("GET /api/conversations/c-ai/messages") }, paths.toString())
+        assertTrue(vm.ui.value.messages.isEmpty())
         // Next time the phone's list already knows: the route opens the thread before any request.
         runBlocking { assertEquals("/chats/claude/pc-c-ai", ChatPair.cachedPracticeThreadPath(app, "rel-ai", "c-ai")) }
         runBlocking { assertNull(ChatPair.cachedPracticeThreadPath(app, "rel1", "c1")) }

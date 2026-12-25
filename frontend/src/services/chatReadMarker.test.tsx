@@ -9,6 +9,9 @@ import { createRoot, type Root } from 'react-dom/client';
 const markConversationRead = vi.fn((_id: string, _upTo?: string) => Promise.resolve({}));
 vi.mock('../api/client', () => ({ markConversationRead: (id: string, upTo?: string) => markConversationRead(id, upTo) }));
 
+const noteStoredRead = vi.fn();
+vi.mock('./chatThreadStore', () => ({ noteStoredRead: (id: string, read: unknown) => noteStoredRead(id, read) }));
+
 import { newestCreatedAt, readToSendOnLeave, useChatReadMarker } from './chatNotifications';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

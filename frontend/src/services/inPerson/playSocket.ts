@@ -10,26 +10,34 @@
  */
 import type { PlayClientMessage, PlayServerMessage } from '@shared/in-person';
 
+/** What every room (🤝 PlayRoom, 🎉 PartyRoom) understands and sends: a ping, and the room's clock on its state. */
+type Ping = { type: 'ping'; t: number };
+
 export type PlaySocketStatus = 'connecting' | 'open' | 'retrying' | 'stopped';
 
 /** Close codes after which the page must not reconnect. */
 export const FINAL_CLOSE_CODES = new Set([4000, 4002, 4003, 4100]);
 
-export interface PlaySocketOptions {
+export interface PlaySocketOptions<C = PlayClientMessage, S = PlayServerMessage> {
   /** A fresh ticket + the socket URL (throws with `status` when the game is gone: no retry on 404 / 410). */
   connect: () => Promise<string>;
-  onMessage: (msg: PlayServerMessage) => void;
+  onMessage: (msg: S) => void;
   onStatus?: (s: PlaySocketStatus, closeCode?: number) => void;
+  /** A guest's phone leaves while it is locked and comes back when it is looked at (🎉 party games). */
+  sleepWhenHidden?: boolean;
   /** Sent first on every open (the guest's `hello` with its key). */
-  onOpen?: (send: (m: PlayClientMessage) => void) => void;
+  onOpen?: (send: (m: C) => void) => void;
 }
 
-export class PlaySocket {
+export class PlaySocket<C = PlayClientMessage, S = PlayServerMessage> {
   private ws: WebSocket | null = null;
   private stopped = false;
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** When the room last said anything (a pong at least every 15 s): silence on return = a dead link. */
+  private heardAt = 0;
+  private asleep = false;
   /** serverTime − localTime, ms. */
   clockOffset = 0;
   private readonly onOnline = () => {
@@ -40,17 +48,59 @@ export class PlaySocket {
     }
   };
 
-  constructor(private readonly o: PlaySocketOptions) {}
+  constructor(private readonly o: PlaySocketOptions<C, S>) {}
+
+  /** The phone was unlocked: don't sit out the back-off. */
+  private readonly onVisible = () => {
+    if (document.visibilityState === 'hidden') {
+      if (this.o.sleepWhenHidden) this.sleep();
+      return;
+    }
+    if (this.asleep) {
+      this.asleep = false;
+      this.attempt = 0;
+      void this.open();
+    } else if (this.ws && Date.now() - this.heardAt > 25_000) {
+      const dead = this.ws;
+      this.ws = null;
+      try {
+        dead.close();
+      } catch {
+        /* closed */
+      }
+      this.attempt = 0;
+      void this.open();
+    } else this.onOnline();
+  };
+
+  /** The phone is locked / another app is in front: leave the room for now (it stops waiting for this phone). */
+  private sleep(): void {
+    if (this.stopped || this.asleep) return;
+    this.asleep = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const ws = this.ws;
+    this.ws = null;
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    try {
+      ws?.close(1000, 'Asleep');
+    } catch {
+      /* closed */
+    }
+  }
 
   start(): void {
     this.stopped = false;
     if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisible);
     void this.open();
   }
 
   stop(): void {
     this.stopped = true;
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onOnline);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.retryTimer = null;
@@ -64,7 +114,7 @@ export class PlaySocket {
     this.o.onStatus?.('stopped');
   }
 
-  send(msg: PlayClientMessage): boolean {
+  send(msg: C | Ping): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     try {
       this.ws.send(JSON.stringify(msg));
@@ -75,7 +125,7 @@ export class PlaySocket {
   }
 
   private async open(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.asleep) return;
     this.o.onStatus?.(this.attempt === 0 ? 'connecting' : 'retrying');
     let url: string;
     try {
@@ -90,7 +140,7 @@ export class PlaySocket {
       this.retry();
       return;
     }
-    if (this.stopped) return;
+    if (this.stopped || this.asleep) return;
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
@@ -101,19 +151,22 @@ export class PlaySocket {
     this.ws = ws;
     ws.onopen = () => {
       this.attempt = 0;
+      this.heardAt = Date.now();
       this.o.onStatus?.('open');
       this.o.onOpen?.((m) => this.send(m));
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => this.send({ type: 'ping', t: Date.now() }), 15_000);
     };
     ws.onmessage = (ev) => {
-      let msg: PlayServerMessage;
+      this.heardAt = Date.now();
+      let msg: S;
       try {
-        msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '') as PlayServerMessage;
+        msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '') as S;
       } catch {
         return;
       }
-      if (msg.type === 'welcome' || msg.type === 'state') this.clockOffset = msg.server_time - Date.now();
+      const clock = (msg as { server_time?: unknown } | null)?.server_time;
+      if (typeof clock === 'number') this.clockOffset = clock - Date.now();
       try {
         this.o.onMessage(msg);
       } catch (err) {
@@ -139,7 +192,7 @@ export class PlaySocket {
   }
 
   private retry(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.asleep) return;
     this.o.onStatus?.('retrying');
     const delay = Math.min(10_000, 800 * 2 ** this.attempt) + Math.floor(Math.random() * 400);
     this.attempt = Math.min(this.attempt + 1, 6);

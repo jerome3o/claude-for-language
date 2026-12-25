@@ -3,7 +3,8 @@
  * auth middleware; the live WebSocket (`mountLiveSocket`) is registered before
  * it and authenticated by a one-minute `live` ticket instead.
  *
- *   GET    /conversations/:id/messages[?since=]   messages + read_state { me, other }
+ *   GET    /conversations/:id/messages[?since=]   messages + read_state { me, other } — without `limit` the whole history (older apps, MCP)
+ *          ?limit=&(before=&before_id= | since=)  a bounded page (docs/CHAT.md "Opening a chat fast")
  *   POST   /conversations/:id/messages            { content, reply_to_message_id?, client_id? } → 201 (200 for a repeated client_id)
  *   POST   /conversations/:id/read                { up_to? } → { conversation_id, last_read_at, unread }
  *   GET    /me/chat-inbox[?since=]                unread messages to me + conversations with unread
@@ -18,7 +19,7 @@ import { forwardableHeaders } from '../services/http/trusted-headers';
 import { Hono } from 'hono';
 import type { Env, MessageWithSender, SendMessageRequest } from '../types';
 import * as db from '../db/queries';
-import { getConversationById, getMessages, migratedPracticeChatIds, normalizeClientId, sendMessage } from '../services/conversations';
+import { getConversationById, getMessages, getMessagesPage, MESSAGES_LIMIT_MAX, migratedPracticeChatIds, normalizeClientId, sendMessage } from '../services/conversations';
 import {
   countUnread,
   getChatInbox,
@@ -68,6 +69,24 @@ chat.get('/conversations/:id/messages', async (c) => {
         },
         404,
       );
+    }
+    const rawLimit = c.req.query('limit');
+    if (rawLimit !== undefined) {
+      const limit = Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MESSAGES_LIMIT_MAX) return c.json({ error: `limit must be 1–${MESSAGES_LIMIT_MAX}` }, 400);
+      const rawBefore = c.req.query('before');
+      const before = rawBefore === undefined ? null : normalizeTimestamp(rawBefore);
+      if (rawBefore !== undefined && !before) return c.json({ error: 'before must be a message created_at' }, 400);
+      const sinceAt = since ? normalizeTimestamp(since) : null;
+      if (since && !sinceAt) return c.json({ error: 'since must be an ISO timestamp' }, 400);
+      if (before && sinceAt) return c.json({ error: 'Pass since or before, not both' }, 400);
+      const page = await getMessagesPage(c.env.DB, convId, userId, {
+        limit,
+        since: sinceAt,
+        before: before ? { created_at: before, id: c.req.query('before_id') ?? '' } : null,
+      });
+      // The same answer as without `limit` for a chat that isn't theirs (or doesn't exist).
+      return page ? c.json(page) : c.json({ error: 'Conversation not found' }, 400);
     }
     const result = await getMessages(c.env.DB, convId, userId, since);
     const participants = await getConversationParticipants(c.env.DB, convId);

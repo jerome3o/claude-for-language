@@ -10,6 +10,7 @@
  */
 
 import { track } from '../../services/analytics';
+import { noteNotificationTap } from '../../services/chatNotifications';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { callIdFromPath, callToRing, pickCallBanner, someoneElseInCall } from '@shared/calls';
@@ -67,6 +68,7 @@ export function CallAlerts() {
       if (event.data?.type === 'navigate' && typeof event.data.url === 'string' && event.data.url.startsWith('/')) {
         stopRinging();
         if (typeof event.data.notification === 'string') track('notification.tapped', { kind: event.data.notification });
+        if (event.data.notification === 'chat_message' || event.data.notification === 'chat_correction') noteNotificationTap(event.data.url, performance.now());
         navigate(event.data.url);
       }
     };
