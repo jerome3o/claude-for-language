@@ -356,6 +356,11 @@ export class PartyRoom extends DurableObject<Env> {
     await this.broadcast();
   }
 
+  /** The guest link was replaced: a page the old one opened that hasn't taken a seat yet can't take one any more. */
+  async linkReplaced(): Promise<void> {
+    for (const { ws, a } of this.sockets()) if (a.side === 'guest' && a.fresh && !a.player) this.close(ws, a, CLOSE.refused, 'The link was changed');
+  }
+
   /** The party is over: every page is told (4100) and everything in the room is deleted. Idempotent. */
   async end(): Promise<void> {
     for (const { ws, a } of this.sockets()) {

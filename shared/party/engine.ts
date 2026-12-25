@@ -144,6 +144,12 @@ function dropPlayer(s: PartyState, id: string, c: Ctx) {
   s.players = s.players.filter((p) => p.id !== id);
   if (s.remote) {
     delete s.remote.votes[id];
+    // The only vote went with it: his clock runs again, and the round has its whole time.
+    const r = s.remote;
+    if (s.phase === 'act' && !r.done && !r.time_up && r.stopped_at !== null && !Object.keys(r.votes).length) {
+      r.stopped_at = null;
+      s.deadline = r.started_at! + ACT_MS;
+    }
     if (s.remote.setter === id && s.phase === 'build') assignSetter(s, c);
   }
 }

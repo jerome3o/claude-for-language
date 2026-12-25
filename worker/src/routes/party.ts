@@ -33,7 +33,7 @@ import { fakeClip } from '../services/audio-lessons/fake';
 import { bytesToBase64 } from '../services/audio';
 import { StructuredCallError } from '../services/structured-call';
 import { betterWay } from '../services/party/better';
-import { createParty, getPartyRow, markPartyEnded, openPartyOf, ownPartyRow, partyForToken, partyOpen, rotatePartyToken, type PartyRoomRow } from '../services/party/rooms';
+import { createParty, getPartyRow, markPartyEnded, openPartyOf, ownPartyRow, partyForToken, partyLinkMark, partyOpen, rotatePartyToken, type PartyRoomRow } from '../services/party/rooms';
 import { isPartySecret } from '@shared/party';
 
 const party = new Hono<{ Bindings: Env }>();
@@ -83,7 +83,10 @@ party.post('/party', async (c) => {
 party.post('/party/:id/link', async (c) => {
   const row = await openRoom(c);
   if (row instanceof Response) return row;
-  return c.json({ token: await rotatePartyToken(c.env.DB, row.id), app_url: resolveFrontendUrl(c.req.raw, c.env) });
+  const token = await rotatePartyToken(c.env.DB, row.id);
+  // Pages that came by the old link and haven't taken a seat yet: they need the new one.
+  await stubOf(c.env, row.id).linkReplaced().catch((err: unknown) => console.error('[party] link change failed:', err));
+  return c.json({ token, app_url: resolveFrontendUrl(c.req.raw, c.env) });
 });
 
 party.post('/party/:id/join', async (c) => {
@@ -169,7 +172,7 @@ export function mountPartyPublic(app: Hono<{ Bindings: Env }>): void {
     } else row = await partyForToken(c.env.DB, body.token);
     // One answer for "no such link", "it's over" and "that seat is gone". (The security log counts it as token.invalid.)
     if (!row) return c.json({ error: 'Or this link is an old one. Ask for the QR code and scan it again.' }, 404);
-    return c.json({ ticket: await createJoinTicket(c.env, scope(row.id), back ? 'back' : 'new'), ws_path: wsPath(row.id), room: row.id, host_name: await hostFirstName(c.env.DB, row.host_id) });
+    return c.json({ ticket: await createJoinTicket(c.env, scope(row.id), back ? 'back' : `new:${partyLinkMark(row)}`), ws_path: wsPath(row.id), room: row.id, host_name: await hostFirstName(c.env.DB, row.host_id) });
   });
 
   app.get('/api/party/:id/ws', async (c) => {
@@ -180,14 +183,16 @@ export function mountPartyPublic(app: Hono<{ Bindings: Env }>): void {
     const claims = await verifyJoinTicket(c.env, c.req.query('ticket'), scope(id));
     if (!claims) return c.json({ error: 'Unauthorized' }, 401);
     const host = claims.userId.startsWith('host:');
-    if (host) {
+    // A new seat only by the link as it is now: a ticket outlives a replaced link by up to a minute.
+    const fresh = claims.userId.startsWith('new:');
+    if (host || fresh) {
       const row = await getPartyRow(c.env.DB, id);
-      if (!row || `host:${row.host_id}` !== claims.userId) return c.json({ error: 'Unauthorized' }, 401);
-    } else if (claims.userId !== 'new' && claims.userId !== 'back') return c.json({ error: 'Unauthorized' }, 401);
+      if (!row || (host ? `host:${row.host_id}` : `new:${partyLinkMark(row)}`) !== claims.userId) return c.json({ error: 'Unauthorized' }, 401);
+    } else if (claims.userId !== 'back') return c.json({ error: 'Unauthorized' }, 401);
     const headers = forwardableHeaders(c.req.raw.headers);
     headers.set('X-Party-Id', id);
     headers.set('X-Party-Side', host ? 'host' : 'guest');
-    headers.set('X-Party-New', claims.userId === 'new' ? '1' : '0');
+    headers.set('X-Party-New', fresh ? '1' : '0');
     return stubOf(c.env, id).fetch(new Request(c.req.raw.url, { headers }));
   });
 }

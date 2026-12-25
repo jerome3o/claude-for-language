@@ -141,7 +141,8 @@ object PartyScore {
 /** Port of shared/party/listen.ts: Soniox messages → the lines sent to the room; only Chinese is his. */
 object PartyListen {
     data class Line(val id: Int, val text: String, val final: Boolean)
-    data class State(val id: Int = 1, val pending: String = "", val sent: String = "")
+    /** `last` = the number of the last line sent from here (0 = none yet). */
+    data class State(val id: Int = 1, val pending: String = "", val sent: String = "", val last: Int = 0)
 
     const val LINE_SOFT_MAX = 10
     const val LINE_HARD_MAX = 40
@@ -176,8 +177,9 @@ object PartyListen {
         var id = state.id
         var pending = state.pending
         var sent = state.sent
-        // The room's last line is a later one, or not this state's own: go on after it.
-        if (after > id || (after == id && sent.isEmpty())) {
+        var last = state.last
+        // The room's last line is a later one, or not this state's own: go on after it. (Its own, revised to nothing, is taken again.)
+        if (after > id || (after == id && last != id)) {
             if (sent.isNotEmpty()) pending = ""
             sent = ""
             id = after + 1
@@ -187,6 +189,7 @@ object PartyListen {
             val text = trimStart(pending)
             if (hanCount(text) > 0) {
                 send += Line(id, codePoints(text).take(MAX_LINE_CHARS).joinToString(""), true)
+                last = id
                 id += 1
             }
             pending = ""
@@ -222,7 +225,8 @@ object PartyListen {
         if (hanCount(live) > 0 && live != sent) {
             send += Line(id, live, false)
             sent = live
+            last = id
         }
-        return State(id, pending, sent) to send
+        return State(id, pending, sent, last) to send
     }
 }

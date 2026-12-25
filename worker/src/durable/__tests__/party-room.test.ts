@@ -82,6 +82,7 @@ interface Room {
   webSocketClose(ws: unknown): Promise<void>;
   alarm(): Promise<void>;
   end(): Promise<void>;
+  linkReplaced(): Promise<void>;
   speech(round: number): Promise<string | null>;
   said(round: number): Promise<{ lines: string[] } | null>;
   keepBetter(round: number, b: unknown): Promise<void>;
@@ -297,6 +298,19 @@ describe('seats, limits and forgetting', () => {
     expect(ws.sent.filter((m) => m.type === 'view' && m.key)).toHaveLength(1);
   });
 
+  it('the link replaced: a page that opened the old one and never said hello gets no seat; those in stay', async () => {
+    const g = await open();
+    const ana = await g.guest('Ana');
+    const waiting = g.connect('guest');
+    const back = g.connect('guest', false);
+    await g.room().linkReplaced();
+    expect([ana.closed, waiting.closed, back.closed]).toEqual([null, 4003, null]);
+    await g.say(waiting, { type: 'hello', name: 'Late' });
+    expect(g.host.view.players.map((p) => p.name)).toEqual(['Ana']);
+    await g.say(back, { type: 'hello', key: ana.key });
+    expect(back.view.you).toBe(g.host.view.players[0].id);
+  });
+
   it('big, broken, unknown and too many messages are dropped; names are cleaned', async () => {
     const g = await open();
     const ana = await g.guest('  A\u202ena\n<script> xxxxxxxxxxxxxxxxxxxxxxx');
@@ -358,7 +372,7 @@ describe('seats, limits and forgetting', () => {
 });
 
 describe('the routes', () => {
-  type Stub = Partial<Record<'end' | 'speech' | 'said' | 'keepBetter' | 'hasSeat', (...a: never[]) => Promise<unknown>>>;
+  type Stub = Partial<Record<'end' | 'linkReplaced' | 'fetch' | 'speech' | 'said' | 'keepBetter' | 'hasSeat', (...a: never[]) => Promise<unknown>>>;
   const app = (stub: Stub = {}, env: Record<string, unknown> = {}) => {
     const a = new Hono();
     mountPartyPublic(a as never);
@@ -369,9 +383,9 @@ describe('the routes', () => {
       await next();
     });
     a.route('/api', partyRoutes as never);
-    const e = { DB: db, SESSION_SECRET: 's', E2E_TEST_MODE: 'true', PARTY_ROOM: { idFromName: (x: string) => x, get: () => ({ end: async () => {}, ...stub }) }, ...env };
-    return (path: string, body?: unknown, user: string | null = HOST) =>
-      a.request(path, { method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...(user ? { 'X-Test-User': user } : {}) } }, e as never);
+    const e = { DB: db, SESSION_SECRET: 's', E2E_TEST_MODE: 'true', PARTY_ROOM: { idFromName: (x: string) => x, get: () => ({ end: async () => {}, linkReplaced: async () => {}, ...stub }) }, ...env };
+    return (path: string, body?: unknown, user: string | null = HOST, headers: Record<string, string> = {}) =>
+      a.request(path, { method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...(user ? { 'X-Test-User': user } : {}), ...headers } }, e as never);
   };
 
   it('one party at a time; the link opens it, a new link replaces the old, seat keys still work; nobody else’s', async () => {
@@ -386,7 +400,7 @@ describe('the routes', () => {
     expect(join).toMatchObject({ room: second.room.id, host_name: 'Jerome' });
     expect(JSON.stringify(join)).not.toContain(HOST);
     // The ticket is for this room only, and says it is new.
-    expect((await verifyJoinTicket({ SESSION_SECRET: 's' }, join.ticket, `party:${join.room}`))!.userId).toBe('new');
+    expect((await verifyJoinTicket({ SESSION_SECRET: 's' }, join.ticket, `party:${join.room}`))!.userId).toMatch(/^new:[0-9a-f]{16}$/);
     expect(await verifyJoinTicket({ SESSION_SECRET: 's' }, join.ticket, `play:${join.room}`)).toBeNull();
     await rotatePartyToken(db, join.room);
     expect((await req('/api/party/join', { token: second.token }, null)).status).toBe(404);
@@ -397,6 +411,28 @@ describe('the routes', () => {
       expect((await req(`/api/party/${join.room}/${p}`, { round: 1 }, 'someone-else')).status, p).toBe(404);
       expect((await req(`/api/party/${join.room}/${p}`, { round: 1 }, null)).status, p).toBe(401);
     }
+  });
+
+  it('a ticket from a link that was replaced opens nothing; a seat’s own does', async () => {
+    const opened: (string | null)[] = [];
+    let told = 0;
+    const req = app({
+      hasSeat: (async () => true) as never,
+      linkReplaced: (async () => void told++) as never,
+      fetch: (async (r: Request) => (opened.push(r.headers.get('X-Party-New')), new Response('in'))) as never,
+    });
+    const { room, token } = (await (await req('/api/party', {})).json()) as { room: { id: string }; token: string };
+    const ticket = async (body: unknown) => ((await (await req('/api/party/join', body, null)).json()) as { ticket: string }).ticket;
+    const socket = async (t: string) => (await req(`/api/party/${room.id}/ws?ticket=${t}`, undefined, null, { Upgrade: 'websocket' })).status;
+    const old = await ticket({ token });
+    const seat = await ticket({ room: room.id, key: 'K'.repeat(43) });
+    expect(await socket(old)).toBe(200);
+    const { token: next } = (await (await req(`/api/party/${room.id}/link`, {})).json()) as { token: string };
+    expect(told).toBe(1);
+    expect(await socket(old)).toBe(401);
+    expect(await socket(seat)).toBe(200);
+    expect(await socket(await ticket({ token: next }))).toBe(200);
+    expect(opened).toEqual(['1', '0', '1']);
   });
 
   it('the voice only when the room allows it; the better way once', async () => {

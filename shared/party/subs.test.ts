@@ -186,6 +186,26 @@ describe('his live transcript → lines', () => {
     expect(lastLineId([{ id: 1 }], { id: 2 })).toBe(2);
     expect(lastLineId([], null)).toBe(0);
   });
+  it('a line revised to nothing is replaced by the next words, not left standing', () => {
+    let s = EMPTY_LISTEN;
+    let after = 0;
+    const hear = (...tokens: ReturnType<typeof tok>[]) => {
+      const r = foldListen(s, JSON.stringify({ tokens }), false, after);
+      s = r.state;
+      after = lastLineId([{ id: after }], r.send.at(-1) ?? null);
+      return r.send;
+    };
+    expect(hear(tok('大象', false))).toEqual([{ id: 1, text: '大象', final: false }]);
+    expect(hear()).toEqual([]);
+    expect(hear(tok('<end>'))).toEqual([]);
+    expect(hear(tok('它很大', false))).toEqual([{ id: 1, text: '它很大', final: false }]);
+    expect(hear(tok('它很大。'))).toEqual([{ id: 1, text: '它很大。', final: true }]);
+    // But a line he typed in between is not this one's to replace.
+    expect(hear(tok('大象', false))).toEqual([{ id: 2, text: '大象', final: false }]);
+    hear(tok('<end>'));
+    after = 3;
+    expect(hear(tok('它有', false))).toEqual([{ id: 4, text: '它有', final: false }]);
+  });
   it('lines he typed while the microphone was away: the next one heard comes after them, what was sent isn’t said twice', () => {
     const half = foldListen(EMPTY_LISTEN, JSON.stringify({ tokens: [tok('这个')] }));
     expect(half.send).toEqual([{ id: 1, text: '这个', final: false }]);
