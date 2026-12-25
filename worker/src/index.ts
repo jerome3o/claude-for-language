@@ -164,6 +164,7 @@ import callsRoutes, { mountCallSocket } from './routes/calls';
 import guestLinkRoutes, { mountGuestCallPublic } from './routes/guest-calls';
 import groupClassesRoutes, { mountGroupSocket } from './routes/group-classes';
 import inPersonRoutes, { mountPlayPublic } from './routes/in-person';
+import partyRoutes, { mountPartyPublic } from './routes/party';
 import gameHistoryRoutes from './routes/game-history';
 import boardPagesRoutes from './routes/board-pages';
 import pushRoutes from './routes/push';
@@ -701,6 +702,9 @@ mountGroupSocket(app);
 // 🤝 In-person games (docs/IN_PERSON_GAMES.md): the guest's join (by the link's token), the PlayRoom socket (a ticket),
 // the owner-only recording — public routes (routes/in-person.ts).
 mountPlayPublic(app);
+// 🎉 Party games (docs/PARTY_GAMES.md): the family's join (by the link's token, or a phone's own seat key) and the
+// PartyRoom socket (a ticket) — public routes (routes/party.ts).
+mountPartyPublic(app);
 // 🔗 Video-call guests (no account): peek / join the lobby by the link's token (in the BODY), then their own
 // credential for the room ticket, TURN (once let in) and their invite (routes/guest-calls.ts, docs/VIDEO_CALLS.md "Guest links").
 mountGuestCallPublic(app);
@@ -803,6 +807,7 @@ app.route('/api', guestLinkRoutes); // 🔗 Guest links: /api/calls/:id/guest-li
 // Group classes (EXPERIMENTAL web prototype, docs/GROUP_CLASSES.md)
 app.route('/api', groupClassesRoutes);
 app.route('/api', inPersonRoutes); // 🤝 In-person games (docs/IN_PERSON_GAMES.md): /api/in-person*
+app.route('/api', partyRoutes); // 🎉 Party games with family (docs/PARTY_GAMES.md): /api/party*
 app.route('/api', gameHistoryRoutes); // 🕘 Game history: GET /api/me/game-history, POST /api/me/game-feedback/:id/resolve, GET /api/relationships/:relId/game-history
 app.route('/api', boardPagesRoutes);
 // Web Push subscriptions + the call-alerts setting (routes/push.ts).
@@ -6073,6 +6078,7 @@ app.get('*', async (c) => {
 export { CallRoom } from './durable/call-room';
 export { GroupRoom } from './durable/group-room';
 export { PlayRoom } from './durable/play-room';
+export { PartyRoom } from './durable/party-room';
 export { ChatHub } from './durable/chat-hub';
 export { TtsLimiter } from './durable/tts-limiter';
 

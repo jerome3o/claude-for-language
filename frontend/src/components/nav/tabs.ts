@@ -112,6 +112,8 @@ const IMMERSIVE = [
   /^\/practice\/dates\/?$/,
   // 🤝 Games in person (docs/IN_PERSON_GAMES.md): one game.
   /^\/in-person\/[^/]+\/?$/,
+  // 🎉 Party games (docs/PARTY_GAMES.md): one party.
+  /^\/party-games\/[^/]+\/?$/,
   // 🎧 Tone ear (docs/TONES.md): quick-fire listening — its own chrome.
   /^\/practice\/tones\/?$/,
   // 🗺️ China map (docs/GEOGRAPHY.md): the map + input — its own chrome.

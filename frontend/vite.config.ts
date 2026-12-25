@@ -84,6 +84,8 @@ function playPagePlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url && /^\/play\/?(\?|$)/.test(req.url)) req.url = '/play.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+        // 🎉 Party games: the family's page (docs/PARTY_GAMES.md): /party → party.html (the token is in the fragment).
+        if (req.url && /^\/party\/?(\?|$)/.test(req.url)) req.url = '/party.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         // 🔗 A video-call guest's page (docs/VIDEO_CALLS.md "Guest links"): /g → g.html (the token is in the fragment).
         if (req.url && /^\/g\/?(\?|$)/.test(req.url)) req.url = '/g.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         next();
@@ -93,7 +95,7 @@ function playPagePlugin(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
-        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/g.html')) return html;
+        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/party.html') && !ctx.filename.endsWith('/g.html')) return html;
         return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '');
       },
     },
@@ -183,11 +185,11 @@ export default defineConfig({
         // whoever opens a world — kept once fetched (below), never precached for everyone.
         // 🔗 The video-call guest page (g.html) is never precached: a service worker must never serve it.
         // 🌍 The Map quiz's link-preview pictures are for chat apps, never needed offline.
-        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html', '**/map-quiz/og-*.png'],
+        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html', '**/party.html', '**/map-quiz/og-*.png'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
-        // 🔗 …and nor is the video-call guest page (g.html, /g).
+        // 🔗 …and nor is the video-call guest page (g.html, /g), 🎉 nor the party games' (party.html, /party).
         // 🌍 …and the public Map quiz (maps.html, maps/<country>.html: precached, so they open offline).
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/],
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/party(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -227,7 +229,7 @@ export default defineConfig({
             // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.
             // Never a chat's messages: an old answer would pass for the server's, "caught up" while offline;
             // the device has its own copy, services/chatThreadStore.ts.)
-            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls|conversations\/[^/?]+\/messages).*/i,
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls|party(?:\/|$)|conversations\/[^/?]+\/messages).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
@@ -280,9 +282,9 @@ export default defineConfig({
     outDir: 'dist',
     rollupOptions: {
       // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
-      // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links").
+      // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links"); 🎉 the party games' (docs/PARTY_GAMES.md).
       // 🌍 …and the public Map quiz (docs/MAP_QUIZ.md).
-      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html'), maps: path.resolve(__dirname, 'maps.html') },
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html'), party: path.resolve(__dirname, 'party.html'), maps: path.resolve(__dirname, 'maps.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
