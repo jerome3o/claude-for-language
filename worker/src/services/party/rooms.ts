@@ -44,6 +44,9 @@ export async function createParty(db: D1Database, hostId: string, now = Date.now
   return { row, token };
 }
 
+/** Which link a ticket came by: enough of the token's hash to tell a replaced link's ticket from the current one's. */
+export const partyLinkMark = (row: Pick<PartyRoomRow, 'token_hash'>): string => row.token_hash.slice(0, 16);
+
 /** A new link: the old one stops working (phones already in the room stay — they have their own seat key). */
 export async function rotatePartyToken(db: D1Database, id: string): Promise<string> {
   const token = newSecret();

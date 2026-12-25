@@ -32,7 +32,7 @@ const seconds = Array.from({ length: 120 }, () => {
 
 // His live transcript: runs of messages, folded one by one, then the turn ends.
 const BITS = ['这个', '动物', '很大', '，', '。', '它有四条腿', '鼻子', '嗯，', 'elephant', ' is it a dog? ', '？', '我不知道怎么说', '𠮷', '3', '、', '住在非洲的很大的草地上面', '!', '；'];
-const listens = Array.from({ length: 200 }, () => {
+const listens = Array.from({ length: 200 }, (_, run) => {
   let state = EMPTY_LISTEN;
   const steps: { raw: string; flush: boolean; restarted: boolean; after: number; send: PartyLine[] }[] = [];
   let after = 0;
@@ -42,7 +42,9 @@ const listens = Array.from({ length: 200 }, () => {
     const tokens = Array.from({ length: Math.floor(rnd() * 5) }, () =>
       rnd() < 0.12 ? { text: pick(['<end>', '<fin>']), is_final: rnd() < 0.8 } : { text: pick(BITS), is_final: rnd() < 0.6, ...(rnd() < 0.3 ? { language: pick(['zh', 'en']) } : {}) },
     );
-    const raw = flush ? '' : rnd() < 0.05 ? 'not json' : rnd() < 0.05 ? '{"finished":true}' : JSON.stringify({ tokens });
+    // Every fourth run: words heard, then revised to nothing, then the pause.
+    const misheard = run % 4 === 0 ? [{ tokens: [{ text: pick(['大象', '是狗', '𠮷它']), is_final: false }] }, { tokens: [] }, { tokens: [{ text: '<end>', is_final: true }] }][i] : undefined;
+    const raw = flush ? '' : misheard ? JSON.stringify(misheard) : rnd() < 0.05 ? 'not json' : rnd() < 0.05 ? '{"finished":true}' : JSON.stringify({ tokens });
     // Now and then the room has lines this phone didn't fold: typed ones, or those from before a restart.
     if (rnd() < 0.25) after += 1 + Math.floor(rnd() * 2);
     if (rnd() < 0.1) state = EMPTY_LISTEN;

@@ -137,7 +137,7 @@ test('🎮 and 🎬 with two family phones: the menu, the QR link, a round of ea
   for (const p of [host, ben.page]) await expect(p.getByTestId('party-guesses')).toContainText('wheelbarrow');
   await expect(ben.page.getByTestId('party-picture')).toHaveCount(6);
   await expect(ana.page.getByTestId('party-guest')).not.toContainText(zh);
-  await ana.page.getByTestId('party-guess').fill(` The ${secret.toUpperCase()}s `);
+  await ana.page.getByTestId('party-guess').fill(` The ${secret.toUpperCase()} `);
   await ana.page.getByTestId('party-guess-send').click();
   for (const p of [host, ana.page, ben.page]) await expect(p.getByTestId('party-reveal')).toHaveAttribute('data-verdict', 'guessed', { timeout: 10000 });
   await expect(ben.page.getByTestId('party-funniest')).toContainText('CHEATING');

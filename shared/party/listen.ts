@@ -20,9 +20,11 @@ export interface ListenState {
   pending: string;
   /** The last thing sent for this line (nothing is sent twice). */
   sent: string;
+  /** The number of the last line sent from here (0 = none yet): the room's last line may be this one. */
+  last: number;
 }
 
-export const EMPTY_LISTEN: ListenState = { id: 1, pending: '', sent: '' };
+export const EMPTY_LISTEN: ListenState = { id: 1, pending: '', sent: '', last: 0 };
 /** A line longer than this is cut at a comma, so the subtitle keeps up with him. */
 export const LINE_SOFT_MAX = 10;
 /** …and always here. */
@@ -81,9 +83,10 @@ export function foldListen(state: ListenState, raw: string, flush = false, after
       /* not JSON */
     }
   }
-  let { id, pending, sent } = state;
+  let { id, pending, sent, last } = state;
   // The room's last line is a later one, or not this state's own: go on after it. What was already sent of ours stays there.
-  if (after > id || (after === id && !sent)) {
+  // (Its own, revised to nothing, is taken again: the next words replace what was misheard.)
+  if (after > id || (after === id && last !== id)) {
     if (sent) pending = '';
     sent = '';
     id = after + 1;
@@ -93,6 +96,7 @@ export function foldListen(state: ListenState, raw: string, flush = false, after
     const text = trimStart(pending);
     if (hanCount(text) > 0) {
       send.push({ id, text: Array.from(text).slice(0, MAX_LINE_CHARS).join(''), final: true });
+      last = id;
       id += 1;
     }
     pending = '';
@@ -126,6 +130,7 @@ export function foldListen(state: ListenState, raw: string, flush = false, after
   if (hanCount(live) > 0 && live !== sent) {
     send.push({ id, text: live, final: false });
     sent = live;
+    last = id;
   }
-  return { state: { id, pending, sent }, send };
+  return { state: { id, pending, sent, last }, send };
 }

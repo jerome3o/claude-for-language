@@ -378,6 +378,37 @@ describe('who is playing', () => {
     expect(g.s.log[0]).toMatchObject({ verdict: 'yes', votes: [{ by: 'g2', v: 'yes' }] });
   });
 
+  it('the only voter removed: his clock runs again and the round has its whole time; not after Done or another vote', () => {
+    const g = new Game(['Ana', 'Ben', 'Cat', 'Dan']);
+    g.host({ t: 'start', game: 'remote', level: 'easy' });
+    g.toAct();
+    const from = g.s.remote!.started_at!;
+    g.wait(1_000);
+    g.guest('g1', { t: 'vote', v: 'yes' });
+    g.wait(2_000);
+    g.host({ t: 'kick', id: 'g1' });
+    expect(g.s).toMatchObject({ phase: 'act', deadline: from + ACT_MS, remote: { stopped_at: null, votes: {} } });
+    g.wait(NOPE_AFTER_MS + VOTE_GRACE_MS);
+    expect(g.s.phase).toBe('act');
+    // Two voted, one of them goes: the other's vote keeps the clock stopped.
+    const at = g.now;
+    g.guest('g2', { t: 'vote', v: 'yes' });
+    g.wait(1_000);
+    g.guest('g3', { t: 'vote', v: 'yes' });
+    g.guest('g3', { t: 'leave' });
+    expect(g.s).toMatchObject({ deadline: at + VOTE_GRACE_MS, remote: { stopped_at: at } });
+    g.wait(VOTE_GRACE_MS);
+    g.wait(REVEAL_MS);
+    // He said Done first: that stopped it, not the vote.
+    g.toAct();
+    g.host({ t: 'done' });
+    const done = g.now;
+    g.guest('g2', { t: 'vote', v: 'yes' });
+    const deadline = g.s.deadline;
+    g.host({ t: 'kick', id: 'g2' });
+    expect(g.s).toMatchObject({ phase: 'act', deadline, remote: { done: true, stopped_at: done } });
+  });
+
   it('everyone gone at the start of a round: it waits, and the first one back is the boss', () => {
     const g = new Game(['Ana']);
     g.host({ t: 'start', game: 'remote', level: 'easy' });

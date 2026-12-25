@@ -107,7 +107,8 @@ way to say it (`POST /api/party/:id/better`, one `structuredCall` per round, pin
 ## Security (a public page)
 
 - The link's token: 256 bits, SHA-256 in D1 (`party_rooms`, migration 0201), in the URL **fragment**, then a POST body — never in a URL
-  the worker sees, never logged. It opens a one-minute socket ticket for `party:<room>` only. A new link (`/link`) replaces it.
+  the worker sees, never logged. It opens a one-minute socket ticket for `party:<room>` only. A new link (`/link`) replaces it, and with it
+  every ticket it gave and every page it opened that hasn't taken a seat yet.
 - Each phone's **seat key** (256 bits, hashed in the room, in that phone's localStorage) is the only way back to its seat; it works
   after the link changed. The page gives it up only when the server says it is gone (404; `services/party/enter.ts`) — no Wi-Fi, 429
   or a 5xx keeps it and offers Try again. One socket takes one seat, however many hellos it sends. Seven seats; a phone gone 90 s gives its seat up when the room is full.
