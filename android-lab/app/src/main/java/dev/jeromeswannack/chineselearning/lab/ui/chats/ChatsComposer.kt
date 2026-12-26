@@ -3,7 +3,6 @@ package dev.jeromeswannack.chineselearning.lab.ui.chats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,30 +20,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.delay
-import dev.jeromeswannack.chineselearning.lab.core.CoachQuick
-import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachQuickToggle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AskClaude
+import dev.jeromeswannack.chineselearning.lab.core.CoachQuick
 import dev.jeromeswannack.chineselearning.lab.core.NoteSearch
 import dev.jeromeswannack.chineselearning.lab.core.VoiceDictation
 import dev.jeromeswannack.chineselearning.lab.core.claude.ClaudeChats
+import dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors
+import dev.jeromeswannack.chineselearning.lab.ui.claude.ClaudeBox
+import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachQuickToggle
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
-import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextFieldContent
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceDictation
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceFirstActions
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import kotlinx.coroutines.delay
 
 /** The box's rules (the web's components/chats/ChatsComposer.tsx). */
 object ChatsCompose {
@@ -102,8 +103,8 @@ object ChatsComposeTags {
  * The box at the bottom of the Chats tab, Claude.ai style, voice-first and compact: it always goes to
  * Claude (a person is reached from ✏️ New chat or their row). Idle it is one small row — ✏️ Type ·
  * 🎤 Say it. Ask is the main button; once there is text (typed, or a finished take) ✏️ Check and
- * 🔍 Explain appear for Chinese, 🔤 Translate for English ([ChatsCompose.composerFor]) — beside Ask
- * while typing, under the review after speaking; never before. Sending starts a new general thread
+ * 🔍 Explain appear for Chinese, 🔤 Translate for English ([ChatsCompose.composerFor]) — under the box, while
+ * typing and on the review after speaking; never before. Sending starts a new general thread
  * with that intent and opens it (offline: queued).
  *
  * [compact] (the tutor's view): Ask · Translate only. [ChatsUi.composeRequest] opens the box, typing.
@@ -143,8 +144,8 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
         }
     }
     Column(
-        Modifier.fillMaxWidth().background(Lab.colors.background).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp).testTag(ChatsComposeTags.ROOT),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).testTag(ChatsComposeTags.ROOT),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val chips = if (actions.onChip != null) ChatsCompose.chips(ui.language, compact) else emptyList()
         // The suggestions row holds only chips and scrolls on its own (the ⚡ Quick toggle lives with ✏️ Check, below).
@@ -156,22 +157,11 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
         val intentLabel: (String) -> String = { intent ->
             if (intent == "check" && actions.coachMode == "quick" && !compact) CoachQuick.QUICK_CHECK_LABEL else ClaudeChats.INTENT_LABELS.getValue(intent)
         }
-        VoiceTextFieldContent(
-            ui = voiceUi,
-            value = ui.draft,
-            onValueChange = actions.onDraft,
-            actions = voiceActions,
-            submitLabel = if (ui.sending) "…" else ChatsCompose.SUBMIT,
-            placeholder = ChatsCompose.PLACEHOLDER,
-            multiline = true,
-            lang = voiceLang,
-            enabled = !ui.sending,
-            compact = true,
-            submitRowExtra = if (typing && others.isNotEmpty()) {
-                { for (intent in others) IntentButton(intentLabel(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier) { send(intent) } }
-            } else null,
+        ClaudeBox(
+            voiceUi, ui.draft, actions.onDraft, voiceActions,
+            placeholder = ChatsCompose.PLACEHOLDER, submitLabel = if (ui.sending) "…" else ChatsCompose.SUBMIT, lang = voiceLang, enabled = !ui.sending,
         )
-        if (!typing && others.isNotEmpty()) {
+        if (others.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().testTag(ChatsComposeTags.INTENTS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (intent in others) {
                     IntentButton(intentLabel(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier.weight(1f)) { send(intent) }
@@ -198,23 +188,23 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
     }
 }
 
-/** A suggestion chip (the thread screen's look): a quiet pill, 44 dp. */
+/** A suggestion chip (the thread screen's look): a quiet pill, 48 dp. */
 @Composable
 private fun ComposerChip(label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(Lab.colors.faint).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
-            .alpha(if (enabled) 1f else 0.45f).bouncyClickable(enabled, 0.95f, onClick = onClick).padding(horizontal = 14.dp).testTag(tag),
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(chatColors().field).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
+            .alpha(if (enabled) 1f else 0.45f).bouncyClickable(enabled, 0.95f, onClick = onClick).padding(horizontal = 16.dp).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = Lab.colors.ink, fontSize = 14.sp, maxLines = 1) }
 }
 
-/** ✏️ Check / 🔍 Explain / 🔤 Translate: quiet outlined pills (no accent colour), 44 dp. */
+/** ✏️ Check / 🔍 Explain / 🔤 Translate: quiet outlined pills (no accent colour), 48 dp. */
 @Composable
 private fun IntentButton(label: String, enabled: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(
-        modifier.heightIn(min = 44.dp).clip(shape).border(1.dp, Lab.colors.outline, shape).alpha(if (enabled) 1f else 0.45f)
+        modifier.heightIn(min = 48.dp).clip(shape).border(1.dp, Lab.colors.outline, shape).alpha(if (enabled) 1f else 0.45f)
             .bouncyClickable(enabled, 0.95f, onClick = onClick).padding(horizontal = 12.dp).testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Lab.colors.ink, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1) }
+    ) { Text(label, color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1) }
 }

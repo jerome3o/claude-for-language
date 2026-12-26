@@ -51,6 +51,9 @@ touching, and add a line to the table below.
 | `ExplorableText(text, source, segments?, …)` · `rememberExplorerTap(source)` · `LocalExplorer.current?.open(item, source)` | `ui/explorer/` | Chinese a learner reads: every word (with matching word segments) or character opens the language explorer (Character / Word views on one stack, hosted by the shell; inside the explorer a tap pushes). docs/LANGUAGE_EXPLORER.md. |
 | `QuestSpeech(app).speak(text, onEnd?)` | `ui/quests/QuestSpeech.kt` | Any Chinese line through `/api/practice/tts`, clip cached for offline, device voice as the fallback. |
 | `VoiceTextField(value, onValueChange, onSubmit, surface, submitLabel?, placeholder?, multiline?, lang?, defaultMode?, enabled?, autoSubmit?)` (+ stateless `VoiceTextFieldContent(ui, value, …, actions, compact?, submitRowExtra?)` — `compact` = 44 dp buttons + a one-line box that grows, `submitRowExtra` = more buttons in the typing Submit row (the Chats tab's ✏️ Check / 🔍 Explain), `rememberVoiceDictation(surface)` / `VoiceDictationController`) | `VoiceTextField.kt`, `VoiceDictationController.kt` | **Every place a learner would type an answer**: the voice-first box (the web's `VoiceTextInput`). ✏️ Type · 🎤 Say it → ✕ Cancel · ⏹ Stop with the live transcript → the review 🔁 Retry · ✏️ Edit · ✓ Submit; typing keeps a 🎤; offline / no microphone → typing with a reason. Voice is always the default. Records with the study cards' recorder + live Soniox stream, upload fallback, "Couldn't transcribe — tap to retry". `onSubmit` gets `DictatedAnswer(text, source = spoken \| edited \| typed, transcript)`. Rules: core `VoiceDictation` (parity-tested). Emits `voice_input.used` with your `surface`. Shots: `VoiceTextFieldScreenshots`. |
+| `ChatFrame`, `chatColors()`, `ChatIconButton(icon, description)`, `bubbleShape(…)`, `Modifier.arriving(…)`, `rememberSame(value)` | `ui/chat/ChatLook.kt` | The look every chat shares (people, Claude threads, the Chats tab): paper + insets + a 720dp reading column, the bubble colours (`LocalChatOnCard` inside a sheet), 48dp icon buttons, the arrival animation. Anything that is a chat uses these, not `Lab.colors.accent`. docs/CHAT.md "The Lab chat: look and smoothness". |
+| `ComposerPill(grows, lead, tools, trail) { body }` + `VoiceLead` / `VoiceBody` / `VoiceTrail` / `PillField`; `ClaudeBox(…)` | `ui/chat/ChatComposer.kt`, `ui/claude/ClaudeBox.kt` | The box at the bottom of a chat: one pill whose parts change with what he is doing; text longer than its place goes over the buttons at full width. `ClaudeBox` = the pill for a chat with Claude (the voice-first boxes' states and tags). |
+| `WithChatsPane(nav, openKey) { chat }`, `isWideChat()` | `ui/chats/ChatsPane.kt` | Unfolded: the chats list beside an open chat; a row there replaces the chat (`nav.replace`). |
 
 ## Rules of thumb
 
@@ -61,6 +64,10 @@ touching, and add a line to the table below.
   unfolded width (841dp) — `LabScreen` caps the column at 720dp for you.
 - **Motion**: springs (`Spring.DampingRatioMediumBouncy`) for presses and pills, 150–250 ms
   fades for content. Navigation transitions come from the shell — don't add your own.
+- **Smooth**: a screen's state object is new for every keystroke, so a list row never takes it: give each row its own
+  small `@Immutable` data class (`RowUi`), make the actions once (`remember`), key every item and give it a `contentType`,
+  and read what animates in `graphicsLayer { }` / `drawBehind { }`, not in composition. Look with
+  `./gradlew :app:compileDebugKotlin -PcomposeReports --rerun` (app/build/compose-reports) and count with `testing/Recompositions.kt`.
 - **Offline**: render from Room / `JsonCache` first, refresh behind it, and say so with
   `OfflineNotice` when the refresh couldn't run. Writes go through the `Outbox`.
 - **Copy**: reuse the web's words for the same feature (labels, empty states, errors).

@@ -1,11 +1,9 @@
 package dev.jeromeswannack.chineselearning.lab.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -16,23 +14,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,33 +33,38 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,53 +78,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import dev.jeromeswannack.chineselearning.lab.data.api.CLAUDE_USER_ID
-import dev.jeromeswannack.chineselearning.lab.core.MessageTools
+import androidx.compose.ui.zIndex
 import dev.jeromeswannack.chineselearning.lab.data.api.ChatMessageDto
-import dev.jeromeswannack.chineselearning.lab.data.chat.ChatMediaSizing
-import dev.jeromeswannack.chineselearning.lab.ui.connections.Avatar
-import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ErrorState
-import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreenFrame
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LoadingState
-import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
-import dev.jeromeswannack.chineselearning.lab.ui.kit.OfflineNotice
-import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
-import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
-import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
-import kotlin.math.roundToInt
 
 class ChatActions(
     val onBack: () -> Unit = {},
@@ -173,6 +152,8 @@ class ChatActions(
     /** A photo for a bubble ([maxSide] px) — the media cache (null = not available). */
     val loadImage: suspend (ChatMessageDto, Int) -> ImageBitmap? = { _, _ -> null },
     val loadLocalImage: suspend (String, Int) -> ImageBitmap? = { _, _ -> null },
+    /** The same photo when it is already in memory (a row's key — a message id, or "p-<clientId>"): drawn in the first frame. */
+    val peekImage: (key: String, maxSide: Int) -> ImageBitmap? = { _, _ -> null },
     // ---- PR 3: learning tools ----
     /** A Chinese message without words came on screen (the VM asks once). */
     val onRequestWords: (ChatMessageDto) -> Unit = {},
@@ -246,42 +227,54 @@ class ChatActions(
 
 /**
  * The chat (web: ChatPage) — chat round 2 (docs/CHAT.md "Round 2"): a normal chat app. Header
- * ← name · 📹 · ⋯, pinned bar, Signal-like bubbles grouped by person and time with day pills and
- * the "New messages" divider, ticks inside the last bubble, the one-row composer. Bubbles carry no
+ * ← name · call · ⋯, pinned bar, bubbles grouped by person and time with day lines and
+ * the "New messages" divider, ticks inside the last bubble, the one-pill composer. Bubbles carry no
  * buttons: long-press opens the message menu (reactions + every tool), swipe right replies.
+ *
+ * [ui] is a new object for every letter typed and every tick of a voice message, so nothing below gets it whole:
+ * the header, the thread and the box each take the part they draw ([forThread], [forComposer]) and are skipped while
+ * it is equal (docs/CHAT.md "The Lab chat: look and smoothness"; counted in ChatRecompositionTest).
  */
 @Composable
 fun ChatScreen(ui: ChatUi, actions: ChatActions, callBanner: (@Composable () -> Unit)? = null, sheets: @Composable () -> Unit = {}) {
     var viewer by remember { mutableStateOf<ViewerTarget?>(null) }
-    val colors = chatColors()
-    Box(Modifier.fillMaxSize().background(colors.screen)) {
-        LabScreenFrame { Column(Modifier.fillMaxSize()) {
-            when {
-                ui.selection != null -> SelectionHeader(ui, actions)
-                ui.search != null -> SearchBar(ui.search, actions)
-                else -> ChatHeader(ui, actions)
-            }
-            val pinned = ui.pinned
-            AnimatedVisibility(pinned.isNotEmpty() && ui.search == null && ui.selection == null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                pinned.firstOrNull()?.let { PinnedBar(it, pinned.size, actions) }
-            }
-
-            // Package J: "📹 王老师 is calling — Join" while a call is live in this relationship.
-            if (callBanner != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { callBanner() }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+    val onView: (ViewerTarget) -> Unit = remember { { viewer = it } }
+    val scrolled = remember { mutableStateOf(false) }
+    val line = Lab.colors.cardBorder
+    val thread = rememberSame(ui.forThread())
+    val voice = rememberUpdatedState(ui.voice)
+    ChatFrame {
+        Box(Modifier.fillMaxWidth().headerLine(scrolled, line)) {
+            Column {
                 when {
-                    ui.loading && ui.messages.isEmpty() && ui.pending.isEmpty() -> LoadingState()
-                    ui.loadError != null && ui.messages.isEmpty() && (ui.pending.isEmpty() || ui.gone) -> ErrorState(ui.loadError, onRetry = actions.onRetry)
-                    else -> MessageList(ui, actions) { viewer = it }
+                    ui.selection != null -> SelectionHeader(thread, actions)
+                    ui.search != null -> SearchBar(ui.search, actions)
+                    else -> ChatHeader(rememberSame(HeaderUi.of(ui)), actions)
+                }
+                // Counted again only when a message changed.
+                val pinned = remember(ui.messages, ui.pinnedOlder) { ui.pinned }
+                AnimatedVisibility(pinned.isNotEmpty() && ui.search == null && ui.selection == null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    pinned.firstOrNull()?.let { PinnedBar(it, pinned.size, actions) }
                 }
             }
-            if (ui.selection != null) SelectionFooter(ui, actions)
-            else {
-                EditBar(ui.editing, actions)
-                ReplyBar(ui.replyingTo, actions)
-                Composer(ui, actions)
+        }
+
+        // Package J: "📹 王老师 is calling — Join" while a call is live in this relationship.
+        if (callBanner != null) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { callBanner() }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                ui.loading && ui.messages.isEmpty() && ui.pending.isEmpty() -> ThreadSkeleton()
+                ui.loadError != null && ui.messages.isEmpty() && (ui.pending.isEmpty() || ui.gone) -> ErrorState(ui.loadError, Modifier.align(Alignment.Center), onRetry = actions.onRetry)
+                ui.messages.isEmpty() && ui.pending.isEmpty() -> EmptyThread(ui.otherName)
+                else -> MessageList(thread, ui.newBelow, voice, scrolled, actions, onView)
             }
-        } }
+        }
+        if (ui.selection != null) SelectionFooter(ui, actions)
+        else {
+            EditBar(ui.editing, actions)
+            ReplyBar(ui.replyingTo, ui.myId, actions)
+            Composer(rememberSame(ui.forComposer()), actions)
+        }
     }
     viewer?.let { v ->
         if (v.album != null) AlbumViewer(v.album, v.index, ui, actions) { viewer = null }
@@ -299,44 +292,57 @@ data class ViewerTarget(
     val index: Int = 0,
 )
 
-/** ← · name (+ "typing…" / the title) · 📹 · ⋯ (search, make flashcards, pinyin / translations for all, …). */
+/** What the header draws. */
+@androidx.compose.runtime.Immutable
+private data class HeaderUi(
+    val name: String, val claude: Boolean, val personPath: String?, val typing: Boolean, val listening: Boolean, val queue: String?, val picking: Boolean, val callBusy: Boolean,
+) {
+    companion object {
+        fun of(ui: ChatUi) = HeaderUi(
+            ui.otherName, ui.otherIsClaude, ui.personPath, ui.typing, ui.listeningAvailable && ui.listening.setting.on, ui.queueLabel, ui.proposingCards, ui.callBusy,
+        )
+    }
+}
+
+/** ← · the person (+ "typing…" / what waits) · call · ⋯ (search, make flashcards, pinyin / translations for all, …). */
 @Composable
-private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("chat-header"), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onBack)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Lab.colors.ink) }
+private fun ChatHeader(ui: HeaderUi, actions: ChatActions) {
+    val c = chatColors()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).testTag("chat-header"), verticalAlignment = Alignment.CenterVertically) {
+        ChatIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Lab.colors.ink, onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onBack))
         // The avatar + name open the person's page (the learner's Tutor tab went, Nov 2026).
         val personPath = ui.personPath
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .then(if (personPath != null) Modifier.clickable(onClickLabel = "Open ${ui.otherName.ifEmpty { "their" }} page") { actions.onOpenPerson(personPath) }.testTag("chat-header-person") else Modifier)
-                .heightIn(min = 48.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                .then(if (personPath != null) Modifier.clickable(onClickLabel = "Open ${ui.name.ifEmpty { "their" }} page") { actions.onOpenPerson(personPath) }.testTag("chat-header-person") else Modifier)
+                .heightIn(min = 52.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(ui.otherName, null, size = 36.dp, isClaude = ui.otherIsClaude)
+            if (ui.claude) dev.jeromeswannack.chineselearning.lab.ui.chats.ClaudeAvatar(38.dp)
+            else dev.jeromeswannack.chineselearning.lab.ui.chats.PersonInitial(ui.name, 38.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ui.otherName.ifEmpty { "Chat" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                }
+                Text(ui.name.ifEmpty { "Chat" }, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // "typing…" takes the subtitle's place, like a messenger; then my sends waiting in the outbox.
-                val queue = ui.queueLabel
-                if (ui.typing) Text("typing…", style = MaterialTheme.typography.bodySmall, color = Lab.colors.accent, maxLines = 1)
-                else if (ui.listeningAvailable && ui.listening.setting.on) Text("🎧 Listening mode", style = MaterialTheme.typography.bodySmall, color = Lab.colors.accent, maxLines = 1, modifier = Modifier.testTag("chat-listening-subtitle"))
-                else if (queue != null) Text(queue, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat-queue-status"))
-
-                if (ui.proposingCards) Text("Claude is picking cards…", style = MaterialTheme.typography.bodySmall, color = Lab.colors.accent, maxLines = 1)
+                val (text, color, tag) = when {
+                    ui.typing -> Triple("typing…", c.accent, null)
+                    ui.picking -> Triple("Claude is picking cards…", c.accent, null)
+                    ui.listening -> Triple("🎧 Listening mode", c.accent, "chat-listening-subtitle")
+                    ui.queue != null -> Triple(ui.queue, Lab.colors.muted, "chat-queue-status")
+                    else -> Triple(null, Lab.colors.muted, null)
+                }
+                AnimatedVisibility(text != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    val shown = remember { arrayOf("") }
+                    if (text != null) shown[0] = text
+                    Text(shown[0], fontSize = 13.sp, lineHeight = 17.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
+                }
             }
         }
-        if (!ui.otherIsClaude) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !ui.callBusy, onClickLabel = "Video call", onClick = actions.onVideoCall).testTag("chat-video-call"),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (ui.callBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Lab.colors.accent)
-                else Text("📹", fontSize = 20.sp)
-            }
+        if (!ui.claude) {
+            if (ui.callBusy) Box(Modifier.size(48.dp).testTag("chat-video-call"), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent) }
+            else ChatIconButton(Icons.Outlined.Videocam, "Video call", Modifier.testTag("chat-video-call"), tint = Lab.colors.ink, onClick = actions.onVideoCall)
         }
-        IconButton(onClick = { actions.onOpenSheet(ChatSheet.Menu) }, modifier = Modifier.testTag("chat-menu")) { Icon(Icons.Filled.MoreVert, "Conversation menu", tint = Lab.colors.ink) }
+        ChatIconButton(Icons.Rounded.MoreVert, "Conversation menu", Modifier.testTag("chat-menu"), tint = Lab.colors.ink) { actions.onOpenSheet(ChatSheet.Menu) }
     }
 }
 
@@ -345,13 +351,13 @@ private fun ChatHeader(ui: ChatUi, actions: ChatActions) {
 private fun SearchBar(s: ChatSearchUi, actions: ChatActions) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = actions.onCloseSearch) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search", tint = Lab.colors.ink) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ChatIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close search", tint = Lab.colors.ink, onClick = actions.onCloseSearch)
         TextField(
             s.query, actions.onSearchQuery,
             placeholder = { Text("Search this chat") },
             singleLine = true,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(26.dp),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Lab.colors.card, unfocusedContainerColor = Lab.colors.card,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -362,36 +368,29 @@ private fun SearchBar(s: ChatSearchUi, actions: ChatActions) {
             s.label, style = MaterialTheme.typography.labelMedium, color = if (s.results.isEmpty()) Lab.colors.muted else Lab.colors.ink,
             modifier = Modifier.padding(horizontal = 8.dp).testTag("chat-search-count"), maxLines = 1,
         )
-        IconButton(onClick = { actions.onSearchStep(1) }, enabled = s.results.size > 1) { Icon(Icons.Filled.KeyboardArrowUp, "Older match", tint = Lab.colors.ink.copy(alpha = if (s.results.size > 1) 1f else 0.3f)) }
-        IconButton(onClick = { actions.onSearchStep(-1) }, enabled = s.results.size > 1) { Icon(Icons.Filled.KeyboardArrowDown, "Newer match", tint = Lab.colors.ink.copy(alpha = if (s.results.size > 1) 1f else 0.3f)) }
+        ChatIconButton(Icons.Rounded.KeyboardArrowUp, "Older match", tint = Lab.colors.ink, enabled = s.results.size > 1) { actions.onSearchStep(1) }
+        ChatIconButton(Icons.Rounded.KeyboardArrowDown, "Newer match", tint = Lab.colors.ink, enabled = s.results.size > 1) { actions.onSearchStep(-1) }
     }
 }
 
 @Composable
 private fun PinnedBar(m: ChatMessageDto, count: Int, actions: ChatActions) {
+    val c = chatColors()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp)).background(Lab.colors.card)
-            .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp).clip(RoundedCornerShape(16.dp)).background(c.field)
             .clickable(onClickLabel = "Jump to the pinned message") { actions.onJumpTo(m.id) }.testTag("chat-pinned-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.padding(start = 10.dp).width(3.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(Lab.colors.accent))
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Text(if (count > 1) "📌 Pinned · $count" else "📌 Pinned", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent)
-            Text(previewOf(m), style = MaterialTheme.typography.bodyMedium, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Outlined.PushPin, null, Modifier.padding(start = 14.dp).size(18.dp), tint = c.accent)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Text(if (count > 1) "Pinned · $count" else "Pinned", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.accent)
+            Text(previewOf(m), fontSize = 15.sp, lineHeight = 20.sp, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = { actions.onOpenSheet(ChatSheet.Pins) }) { Icon(Icons.Filled.MoreVert, "All pinned messages", tint = Lab.colors.muted) }
+        ChatIconButton(Icons.Rounded.MoreVert, "All pinned messages") { actions.onOpenSheet(ChatSheet.Pins) }
     }
 }
 
 fun previewOf(m: ChatMessageDto): String = ChatRich.preview(m.content, m.attachment?.kind, m.deleted_at, max = 90, fileName = m.attachment?.name)
-
-
-private fun LazyListState.isAtEnd(): Boolean {
-    val info = layoutInfo
-    val last = info.visibleItemsInfo.lastOrNull() ?: return true
-    return last.index >= info.totalItemsCount - 1 && last.offset + last.size <= info.viewportEndOffset + 8
-}
 
 
 private const val BEHIND_AFTER_MS = 700L
@@ -399,161 +398,264 @@ private const val BEHIND_AFTER_MS = 700L
 /** A word about the list, over its top: nothing moves. */
 @Composable
 private fun BoxScope.ListPill(visible: Boolean, text: String, tag: String, spinner: Boolean) {
-    androidx.compose.animation.AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter).padding(top = 8.dp), enter = fadeIn(), exit = fadeOut()) {
         Row(
-            Modifier.clip(CircleShape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+            Modifier.shadow(3.dp, CircleShape).clip(CircleShape).background(chatColors().field).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (spinner) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
-            Text(text, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
+            if (spinner) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), color = chatColors().accent, strokeWidth = 2.dp)
+            Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted)
         }
     }
 }
 
 /** Rows from the top at which the page before them is fetched. */
 private const val OLDER_AHEAD = 20
+/** The room under the newest message. It is a row of its own, always first: see [MessageList]. */
+private val END_ROOM = 10.dp
+/** More rows than this at once are a catch-up, not something that just happened: they are simply there. */
+private const val MAX_ARRIVALS = 4
 
+/** The row objects of before wherever nothing in them changed: one new message must not make two hundred new rows. */
+private class SameRows {
+    private var held = emptyMap<String, ChatRow>()
+
+    fun keep(rows: List<ChatRow>): List<ChatRow> {
+        val next = rows.map { r -> held[r.key]?.takeIf { it == r } ?: r }
+        held = next.associateBy { it.key }
+        return next
+    }
+}
+
+/** Which rows came in at the bottom since the thread was last drawn. */
+private class Arrivals {
+    private var newest: String? = null
+    private var first = true
+    private var keys: Set<String> = emptySet()
+
+    operator fun contains(key: String) = key in keys
+
+    /** It has come in: not again when it scrolls back into view. */
+    fun done(key: String) { keys = keys - key }
+
+    fun update(rows: List<ChatRow>) {
+        val at = if (first || newest == null) -1 else rows.indexOfLast { it.key == newest }
+        val fresh = if (at < 0) emptyList() else rows.subList(at + 1, rows.size)
+        keys = if (fresh.size > MAX_ARRIVALS) emptySet() else fresh.mapTo(HashSet()) { it.key }
+        newest = rows.lastOrNull()?.key
+        first = false
+    }
+}
+
+/** What a row is made of: the list reuses a scrolled-away row only for one of the same kind. */
+private fun contentTypeOf(row: ChatRow): String = when (row) {
+    is ChatRow.Day -> "day"
+    ChatRow.Unread -> "unread"
+    is ChatRow.Msg -> (if (row.layout.mine) "mine-" else "theirs-") + (row.message.attachment?.kind ?: "text")
+    is ChatRow.Pending -> "pending-" + row.bubble.kind
+    is ChatRow.Album -> "album"
+    is ChatRow.System -> "system"
+}
+
+/**
+ * The thread, laid out from the bottom up, newest first, over one small row of its own ("end"). The list keeps its
+ * place by its lowest visible row, so:
+ * - at the end that row is "end": a new message, a photo's picture, the keyboard, all push the older rows up and
+ *   the end stays where it is, in the same frame (it used to be corrected one frame later);
+ * - scrolled up, whatever arrives below or loads above leaves what is being read exactly where it was.
+ */
 @Composable
-private fun MessageList(ui: ChatUi, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
-    val rows = remember(ui.messages, ui.pending, ui.unreadId, ui.otherReadAt, ui.myId) { ui.rows() }
-    val offlineCopy = ui.offlineHistory && !ui.online
-    val lead = (if (offlineCopy) 1 else 0) + (if (ui.messages.isEmpty() && ui.pending.isEmpty()) 1 else 0)
-    val tail = if (ui.typing) 1 else 0
-    val total = lead + rows.size + tail
-    fun indexOf(id: String): Int = if (id == ChatViewModel.END) total - 1 else rows.indexOfFirst {
-        it.key == id || (it is ChatRow.Pending && it.bubble.clientId == id) ||
-            (it is ChatRow.Album && it.photos.any { p -> p.id == id || p.pending?.clientId == id })
-    }.let { if (it < 0) -1 else it + lead }
-    // Open at the "New messages" divider when there is one (the VM asks), else at the end.
-    val initialIndex = remember { ui.scrollTo?.let { r -> indexOf(r.id).takeIf { it >= 0 }?.let { (it - 1).coerceAtLeast(0) } } ?: (total - 1).coerceAtLeast(0) }
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    val atEnd by remember { derivedStateOf { state.isAtEnd() } }
+private fun MessageList(ui: ChatUi, newBelow: Int, voice: State<VoicePlayback?>, scrolled: MutableState<Boolean>, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
+    val sameRows = remember { SameRows() }
+    val rows = remember(ui.messages, ui.pending, ui.unreadId, ui.otherReadAt, ui.myId) { sameRows.keep(ui.rows()) }
+    val arrivals = remember { Arrivals() }
+    remember(rows) { arrivals.update(rows) }
+    val byId = remember(ui.messages) { lazy(LazyThreadSafetyMode.NONE) { ui.messages.associateBy { it.id } } }
+    val head = if (ui.typing) 2 else 1 // "end", then the typing dots
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+
+    /** The list's index of a message, or -1. */
+    fun indexOf(id: String): Int {
+        if (id == ChatViewModel.END) return 0
+        val i = rows.indexOfFirst {
+            when (it) {
+                is ChatRow.Msg -> it.message.id == id
+                is ChatRow.System -> it.message.id == id
+                is ChatRow.Pending -> it.bubble.clientId == id
+                is ChatRow.Album -> it.photos.any { p -> p.id == id || p.pending?.clientId == id }
+                else -> false
+            }
+        }
+        return if (i < 0) -1 else head + rows.size - 1 - i
+    }
+    // Open at the "New messages" divider when there is one (the VM asks), else at the end. The unread start high
+    // on the screen, with a little of what came before.
+    val start = remember {
+        val i = ui.scrollTo?.let { indexOf(it.id) } ?: 0
+        if (i <= 0) 0 to 0 else i to -with(density) { (config.screenHeightDp * 0.55f).dp.roundToPx() }
+    }
+    // (Asked for before the first frame: placed already.)
+    val placed = remember { ui.scrollTo.takeIf { start.first > 0 } }
+    val state = rememberLazyListState(start.first, start.second)
+    val atEnd by remember { derivedStateOf { state.firstVisibleItemIndex == 0 } }
     val onAtBottom by rememberUpdatedState(actions.onAtBottom)
     LaunchedEffect(state) { snapshotFlow { atEnd }.collect { onAtBottom(it) } }
-    // Stay at the end while pictures / previews / chips load above it and grow the rows — until
-    // the reader scrolls away themselves.
-    var stick by remember { mutableStateOf(initialIndex >= total - 1) }
-    LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress to atEnd }.collect { (scrolling, end) -> if (scrolling) stick = end }
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.offset + it.size } }.collect {
-            if (stick && !state.isScrollInProgress && !state.isAtEnd()) state.scrollToItem((state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0), Int.MAX_VALUE / 2)
-        }
-    }
-    // New rows while I'm at the end (their message, my send, typing): follow them.
-    var lastTotal by remember { mutableStateOf(total) }
-    LaunchedEffect(total) {
-        if (total > lastTotal && (atEnd || rows.lastOrNull() is ChatRow.Pending)) state.animateScrollToItem((total - 1).coerceAtLeast(0))
-        lastTotal = total
-    }
+    LaunchedEffect(state) { snapshotFlow { state.canScrollForward }.collect { scrolled.value = it } }
+    DisposableEffect(Unit) { onDispose { scrolled.value = false } }
     LaunchedEffect(ui.scrollTo) {
-        val r = ui.scrollTo ?: return@LaunchedEffect
+        val r = ui.scrollTo?.takeIf { it != placed } ?: return@LaunchedEffect
         val i = indexOf(r.id)
         if (i < 0) return@LaunchedEffect
-        val target = if (r.id == ChatViewModel.END) i else (i - 1).coerceAtLeast(0) // a little context above
-        if (r.animate) state.animateScrollToItem(target) else state.scrollToItem(target)
+        // Above the middle, where the eye is; the end is the end.
+        val offset = if (i == 0) 0 else -(state.layoutInfo.viewportSize.height * 0.55f).toInt()
+        if (r.animate) state.animateScrollToItem(i, offset) else state.scrollToItem(i, offset)
+    }
+    // Something of mine that didn't come from the box (a forward into this chat) is followed too.
+    val mineOnItsWay = (rows.lastOrNull() as? ChatRow.Pending)?.key
+    var lastMine by remember { mutableStateOf(mineOnItsWay) }
+    LaunchedEffect(mineOnItsWay) {
+        if (mineOnItsWay != null && mineOnItsWay != lastMine && !atEnd) state.animateScrollToItem(0)
+        lastMine = mineOnItsWay
     }
     // Older messages on their way before the top is reached.
     val onLoadOlder by rememberUpdatedState(actions.onLoadOlder)
     LaunchedEffect(state, ui.hasOlder, ui.messages.firstOrNull()?.id) {
-        if (ui.hasOlder) snapshotFlow { state.firstVisibleItemIndex < OLDER_AHEAD && state.isScrollInProgress }.collect { near -> if (near) onLoadOlder() }
+        if (ui.hasOlder) snapshotFlow { state.isScrollInProgress && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - OLDER_AHEAD }
+            .collect { near -> if (near) onLoadOlder() }
     }
-    // They go on top: what is being read stays where it is. (The list keeps its place by the first
-    // visible row's key, but a day pill's key changes when its day grows at the top.)
-    val oldestId = ui.messages.firstOrNull()?.id
-    var lastOldestId by remember { mutableStateOf(oldestId) }
-    if (oldestId != lastOldestId) {
-        lastOldestId = oldestId
-        val visible = state.layoutInfo.visibleItemsInfo
-        val keys = rows.withIndex().associate { (i, r) -> r.key to i }
-        if (visible.isNotEmpty() && visible.first().key !in keys) {
-            visible.firstOrNull { it.key in keys }?.let { v -> state.requestScrollToItem(keys.getValue(v.key as String) + lead, -v.offset) }
-        }
-    }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().testTag("chat-messages"), state = state, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp)) {
-            if (offlineCopy) item(key = "offline") { OfflineNotice() }
-            if (ui.messages.isEmpty() && ui.pending.isEmpty()) {
-                item(key = "empty") { EmptyState("💬", "Start the conversation!") }
+    // The newest messages' words are cut on a worker thread, before a scroll needs them.
+    LaunchedEffect(rows) { DeviceWords.warm(rows.asReversed().asSequence().filterIsInstance<ChatRow.Msg>().map { it.message.attachment?.transcript ?: it.message.content }) }
 
-            }
-            items(rows, key = { it.key }) { row ->
-                when (row) {
-                    is ChatRow.Day -> DayPill(row.label)
-                    ChatRow.Unread -> UnreadDivider()
-                    is ChatRow.Msg -> MessageBubbleRow(row.message, row.layout, ui, actions, onView)
-                    is ChatRow.Pending -> PendingBubbleRow(row.bubble, row.layout, ui, actions, onView)
-                    is ChatRow.Album -> AlbumBubbleRow(row, ui, actions, onView)
-                    is ChatRow.System -> SystemMessageRow(row.message, ui, actions)
+    Box(Modifier.fillMaxSize()) {
+        ChatLongPress {
+            CompositionLocalProvider(LocalMetaMeasurer provides rememberTextMeasurer(cacheSize = 64)) {
+                LazyColumn(
+                    Modifier.fillMaxSize().testTag("chat-messages"), state = state, reverseLayout = true,
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp),
+                ) {
+                    item(key = "end", contentType = "end") { Spacer(Modifier.fillMaxWidth().height(END_ROOM)) }
+                    if (ui.typing) item(key = "typing", contentType = "typing") { Box(Modifier.arriving(true)) { TypingBubble() } }
+                    items(rows.size, key = { rows[rows.size - 1 - it].key }, contentType = { contentTypeOf(rows[rows.size - 1 - it]) }) { n ->
+                        val row = rows[rows.size - 1 - n]
+                        val own = ui.rowUi(row) { byId.value[it] }
+                        // (zIndex: read aloud and drawn oldest first, though laid out newest first.)
+                        Box(Modifier.zIndex((rows.size - 1 - n).toFloat()).arriving(row.key in arrivals) { arrivals.done(row.key) }) {
+                            when (row) {
+                                is ChatRow.Day -> DayPill(row.label)
+                                ChatRow.Unread -> UnreadDivider()
+                                is ChatRow.Msg -> MessageBubbleRow(row.message, row.layout, own, voice, actions, onView)
+                                is ChatRow.Pending -> PendingBubbleRow(row.bubble, row.layout, own, voice, actions, onView)
+                                is ChatRow.Album -> AlbumBubbleRow(row, own, actions, onView)
+                                is ChatRow.System -> own.system?.let { SystemMessageRow(row.message, it, actions) }
+                            }
+                        }
+                    }
                 }
             }
-
-            if (ui.typing) item(key = "typing") { TypingBubble() }
         }
         // What is on screen may miss messages. A quick open is over before this shows.
         var behind by remember { mutableStateOf(false) }
         LaunchedEffect(ui.behind) { if (ui.behind) kotlinx.coroutines.delay(BEHIND_AFTER_MS); behind = ui.behind }
         ListPill(ui.loadingOlder, "Older messages", "chat-loading-older", spinner = true)
-        ListPill(behind && !ui.loadingOlder && ui.messages.isNotEmpty(), "Not up to date yet", "chat-behind", spinner = false)
-        androidx.compose.animation.AnimatedVisibility(
-            ui.newBelow > 0 || !atEnd,
+        // Offline, the line over the box says it already.
+        ListPill(behind && ui.online && !ui.loadingOlder && ui.messages.isNotEmpty(), "Not up to date yet", "chat-behind", spinner = false)
+        AnimatedVisibility(
+            newBelow > 0 || !atEnd,
             modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)) + fadeIn(),
-            exit = scaleOut() + fadeOut(),
+            enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), initialScale = 0.7f) + fadeIn(),
+            exit = scaleOut(targetScale = 0.7f) + fadeOut(),
         ) {
-            JumpToLatest(ui.newBelow, actions.onScrollToEnd)
+            JumpToLatest(newBelow, actions.onScrollToEnd)
         }
     }
 }
 
-
 @Composable
 private fun UnreadDivider() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("chat-unread-divider"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).height(1.5.dp).background(Lab.colors.accent.copy(alpha = 0.5f)))
-        Text("New messages", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent, modifier = Modifier.padding(horizontal = 10.dp))
-        Box(Modifier.weight(1f).height(1.5.dp).background(Lab.colors.accent.copy(alpha = 0.5f)))
+    val c = chatColors()
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp).testTag("chat-unread-divider"), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(c.accent.copy(alpha = 0.35f)))
+        Text(
+            "New messages", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent,
+            modifier = Modifier.padding(horizontal = 10.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.1f)).padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+        Box(Modifier.weight(1f).height(1.dp).background(c.accent.copy(alpha = 0.35f)))
     }
 }
 
-
-
+/** Nothing said yet. */
 @Composable
-private fun ToolButton(label: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = description, onClick = onClick).alpha(if (enabled) 1f else 0.4f),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 16.sp, color = Lab.colors.muted) }
+private fun EmptyThread(name: String) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        dev.jeromeswannack.chineselearning.lab.ui.chats.PersonInitial(name, 80.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(name.ifEmpty { "A new chat" }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text("Start the conversation!", fontSize = 16.sp, color = Lab.colors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
 }
 
+/** While a chat this phone has nothing of loads: where the bubbles will be. */
+@Composable
+private fun ThreadSkeleton() {
+    val c = chatColors()
+    val still = dev.jeromeswannack.chineselearning.lab.ui.study.rememberReduceMotion()
+    val glow = if (still) null else rememberInfiniteTransition(label = "skeleton").animateFloat(0.45f, 0.9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp).graphicsLayer { alpha = glow?.value ?: 0.7f }
+            .semantics { contentDescription = "Loading the messages" }.testTag("chat-skeleton"),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        // Mine or theirs, how wide, how many lines.
+        for ((mine, width, lines) in SKELETON) {
+            Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth(width).widthIn(max = MAX_BUBBLE).height((18 + 24 * lines).dp).clip(bubbleShape(mine, true, true)).background(if (mine) c.mine.copy(alpha = 0.22f) else c.theirs))
+            }
+        }
+    }
+}
 
+private val SKELETON = listOf(
+    Triple(false, 0.62f, 2), Triple(false, 0.4f, 1), Triple(true, 0.5f, 1), Triple(false, 0.7f, 2), Triple(true, 0.66f, 2), Triple(true, 0.34f, 1), Triple(false, 0.48f, 1),
+)
+
+/** What the box is about, above it: a bar in the chat's blue, two lines, ✕. */
+@Composable
+private fun AboutBar(title: String, text: String, close: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClose: () -> Unit) {
+    val c = chatColors()
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(20.dp), tint = c.accent)
+        Column(
+            Modifier.weight(1f).padding(start = 12.dp).drawBehind { drawRoundRect(c.accent, size = Size(3.dp.toPx(), size.height), cornerRadius = CornerRadius(2.dp.toPx())) }
+                .padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+        ) {
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.accent, maxLines = 1)
+            Text(text, fontSize = 14.sp, lineHeight = 19.sp, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        ChatIconButton(Icons.Rounded.Close, close, onClick = onClose)
+    }
+}
 
 @Composable
 private fun EditBar(editing: ChatMessageDto?, actions: ChatActions) {
     AnimatedVisibility(editing != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val e = editing ?: return@AnimatedVisibility
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Lab.colors.accentSoft).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("✏️", fontSize = 16.sp)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text("Editing message", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent)
-                Text(ChatLogic.truncate(previewOf(e), 80), style = MaterialTheme.typography.bodySmall, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            ToolButton("×", "Cancel edit") { actions.onCancelEdit() }
-        }
+        val last = remember { arrayOfNulls<ChatMessageDto>(1) }
+        if (editing != null) last[0] = editing
+        last[0]?.let { e -> AboutBar("Editing message", ChatLogic.truncate(previewOf(e), 80), "Cancel edit", Icons.Outlined.Edit, actions.onCancelEdit) }
     }
 }
 
 @Composable
-private fun ReplyBar(replyingTo: ChatMessageDto?, actions: ChatActions) {
+private fun ReplyBar(replyingTo: ChatMessageDto?, myId: String?, actions: ChatActions) {
     AnimatedVisibility(replyingTo != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val r = replyingTo ?: return@AnimatedVisibility
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Lab.colors.accentSoft).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(r.sender.name ?: "Unknown", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent)
-                Text(ChatLogic.truncate(previewOf(r), 80), style = MaterialTheme.typography.bodySmall, color = Lab.colors.ink, maxLines = 2)
-            }
-            ToolButton("×", "Cancel reply") { actions.onReply(null) }
+        val last = remember { arrayOfNulls<ChatMessageDto>(1) }
+        if (replyingTo != null) last[0] = replyingTo
+        last[0]?.let { r ->
+            AboutBar(if (r.sender_id == myId) "You" else r.sender.name ?: "Unknown", ChatLogic.truncate(previewOf(r), 80), "Cancel reply", Icons.AutoMirrored.Rounded.Reply) { actions.onReply(null) }
         }
     }
 }
@@ -562,8 +664,10 @@ private fun ReplyBar(replyingTo: ChatMessageDto?, actions: ChatActions) {
 @Composable
 private fun ImageViewer(target: ViewerTarget, actions: ChatActions, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val bitmap by produceState<ImageBitmap?>(null, target) {
-            value = runCatching { target.message?.let { actions.loadImage(it, 2400) } ?: target.localPath?.let { actions.loadLocalImage(it, 2400) } }.getOrNull()
+        // The bubble's own picture at once, the full one when it is read.
+        val small = remember(target) { target.message?.let { actions.peekImage(it.id, 720) } }
+        val bitmap by produceState(small, target) {
+            value = runCatching { target.message?.let { actions.loadImage(it, 2400) } ?: target.localPath?.let { actions.loadLocalImage(it, 2400) } }.getOrNull() ?: small
         }
         var zoom by remember { mutableFloatStateOf(1f) }
         var offsetX by remember { mutableFloatStateOf(0f) }
@@ -587,9 +691,7 @@ private fun ImageViewer(target: ViewerTarget, actions: ChatActions, onClose: () 
             target.message?.content?.takeIf { it.isNotBlank() }?.let {
                 Text(it, color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(16.dp))
             }
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))) {
-                Icon(Icons.Filled.Close, "Close", tint = Color.White)
-            }
+            ChatIconButton(Icons.Rounded.Close, "Close", Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)), tint = Color.White, onClick = onClose)
         }
     }
 }

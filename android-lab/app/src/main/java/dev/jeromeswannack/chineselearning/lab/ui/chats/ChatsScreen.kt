@@ -8,40 +8,56 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -53,11 +69,14 @@ import dev.jeromeswannack.chineselearning.lab.core.chat.ChatInbox
 import dev.jeromeswannack.chineselearning.lab.core.chat.ChatListRow
 import dev.jeromeswannack.chineselearning.lab.core.claude.ClaudeChats
 import dev.jeromeswannack.chineselearning.lab.core.claude.ClaudeInbox
+import dev.jeromeswannack.chineselearning.lab.ui.chat.ChatFrame
+import dev.jeromeswannack.chineselearning.lab.ui.chat.ChatIconButton
+import dev.jeromeswannack.chineselearning.lab.ui.chat.OfflineLine
 import dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors
+import dev.jeromeswannack.chineselearning.lab.ui.chat.rememberSame
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ErrorState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabBottomSheet
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreenFrame
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LoadingState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ScreenTitle
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
@@ -65,9 +84,9 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
 import dev.jeromeswannack.chineselearning.lab.ui.profile.ProfilePhoto
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
-/** Signal's blue — the inbox's accents (unread badges, times, the new-chat pencil). */
+/** The chats' blue — the inbox's accents (unread badges, times, the new-chat pencil). */
 private val SignalBlue: Color
-    @Composable get() = chatColors().mine // the chat screens' own blue (#2c6bed light)
+    @Composable get() = chatColors().accent // the chat screens' own blue
 
 /** Someone I can message (the ✏️ picker): opens the one chat with them. */
 data class ChatPerson(val relationshipId: String, val name: String, val pictureUrl: String? = null, val role: String? = null)
@@ -168,22 +187,51 @@ object ChatsTags {
  */
 @Composable
 fun ChatsScreen(ui: ChatsUi, actions: ChatsActions, voicePreview: VoiceDictationUi? = null) {
-    val items = ui.items
-    val shown = ui.shown
-    LabScreenFrame { Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Chats", actions = {
-            IconButton(onClick = actions.onNewChat, modifier = Modifier.testTag(ChatsTags.NEW)) {
-                Icon(Icons.Outlined.Edit, "New chat", tint = SignalBlue)
+    if (isWideChat()) {
+        // Unfolded: the list at the side, as it stays beside an open chat; Claude's box in the room that is left.
+        Row(Modifier.fillMaxSize().background(chatColors().screen)) {
+            ChatsList(ui, actions, Modifier.width(CHATS_PANE).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)))
+            VerticalDivider(color = Lab.colors.cardBorder)
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) {
+                ChatFrame {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        ClaudeAvatar(72.dp)
+                        Text(ASK_CLAUDE, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, textAlign = TextAlign.Center)
+                    }
+                    ChatsComposer(ui, actions.compose, compact = ui.teacher, voicePreview = voicePreview)
+                }
             }
+        }
+    } else ChatFrame {
+        ChatsList(ui, actions, Modifier.weight(1f).fillMaxWidth())
+        ChatsComposer(ui, actions.compose, compact = ui.teacher, voicePreview = voicePreview)
+    }
+    if (ui.pickerOpen) PersonPicker(ui.people, actions)
+}
+
+private const val ASK_CLAUDE = "Ask Claude anything in the box below — in Chinese or English."
+
+/** What the list draws: not what is typed in the box under it. */
+private fun ChatsUi.forList() = copy(draft = "", sending = false, sendError = null, composeRequest = 0, language = "zh", pickerOpen = false, practiceOpen = false)
+
+/** The title, the search and the chats. [openKey] = the row whose chat is open beside it; [compact] = a side pane. */
+@Composable
+internal fun ChatsList(all: ChatsUi, actions: ChatsActions, modifier: Modifier, openKey: String? = null, listState: LazyListState = rememberLazyListState()) {
+    val ui = rememberSame(all.forList())
+    val items = remember(ui.rows, ui.threads, ui.teacher) { ui.items }
+    val shown = remember(items, ui.query) { ui.shown }
+    // (The chats' text: no extra tracking, as in the chats themselves.)
+    ProvideTextStyle(LocalTextStyle.current.copy(letterSpacing = 0.sp)) { Column(modifier) {
+        ScreenTitle("Chats", actions = {
+            ChatIconButton(Icons.Outlined.Edit, "New chat", Modifier.testTag(ChatsTags.NEW), tint = SignalBlue, onClick = actions.onNewChat)
         })
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
-            if (items.isNotEmpty() || ui.query.isNotEmpty()) item(key = "search") { SearchField(ui.query, actions.onQuery) }
-            if (ui.offline && ui.loaded) item(key = "offline") {
-                Text(
-                    "Offline — showing your chats as they were at the last sync.",
-                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                )
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
+            if (items.isNotEmpty() || ui.query.isNotEmpty()) item(key = "search", contentType = "search") { SearchField(ui.query, actions.onQuery) }
+            if (ui.offline && ui.loaded) item(key = "offline", contentType = "note") {
+                OfflineLine("Offline — showing your chats as they were at the last sync.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             }
             when {
                 items.isEmpty() && !ui.loaded && ui.error != null -> item(key = "error") { ErrorState(ui.error, onRetry = actions.onRetry) }
@@ -196,22 +244,20 @@ fun ChatsScreen(ui: ChatsUi, actions: ChatsActions, voicePreview: VoiceDictation
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
                     )
                 }
-                else -> sectionedList(ui, shown, actions)
+                else -> sectionedList(ui, shown, actions, openKey)
             }
         }
-        ChatsComposer(ui, actions.compose, compact = ui.teacher, voicePreview = voicePreview)
     } }
-    if (ui.pickerOpen) PersonPicker(ui.people, actions)
 }
 
 /** The people (tutors / students), a thin full-width divider, then the Claude chats. */
-private fun LazyListScope.sectionedList(ui: ChatsUi, shown: List<ClaudeInbox.Item>, actions: ChatsActions) {
+private fun LazyListScope.sectionedList(ui: ChatsUi, shown: List<ClaudeInbox.Item>, actions: ChatsActions, openKey: String?) {
     val sections = ClaudeInbox.sections(shown)
-    items(sections.people, key = { it.key }) { item -> InboxRow(item, ui, actions) }
-    if (sections.people.isNotEmpty() && sections.claude.isNotEmpty()) item(key = "divider") {
-        HorizontalDivider(Modifier.padding(vertical = 4.dp).testTag(ChatsTags.DIVIDER), thickness = 1.dp, color = Lab.colors.outline.copy(alpha = 0.6f))
+    items(sections.people, key = { it.key }, contentType = { "person" }) { item -> InboxRow(item, ui, actions, item.key == openKey) }
+    if (sections.people.isNotEmpty() && sections.claude.isNotEmpty()) item(key = "divider", contentType = "divider") {
+        HorizontalDivider(Modifier.padding(vertical = 8.dp).testTag(ChatsTags.DIVIDER), thickness = 1.dp, color = Lab.colors.cardBorder)
     }
-    items(sections.claude, key = { it.key }) { item -> InboxRow(item, ui, actions) }
+    items(sections.claude, key = { it.key }, contentType = { "claude" }) { item -> InboxRow(item, ui, actions, item.key == openKey) }
 }
 
 @Composable
@@ -223,7 +269,7 @@ private fun EmptyInbox(noPeople: Boolean, offline: Boolean, onConnections: () ->
     ) {
         ClaudeAvatar(64.dp)
         Text(
-            "Ask Claude anything in the box below — in Chinese or English.",
+            ASK_CLAUDE,
             style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink, textAlign = TextAlign.Center,
         )
         if (offline) Text("You're offline — your chats will appear here after the next sync with a connection.", color = Lab.colors.muted, textAlign = TextAlign.Center)
@@ -236,28 +282,20 @@ private fun EmptyInbox(noPeople: Boolean, offline: Boolean, onConnections: () ->
 
 @Composable
 private fun SearchField(query: String, onQuery: (String) -> Unit) {
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        placeholder = { Text("Search", color = Lab.colors.muted) },
-        leadingIcon = { Text("🔍", fontSize = 15.sp) },
-        trailingIcon = if (query.isNotEmpty()) {
-            { Text("✕", color = Lab.colors.muted, modifier = Modifier.clip(CircleShape).clickable { onQuery("") }.padding(12.dp)) }
-        } else null,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        shape = RoundedCornerShape(24.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Lab.colors.faint,
-            unfocusedContainerColor = Lab.colors.faint,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            cursorColor = SignalBlue,
-            focusedTextColor = Lab.colors.ink,
-            unfocusedTextColor = Lab.colors.ink,
-        ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag(ChatsTags.SEARCH),
-    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 48.dp).clip(CircleShape).background(chatColors().dayPill),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, Modifier.padding(start = 16.dp).size(20.dp), tint = Lab.colors.muted)
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text("Search", fontSize = 16.sp, color = Lab.colors.muted)
+            BasicTextField(
+                query, onQuery, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), cursorBrush = SolidColor(SignalBlue),
+                textStyle = TextStyle(fontSize = 16.sp, color = Lab.colors.ink), modifier = Modifier.fillMaxWidth().testTag(ChatsTags.SEARCH),
+            )
+        }
+        if (query.isNotEmpty()) ChatIconButton(Icons.Rounded.Close, "Clear the search") { onQuery("") }
+    }
 }
 
 /** Where a Claude row's context leads ("Open card ›" → the card hub, a reader page, a lesson), or null. */
@@ -280,7 +318,7 @@ private fun contextTarget(item: ClaudeInbox.Item, actions: ChatsActions): Pair<S
  * "✦ Asked Claude 3× today".
  */
 @Composable
-private fun InboxRow(item: ClaudeInbox.Item, ui: ChatsUi, actions: ChatsActions) {
+private fun InboxRow(item: ClaudeInbox.Item, ui: ChatsUi, actions: ChatsActions, open: Boolean = false) {
     val name = ClaudeInbox.rowName(item)
     val unread = item.unread > 0
     val thread = item.thread
@@ -290,18 +328,22 @@ private fun InboxRow(item: ClaudeInbox.Item, ui: ChatsUi, actions: ChatsActions)
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 60.dp)
+                .padding(horizontal = 6.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (open) SignalBlue.copy(alpha = 0.12f) else Color.Transparent)
                 .clickable(role = Role.Button) { actions.onOpen(item) }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .semantics { selected = open }
+                .heightIn(min = 62.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.semantics { contentDescription = kindWord }.testTag(ChatsTags.kind(item.key))) {
-                if (item.kind == ClaudeInbox.CLAUDE) ClaudeAvatar(40.dp) else item.human?.let { ChatAvatar(it, 40.dp) }
+                if (item.kind == ClaudeInbox.CLAUDE) ClaudeAvatar(44.dp) else item.human?.let { ChatAvatar(it, 44.dp) }
             }
             Spacer(Modifier.width(12.dp))
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    name, color = Lab.colors.ink, fontSize = 16.sp,
+                    name, color = Lab.colors.ink, fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
@@ -333,14 +375,14 @@ private fun InboxRow(item: ClaudeInbox.Item, ui: ChatsUi, actions: ChatsActions)
     }
 }
 
-/** A Claude row's ONE context emoji (40 dp target): tap → a small popover with the full text and "Open card ›". */
+/** A Claude row's ONE context emoji (48 dp target): tap → a small popover with the full text and "Open card ›". */
 @Composable
 private fun ContextEmoji(item: ClaudeInbox.Item, badge: ClaudeChats.Badge, open: Boolean, actions: ChatsActions) {
     val target = contextTarget(item, actions)
     Box {
         Box(
             Modifier
-                .size(40.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(if (open) Lab.colors.faint else Color.Transparent)
                 .clickable(role = Role.Button, onClickLabel = "Show where this chat started") { actions.onContextInfo(if (open) null else item.key) }
@@ -376,7 +418,7 @@ private fun ContextEmoji(item: ClaudeInbox.Item, badge: ClaudeChats.Badge, open:
 @Composable
 private fun UnreadPill(count: Int) {
     Box(
-        Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp).clip(RoundedCornerShape(11.dp)).background(SignalBlue).padding(horizontal = 7.dp)
+        Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp).clip(RoundedCornerShape(11.dp)).background(chatColors().mine).padding(horizontal = 7.dp)
             .semantics { contentDescription = "$count unread" }.testTag("chat-unread"),
         contentAlignment = Alignment.Center,
     ) {
@@ -409,7 +451,7 @@ fun ClaudeAvatar(size: Dp) {
 }
 
 @Composable
-private fun PersonInitial(name: String?, size: Dp) {
+fun PersonInitial(name: String?, size: Dp) {
     val display = ChatInbox.personName(name)
     Box(Modifier.size(size).clip(CircleShape).background(AVATAR_COLORS[Math.floorMod(display.hashCode(), AVATAR_COLORS.size)]), contentAlignment = Alignment.Center) {
         Text(ChatInbox.initial(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.42f).sp)
@@ -418,7 +460,7 @@ private fun PersonInitial(name: String?, size: Dp) {
 
 /** ✏️ "New chat with…": ✦ Claude first (the box, typing), 🎭 Practice a situation…, then each person (THE chat with them). */
 @Composable
-private fun PersonPicker(people: List<ChatPerson>, actions: ChatsActions) {
+internal fun PersonPicker(people: List<ChatPerson>, actions: ChatsActions) {
     LabBottomSheet(onDismiss = actions.onDismissPicker, title = "New chat with…") {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = actions.onPickClaude).padding(horizontal = 20.dp, vertical = 8.dp).testTag(ChatsTags.NEW_CLAUDE),

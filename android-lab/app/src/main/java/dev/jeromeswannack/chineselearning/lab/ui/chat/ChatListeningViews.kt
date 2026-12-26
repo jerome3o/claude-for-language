@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,18 +53,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.jeromeswannack.chineselearning.lab.core.AudioBlocks
 import dev.jeromeswannack.chineselearning.lab.core.BlockPlayback
 import dev.jeromeswannack.chineselearning.lab.core.chat.ChatListening
-import dev.jeromeswannack.chineselearning.lab.data.readers.ClipAnalysis
 import dev.jeromeswannack.chineselearning.lab.data.api.ChatMessageDto
+import dev.jeromeswannack.chineselearning.lab.data.readers.ClipAnalysis
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlin.math.PI
 import kotlin.math.sin
 
 /*
  * Listening mode's hidden bubble (docs/CHAT.md "Listening mode"): the other person's received bubble
- * (same shape and grey), the text replaced by 🎧 + 24 bars + the duration and "Tap to listen · hold
+ * (same shape and colour), the text replaced by 🎧 + 24 bars + the duration and "Tap to listen · hold
  * to reveal". Tap plays (the bars dance, ▶ → ■), the 0.75× chip slows it, a long press reveals.
  *
  * In the chat, once the clip is on the phone the bars become its real waveform split into PARTS at
@@ -76,9 +76,9 @@ const val LISTENING_PARTS_HINT = "Tap a part to play it · hold to reveal"
 
 /** The hidden bubble's inside (the bubble itself — shape, colour, gestures — is MessageBubbleRow's). */
 @Composable
-fun ListeningContent(m: ChatMessageDto, meta: AnnotatedString?, ui: ChatUi, actions: ChatActions) =
+fun ListeningContent(m: ChatMessageDto, meta: AnnotatedString?, ui: ListeningUi, actions: ChatActions) =
     ListeningContent(
-        m, meta, ui.listening, actions.onListeningSlow,
+        m, meta, ui, actions.onListeningSlow,
         parts = ListeningParts(
             onSeek = { ms, tap -> actions.onListenSeek(m, ms, tap) },
             onSeekDone = actions.onListenSeekDone,
@@ -96,7 +96,7 @@ fun ListeningContent(m: ChatMessageDto, meta: AnnotatedString?, l: ListeningUi, 
     val playing = l.playing == m.id
     val loading = l.loading == m.id
     val fg = c.onTheirs
-    val accent = Lab.colors.accent
+    val accent = c.accent
     val bars = remember(m.id) { ChatListening.listeningBars(m.id).map { it.toFloat() } }
     val analysis = if (parts != null) l.analyses[m.id]?.takeIf { it.durationMs > 0 && it.blocks.isNotEmpty() } else null
     val hint = if (analysis != null) LISTENING_PARTS_HINT else LISTENING_HINT
@@ -165,14 +165,16 @@ fun ListeningPartsWave(
     val blocks = a.blocks
     val d = a.durationMs.toFloat()
     val bars = remember(a) { squeezePeaks(a.peaks ?: List(LISTENING_WAVE_BARS) { 0.4f }) }
-    val head = if (focused && playing) clock.headMs else state.anchorMs
-    val active = BlockPlayback.activeIndex(state, blocks, head).coerceIn(0, blocks.size - 1)
+    // Where the clip is moves 25 times a second: read while drawing. Only a new part says so in words.
+    fun headMs(): Double = if (focused && playing) clock.headMs else state.anchorMs
+    fun activeAt(ms: Double) = BlockPlayback.activeIndex(state, blocks, ms).coerceIn(0, blocks.size - 1)
+    val part by remember(state, blocks, playing, focused) { androidx.compose.runtime.derivedStateOf { activeAt(headMs()) } }
     val multi = blocks.size > 1
     val band = on.copy(alpha = 0.14f)
     fun msAt(x: Float, w: Int): Double = if (w <= 0) 0.0 else (x / w).coerceIn(0f, 1f) * a.durationMs.toDouble()
     Canvas(
         modifier
-            .semantics { contentDescription = if (multi) "${blocks.size} parts. Part ${active + 1} of ${blocks.size}" else "Audio" }
+            .semantics { contentDescription = if (multi) "${blocks.size} parts. Part ${part + 1} of ${blocks.size}" else "Audio" }
             .testTag(if (playing) "chat-listening-parts-playing" else "chat-listening-parts")
             .pointerInput(a) {
                 detectTapGestures(
@@ -191,6 +193,8 @@ fun ListeningPartsWave(
             },
     ) {
         if (d <= 0f) return@Canvas
+        val head = headMs()
+        val active = activeAt(head)
         val gapPx = 3.dp.toPx()
         val r = CornerRadius(6.dp.toPx())
         // Each part: a faint pill; the active one in the accent band.
@@ -225,13 +229,13 @@ fun ListeningPartsWave(
 @Composable
 private fun SlowChip(on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 28.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = if (on) "Normal speed" else "Slow playback", onClick = onClick).testTag("chat-listening-slow"),
+        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = if (on) "Normal speed" else "Slow playback", onClick = onClick).testTag("chat-listening-slow"),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             "0.75×", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            color = if (on) Color.White else Lab.colors.ink.copy(alpha = 0.75f),
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Lab.colors.accent else Lab.colors.ink.copy(alpha = 0.09f)).padding(horizontal = 6.dp, vertical = 2.dp),
+            color = if (on) (if (chatColors().dark) chatColors().screen else Color.White) else Lab.colors.ink.copy(alpha = 0.75f),
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) chatColors().accent else Lab.colors.ink.copy(alpha = 0.09f)).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
@@ -239,10 +243,10 @@ private fun SlowChip(on: Boolean, onClick: () -> Unit) {
 /** The 24 bars; while playing they dance (a travelling wave over their own heights) in the accent colour. */
 @Composable
 fun ListeningBars(bars: List<Float>, playing: Boolean, nonce: Int, on: Color, off: Color, modifier: Modifier = Modifier) {
-    val phase = if (playing) {
+    val phaseState = if (playing) {
         val t = rememberInfiniteTransition(label = "listen-bars")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "phase").value
-    } else 0f
+        t.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "phase")
+    } else null
     // A (re)start sweeps the colour in from the left.
     val sweep = remember(nonce, playing) { Animatable(if (playing) 0f else 1f) }
     LaunchedEffect(nonce, playing) { if (playing) sweep.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
@@ -252,6 +256,7 @@ fun ListeningBars(bars: List<Float>, playing: Boolean, nonce: Int, on: Color, of
         val gap = 2.dp.toPx()
         val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
         val r = CornerRadius(w / 2, w / 2)
+        val phase = phaseState?.value ?: 0f
         bars.forEachIndexed { i, f ->
             val wave = if (playing) 0.65f + 0.35f * sin(2 * PI * (phase - i / n.toFloat() * 2)).toFloat().let { (it + 1f) / 2f } else 1f
             val h = (size.height * f.coerceIn(0f, 1f) * wave).coerceAtLeast(w)
@@ -266,12 +271,10 @@ fun ListeningBars(bars: List<Float>, playing: Boolean, nonce: Int, on: Color, of
 @Composable
 fun RevealButton(onClick: () -> Unit) {
     Box(
-        Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape).clickable(onClickLabel = "Reveal message", onClick = onClick).testTag("chat-listening-reveal"),
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Reveal message", onClick = onClick).testTag("chat-listening-reveal"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(30.dp).clip(CircleShape).background(Lab.colors.ink.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-            Text("👁", fontSize = 15.sp)
-        }
+        Icon(Icons.Outlined.Visibility, "Reveal message", Modifier.size(22.dp), tint = Lab.colors.muted)
     }
 }
 
@@ -281,5 +284,6 @@ fun RevealIn(id: String, animate: Boolean, content: @Composable () -> Unit) {
     if (!animate) { content(); return }
     val p = remember(id) { Animatable(0f) }
     LaunchedEffect(id) { p.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+    // (blur takes its radius at composition; it is gone after a quarter of a second.)
     Box(Modifier.blur((8f * (1f - p.value)).dp).alpha(0.35f + 0.65f * p.value)) { content() }
 }

@@ -10,6 +10,8 @@ object ChatBubbles {
     /** Consecutive messages from one person within this gap form a group. */
     const val GROUP_GAP_MS = 3 * 60 * 1000L
 
+    private const val DAY_MS = 86_400_000L
+
     /** Photos sent before albums existed: consecutive photos this close together form one album. */
     const val ALBUM_LEGACY_GAP_MS = 10 * 1000L
 
@@ -92,8 +94,17 @@ object ChatBubbles {
      * photo's.
      */
     fun layoutBubbles(messages: List<Message>, viewerId: String, otherReadAt: String?, offsetMinutes: Int): List<Layout> {
-        val days = messages.map { localDay(it.createdAt, offsetMinutes) }
+        // Each time is read once, and a day is written out once: this runs over the whole chat on every change.
         val times = messages.map { parse(it.createdAt) }
+        var dayStart = 1L
+        var dayText = ""
+        val days = times.map { ms ->
+            if (ms == null) return@map ""
+            val local = ms + offsetMinutes * 60_000L
+            val start = Math.floorDiv(local, DAY_MS) * DAY_MS
+            if (start != dayStart) { dayStart = start; dayText = Js.toIsoString(local).take(10) }
+            dayText
+        }
 
         // 1. Which messages each bubble shows (indexes into `messages`).
         val items = ArrayList<List<Int>>()

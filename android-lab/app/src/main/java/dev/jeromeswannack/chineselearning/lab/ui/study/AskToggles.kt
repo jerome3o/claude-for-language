@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,14 +47,14 @@ object AskTags {
 fun ListenToggle(on: Boolean, onChange: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .background(if (on) Lab.colors.accent.copy(alpha = 0.16f) else Lab.colors.ink.copy(alpha = 0.06f))
-            .then(if (on) Modifier.border(2.dp, Lab.colors.accent, CircleShape) else Modifier)
+        Modifier.size(48.dp).clip(CircleShape)
+            .background(if (on) dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors().accent.copy(alpha = 0.16f) else Color.Transparent)
+            .then(if (on) Modifier.border(2.dp, dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors().accent, CircleShape) else Modifier)
             .toggleable(value = on, role = Role.Switch) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(it) }
             .semantics { contentDescription = if (on) "Listen first is on: answers arrive hidden" else "Listen first: hear the answer before you read it" }
             .testTag(AskTags.LISTEN),
         contentAlignment = Alignment.Center,
-    ) { Text("🎧", fontSize = 19.sp, modifier = Modifier.alpha(if (on) 1f else 0.55f)) }
+    ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Headphones, null, Modifier.size(22.dp), tint = if (on) dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors().accent else Lab.colors.muted) }
 }
 
 /** 中文 | EN — what Claude answers in (Settings has the same switch). */
@@ -72,7 +72,7 @@ fun LanguageToggle(language: String, onChange: (String) -> Unit) {
                     .testTag(tag)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Lab.colors.accent else Lab.colors.muted) }
+            ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors().accent else Lab.colors.muted) }
         }
     }
 }

@@ -1456,6 +1456,11 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     fun closeForward() = _ui.update { it.copy(sheet = if (it.sheet == ChatSheet.Forward) null else it.sheet, forward = null) }
 
     suspend fun image(m: ChatMessageDto, maxSide: Int) = media.image(m, maxSide)
+
+    /** A photo already in memory, by its row's key ("p-<clientId>" = my send still in the outbox). */
+    fun peekImage(key: String, maxSide: Int) = media.peek(key, maxSide)
+        ?: _ui.value.pending.takeIf { key.startsWith("p-") }?.firstOrNull { "p-" + it.clientId == key }?.filePath?.let { media.peekLocal(it, maxSide) }
+
     suspend fun localImage(path: String, maxSide: Int) = media.localImage(path, maxSide)
 
     // ---------------- voice messages ----------------
@@ -2458,11 +2463,15 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         suspend fun loadDrafts(app: LabApp): List<ChatDrafts.Draft> =
             app.cache.get<List<ChatDraftDto>>(DRAFTS_KEY).orEmpty().map { ChatDrafts.Draft(it.conversation_id, it.text, it.at) }
 
-        suspend fun saveDraft(app: LabApp, conversationId: String, text: String) = draftsLock.withLock {
-            val before = loadDrafts(app)
-            val after = ChatDrafts.save(before, conversationId, text, System.currentTimeMillis())
-            if (after != before) app.cache.put(DRAFTS_KEY, KIND, after.map { ChatDraftDto(it.conversationId, it.text, it.at) })
-        }
+        /** Off the caller's thread and to the end, as [ChatListeningStore]'s changes: a chat that closes mid-write never keeps the lock. */
+        suspend fun saveDraft(app: LabApp, conversationId: String, text: String): Unit =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+                draftsLock.withLock {
+                    val before = loadDrafts(app)
+                    val after = ChatDrafts.save(before, conversationId, text, System.currentTimeMillis())
+                    if (after != before) app.cache.put(DRAFTS_KEY, KIND, after.map { ChatDraftDto(it.conversationId, it.text, it.at) })
+                }
+            }
 
         /** `?new=1` / `chat/new`: a fresh untitled conversation; returns its id. */
         suspend fun newConversation(app: LabApp, relId: String): String = app.repo.api.startConversation(relId, PracticeConversationBody()).id

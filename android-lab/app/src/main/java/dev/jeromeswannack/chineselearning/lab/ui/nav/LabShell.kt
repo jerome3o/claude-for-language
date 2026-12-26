@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,13 +150,15 @@ fun LabShell(
             { dev.jeromeswannack.chineselearning.lab.ui.kit.SignedOutBanner(onSignIn, compact = NavRules.isImmersiveRoute(path)) }
         } else lessonBanner?.let { b -> { dev.jeromeswannack.chineselearning.lab.ui.calls.LessonTopBar(nav, b) } },
     ) {
+        // Unfolded, two chats share the list at their side: the new one fades in over the old, the list stands still.
+        val wide by androidx.compose.runtime.rememberUpdatedState(dev.jeromeswannack.chineselearning.lab.ui.chats.isWideChat())
         NavHost(
             navController = controller,
             startDestination = Routes.routeForPath(state.landing),
-            enterTransition = { if (isTabSwitch(tabRoots)) fadeIn(tween(160)) else pushEnter() },
-            exitTransition = { if (isTabSwitch(tabRoots)) fadeOut(tween(110)) else fadeOut(tween(140)) },
+            enterTransition = { if (wide && isChatSwitch()) fadeIn(tween(CHAT_SWITCH_MS)) else if (isTabSwitch(tabRoots)) fadeIn(tween(160)) else pushEnter() },
+            exitTransition = { if (wide && isChatSwitch()) fadeOut(tween(1, delayMillis = CHAT_SWITCH_MS)) else if (isTabSwitch(tabRoots)) fadeOut(tween(110)) else fadeOut(tween(140)) },
             popEnterTransition = { fadeIn(tween(180)) },
-            popExitTransition = { popExit() },
+            popExitTransition = { if (wide && isChatSwitch()) fadeOut(tween(180)) else popExit() },
         ) {
             featureGraphs(nav)
         }
@@ -183,7 +186,10 @@ fun ShellFrame(
     content: @Composable () -> Unit,
 ) {
     // Measured, not WindowInsets.isImeVisible: that reads true where no keyboard exists (tests).
-    val imeUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Only up / down is read here: the height changes on every frame the keyboard moves, and would draw the shell again each time.
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val imeUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val barShowing = showBar && !imeUp
     // Back while a voice take records stops it instead of leaving (the take lock, docs/STUDY_SESSION.md).
     dev.jeromeswannack.chineselearning.lab.ui.kit.TakeBackGuard()
@@ -208,6 +214,12 @@ fun ShellFrame(
         }
     }
 }
+
+private const val CHAT_SWITCH_MS = 140
+
+private fun isChat(path: String): Boolean = path.startsWith("/chats") || (path.startsWith("/connections/") && path.contains("/chat/"))
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isChatSwitch(): Boolean = isChat(LabNav.pathOf(initialState)) && isChat(LabNav.pathOf(targetState))
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(tabRoots: Set<String>): Boolean =
     initialState.destination.route in tabRoots && targetState.destination.route in tabRoots

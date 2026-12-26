@@ -1,9 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.ui.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,16 +51,16 @@ import dev.jeromeswannack.chineselearning.lab.data.api.ChatMessageDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachBreakdownDto
 import dev.jeromeswannack.chineselearning.lab.data.api.SentenceExplanation
 import dev.jeromeswannack.chineselearning.lab.ui.coach.ExplainResult
+import dev.jeromeswannack.chineselearning.lab.ui.kit.BoundedScrollColumn
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
-import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkBody
-import dev.jeromeswannack.chineselearning.lab.ui.kit.BoundedScrollColumn
 import dev.jeromeswannack.chineselearning.lab.ui.study.Chunk
 import dev.jeromeswannack.chineselearning.lab.ui.study.SentenceActions
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
+import kotlinx.coroutines.delay
 
 /*
  * Chat round 2's long-press menu (docs/CHAT.md "Round 2", shared `messageMenu`): the reaction bar
@@ -92,7 +97,7 @@ fun MessageMenuContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MessageMenu.REACTIONS.forEach { e -> ReactionKey(e, online) { onReact(e) } }
+                MessageMenu.REACTIONS.forEachIndexed { i, e -> ReactionKey(e, online, pop = i) { onReact(e) } }
                 ReactionKey(if (all) "−" else "+", true, description = if (all) "Fewer emoji" else "More emoji") { all = !all }
             }
             if (!online) Text("Reactions need internet", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
@@ -125,9 +130,13 @@ fun MessageMenuContent(
 private val Color2B = androidx.compose.ui.graphics.Color(0xFF2B2B2E)
 
 @Composable
-private fun ReactionKey(e: String, enabled: Boolean, description: String? = null, onClick: () -> Unit) {
+private fun ReactionKey(e: String, enabled: Boolean, description: String? = null, pop: Int? = null, onClick: () -> Unit) {
+    // The quick row springs up one after the other as the menu opens.
+    val still = dev.jeromeswannack.chineselearning.lab.ui.study.rememberReduceMotion()
+    val size = remember { Animatable(if (pop == null || still) 1f else 0.3f) }
+    LaunchedEffect(Unit) { if (size.value < 1f) { delay(60L + 28L * (pop ?: 0)); size.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) } }
     Box(
-        Modifier.size(48.dp).clip(CircleShape).bouncyClickable(enabled = enabled, pressedScale = 0.8f, onClick = onClick).alpha(if (enabled) 1f else 0.4f)
+        Modifier.size(48.dp).graphicsLayer { scaleX = size.value; scaleY = size.value }.clip(CircleShape).bouncyClickable(enabled = enabled, pressedScale = 0.8f, onClick = onClick).alpha(if (enabled) 1f else 0.4f)
             .semantics { contentDescription = description ?: "React $e" },
         contentAlignment = Alignment.Center,
     ) { Text(e, fontSize = if (e == "+" || e == "−") 22.sp else 25.sp, color = Lab.colors.ink.copy(alpha = 0.7f)) }
