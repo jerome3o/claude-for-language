@@ -50,6 +50,13 @@ class FakeWs {
   }
 }
 
+/** The texts in what a phone was sent, lower case. Not the field names ("key"), nor ids: a player's picture can be the panda, and so can the secret. */
+function textsOf(value: unknown, field = ''): string {
+  if (typeof value === 'string') return ['avatar', 'key', 'id', 'you'].includes(field) ? '' : value.toLowerCase();
+  if (!value || typeof value !== 'object') return '';
+  return Object.entries(value).map(([k, v]) => textsOf(v, Array.isArray(value) ? field : k)).filter(Boolean).join('\n');
+}
+
 function fakeCtx() {
   const store = new Map<string, unknown>();
   const sockets: FakeWs[] = [];
@@ -236,7 +243,7 @@ describe('🎬 a round over the sockets', () => {
     const all = ben.raw.join('\n');
     expect(all).not.toContain(secret.zh);
     expect(all).not.toMatch(/\p{Script=Han}/u);
-    expect(all.toLowerCase()).not.toContain(secret.en.toLowerCase());
+    expect(textsOf(ben.sent)).not.toContain(secret.en.toLowerCase());
     // 👶 Ana gets six pictures, not which one; Ben none.
     expect(ana.view.subs!.choices).toHaveLength(6);
     expect(ben.view.subs!.choices).toBeNull();

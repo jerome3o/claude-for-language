@@ -60,13 +60,16 @@ object ChatListeningStore {
 
     private val lock = Mutex()
 
+    /** One thread's worth, first come first served: on the pool itself two quick changes could reach the lock in either order. */
+    private val inOrder = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+
     /**
-     * One change at a time, all of it off the caller's thread and to the end. The callers are screens (Main): the
+     * One change at a time, in the order they were made, all of it off the caller's thread and to the end. The callers are screens (Main): the
      * lock was given back on Main, so a screen going away mid-write could leave it held (a reveal then waited for
      * ever: ChatListeningAppTest) or drop the write (a message revealed just before leaving came back hidden).
      */
     private suspend fun <T> change(block: suspend () -> T): T =
-        withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { lock.withLock { block() } }
+        withContext(kotlinx.coroutines.NonCancellable + inOrder) { lock.withLock { block() } }
 
     fun observe(cache: JsonCache): Flow<ListeningStateDto?> = cache.observe<ListeningStateDto>(STATE)
 
