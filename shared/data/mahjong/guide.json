@@ -1,0 +1,914 @@
+{
+ "about": "The mahjong guide and the money questions, from the tutor's own house rules. Both apps read this file (docs/MAHJONG.md, 'The guide').",
+ "hands": [
+  {
+   "id": "seven_little_pairs",
+   "zh": "七小对儿",
+   "pinyin": "qī xiǎo duìr",
+   "en": "Seven pairs",
+   "text": {
+    "zh": "七个对子就能胡，不能吃，也不能碰。",
+    "pinyin": "Qī gè duìzi jiù néng hú, bù néng chī, yě bù néng pèng.",
+    "en": "Seven pairs win too, with no chow and no pung."
+   },
+   "groups": [
+    [
+     "m2",
+     "m2"
+    ],
+    [
+     "m5",
+     "m5"
+    ],
+    [
+     "s3",
+     "s3"
+    ],
+    [
+     "s7",
+     "s7"
+    ],
+    [
+     "p1",
+     "p1"
+    ],
+    [
+     "p4",
+     "p4"
+    ],
+    [
+     "p9",
+     "p9"
+    ]
+   ],
+   "win": [
+    6,
+    1
+   ],
+   "double": true
+  },
+  {
+   "id": "full_flush",
+   "zh": "清一色",
+   "pinyin": "qīng yí sè",
+   "en": "One suit only",
+   "text": {
+    "zh": "十四张牌都是一种花色。",
+    "pinyin": "Shísì zhāng pái dōu shì yì zhǒng huāsè.",
+    "en": "All fourteen tiles are one suit."
+   },
+   "groups": [
+    [
+     "s1",
+     "s2",
+     "s3"
+    ],
+    [
+     "s4",
+     "s5",
+     "s6"
+    ],
+    [
+     "s7",
+     "s8",
+     "s9"
+    ],
+    [
+     "s2",
+     "s2",
+     "s2"
+    ],
+    [
+     "s5",
+     "s5"
+    ]
+   ],
+   "win": [
+    2,
+    2
+   ],
+   "double": true
+  },
+  {
+   "id": "all_pungs",
+   "zh": "对对胡",
+   "pinyin": "duìduì hú",
+   "en": "All pungs",
+   "text": {
+    "zh": "四个刻子加一对，也叫碰碰胡。",
+    "pinyin": "Sì gè kèzi jiā yí duì, yě jiào pèngpèng hú.",
+    "en": "Four sets of three the same, plus a pair. Also called 碰碰胡."
+   },
+   "groups": [
+    [
+     "m2",
+     "m2",
+     "m2"
+    ],
+    [
+     "s5",
+     "s5",
+     "s5"
+    ],
+    [
+     "p8",
+     "p8",
+     "p8"
+    ],
+    [
+     "m6",
+     "m6",
+     "m6"
+    ],
+    [
+     "p3",
+     "p3"
+    ]
+   ],
+   "win": [
+    3,
+    2
+   ],
+   "double": true
+  },
+  {
+   "id": "half_flush",
+   "zh": "混一色",
+   "pinyin": "hùn yí sè",
+   "en": "One suit and honours",
+   "text": {
+    "zh": "只有一种花色，再加上字牌。",
+    "pinyin": "Zhǐ yǒu yì zhǒng huāsè, zài jiāshang zìpái.",
+    "en": "One suit only, plus honour tiles."
+   },
+   "groups": [
+    [
+     "m1",
+     "m2",
+     "m3"
+    ],
+    [
+     "m4",
+     "m5",
+     "m6"
+    ],
+    [
+     "m7",
+     "m7",
+     "m7"
+    ],
+    [
+     "z1",
+     "z1",
+     "z1"
+    ],
+    [
+     "z5",
+     "z5"
+    ]
+   ],
+   "win": [
+    2,
+    2
+   ],
+   "double": true
+  },
+  {
+   "id": "single_tile_wait",
+   "zh": "单吊",
+   "pinyin": "dān diào",
+   "en": "Single wait",
+   "text": {
+    "zh": "只差一张，跟手里的单张配成一对。",
+    "pinyin": "Zhǐ chà yì zhāng, gēn shǒu lǐ de dān zhāng pèichéng yí duì.",
+    "en": "You need one tile, to make a pair with the single tile in your hand."
+   },
+   "groups": [
+    [
+     "m1",
+     "m2",
+     "m3"
+    ],
+    [
+     "s4",
+     "s5",
+     "s6"
+    ],
+    [
+     "p7",
+     "p7",
+     "p7"
+    ],
+    [
+     "z5",
+     "z5",
+     "z5"
+    ],
+    [
+     "m8",
+     "m8"
+    ]
+   ],
+   "win": [
+    4,
+    1
+   ],
+   "double": false
+  },
+  {
+   "id": "closed_wait",
+   "zh": "夹胡",
+   "pinyin": "jiā hú",
+   "en": "Middle wait",
+   "text": {
+    "zh": "两张中间差一张：有四条、六条，等五条。",
+    "pinyin": "Liǎng zhāng zhōngjiān chà yì zhāng: yǒu sì tiáo, liù tiáo, děng wǔ tiáo.",
+    "en": "You need the tile in the middle: you have 4 and 6 of bamboo and wait for the 5."
+   },
+   "groups": [
+    [
+     "m1",
+     "m2",
+     "m3"
+    ],
+    [
+     "p7",
+     "p7",
+     "p7"
+    ],
+    [
+     "z1",
+     "z1",
+     "z1"
+    ],
+    [
+     "m9",
+     "m9"
+    ],
+    [
+     "s4",
+     "s5",
+     "s6"
+    ]
+   ],
+   "win": [
+    4,
+    1
+   ],
+   "double": false
+  },
+  {
+   "id": "thirteen_orphans",
+   "zh": "十三幺",
+   "pinyin": "shísān yāo",
+   "en": "Thirteen orphans",
+   "text": {
+    "zh": "一万九万、一条九条、一筒九筒，东南西北中发白，再加其中一张。",
+    "pinyin": "Yí wàn jiǔ wàn, yì tiáo jiǔ tiáo, yì tǒng jiǔ tǒng, dōng nán xī běi zhōng fā bái, zài jiā qízhōng yì zhāng.",
+    "en": "One of each 1 and 9 and all seven honours, plus one more of any of them."
+   },
+   "groups": [
+    [
+     "m1",
+     "m9",
+     "s1",
+     "s9",
+     "p1",
+     "p9"
+    ],
+    [
+     "z1",
+     "z2",
+     "z3",
+     "z4",
+     "z5",
+     "z6",
+     "z7"
+    ],
+    [
+     "z5"
+    ]
+   ],
+   "win": [
+    2,
+    0
+   ],
+   "double": true
+  }
+ ],
+ "ways": [
+  {
+   "id": "self_draw",
+   "zh": "自摸",
+   "pinyin": "zìmō",
+   "en": "Self-drawn win",
+   "text": {
+    "zh": "自己摸到胡的那张牌。",
+    "pinyin": "Zìjǐ mōdào hú de nà zhāng pái.",
+    "en": "You draw the winning tile yourself."
+   }
+  },
+  {
+   "id": "discard_win",
+   "zh": "点炮",
+   "pinyin": "diǎn pào",
+   "en": "Win on a discard",
+   "text": {
+    "zh": "你打的牌让别人胡了。",
+    "pinyin": "Nǐ dǎ de pái ràng biérén hú le.",
+    "en": "The tile you threw let someone else win."
+   }
+  },
+  {
+   "id": "kong_bloom",
+   "zh": "杠上开花",
+   "pinyin": "gàng shàng kāi huā",
+   "en": "Win after a kong",
+   "text": {
+    "zh": "杠了以后补的那张牌，正好胡了。",
+    "pinyin": "Gàng le yǐhòu bǔ de nà zhāng pái, zhènghǎo hú le.",
+    "en": "You win with the replacement tile you draw after a kong."
+   }
+  },
+  {
+   "id": "last_tile",
+   "zh": "海底捞月",
+   "pinyin": "hǎi dǐ lāo yuè",
+   "en": "Win on the last tile",
+   "text": {
+    "zh": "摸最后一张牌胡了。",
+    "pinyin": "Mō zuìhòu yì zhāng pái hú le.",
+    "en": "You win with the very last tile of the wall."
+   }
+  },
+  {
+   "id": "rob_kong",
+   "zh": "抢杠胡",
+   "pinyin": "qiǎng gàng hú",
+   "en": "Rob a kong",
+   "text": {
+    "zh": "别人补杠的那张牌，你正好要。",
+    "pinyin": "Biérén bǔ gàng de nà zhāng pái, nǐ zhènghǎo yào.",
+    "en": "Someone adds a tile to make a kong, and it is the one you need."
+   }
+  },
+  {
+   "id": "heaven_win",
+   "zh": "天胡",
+   "pinyin": "tiān hú",
+   "en": "Win on the deal",
+   "text": {
+    "zh": "庄家一抓完牌就胡了。",
+    "pinyin": "Zhuāngjiā yì zhuāwán pái jiù hú le.",
+    "en": "The dealer wins straight after the deal."
+   }
+  }
+ ],
+ "pays": [
+  {
+   "id": "discard_win",
+   "zh": "点炮",
+   "pinyin": "diǎn pào",
+   "en": "Win on a discard",
+   "text": {
+    "zh": "谁打出这张牌，谁给钱。",
+    "pinyin": "Shéi dǎchū zhè zhāng pái, shéi gěi qián.",
+    "en": "Whoever threw the tile pays."
+   }
+  },
+  {
+   "id": "self_draw",
+   "zh": "自摸",
+   "pinyin": "zìmō",
+   "en": "Self-drawn win",
+   "text": {
+    "zh": "另外三家都给钱。",
+    "pinyin": "Lìngwài sān jiā dōu gěi qián.",
+    "en": "All three other players pay."
+   }
+  },
+  {
+   "id": "harder",
+   "zh": "牌越难",
+   "pinyin": "pái yuè nán",
+   "en": "The harder the hand",
+   "text": {
+    "zh": "牌越难，给的钱越多。",
+    "pinyin": "Pái yuè nán, gěi de qián yuè duō.",
+    "en": "The harder the hand, the more they pay."
+   }
+  },
+  {
+   "id": "no_winner",
+   "zh": "流局",
+   "pinyin": "liújú",
+   "en": "A drawn round",
+   "text": {
+    "zh": "牌摸完了还没人胡，这一把叫流局。",
+    "pinyin": "Pái mōwán le hái méi rén hú, zhè yì bǎ jiào liújú.",
+    "en": "The tiles run out and nobody has won: the round is a draw and nobody pays."
+   }
+  }
+ ],
+ "rules": [
+  {
+   "zh": "所有的牌都用：万子、条子、筒子、字牌和花牌。",
+   "pinyin": "Suǒyǒu de pái dōu yòng: wànzi, tiáozi, tǒngzi, zìpái hé huāpái.",
+   "en": "All the tiles are used: the three suits, the honours and the flowers.",
+   "id": "all_tiles"
+  },
+  {
+   "zh": "可以吃，可以碰，也可以杠。",
+   "pinyin": "Kěyǐ chī, kěyǐ pèng, yě kěyǐ gàng.",
+   "en": "You can chow, pung and kong.",
+   "id": "claims"
+  },
+  {
+   "zh": "四组牌加一对就能胡。",
+   "pinyin": "Sì zǔ pái jiā yí duì jiù néng hú.",
+   "en": "Four sets and a pair win.",
+   "id": "four_sets"
+  },
+  {
+   "zh": "有人胡了，这一把就结束了。",
+   "pinyin": "Yǒu rén hú le, zhè yì bǎ jiù jiéshù le.",
+   "en": "When someone wins, the round is over.",
+   "id": "ends"
+  }
+ ],
+ "money": [
+  {
+   "id": "hu",
+   "zh": "平胡",
+   "pinyin": "píng hú",
+   "en": "A plain win",
+   "text": {
+    "zh": "最普通的胡牌，没有特别的牌型，算一块。",
+    "pinyin": "Zuì pǔtōng de húpái, méiyǒu tèbié de páixíng, suàn yí kuài.",
+    "en": "An ordinary win with no special pattern: it counts 1 块."
+   }
+  },
+  {
+   "id": "who",
+   "zh": "谁给",
+   "pinyin": "shéi gěi",
+   "en": "Who pays",
+   "text": {
+    "zh": "点炮的人给。自摸，三家都给。",
+    "pinyin": "Diǎn pào de rén gěi. Zìmō, sān jiā dōu gěi.",
+    "en": "On a discard, the one who threw it pays. Self-drawn, all three pay."
+   }
+  },
+  {
+   "id": "flower_tile",
+   "zh": "花儿",
+   "pinyin": "huār",
+   "en": "Flowers",
+   "text": {
+    "zh": "抓到花儿要亮出来，从牌尾补一张。",
+    "pinyin": "Zhuādào huār yào liàng chūlai, cóng pái wěi bǔ yì zhāng.",
+    "en": "When you draw a flower, show it and take a new tile from the end of the wall."
+   }
+  },
+  {
+   "id": "count_flowers",
+   "zh": "算花儿",
+   "pinyin": "suàn huār",
+   "en": "Counting flowers",
+   "text": {
+    "zh": "每张花儿加一块，先加花儿，再翻倍。",
+    "pinyin": "Měi zhāng huār jiā yí kuài, xiān jiā huār, zài fānbèi.",
+    "en": "Each flower adds 1 块. Add the flowers first, then double."
+   }
+  },
+  {
+   "id": "kong",
+   "zh": "杠",
+   "pinyin": "gàng",
+   "en": "Kongs",
+   "text": {
+    "zh": "明杠算一张花儿，暗杠算两张花儿。",
+    "pinyin": "Míng gàng suàn yì zhāng huār, àn gàng suàn liǎng zhāng huār.",
+    "en": "An open kong counts as 1 flower, a hidden kong as 2."
+   }
+  },
+  {
+   "id": "wind_kong",
+   "zh": "风牌杠",
+   "pinyin": "fēngpái gàng",
+   "en": "Kongs of winds",
+   "text": {
+    "zh": "明杠算两张花儿，暗杠算三张花儿。",
+    "pinyin": "Míng gàng suàn liǎng zhāng huār, àn gàng suàn sān zhāng huār.",
+    "en": "A kong of 东 南 西 北 counts one more: open 2 flowers, hidden 3."
+   }
+  },
+  {
+   "id": "double",
+   "zh": "翻倍",
+   "pinyin": "fānbèi",
+   "en": "Doubling",
+   "text": {
+    "zh": "庄家、七小对儿、清一色、混一色、对对胡，都翻倍。",
+    "pinyin": "Zhuāngjiā, qī xiǎo duìr, qīng yí sè, hùn yí sè, duìduì hú, dōu fānbèi.",
+    "en": "The dealer, seven pairs, one suit, one suit and honours, all pungs: each one doubles."
+   }
+  },
+  {
+   "id": "double_name",
+   "zh": "翻番儿",
+   "pinyin": "fān fānr",
+   "en": "Another word for it",
+   "text": {
+    "zh": "翻倍也可以叫翻番儿。",
+    "pinyin": "Fānbèi yě kěyǐ jiào fān fānr.",
+    "en": "翻番儿 is another way to say 翻倍, to double."
+   }
+  }
+ ],
+ "questions": [
+  {
+   "id": "ex1",
+   "set": "example",
+   "zh": "你胡了平胡，上家点炮。",
+   "pinyin": "Nǐ hú le píng hú, shàngjiā diǎn pào.",
+   "en": "You win a plain hand on a tile the player before you threw.",
+   "asks": [
+    "who",
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "prev",
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 1,
+    "total": 1
+   }
+  },
+  {
+   "id": "ex2",
+   "set": "example",
+   "zh": "你自摸，平胡。",
+   "pinyin": "Nǐ zìmō, píng hú.",
+   "en": "You draw your own winning tile: a plain win.",
+   "asks": [
+    "each",
+    "total"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": null,
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 1,
+    "total": 3
+   }
+  },
+  {
+   "id": "ex3",
+   "set": "example",
+   "zh": "你是庄家，自摸七小对儿。",
+   "pinyin": "Nǐ shì zhuāngjiā, zìmō qī xiǎo duìr.",
+   "en": "You are the dealer and draw your own winning tile: seven pairs.",
+   "asks": [
+    "each",
+    "total"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "me",
+    "from": null,
+    "hand": "seven_little_pairs",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 4,
+    "total": 12
+   }
+  },
+  {
+   "id": "ex4",
+   "set": "example",
+   "zh": "你胡了混一色，下家点炮。",
+   "pinyin": "Nǐ hú le hùn yí sè, xiàjiā diǎn pào.",
+   "en": "You win one suit and honours on a tile the next player threw.",
+   "asks": [
+    "who",
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "next",
+    "hand": "half_flush",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 2,
+    "total": 2
+   }
+  },
+  {
+   "id": "ex5",
+   "set": "example",
+   "zh": "你自摸平胡，有一张花儿，还明杠了东风。",
+   "pinyin": "Nǐ zìmō píng hú, yǒu yì zhāng huār, hái míng gàng le dōngfēng.",
+   "en": "You draw your own winning tile: a plain win. You have one flower and an open kong of the East wind.",
+   "asks": [
+    "each",
+    "total"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": null,
+    "hand": "plain",
+    "flowers": 1,
+    "kongs": [
+     {
+      "tile": "z1",
+      "concealed": false
+     }
+    ]
+   },
+   "want": {
+    "each": 4,
+    "total": 12
+   }
+  },
+  {
+   "id": "ex6",
+   "set": "example",
+   "zh": "你先暗杠了一次，后来上家点炮，你胡了平胡。",
+   "pinyin": "Nǐ xiān àn gàng le yí cì, hòulái shàngjiā diǎn pào, nǐ hú le píng hú.",
+   "en": "You made a hidden kong earlier. Then the player before you threw the tile you needed: a plain win.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "prev",
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": [
+     {
+      "tile": "p9",
+      "concealed": true
+     }
+    ]
+   },
+   "want": {
+    "each": 3,
+    "total": 3
+   }
+  },
+  {
+   "id": "q1",
+   "set": "question",
+   "zh": "你平胡，对家点炮。",
+   "pinyin": "Nǐ píng hú, duìjiā diǎn pào.",
+   "en": "You win a plain hand on a tile the player opposite threw.",
+   "asks": [
+    "who",
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "across",
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 1,
+    "total": 1
+   }
+  },
+  {
+   "id": "q2",
+   "set": "question",
+   "zh": "你自摸清一色。",
+   "pinyin": "Nǐ zìmō qīng yí sè.",
+   "en": "You draw your own winning tile: one suit only.",
+   "asks": [
+    "total"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": null,
+    "hand": "full_flush",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 2,
+    "total": 6
+   }
+  },
+  {
+   "id": "q3",
+   "set": "question",
+   "zh": "你是庄家，上家点炮，你胡了平胡。",
+   "pinyin": "Nǐ shì zhuāngjiā, shàngjiā diǎn pào, nǐ hú le píng hú.",
+   "en": "You are the dealer. The player before you throws the tile you need: a plain win.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "me",
+    "from": "prev",
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 2,
+    "total": 2
+   }
+  },
+  {
+   "id": "q4",
+   "set": "question",
+   "zh": "你是庄家，自摸对对胡。",
+   "pinyin": "Nǐ shì zhuāngjiā, zìmō duìduì hú.",
+   "en": "You are the dealer and draw your own winning tile: all pungs.",
+   "asks": [
+    "total"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "me",
+    "from": null,
+    "hand": "all_pungs",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 4,
+    "total": 12
+   }
+  },
+  {
+   "id": "q5",
+   "set": "question",
+   "zh": "下家是庄家，他自摸平胡。",
+   "pinyin": "Xiàjiā shì zhuāngjiā, tā zìmō píng hú.",
+   "en": "The next player is the dealer and draws the winning tile themselves: a plain win.",
+   "asks": [
+    "pay"
+   ],
+   "situation": {
+    "winner": "next",
+    "dealer": "next",
+    "from": null,
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": []
+   },
+   "want": {
+    "each": 2,
+    "total": 6
+   }
+  },
+  {
+   "id": "f1",
+   "set": "flowers",
+   "zh": "你自摸平胡，有一张花儿。",
+   "pinyin": "Nǐ zìmō píng hú, yǒu yì zhāng huār.",
+   "en": "You draw your own winning tile: a plain win, with one flower.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": null,
+    "hand": "plain",
+    "flowers": 1,
+    "kongs": []
+   },
+   "want": {
+    "each": 2,
+    "total": 6
+   }
+  },
+  {
+   "id": "f2",
+   "set": "flowers",
+   "zh": "你明杠了东风，后来自摸平胡。",
+   "pinyin": "Nǐ míng gàng le dōngfēng, hòulái zìmō píng hú.",
+   "en": "You made an open kong of the East wind, then drew your own winning tile: a plain win.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": null,
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": [
+     {
+      "tile": "z1",
+      "concealed": false
+     }
+    ]
+   },
+   "want": {
+    "each": 3,
+    "total": 9
+   }
+  },
+  {
+   "id": "f3",
+   "set": "flowers",
+   "zh": "上家点炮，你胡清一色，还有两张花儿。",
+   "pinyin": "Shàngjiā diǎn pào, nǐ hú qīng yí sè, hái yǒu liǎng zhāng huār.",
+   "en": "The player before you throws the tile you need: one suit only, and you have two flowers.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "prev",
+    "hand": "full_flush",
+    "flowers": 2,
+    "kongs": []
+   },
+   "want": {
+    "each": 6,
+    "total": 6
+   }
+  },
+  {
+   "id": "f4",
+   "set": "flowers",
+   "zh": "你暗杠了北风，上家点炮，你胡了平胡。",
+   "pinyin": "Nǐ àn gàng le běifēng, shàngjiā diǎn pào, nǐ hú le píng hú.",
+   "en": "You made a hidden kong of the North wind. The player before you throws the tile you need: a plain win.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "prev",
+    "hand": "plain",
+    "flowers": 0,
+    "kongs": [
+     {
+      "tile": "z4",
+      "concealed": true
+     }
+    ]
+   },
+   "want": {
+    "each": 4,
+    "total": 4
+   }
+  },
+  {
+   "id": "f5",
+   "set": "flowers",
+   "zh": "你明杠了一次，对家点炮，你胡了清一色。",
+   "pinyin": "Nǐ míng gàng le yí cì, duìjiā diǎn pào, nǐ hú le qīng yí sè.",
+   "en": "You made an open kong. The player opposite throws the tile you need: one suit only.",
+   "asks": [
+    "each"
+   ],
+   "situation": {
+    "winner": "me",
+    "dealer": "none",
+    "from": "across",
+    "hand": "full_flush",
+    "flowers": 0,
+    "kongs": [
+     {
+      "tile": "s1",
+      "concealed": false
+     }
+    ]
+   },
+   "want": {
+    "each": 4,
+    "total": 4
+   }
+  }
+ ]
+}

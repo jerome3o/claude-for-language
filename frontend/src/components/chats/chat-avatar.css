@@ -1,0 +1,16 @@
+/* A person's (or Claude's) round avatar: the list, the chat's header (ChatAvatar.tsx). */
+.chats-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  object-fit: cover;
+  color: #fff;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.chats-avatar-claude {
+  background: linear-gradient(135deg, #d97757, #b8532f);
+}

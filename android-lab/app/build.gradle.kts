@@ -104,6 +104,13 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
+// `./gradlew :app:compileDebugKotlin -PcomposeReports --rerun` → build/compose-reports: which composables can be
+// skipped and which parameters are unstable (docs/UI_KIT.md "Rules of thumb").
+if (project.hasProperty("composeReports")) composeCompiler {
+    reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+    metricsDestination.set(layout.buildDirectory.dir("compose-reports"))
+}
+
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }

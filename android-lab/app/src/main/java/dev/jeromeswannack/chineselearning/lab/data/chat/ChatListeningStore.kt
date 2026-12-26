@@ -60,6 +60,14 @@ object ChatListeningStore {
 
     private val lock = Mutex()
 
+    /**
+     * One change at a time, all of it off the caller's thread and to the end. The callers are screens (Main): the
+     * lock was given back on Main, so a screen going away mid-write could leave it held (a reveal then waited for
+     * ever: ChatListeningAppTest) or drop the write (a message revealed just before leaving came back hidden).
+     */
+    private suspend fun <T> change(block: suspend () -> T): T =
+        withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { lock.withLock { block() } }
+
     fun observe(cache: JsonCache): Flow<ListeningStateDto?> = cache.observe<ListeningStateDto>(STATE)
 
     suspend fun state(cache: JsonCache): ListeningStateDto = runCatching { cache.get<ListeningStateDto>(STATE) }.getOrNull() ?: ListeningStateDto()
@@ -85,7 +93,7 @@ object ChatListeningStore {
      */
     suspend fun setConversation(app: LabApp, conversationId: String, on: Boolean, since: String?) {
         Analytics.track("chat.listening_mode", mapOf("scope" to "conversation", "on" to on))
-        lock.withLock {
+        change {
             val next = withRow(state(app.cache), conversationId, on, since, Js.toIsoString(System.currentTimeMillis()))
             app.cache.put(STATE, KIND, next)
             app.outbox.enqueueJson(KIND_SET, "PUT", chatListeningPath(conversationId), ListeningBody(on, since), id = "listening-${UUID.randomUUID()}")
@@ -96,7 +104,7 @@ object ChatListeningStore {
     /** Settings → Claude & chat → "Listening mode in new chats". */
     suspend fun setDefault(app: LabApp, on: Boolean) {
         Analytics.track("chat.listening_mode", mapOf("scope" to "default", "on" to on))
-        lock.withLock {
+        change {
             app.cache.put(STATE, KIND, state(app.cache).copy(default_on = on))
             app.outbox.enqueueJson(KIND_DEFAULT, "PUT", CHAT_LISTENING_DEFAULT_PATH, ListeningDefaultBody(on), id = "listening-default-${UUID.randomUUID()}")
         }
@@ -112,7 +120,7 @@ object ChatListeningStore {
     suspend fun refresh(api: Api, cache: JsonCache, outbox: Outbox) {
         val fresh = api.chatListening()
         // Checked under the lock: a change cached and queued meanwhile is never overwritten.
-        lock.withLock {
+        change {
             val waiting = outbox.all().any { (it.kind == KIND_SET || it.kind == KIND_DEFAULT) && it.state == Outbox.PENDING }
             if (!waiting) cache.put(STATE, KIND, fresh)
         }
@@ -121,7 +129,7 @@ object ChatListeningStore {
     suspend fun revealed(cache: JsonCache, conversationId: String): List<String> =
         runCatching { cache.get<List<String>>(revealedKey(conversationId)) }.getOrNull().orEmpty()
 
-    suspend fun reveal(cache: JsonCache, conversationId: String, messageId: String): List<String> = lock.withLock {
+    suspend fun reveal(cache: JsonCache, conversationId: String, messageId: String): List<String> = change {
         Analytics.track("chat.listening_reveal")
         val next = ChatListening.addRevealed(revealed(cache, conversationId), messageId)
         cache.put(revealedKey(conversationId), REVEALED_KIND, next)

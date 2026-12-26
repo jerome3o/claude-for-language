@@ -16,6 +16,7 @@
 import { SIGNED_OUT_TRANSCRIPTION } from '@shared/auth/session';
 import type { ReactNode } from 'react';
 import { DICTATION_COPY, dictationControls, type DictationState } from '@shared/voice/dictation';
+import { ChatIcon } from './icons';
 import type { VoiceTextInputActions } from '../voice/VoiceTextInput';
 
 /** The waveform glyph of the voice-message button (distinct from dictation's 🎤). */
@@ -61,10 +62,10 @@ export function DictationComposer(props: DictationComposerProps) {
       <div className="chat-dictate-row" data-testid="chat-dictate" data-phase="idle">
         {props.attach}
         <button type="button" className="chat-round-btn chat-type-btn" onClick={actions.type} aria-label="Type a message" title="Type instead" data-testid="chat-type-btn">
-          ⌨️
+          <ChatIcon name="keyboard" />
         </button>
         <button type="button" className="chat-say-btn" onClick={actions.say} aria-label="Say it — dictate a text message" data-testid="chat-say-btn">
-          <span aria-hidden="true">🎤</span> {DICTATION_COPY.say}
+          <ChatIcon name="mic" size={20} /> {DICTATION_COPY.say}
         </button>
       </div>
     );
@@ -75,7 +76,7 @@ export function DictationComposer(props: DictationComposerProps) {
     return (
       <div className="chat-dictate-row" data-testid="chat-dictate" data-phase={state.phase}>
         <button type="button" className="chat-round-btn chat-dictate-cancel" onClick={actions.cancel} aria-label={DICTATION_COPY.cancel} data-testid={tid('cancel')}>
-          ✕
+          <ChatIcon name="close" size={20} />
         </button>
         <div className="chat-dictate-live" aria-live="polite" lang="zh-CN" data-testid={tid('live')}>
           {finalText || partialText ? (
@@ -105,14 +106,14 @@ export function DictationComposer(props: DictationComposerProps) {
     return (
       <div className="chat-dictate-row" data-testid="chat-dictate" data-phase="review">
         <button type="button" className="chat-round-btn chat-dictate-retake" onClick={actions.retake} aria-label="Say it again" title={DICTATION_COPY.retake} data-testid={tid('retake')}>
-          🔁
+          <ChatIcon name="retake" size={20} />
         </button>
         <div className="chat-input-pill chat-dictate-review">
           <button type="button" className="chat-dictate-review-text" onClick={actions.edit} aria-label="Edit what I said" data-testid={tid('review-text')}>
             {finalText}
           </button>
           <button type="button" className="chat-pill-btn" onClick={actions.edit} aria-label="Edit what I said" data-testid={tid('edit')}>
-            ✏️
+            <ChatIcon name="edit" size={19} />
           </button>
           {props.onCheck && (
             <button
@@ -124,7 +125,7 @@ export function DictationComposer(props: DictationComposerProps) {
               title="Check my Chinese before sending"
               data-testid={tid('check')}
             >
-              ✓
+              <ChatIcon name="check" size={20} />
             </button>
           )}
         </div>
@@ -136,7 +137,7 @@ export function DictationComposer(props: DictationComposerProps) {
           aria-label="Send"
           data-testid={tid('send')}
         >
-          ➤
+          <ChatIcon name="send" />
         </button>
       </div>
     );
@@ -147,7 +148,7 @@ export function DictationComposer(props: DictationComposerProps) {
   return (
     <div className="chat-dictate-row" data-testid="chat-dictate" data-phase="failed">
       <button type="button" className="chat-round-btn chat-type-btn" onClick={actions.type} aria-label="Type a message" data-testid="chat-type-btn">
-        ⌨️
+        <ChatIcon name="keyboard" />
       </button>
       {retryUpload ? (
         <button type="button" className="chat-dictate-failed" onClick={actions.retryUpload} data-testid={tid('retry-upload')}>
@@ -157,7 +158,7 @@ export function DictationComposer(props: DictationComposerProps) {
         <div className="chat-dictate-failed empty" data-testid={tid('empty')}>{DICTATION_COPY.empty}</div>
       )}
       <button type="button" className="chat-round-btn chat-dictate-retake" onClick={actions.retake} aria-label="Say it again" data-testid={tid('retake')}>
-        🔁
+        <ChatIcon name="retake" size={20} />
       </button>
     </div>
   );

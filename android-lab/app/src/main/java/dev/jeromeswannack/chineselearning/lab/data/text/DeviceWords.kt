@@ -31,6 +31,13 @@ object DeviceWords {
         cache.evictAll()
     }
 
+    /** Cuts [texts] (the first [WARM]) on a worker thread, so a bubble scrolling in finds its words made. */
+    suspend fun warm(texts: Sequence<String>) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        for (t in texts.take(WARM).toList()) { kotlinx.coroutines.yield(); of(t) }
+    }
+
+    private const val WARM = 80
+
     /** The text as word segments with pinyin, or null (not Chinese, or the lists aren't loaded). */
     fun of(text: String): List<ReaderWordDto>? {
         val dict = ready ?: return null

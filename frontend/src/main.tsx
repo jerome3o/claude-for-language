@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import './components/chat/chat-tokens.css';
 import { initConsoleBuffer } from './utils/consoleBuffer';
 import { initDebugConsole } from './utils/debugConsole';
 import { initAutoUpdate } from './utils/appUpdates';

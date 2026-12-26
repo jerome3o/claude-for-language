@@ -105,14 +105,14 @@ object MahjongEngine {
     private fun winInput(
         g: MahjongGame, seat: Int, concealed: List<String>, winTile: String,
         selfDraw: Boolean = false, robKong: Boolean = false, afterKong: Boolean = false, kongDiscard: Boolean = false,
-        bao: Boolean = false, ready: Boolean? = null, lastTile: Boolean? = null,
+        bao: Boolean = false, ready: Boolean? = null, lastTile: Boolean? = null, onDeal: Boolean = false,
     ): WinInput {
         val s = g.seat[seat]
         return WinInput(
             rules = g.rules, concealed = concealed, melds = s.melds, winTile = winTile, selfDraw = selfDraw, robKong = robKong,
             afterKong = afterKong, kongDiscard = kongDiscard, lastTile = lastTile ?: g.wall.isEmpty(), bao = bao, baoTile = g.bao,
             flowers = s.flowers, ready = ready ?: s.ready, dealer = seat == g.dealer, seatWind = seatWindOf(g, seat),
-            roundWind = roundWindOf(g), voidSuit = s.voidSuit,
+            roundWind = roundWindOf(g), voidSuit = s.voidSuit, onDeal = onDeal,
         )
     }
 
@@ -122,7 +122,8 @@ object MahjongEngine {
         val s = g.seat[seat]
         if (g.phase != "play" || g.turn != seat || s.won || s.drawn == null) return null
         val tile = s.drawn!!
-        val plain = MahjongScoring.scoreWin(winInput(g, seat, s.hand, tile, selfDraw = true, afterKong = g.afterKong))
+        val onDeal = seat == g.dealer && g.seat.all { it.discards.isEmpty() && it.melds.isEmpty() }
+        val plain = MahjongScoring.scoreWin(winInput(g, seat, s.hand, tile, selfDraw = true, afterKong = g.afterKong, onDeal = onDeal))
         var bao: HandScore? = null
         if (g.rules.bao && s.ready && g.bao != null && s.drawn == g.bao) {
             bao = MahjongScoring.scoreWin(winInput(g, seat, s.hand, tile, selfDraw = true, afterKong = g.afterKong, bao = true))

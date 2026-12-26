@@ -56,6 +56,20 @@ object MahjongBot {
         return n
     }
 
+    /** How many tiles of other suits a hand may still hold when it starts keeping to one suit. */
+    private const val FLUSH_STRAYS = 2
+
+    /** Port of flushSuit(): money table — the suit this hand keeps to, or null. */
+    private fun flushSuit(g: MahjongGame, s: SeatState): Char? {
+        if (g.rules.scoring != "money") return null
+        for (suit in MahjongTiles.SUITS) {
+            val su = suit[0]
+            if (s.melds.any { MahjongTiles.isSuited(it.tiles[0]) && it.tiles[0][0] != su }) continue
+            if (s.hand.count { MahjongTiles.isSuited(it) && it[0] != su } <= FLUSH_STRAYS) return su
+        }
+        return null
+    }
+
     private fun requirementPenalty(g: MahjongGame, s: SeatState, rest: List<String>, t: String): Int {
         val r = g.rules
         val all = rest + s.melds.flatMap { it.tiles }
@@ -81,12 +95,14 @@ object MahjongBot {
         val s = g.seat[seat]
         val melded = s.melds.size
         val seenC = seen(g)
+        val keep = flushSuit(g, s)
+        fun stray(t: String) = keep != null && MahjongTiles.isSuited(t) && t[0] != keep
         var best = candidates[0]
         var bestKey: IntArray? = null
         data class Row(val t: String, val rest: List<String>, val sh: Int, val pen: Int)
         val rows = candidates.map { t ->
             val rest = without(s.hand, listOf(t))
-            Row(t, rest, sh(g, rest, melded), requirementPenalty(g, s, rest, t))
+            Row(t, rest, sh(g, rest, melded), requirementPenalty(g, s, rest, t) + (if (!stray(t) && rest.any(::stray)) 1 else 0))
         }
         var minSh = 99
         for (r in rows) minSh = minOf(minSh, r.sh + r.pen)
@@ -135,6 +151,8 @@ object MahjongBot {
             if (c.responses[seat] != null) return null
             if (o.win) return MahjongAction("win")
             val tile = c.tile
+            val keep = flushSuit(g, s)
+            if (keep != null && MahjongTiles.isSuited(tile) && tile[0] != keep) return MahjongAction("pass")
             val cur = sh(g, s.hand, s.melds.size)
             val mustOpen = g.rules.openRequired && s.melds.all { it.type == "kong" && it.concealed }
             if (o.kong) {

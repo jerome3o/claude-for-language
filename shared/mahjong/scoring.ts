@@ -3,7 +3,7 @@
  *
  * `scoreWin` tries every way the hand splits (hand.ts) and every set the winning tile could have finished,
  * checks the variant's requirements (开门, 幺九, 三色全, 刻子, 缺一门, 报听), scores it with the variant's table
- * (东北 doubles, 四川 番, 广东 番, 国标 points — simplified, see the doc) and keeps the best. `settleWin` turns
+ * (东北 money or doubles, 四川 番, 广东 番, 国标 points — simplified, see the doc) and keeps the best. `settleWin` turns
  * the score into payments. Every scoring item carries its Chinese name, pinyin and English for the win screen.
  * Lab port: core/…/mahjong/MahjongScoring.kt (parity-tested).
  */
@@ -40,6 +40,14 @@ export const FAN_ITEMS: Record<string, FanItemInfo> = {
   rob_kong: { zh: '抢杠胡', pinyin: 'qiǎng gàng hú', en: 'Robbed a kong' },
   last_tile: { zh: '海底捞月', pinyin: 'hǎi dǐ lāo yuè', en: 'Won on the last tile' },
   last_draw: { zh: '妙手回春', pinyin: 'miào shǒu huí chūn', en: 'Self-drawn on the last tile' },
+  // Northeast for money (the tutor's own words)
+  seven_little_pairs: { zh: '七小对儿', pinyin: 'qī xiǎo duìr', en: 'Seven pairs' },
+  single_tile_wait: { zh: '单吊', pinyin: 'dān diào', en: 'Single wait: won on the pair' },
+  discard_win: { zh: '点炮', pinyin: 'diǎn pào', en: 'Won on a discard' },
+  heaven_win: { zh: '天胡', pinyin: 'tiān hú', en: 'The dealer won straight after the deal' },
+  flower_tile: { zh: '花儿', pinyin: 'huār', en: 'Flower tile' },
+  wind_kong_open: { zh: '风牌明杠', pinyin: 'fēngpái míng gàng', en: 'Open kong of winds' },
+  wind_kong_hidden: { zh: '风牌暗杠', pinyin: 'fēngpái àn gàng', en: 'Hidden kong of winds' },
   dealer: { zh: '庄家', pinyin: 'zhuāngjiā', en: 'The dealer won' },
   mo_bao: { zh: '摸宝', pinyin: 'mō bǎo', en: 'Drew the treasure tile' },
   bao_bao: { zh: '宝中宝', pinyin: 'bǎo zhōng bǎo', en: 'The treasure was the tile you waited for' },
@@ -113,6 +121,17 @@ export interface ScoreItem {
   /** 番 / points this item adds (each, times `count`). */
   fan: number;
   count: number;
+  /** Money table: 块 this item adds before the doubling (each, times `count`): a flower, a kong. */
+  add?: number;
+}
+
+/** Money table: each payer pays `each` = (`base` + `flowers`) × 2 for each of the `doubles`, in 块. */
+export interface MoneyScore {
+  base: number;
+  /** Flower tiles plus what the kongs count as. */
+  flowers: number;
+  doubles: number;
+  each: number;
 }
 
 export interface WinInput {
@@ -139,17 +158,21 @@ export interface WinInput {
   roundWind: number;
   /** 缺一门: the suit I dropped (null = none). */
   voidSuit: string | null;
+  /** The dealer's own first fourteen tiles (天胡). */
+  onDeal?: boolean;
 }
 
 export interface HandScore {
   items: ScoreItem[];
-  /** The total (capped at max_fan when the rules have a cap). Guobiao: points including flowers. */
+  /** The total (capped at max_fan when the rules have a cap). Guobiao: points including flowers. Money: the doubles. */
   fan: number;
   /** Before the cap. */
   raw_fan: number;
   shape: Decomposition['shape'];
   /** The tile the hand is scored as having won on (the 宝's stand-in for 摸宝). */
   win_kind: number;
+  /** Money table only: what each payer pays. */
+  money?: MoneyScore;
 }
 
 interface SSet {
@@ -338,7 +361,52 @@ function lastTileItem(f: Facts): string | null {
 
 // ------------------------------------------------------------------ the tables
 
-type Raw = [string, number, number?];
+/** id, 番, count, 块 added before the doubling (money table). */
+type Raw = [string, number, number?, number?];
+
+/**
+ * Northeast for money (docs/MAHJONG.md "The money rules"): what doubles (番 1 each), what adds (`add`), and the
+ * names with no money of their own (番 0).
+ */
+function moneyItems(f: Facts): Raw[] {
+  const out: Raw[] = [];
+  const inp = f.input;
+  if (f.d.shape === 'pairs') out.push(['seven_little_pairs', 1]);
+  if (f.d.shape === 'orphans') out.push(['thirteen_orphans', 1]);
+  if (allPungs(f)) out.push(['all_pungs', 1]);
+  const fi = flushInfo(f);
+  if (fi.suits === 1) out.push([fi.honors ? 'half_flush' : 'full_flush', 1]);
+  if (out.length === 0) out.push(['hu', 0]);
+  if (inp.dealer) out.push(['dealer', 1]);
+  // Flowers, then kongs: a wind kong counts one more; the dragons are ordinary kongs.
+  if (inp.flowers.length > 0) out.push(['flower_tile', 0, inp.flowers.length, 1]);
+  const kongs = f.sets.filter((s) => s.type === 'kong');
+  const add = (id: string, wind: boolean, hidden: boolean, each: number) => {
+    const n = kongs.filter((s) => (s.k >= 27 && s.k <= 30) === wind && s.concealed === hidden).length;
+    if (n > 0) out.push([id, 0, n, each]);
+  };
+  add('melded_kong', false, false, 1);
+  add('concealed_kong', false, true, 2);
+  add('wind_kong_open', true, false, 2);
+  add('wind_kong_hidden', true, true, 3);
+  // Names with no money of their own.
+  if (inp.selfDraw) out.push(['self_draw', 0]);
+  else out.push([inp.robKong ? 'rob_kong' : 'discard_win', 0]);
+  if (inp.onDeal) out.push(['heaven_win', 0]);
+  else if (f.singleWait && f.role.role === 'pair') out.push(['single_tile_wait', 0]);
+  else if (f.singleWait && f.role.role === 'closed') out.push(['closed_wait', 0]);
+  if (inp.selfDraw && inp.afterKong) out.push(['kong_bloom', 0]);
+  if (inp.selfDraw && inp.lastTile) out.push(['last_tile', 0]);
+  if (inp.bao) out.push(['mo_bao', 0]);
+  return out;
+}
+
+/** What each payer pays: 1 底 + the flowers first, then × 2 for each double. */
+export function moneyOf(items: readonly ScoreItem[], doubles: number): MoneyScore {
+  let flowers = 0;
+  for (const it of items) flowers += (it.add ?? 0) * it.count;
+  return { base: 1, flowers, doubles, each: (1 + flowers) * Math.pow(2, doubles) };
+}
 
 function northeastItems(f: Facts): Raw[] {
   const out: Raw[] = [['hu', 0]];
@@ -668,7 +736,7 @@ function guobiaoItems(f: Facts): Raw[] {
 }
 
 function toItems(raw: Raw[]): ScoreItem[] {
-  return raw.map(([id, fan, count]) => ({ id, ...FAN_ITEMS[id], fan, count: count ?? 1 }));
+  return raw.map(([id, fan, count, add]) => ({ id, ...FAN_ITEMS[id], fan, count: count ?? 1, ...(add ? { add } : {}) }));
 }
 
 function total(items: readonly ScoreItem[]): number {
@@ -680,6 +748,7 @@ function total(items: readonly ScoreItem[]): number {
 function scoreFacts(f: Facts): { items: ScoreItem[]; raw: number; counted: number } {
   let raw: Raw[];
   switch (f.r.scoring) {
+    case 'money': raw = moneyItems(f); break;
     case 'northeast': raw = northeastItems(f); break;
     case 'sichuan': raw = sichuanItems(f); break;
     case 'cantonese': raw = cantoneseItems(f); break;
@@ -750,9 +819,12 @@ export function scoreWin(input: WinInput): HandScore | null {
         const s = scoreFacts(f);
         if (s.counted < r.min_fan) continue;
         const capped = r.max_fan > 0 ? Math.min(s.raw, r.max_fan) : s.raw;
-        if (s.counted > bestCounted || (s.counted === bestCounted && best !== null && capped > best.fan)) {
+        // The same money either way: keep the reading with more to name (单吊, 夹胡).
+        const named = r.scoring === 'money' && s.counted === bestCounted && best !== null && s.items.length > best.items.length;
+        if (s.counted > bestCounted || (s.counted === bestCounted && best !== null && capped > best.fan) || named) {
           bestCounted = s.counted;
           best = { items: s.items, fan: capped, raw_fan: s.raw, shape: d.shape, win_kind: w };
+          if (r.scoring === 'money') best.money = moneyOf(s.items, capped);
         }
       }
     }
@@ -777,7 +849,7 @@ export function legalWaits(base: Omit<WinInput, 'concealed' | 'winTile'>, concea
 /**
  * What each seat gains / loses for one win (zero-sum). `payers`: the seats that pay (still in the hand);
  * `discarder`: the seat whose tile was won on (-1 for a self-draw). Northeast doubles a pair's share when
- * either is the dealer.
+ * either is the dealer. Money: a share is `score.money.each`; a losing dealer pays the same as anyone.
  */
 export function settleWin(rules: MahjongRules, seats: number, winner: number, payers: readonly number[], discarder: number, score: HandScore, dealer: number): number[] {
   const out = new Array<number>(seats).fill(0);
@@ -790,7 +862,7 @@ export function settleWin(rules: MahjongRules, seats: number, winner: number, pa
     let fan = score.fan;
     // The dealer item counts once in the score; a dealer PAYER doubles too (Northeast).
     if (rules.scoring === 'northeast' && p === dealer && winner !== dealer) fan += 1;
-    const share = linear ? score.fan : Math.pow(2, capFan(fan)) + sichuanBase;
+    const share = score.money ? score.money.each : linear ? score.fan : Math.pow(2, capFan(fan)) + sichuanBase;
     let pay = 0;
     if (selfDraw) {
       pay = rules.payment === 'guobiao' ? share + 8 : share;

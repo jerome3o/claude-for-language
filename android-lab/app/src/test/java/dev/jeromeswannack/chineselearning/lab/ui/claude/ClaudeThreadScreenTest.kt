@@ -253,19 +253,33 @@ class ClaudeThreadScreenTest : LabScreenshotTest() {
         return state
     }
 
-    private fun firstMessage() = compose.onAllNodesWithTag(ClaudeChatTags.MINE)[0]
+    /** The conversation's first message is not on screen (each message is its own row: far enough up it isn't even composed). */
+    private fun assertTheTopIsAway() {
+        val first = compose.onAllNodes(firstMessage, useUnmergedTree = true)
+        if (first.fetchSemanticsNodes().isNotEmpty()) first[0].assertIsNotDisplayed()
+    }
+
+    /** "我昨天去了商店买苹果" (one text, or its words). */
+    private val firstMessage = androidx.compose.ui.test.hasText("苹果", substring = true) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(ClaudeChatTags.MINE))
+
+    @Test fun theTopIsThereWhenHeScrollsToIt() {
+        showLive(polled(1))
+        assertTheTopIsAway()
+        repeat(8) { compose.onNodeWithTag(ClaudeThreadTags.LIST).performTouchInput { swipeDown() }; compose.waitForIdle() }
+        compose.onNode(firstMessage, useUnmergedTree = true).assertIsDisplayed()
+    }
 
     @Test fun aRepliesPollsKeepTheEndOnScreenNeverTheTop() {
         val ui = showLive(polled(1))
         compose.onNodeWithText("END-1", substring = true).assertIsDisplayed()
-        firstMessage().assertIsNotDisplayed()
+        assertTheTopIsAway()
         // Each poll grows the reply: the view follows the end — it used to jump to the TOP of the
-        // conversation (the whole thread is one lazy item; scrolling "to the last item" showed its top).
+        // conversation (the whole thread was one lazy item; scrolling "to the last item" showed its top).
         for (n in 2..6) {
             ui.value = polled(n)
             compose.waitForIdle()
             compose.onNodeWithText("END-$n", substring = true).assertIsDisplayed()
-            firstMessage().assertIsNotDisplayed()
+            assertTheTopIsAway()
         }
     }
 
@@ -274,12 +288,12 @@ class ClaudeThreadScreenTest : LabScreenshotTest() {
         compose.onNodeWithTag(ClaudeThreadTags.LIST).performTouchInput { swipeDown(startY = centerY - 300f, endY = centerY + 300f) }
         compose.waitForIdle()
         compose.onNodeWithText("END-2", substring = true).assertIsNotDisplayed()
-        firstMessage().assertIsNotDisplayed()
+        assertTheTopIsAway()
         for (n in 3..5) {
             ui.value = polled(n)
             compose.waitForIdle()
             compose.onNodeWithText("END-$n", substring = true).assertIsNotDisplayed()
-            firstMessage().assertIsNotDisplayed() // never thrown back to the top either
+            assertTheTopIsAway() // never thrown back to the top either
         }
         // My own new message: back to the end.
         ui.value = polled(6, listOf(mineMsg("u5", "谢谢！"), reply("a6", "You're welcome — FOLLOWED", pending = true)))

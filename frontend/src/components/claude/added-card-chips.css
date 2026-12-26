@@ -38,11 +38,6 @@
 :root[data-theme='dark'] .added-card-chip {
   background: transparent;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .added-card-chip {
-    background: transparent;
-  }
-}
 
 /* The Coach / thread line: "✓ Added to From Claude · Change" then the word chips, wrapping. */
 .coach-tool-chip.coach-tool-chip-added {

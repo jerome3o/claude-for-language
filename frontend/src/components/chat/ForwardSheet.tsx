@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { getConversations, getMyRelationships } from '../../api/client';
 import { getOtherUserInRelationship, type ConversationWithLastMessage } from '../../types';
 import { describeError } from './InlineNotice';
+import { useSheetKeys } from '../../hooks/useSheetKeys';
+import { ChatIcon } from './icons';
 import './message-sheet.css';
 
 export interface ForwardTarget {
@@ -17,6 +19,7 @@ export interface ForwardTarget {
  * the message(s) there as forwarded copies. One row per person (one chat per pair).
  */
 export function ForwardSheet({ myId, count, currentConversationId, onPick, onClose }: { myId: string; count: number; currentConversationId?: string; onPick: (t: ForwardTarget) => void; onClose: () => void }) {
+  const panel = useSheetKeys<HTMLDivElement>(onClose);
   const [targets, setTargets] = useState<ForwardTarget[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,7 +57,7 @@ export function ForwardSheet({ myId, count, currentConversationId, onPick, onClo
 
   return (
     <div className="msg-sheet-overlay" onClick={onClose}>
-      <div className="msg-sheet chat-forward-sheet" role="dialog" aria-label="Forward to" data-testid="chat-forward-sheet" onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} className="msg-sheet chat-forward-sheet" role="dialog" aria-label="Forward to" data-testid="chat-forward-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="msg-sheet-handle" aria-hidden="true" />
         <div className="msg-sheet-preview">
           <span className="msg-sheet-preview-name">Forward {count > 1 ? `${count} messages` : 'message'} to…</span>
@@ -68,7 +71,7 @@ export function ForwardSheet({ myId, count, currentConversationId, onPick, onClo
         <div className="msg-sheet-actions">
           {targets?.map((t) => (
             <button key={t.conversationId} type="button" className="msg-sheet-action" onClick={() => onPick(t)}>
-              <span className="msg-sheet-action-icon" aria-hidden="true">💬</span>
+              <span className="msg-sheet-action-icon" aria-hidden="true"><ChatIcon name="chat" size={20} /></span>
               <span className="msg-sheet-action-label">
                 {t.label}
                 {t.sub && <span className="chat-forward-sub"> · {t.sub}</span>}

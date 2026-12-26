@@ -48,8 +48,11 @@ fun MahjongLobby(
     log: List<String> = emptyList(),
     seatLabels: Pair<String, String> = "a hand each" to "two hands each",
     initialSheet: Boolean = false,
+    voice: MahjongVoice? = null,
+    track: (String, Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
     var sheet by remember { mutableStateOf(initialSheet) }
+    var guide by remember { mutableStateOf<String?>(null) }
     val problem = MahjongRulesKit.rulesProblem(rules, seats)
     val changed = MahjongRulesKit.changedFromPreset(rules)
     val ink = Color(0xFFF4F1E8)
@@ -76,18 +79,28 @@ fun MahjongLobby(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
             for (id in MahjongRulesKit.PRESET_ORDER) {
                 val p = MahjongRulesKit.PRESET_NAMES.getValue(id)
-                val on = rules.preset == id
+                val on = MahjongRulesKit.presetKey(rules) == id
                 Column(
                     Modifier.weight(1f).heightIn(min = 54.dp).background(if (on) Gold else Color(0x14FFFFFF), RoundedCornerShape(12.dp))
                         .clickable { onChange(seats, MahjongRulesKit.fix(MahjongRulesKit.preset(id), seats)) }.padding(8.dp).testTag("mj-preset-$id"),
                 ) {
                     Text(p.zh, color = if (on) Color(0xFF3B2A00) else ink, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    Text(p.en + if (id == "northeast") " · default" else "", color = if (on) Color(0xFF5A4300) else muted, fontSize = 12.sp)
+                    Text(p.en + if (id == MahjongRulesKit.DEFAULT_PRESET) " · default" else "", color = if (on) Color(0xFF5A4300) else muted, fontSize = 12.sp)
                 }
             }
         }
-        Text(MahjongRulesKit.PRESET_NAMES.getValue(rules.preset).blurb + if (changed.isNotEmpty()) " Custom: ${changed.size} rule${if (changed.size > 1) "s" else ""} changed." else "", color = muted, fontSize = 14.sp, modifier = Modifier.testTag("mj-blurb"))
+        Text(MahjongRulesKit.presetName(rules).blurb + if (changed.isNotEmpty()) " Custom: ${changed.size} rule${if (changed.size > 1) "s" else ""} changed." else "", color = muted, fontSize = 14.sp, modifier = Modifier.testTag("mj-blurb"))
         problem?.let { Text(it, color = Color(0xFFFFB3A7)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((tab, zh, sub) in listOf(Triple("hands", "📖 胡牌", "hú pái · How to win"), Triple("practice", "🧮 算一算", "suàn yi suàn · The money"))) Column(
+                Modifier.weight(1f).heightIn(min = 54.dp).background(Color(0x14FFFFFF), RoundedCornerShape(12.dp)).border(1.dp, ink.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                    .clickable { guide = tab }.padding(6.dp).testTag(if (tab == "hands") "mj-open-guide" else "mj-open-practice"),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Text(zh, color = ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(sub, color = muted, fontSize = 12.sp)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MjButton("⚙️ Rules", tag = "mj-open-rules") { sheet = true }
             MjButton("开始", "kāishǐ · Deal", "primary", enabled = problem == null, tag = "mj-start", onClick = onStart)
@@ -98,6 +111,7 @@ fun MahjongLobby(
         }
     }
     if (sheet) RulesSheet(seats, rules, onChange = { onChange(seats, it) }, onClose = { sheet = false }, inCall = inCall)
+    guide?.let { MahjongGuideSheet(onClose = { guide = null }, inCall = inCall, from = "lobby", voice = voice, track = track, initialTab = it, rules = rules) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -106,15 +120,15 @@ fun RulesSheet(seats: Int, rules: MahjongRules, onChange: (MahjongRules) -> Unit
     val changed = MahjongRulesKit.changedFromPreset(rules).toSet()
     LabFormSheet(
         onDismiss = onClose,
-        title = "⚙️ 规则 guīzé · Rules — ${MahjongRulesKit.PRESET_NAMES[rules.preset]?.zh ?: ""}${if (changed.isNotEmpty()) " · custom" else ""}",
+        title = "⚙️ 规则 guīzé · Rules — ${MahjongRulesKit.presetName(rules).zh}${if (changed.isNotEmpty()) " · custom" else ""}",
         footer = {
-            MjButtonRow(Modifier.weight(1f).height(52.dp), "Reset", enabled = changed.isNotEmpty()) { onChange(MahjongRulesKit.fix(MahjongRulesKit.preset(rules.preset), seats)) }
+            MjButtonRow(Modifier.weight(1f).height(52.dp), "Reset", enabled = changed.isNotEmpty()) { onChange(MahjongRulesKit.fix(MahjongRulesKit.preset(MahjongRulesKit.presetKey(rules)), seats)) }
             MjButtonRow(Modifier.weight(1f).height(52.dp).testTag("mj-rules-done"), "Done", primary = true, onClick = onClose)
         },
     ) {
         for (g in MahjongRulesKit.RULE_GROUPS) {
             Text("${g.zh}  ${g.en}", color = Lab.colors.ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp))
-            for (f in MahjongRulesKit.RULE_FIELDS.filter { it.group == g.id }) {
+            for (f in MahjongRulesKit.fieldsFor(rules).filter { it.group == g.id }) {
                 val v = rules.value(f.key)
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("mj-rule-${f.key}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

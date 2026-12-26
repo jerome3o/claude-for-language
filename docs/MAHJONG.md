@@ -5,6 +5,9 @@ Jerome: "Can you please make Mahjong into the app as well? I'd like to be able t
 different regional rules are, so we can select variants of the rules. She's from Northeast China, so maybe start with
 those rules."
 
+Jerome's tutor (Dec 2026), passed on: put the special ways of winning and how the money is worked out into the app. Her
+table is the default one now — "The money rules", "The guide", "Work out the money".
+
 - **Engine** (this doc's first half): `shared/mahjong/` — pure, deterministic, seeded; every regional rule is a toggle
   of one variant model; Kotlin port in `android-lab/core/…/mahjong/`, parity-tested by replaying whole games.
 - **Playing it**: the 🀄 in-call activity (a lesson with the tutor — "In a call") and solo practice against bots
@@ -15,17 +18,20 @@ those rules."
 1. [Regional rules — the research](#regional-rules--the-research)
 2. [The variant model](#the-variant-model)
 3. [Presets](#presets)
-4. [Scoring tables (and what is simplified)](#scoring-tables-and-what-is-simplified)
-5. [The engine](#the-engine)
-6. [Hidden information](#hidden-information)
-7. [The bot](#the-bot)
-8. [Lab parity & tests](#lab-parity--tests)
-9. [In a call](#in-a-call)
-10. [Solo practice](#solo-practice)
-11. [The screens](#the-screens)
-12. [The table](#the-table)
-13. [Things to say](#things-to-say)
-14. [Sources](#sources)
+4. [The money rules (the default table)](#the-money-rules-the-default-table)
+5. [Scoring tables (and what is simplified)](#scoring-tables-and-what-is-simplified)
+6. [The engine](#the-engine)
+7. [Hidden information](#hidden-information)
+8. [The bot](#the-bot)
+9. [Lab parity & tests](#lab-parity--tests)
+10. [In a call](#in-a-call)
+11. [Solo practice](#solo-practice)
+12. [The screens](#the-screens)
+13. [The guide](#the-guide)
+14. [Work out the money](#work-out-the-money)
+15. [The table](#the-table)
+16. [Things to say](#things-to-say)
+17. [Sources](#sources)
 
 ## Regional rules — the research
 
@@ -159,7 +165,7 @@ of help) in five groups.
 | | `declare_ready` | 报听 / 敲 — the hand then locks (only the drawn tile may go) |
 | | `bao` | 宝牌 / 摸宝 (implies `declare_ready`) |
 | Scoring | `min_fan` / `max_fan` | the minimum to win / the cap (封顶; 0 = none) |
-| | `scoring` | `northeast` (doubles), `sichuan` (番), `cantonese` (faan), `guobiao` (points) |
+| | `scoring` | `money` (块 — "The money rules"), `northeast` (doubles), `sichuan` (番), `cantonese` (faan), `guobiao` (points) |
 | | `payment` | `all_pay` (everyone; the discarder ×2) · `discarder` · `discarder_double` · `guobiao` (+8) |
 | | `kong_pay` | 刮风下雨 |
 | How a hand goes | `after_win` | `end`, or `bloody` (血战到底) |
@@ -170,7 +176,17 @@ of help) in five groups.
 Seats (2 or 4) are separate from the rules. **The client's settings are never trusted**: `normalizeRules(input,
 seats)` rebuilds them from the preset plus each known key of the right type (numbers clamped), then makes them
 consistent (宝 → 报听; 缺一门 needs three suits; 十三幺 needs every orphan in play; a set too small for four hands
-brings the other suits / honours back). `rulesProblem` refuses anything still unplayable.
+brings the other suits / honours back; `money` scoring always ends the hand with a win). `rulesProblem` refuses
+anything still unplayable.
+
+**The default travels under an old id.** `MahjongRules.preset` holds only ids every installed app knows: a Lab build from
+before the money table looks the preset's name up with `getValue` and would crash on a new one the room sent it. So the
+money table is `preset: 'northeast'` + `variant: 'money'`; `presetKey(rules)` gives the lobby id (`northeast_money`) and
+`presetName(rules)` its name (an id this app doesn't know is just 麻将). An older app shows it as Northeast with changed
+rules, plays it (the room scores), and lists the doubles as 番; if it changes the lobby, the config it sends has no
+`variant` and is the strict Northeast. Rules saved before `variant` existed — a call going on, a solo game — are the
+strict ones and carry on. A device's saved lobby choice that is the untouched old default moves to the new default once
+(`savedLobbyRules`; web: no `variant` key, Lab: `lobbyV` 0); a choice or a changed rule stays.
 
 **Where sources disagree we chose** (and say so in the sheet's help): 东北 — 夹胡 / 自摸 / 庄家 +1 番, 飘胡 / 七对 +2,
 a 6 番 cap, everyone pays a discard win with the discarder double ("点炮 1番" [N4]); Harbin — only the discarder pays,
@@ -183,12 +199,48 @@ cap, the discarder pays double.
 
 | Preset | Tiles | Highlights | Seats |
 |---|---|---|---|
-| **东北麻将 Northeast** (default) | 136 (no flowers) | 吃 碰 杠; 开门 + 三色全 + 幺九 + 刻子 (中发白 pair counts); 夹胡 / 自摸 / 飘胡 / 庄家 double; 6 番 cap; everyone pays, discarder ×2; dealer keeps on a win / draw | 2 or 4 |
+| **东北麻将 Northeast, for money** (default; `northeast_money`) | 144 | the tutor's own house rules: any four sets + a pair, 七小对儿, 十三幺; no minimum; (1 底 + flowers) × 2 per double, in 块; only the discarder pays, a self-draw is paid by all; no cap; dealer keeps on a win / draw | 2 or 4 |
+| **东北老规矩 Northeast, strict house rules** (`northeast`) | 136 (no flowers) | 吃 碰 杠; 开门 + 三色全 + 幺九 + 刻子 (中发白 pair counts); 夹胡 / 自摸 / 飘胡 / 庄家 double; 6 番 cap; everyone pays, discarder ×2; dealer keeps on a win / draw | 2 or 4 |
 | **哈尔滨 Harbin** | 112 (suits + 红中) | as Northeast but two suits; 报听; 宝牌 / 摸宝; only the discarder pays | 2 or 4 |
 | **四川 Sichuan** | 108 | no 吃; 缺一门; 血战到底; 一炮多响; 七对 / 龙七对 / 根 / 金钩钓; 刮风下雨; 自摸加底; 查叫; 4 番 cap; the first winner deals | 2 or 4 |
 | **广东 Cantonese** | 144 | 3 faan to win, 10 cap; flowers; 十三幺; discarder pays double | 2 or 4 |
 | **国标 Guobiao** | 144 | 8 points to win (flowers after); simplified pattern list; base 8; the deal always passes | 2 or 4 |
 | **二人麻将 Two-player** | 64 (万 + honours) | 国标 points, 8 to win, 七对; the deal alternates | 2 (4 seats bring the other suits back) |
+
+## The money rules (the default table)
+
+**Source: the tutor's own house rules** — she is from the Northeast and this is how she and Jerome play. They replaced the
+strict web-research preset as the default because under that one 清一色 and 混一色 can never win (三色全) and seven pairs
+isn't a hand. The strict one is still in the lobby as 东北老规矩.
+
+- Every tile: 万 条 筒, winds, dragons, flowers (144). 吃 碰 杠 all allowed. Any four sets + a pair win. One winner ends the
+  hand; an empty wall is 流局 and nobody pays.
+- **What each payer pays = (1 底 + flowers) × 2 for each double.** Flowers first, then double.
+- **Flowers**: each flower tile 1; an open kong (from a discard, or added to a pung) 1, a hidden kong 2; a kong of
+  东 南 西 北 one more (2 / 3) — the dragons are ordinary kongs. Only the winner's count.
+- **Doubles**, stacking: 庄家 (the dealer wins), 七小对儿, 清一色, 混一色, 对对胡 (碰碰胡).
+- **Who pays**: 点炮, only the discarder; 自摸, everyone else. 自摸 is not a double. No cap.
+- **Names with no money of their own** (番 0, "no extra money" on the win screen): 自摸, 点炮, 杠上开花, 海底捞月 (the last tile
+  *drawn*), 抢杠胡, 天胡, 单吊, 夹胡 (these two only when the hand waited on exactly one tile). 天胡 = the dealer wins before
+  anyone has thrown or melded a tile (`WinInput.onDeal`); no other preset names or scores it.
+- With two hands each in a call, a self-draw is also "paid" by the winner's own other hand; the totals still come out
+  even, and the win screen adds what it comes to between the two people (两手牌合计).
+
+**Our assumptions** (her slides don't say; to check with her):
+1. **十三幺 doubles (× 2)** like her other special hands — "牌越难，给的钱越多". Her slides list it as a winning hand with no
+   price.
+2. **A losing dealer pays the same as anyone**: the dealer doubles only when the dealer wins.
+3. The dealer keeps the deal after winning or a draw (as in the strict preset).
+4. All honours (字一色) has no name of its own: it scores as the 对对胡 / 七小对儿 it also is.
+
+In code: `moneyItems` / `moneyOf` in `scoring.ts` (an item's `fan` = doubles, `add` = 块 before the doubling; the score's
+`money { base, flowers, doubles, each }`; `fan` = the doubles, so "fewest points" and the cap count doubles), `settleWin`
+(a share is `money.each`), and `money.ts`: `moneyWorking` (the steps both screens draw), `moneySentence`
+(一加二是三，翻倍是六), `moneySum` ("(1 + 2) × 2 = 6", in the call's log line), `numberZh` / `kuai`.
+
+**Her sixteen numbers** (six examples, ten questions) are each a test on the real scorer and settlement — what each payer
+pays, the total, and every seat's gain or loss: `money.test.ts` "the tutor's sixteen", and
+`MahjongParityTest.moneyPractice` in Kotlin.
 
 ## Scoring tables (and what is simplified)
 
@@ -197,7 +249,8 @@ winning tile could have finished** (pair → 单钓, middle → 夹 / 嵌张, 3 
 requirements, scores it and keeps the best. Each item carries its Chinese name, pinyin and English for the win screen
 (`FAN_ITEMS`).
 
-- **东北** (each 番 doubles; points = 2^番): 平胡 0, 自摸 1, 夹胡 1, 飘胡 2, 七对 2, 十三幺 4, 清一色 2, 门清 1 (only if
+- **东北 for money**: "The money rules" above.
+- **东北 strict / 哈尔滨** (each 番 doubles; points = 2^番): 平胡 0, 自摸 1, 夹胡 1, 飘胡 2, 七对 2, 十三幺 4, 清一色 2, 门清 1 (only if
   开门 is off), 杠上开花 1, 抢杠胡 1, 海底捞月 1, 摸宝 1, 宝中宝 1, 庄家 1 (a dealer payer also pays one 番 more).
 - **四川** (2^番 + 自摸加底): 平胡 0, 对对胡 1, 清一色 2, 七对 2, 龙七对 3, 带幺九 2, 金钩钓 1, 根 1 each, 杠上花 1,
   杠上炮 1, 抢杠胡 1, 海底捞月 1.
@@ -226,7 +279,9 @@ during / at the end of a hand (`hand_deltas`); every seat keeps a running `score
 | `rng.ts` | seeded: FNV-1a → xorshift32 → Fisher–Yates, the wall of hand *n* = `shuffle(tiles, "<seed>:<n>")` (solo + parity only — a 32-bit state can be brute-forced from one hand); `secureShuffle` = Fisher–Yates from `crypto.getRandomValues` (every game between people) |
 | `rules.ts` | the variant model, presets, `normalizeRules`, `RULE_FIELDS` |
 | `hand.ts` | decompositions, waits, shanten |
-| `scoring.ts` | requirements, the four tables, `legalWaits`, `settleWin` |
+| `scoring.ts` | requirements, the five tables, `legalWaits`, `settleWin` |
+| `money.ts` | the money worked out in steps and said in Chinese — "The money rules" |
+| `guide.ts` | the guide's data and the money questions (`shared/data/mahjong/guide.json`) — "The guide", "Work out the money" |
 | `game.ts` | the state machine |
 | `view.ts` | `viewFor` (hidden information) and `digestMahjong` (parity) |
 | `bot.ts` | `botAction`, `runBots` |
@@ -273,6 +328,10 @@ everyone has chosen, or the **宝** unless one of my seats has declared 听 (`ba
 window shows the tile, who threw it, `deadline`, `until` and **my** seats' options / answers — never whether anyone else
 can claim or has answered. At the end of a hand every hand is revealed.
 
+**No running flower count** at the money table: a hidden kong of winds counts 3 and any other 2, so a count on screen would
+say which it is. Nothing shows or sends one while the hand is on; it first appears in the winner's score, when every
+hand is shown — which is why `money` scoring always ends the hand with a win (never 血战到底).
+
 **In a call** three more things keep a hand from being worked out (an independent security review found each):
 
 - **The wall is unguessable.** The seeded shuffle has 2³² states: one player's 13 tiles single out the seed in minutes
@@ -300,6 +359,9 @@ keeping what the variant needs (the last 1 / 9; a suit 三色全 needs); a lone 
 always first. Claims: always 胡; 杠 / 碰 / 吃 when it brings the hand closer (or opens a hand that must open, 开门, at
 equal shanten). Declares 听 whenever it may. Kongs when shanten doesn't suffer. `runBots(game, isBot, now)` plays
 bot seats until a human must act. It is "reasonable", not strong.
+At the money table it can aim for 七小对儿 and 十三幺 (they are in the shanten), and once at most two tiles are of another suit
+it keeps to one (清一色 / 混一色): the strays go first and it claims no other suit. Over a few hundred bot hands that came out
+about even with the plain bot; starting from further away (three or four strays) lost money at two seats, so it doesn't.
 
 ## Lab parity & tests
 
@@ -307,13 +369,15 @@ bot seats until a human must act. It is "reasonable", not strong.
   (`MahjongRulesKit.normalize`), `MahjongHand`, `MahjongScoring`, `MahjongTypes`, `MahjongGameEngine`
   (`MahjongEngine.apply / tick / seatsToAct / turnOptions`), `MahjongView` (`MahjongViews.viewFor / digest`),
   `MahjongBot`. The view classes decode the server's `mahjong` JSON as is.
-- **Parity** (`android-lab/parity/fixtures/mahjong.ts` → `MahjongParityTest`): tile names / glyphs, walls, 300
-  random rule inputs normalized, 300 hands (decompositions, shanten, waits), 900 scored hands + payments, and **36
-  whole games** (every preset × 2 / 4 seats × 3, two hands each) replayed step by step — bot moves (the Kotlin bot
+- **Parity** (`android-lab/parity/fixtures/mahjong.ts` → `MahjongParityTest`): the money's working, sentences and numbers, 400
+  practice questions (hand, choices, answer), tile names / glyphs, walls, 300
+  random rule inputs normalized, 300 hands (decompositions, shanten, waits), 900 scored hands + payments, and **56
+  whole games** (every preset × 2 / 4 seats × 4, two hands each) replayed step by step — bot moves (the Kotlin bot
   must choose the same), ~15 % random human-ish actions (many refused — the refusals must match), timed-out claim
   windows — comparing a digest of the whole state after every step, `viewFor` at points along the way and the full
   game at each hand's end.
-- **TS tests**: `shared/mahjong/hand.test.ts` (tiles, names, wall, rules, shapes, waits, shanten),
+- **TS tests**: `shared/mahjong/money.test.ts` (the money table: her sixteen numbers, stacking, kongs, the names, 天胡, 抢杠胡, hidden
+  kongs, the preset on old apps, numbers and sentences, 1500 practice questions, every pinyin line), `shared/mahjong/hand.test.ts` (tiles, names, wall, rules, shapes, waits, shanten),
   `scoring.test.ts` (each variant's known winning and non-winning hands — every Northeast requirement, Harbin 报听 /
   摸宝 / 宝中宝, Sichuan 缺一门 / 根 / 龙七对, Cantonese / Guobiao minimums and big hands, payments),
   `game.test.ts` (claim priority, 截胡 vs 一炮多响, refusals, timeouts, kongs + replacement, robbing, 刮风下雨, flowers,
@@ -396,15 +460,50 @@ Web `frontend/src/components/mahjong/` (`MahjongTile` SVG, `MahjongTable`, `Mahj
   the **win screen** names the hand (its biggest item) and lists every scoring item in Chinese + pinyin + English with
   its 番, the total (and the cap), and each seat's payment; a draw is 流局 liújú.
 - **Dark mode**: the table is felt green in both themes (darker in dark mode); the rules sheet follows the app theme.
-- **Analytics** (no text): `mahjong.start { mode, preset, in_call }`, `mahjong.hand_end { result: win | lose | draw,
+- **The money table's win screen** works the money out instead of listing 番: 底 1 → + 花儿 / 杠 → × 2 per double with its name
+  and the running amount → what each payer pays and the total in Chinese, pinyin and English → the sum as a sentence with
+  ▶ → the names with no extra money.
+- **Analytics** (no text): `mahjong.guide_open { tab, from, in_call }`, `mahjong.money_answer { set, ask, right, in_call }`,
+  `mahjong.start { mode, preset, in_call }`, `mahjong.hand_end { result: win | lose | draw,
   fan, seats, in_call }`, `mahjong.tile_name { in_call }`, `mahjong.phrase_play { phrase (its fixed id), in_call }`,
   `mahjong.announce_toggle { on, in_call }` (+ `call.activity_start` with `activity_kind: mahjong`).
-- **Tests**: web E2E `e2e/tests/mahjong.spec.ts` (solo on a phone, offline: rules sheet, a whole hand to the win screen,
+- **Tests**: web E2E `e2e/tests/mahjong.spec.ts` (the money table offline: the guide over a game, a win worked out, 算一算; solo on a phone, offline: rules sheet, a whole hand to the win screen,
   the next hand, tile size, hold for the name; in a call: two browsers set up the lobby together, the room deals, two-hand
-  tabs, her screen shows only backs for his seats, his discard reaches her, close); Lab Roborazzi `lab-mahjong-01…13`
+  tabs, her screen shows only backs for his seats, his discard reaches her, close); Lab Roborazzi `lab-mahjong-01…23`
   (`MahjongScreenshots`: lobby, rules sheet, 2 seats, 4 seats, claim prompt, win screen, solo, the in-call tile, dark,
   mid-game with melds and a bubble, the win lay-down, the phrase strip, unfolded — plus tap twice to throw, hold for the
   name, the in-call op), `MahjongCallTest`; the table's model `shared/mahjong/table.test.ts` (+ `MahjongTableParityTest`).
+
+## The guide
+
+📖 胡牌 — in the lobby and in the table's top bar, solo and in a call, for the person who opened it only. It is a sheet over
+the game: nothing about the game changes, and when the game needs you the sheet says so (轮到你了) with the way back pinned
+at the bottom.
+
+- **牌型 Hands**: 七小对儿, 清一色, 对对胡, 混一色, 单吊, 夹胡, 十三幺 — an example of each in our own tiles with the winning tile
+  ringed, whether it doubles, the tutor's one-line Chinese explanation, pinyin, ▶. **胡法 Ways to win**: the six special ways,
+  then who pays. **算钱 Money**: the formula, her money rules, the rules of the table. **算一算**: the practice below.
+- **English is behind a tap** ("EN") on every line, as on her slides.
+- Words, hands and questions are one file both apps read: `shared/data/mahjong/guide.json` (the Lab as a core resource).
+  The tests score every example hand with the real engine and check every pinyin line with `applyYiBuToneChanges` (一 as a
+  number in a sum stays yī: 一加一是二).
+- ▶ is the practice TTS (`sayMahjong`, "Things to say"); opening the guide online keeps its clips (under 100) on the device.
+- Web `MahjongGuide.tsx`, `MoneySteps.tsx`, `MoneyPractice.tsx`; Lab `MahjongGuideSheet.kt`, `MahjongMoneySteps.kt`.
+
+## Work out the money
+
+算一算 — read or hear a situation, look at the hand, tap who pays / how much, then see the working (the win screen's own
+steps) and the answer in Chinese. First the tutor's six examples, then her ten questions, then made ones for ever.
+
+- **Every answer comes from the real scorer.** A question is a `MoneySituation` (who wins, who deals, who threw it, the
+  hand, flowers, kongs); `playSituation` builds a hand that fits and runs `scoreWin` + `settleWin`. `madeQuestion(seed, n)`
+  picks a situation and says it in her words (`situationText`); the same seed gives the same questions in both apps. 十三幺
+  is left out of the made ones (its price is our assumption).
+- The six amounts to tap are the right one and the usual slips: doubled before adding the flowers, forgot a double, one
+  player's share instead of the total. Right and wrong are never colour alone (✓ filled, ✗ crossed out).
+- Offline. The place reached is kept on the device (web localStorage `mahjong-money-v1`, Lab prefs `lab-mahjong`).
+- **In a call each person practises on their own screen** (from the guide); it is not shared — the tutor asks out loud, he
+  taps. A shared version would be a second activity inside the game's activity; not built.
 
 ## The table
 
@@ -412,7 +511,7 @@ Jerome (Dec 2026): "Make the board way cooler and illustrative, so it represents
 but it looks like a real table, and it keeps track of which tiles are in which locations."
 
 - **One model, both apps**: `shared/mahjong/table.ts` + `geometry.ts` (Lab `MahjongTableKit`, `MahjongGeometry`,
-  parity-tested by `parity/fixtures/mahjong-table.ts` → `MahjongTableParityTest`: 12 whole games, every step's wall,
+  parity-tested by `parity/fixtures/mahjong-table.ts` → `MahjongTableParityTest`: 14 whole games, every step's wall,
   events, phrases and announcements, and the full geometry every 9th step). Web `MahjongFelt.tsx` draws it as ONE SVG
   (a `<use>` per tile of symbols defined once); Lab `MahjongFelt.kt` paints it on one Canvas (`MahjongTileArt.kt`, the
   same art the rack tiles use, characters measured once).
@@ -452,7 +551,7 @@ but it looks like a real table, and it keeps track of which tiles are in which l
   channel). Situations: the deal (掷骰子, 我坐庄 / 你坐庄), my turn (轮到我了, 我摸牌, 让我想想, 打五条 for the tile I've
   lifted, 自摸！ when I can, 杠！, 我听牌了 when that throw makes me ready), their turn (轮到你了, 该你了, 快点儿！, 好牌！),
   a claim window of mine (only what I may do: 胡了！ 杠！ 碰！ 吃！, then 过), after my own discard (你要吗？), 缺一门 (我缺万 …),
-  the end (我赢了！ / 恭喜！ 你运气真好 差一点儿, 几番？, 流局了, 再来一局). Only my own view decides — never a word about
+  the end (我赢了！ / 恭喜！ 你运气真好 差一点儿, 几番？ (at the money table 谁给钱？ 多少钱？), 流局了, 再来一局). Only my own view decides — never a word about
   another hand's options. Pinyin follows the card standard (tone marks, 一 / 不 changes: 再来一局 zài lái yì jú, 打一万
   dǎ yí wàn), checked against `applyYiBuToneChanges` in `table.test.ts`.
 - **Announcements**: every discard and claim is said in a **speech bubble from that seat** ("五条！ wǔ tiáo!", "碰！",
@@ -469,6 +568,7 @@ but it looks like a real table, and it keeps track of which tiles are in which l
 
 ## Sources
 
+- **The money rules, the guide and the questions**: the tutor's own house rules (Dec 2026).
 - **[W1]** Wikipedia, "Mahjong" — https://en.wikipedia.org/wiki/Mahjong
 - **[S8]** Wikipedia, "Scoring in Mahjong" — https://www.wikipedia.org/wiki/Scoring_in_Mahjong
 - **[N1]** Baidu Zhidao, "东北麻将的规则" — https://zhidao.baidu.com/question/323960795.html (三色全 / 开门 / 幺九 / 刻子, as summarised in search)

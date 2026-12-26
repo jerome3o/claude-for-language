@@ -43,6 +43,8 @@ object MahjongPhrases {
         p("want_it", "你要吗？", "nǐ yào ma?", "Do you want it?"),
         p("so_close", "差一点儿", "chà yìdiǎnr", "So close"),
         p("flower", "补花", "bǔ huā", "A flower — draw again"),
+        p("who_pays", "谁给钱？", "shéi gěi qián?", "Who pays?"),
+        p("how_much", "多少钱？", "duōshao qián?", "How much is it?"),
     )
     private val BY_ID = ALL.associateBy { it.id }
     fun phrase(id: String): MahjongPhrase = BY_ID.getValue(id)
@@ -66,10 +68,15 @@ object MahjongPhrases {
         val mine = seat in v.me
         if (v.phase == "over") {
             val wins = v.result?.wins ?: emptyList()
+            fun worth() {
+                if (v.rules.scoring != "money") return add(phrase("how_many_fan"))
+                add(phrase("who_pays"))
+                add(phrase("how_much"))
+            }
             when {
                 wins.isEmpty() -> add(phrase("no_winner"))
-                wins.any { it.seat in v.me } -> { add(phrase("i_won")); add(phrase("how_many_fan")) }
-                else -> { add(phrase("congrats")); add(phrase("lucky")); add(phrase("how_many_fan")); add(phrase("so_close")) }
+                wins.any { it.seat in v.me } -> { add(phrase("i_won")); worth() }
+                else -> { add(phrase("congrats")); add(phrase("lucky")); worth(); add(phrase("so_close")) }
             }
             add(phrase("again"))
             return out

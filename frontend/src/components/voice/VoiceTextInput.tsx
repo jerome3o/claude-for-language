@@ -11,6 +11,7 @@
  * Controlled: `value` / `onChange` are the typed text; `onSubmit` gets `{ text, source, transcript }`
  * (source spoken | edited | typed) so an exercise can check a spoken answer leniently and record it.
  */
+import { ChatIcon, type ChatIconName } from '../chat/icons';
 import { SIGNED_OUT_TRANSCRIPTION } from '@shared/auth/session';
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useVoiceDictation, type DictatedAnswer } from '../../hooks/useVoiceDictation';
@@ -95,13 +96,15 @@ export interface VoiceTextInputViewProps extends Omit<VoiceTextInputProps, 'onSu
   actions: VoiceTextInputActions;
   /** While typing: more buttons in the submit row, after it (the Chats tab's ✏️ Check / 🔍 Explain). */
   submitRowExtra?: ReactNode;
+  /** In a chat: the chat's line icons instead of the emoji. */
+  lineIcons?: boolean;
 }
 
 /** The box rendered from its state (stateless: the screenshot harness renders every state with it). */
 export function VoiceTextInputView(props: VoiceTextInputViewProps) {
   const {
     value, onChange, submitLabel = DICTATION_COPY.submit, placeholder, multiline = false,
-    lang = 'zh', disabled = false, testId = 'voice-input', className = '', state, actions, sayLabel = DICTATION_COPY.say, compact = false,
+    lang = 'zh', disabled = false, testId = 'voice-input', className = '', state, actions, sayLabel = DICTATION_COPY.say, compact = false, lineIcons = false,
   } = props;
   const d = { ...actions, finalText: props.finalText, partialText: props.partialText, canSubmit: props.canSubmit, busy: state.phase === 'listening' || state.phase === 'finishing' };
   const controls = dictationControls(state);
@@ -142,7 +145,8 @@ export function VoiceTextInputView(props: VoiceTextInputViewProps) {
   const tid = (s: string) => `${testId}-${s}`;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
-  const button = (key: string, label: string, icon: string, onClick: () => void, opts: { wide?: boolean; danger?: boolean; busy?: boolean; enabled?: boolean; aria?: string } = {}) => (
+  const line = (name: ChatIconName, emoji: string): ReactNode => (lineIcons ? <ChatIcon name={name} size={19} /> : emoji);
+  const button = (key: string, label: string, icon: ReactNode, onClick: () => void, opts: { wide?: boolean; danger?: boolean; busy?: boolean; enabled?: boolean; aria?: string } = {}) => (
     <button
       key={key}
       type="button"
@@ -159,14 +163,14 @@ export function VoiceTextInputView(props: VoiceTextInputViewProps) {
 
   const renderRowControl = (c: (typeof controls)[number]) => {
     switch (c) {
-      case 'type': return button('type', DICTATION_COPY.type, '✏️', d.type, { aria: 'Type instead' });
-      case 'say': return button('say', sayLabel, '🎤', d.say, { wide: true });
-      case 'cancel': return button('cancel', DICTATION_COPY.cancel, '✕', d.cancel);
+      case 'type': return button('type', DICTATION_COPY.type, line('keyboard', '✏️'), d.type, { aria: 'Type instead' });
+      case 'say': return button('say', sayLabel, line('mic', '🎤'), d.say, { wide: true });
+      case 'cancel': return button('cancel', DICTATION_COPY.cancel, line('close', '✕'), d.cancel);
       case 'stop': return button('stop', DICTATION_COPY.stop, '⏹', d.stop, { wide: true, danger: true, aria: 'Stop and use what I said' });
       case 'finishing': return button('finishing', DICTATION_COPY.finishing, '', () => {}, { wide: true, busy: true });
-      case 'retake': return button('retake', DICTATION_COPY.retake, '🔁', d.retake, { wide: state.phase === 'failed' });
-      case 'edit': return button('edit', DICTATION_COPY.edit, '✏️', d.edit, { aria: 'Edit what I said' });
-      case 'submit': return button('submit', submitLabel, '✓', d.submit, { wide: true, enabled: d.canSubmit });
+      case 'retake': return button('retake', DICTATION_COPY.retake, line('retake', '🔁'), d.retake, { wide: state.phase === 'failed' });
+      case 'edit': return button('edit', DICTATION_COPY.edit, line('edit', '✏️'), d.edit, { aria: 'Edit what I said' });
+      case 'submit': return button('submit', submitLabel, line('send', '✓'), d.submit, { wide: true, enabled: d.canSubmit });
       default: return null;
     }
   };
@@ -204,7 +208,7 @@ export function VoiceTextInputView(props: VoiceTextInputViewProps) {
               disabled={disabled}
               data-testid={tid('mic')}
             >
-              🎤
+              {line('mic', '🎤')}
             </button>
           )}
           {compact && (
@@ -217,7 +221,7 @@ export function VoiceTextInputView(props: VoiceTextInputViewProps) {
               disabled={disabled}
               data-testid={tid('submit')}
             >
-              <span aria-hidden="true">➤</span>
+              <span aria-hidden="true">{line('send', '➤')}</span>
             </button>
           )}
         </div>
@@ -227,7 +231,7 @@ export function VoiceTextInputView(props: VoiceTextInputViewProps) {
           props.submitRowExtra && <div className="voice-input-row">{props.submitRowExtra}</div>
         ) : (
           <div className="voice-input-row">
-            {button('submit', submitLabel, '✓', d.submit, { wide: true, enabled: d.canSubmit })}
+            {button('submit', submitLabel, line('send', '✓'), d.submit, { wide: true, enabled: d.canSubmit })}
             {props.submitRowExtra}
           </div>
         )}

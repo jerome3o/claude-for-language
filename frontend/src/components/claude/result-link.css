@@ -71,8 +71,3 @@ button.claude-result-line:focus-visible,
 :root[data-theme='dark'] .coach-tool-chip-bumped {
   color: #fcd34d;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .coach-tool-chip-bumped {
-    color: #fcd34d;
-  }
-}

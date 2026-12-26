@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { autoPinyin, devicePinyinLine } from '../../utils/autoPinyin';
 import { isTappableWord, sentenceAround, wordOffsets } from '@shared/reader/words';
 import { looksLikeChinese } from './messageTools';
@@ -80,6 +81,7 @@ export function ChatWordsText({
   suppressTap,
   lang = 'zh',
   marks = null,
+  chipTabIndex,
 }: {
   text: string;
   words: ChatWord[] | null;
@@ -92,6 +94,8 @@ export function ChatWordsText({
   lang?: string;
   /** 🎤 Read it back: the text's own characters marked in place (shared/reader/readAloud.ts), as on a reader page. */
   marks?: ReadAloudResult | null;
+  /** -1 = the words are not tab stops of their own (a chat's list has its own keys, hooks/useMessageKeys.ts). */
+  chipTabIndex?: number;
 }) {
   const local = useSegmentedWords(text, !given && looksLikeChinese(text));
   const words = given ?? local;
@@ -125,9 +129,18 @@ export function ChatWordsText({
   // Links are cut out of the words first (shared/chats/bubbles.ts linkPieces): ONE link each, never
   // chips. A read-aloud result marks every character in place, so it keeps the words as they are.
   const pieces = markedChars ? words.map((w, i) => ({ text: w.text, word: i, url: null })) : linkPieces(words);
+  const isChip = (piece: (typeof pieces)[number]) => piece.word !== null && !piece.url && isTappableWord(words[piece.word].text) && looksLikeChinese(words[piece.word].text);
+  // Chips are buttons, and a browser may break a line between a button and the 。 after it: they are glued.
+  const closing = (piece: (typeof pieces)[number] | undefined) => !!piece && !piece.url && /^[，。！？、；：,.!?;:”’」』）)》〉…]+$/.test(piece.text);
+  const glued = (node: ReactNode, k: number) => {
+    const next = pieces[k + 1];
+    return closing(next) ? <span key={k} className="chat-word-glue">{node}<span className="chat-word-punct">{next.text}</span></span> : node;
+  };
   return (
     <span className={`chat-words${showPinyin ? ' with-pinyin' : ''}`} lang={lang} data-testid="chat-words" data-read-aloud={markedChars ? 'marked' : undefined}>
       {pieces.map((piece, k) => {
+        // (Drawn with the chip before it.)
+        if (!markedChars && k > 0 && closing(piece) && isChip(pieces[k - 1])) return null;
         if (piece.url) return <MessageLink key={k} url={piece.url} suppressTap={suppressTap} />;
         if (piece.word === null) {
           // What is left of a segment beside a link: plain text, never a chip.
@@ -144,14 +157,15 @@ export function ChatWordsText({
         cp += len;
         // A chip only for Chinese (as the Lab app's ChineseWords): an English word inside a Chinese
         // line stays plain — the explorer has nothing to show for it.
-        if (isTappableWord(w.text) && looksLikeChinese(w.text)) {
+        if (isChip(piece)) {
           const isKnown = known.has(w.text.trim());
           const py = showPinyin ? wordPinyin(w) : '';
-          return (
+          const chip = (
             <button
               key={k}
               type="button"
               className={`chat-word${isKnown ? ' known' : ''}`}
+              tabIndex={chipTabIndex}
               aria-label={isKnown ? `${w.text} (in your decks)` : w.text}
               onClick={(e) => {
                 // Picking messages / right after a long-press: the tap belongs to the message.
@@ -172,6 +186,7 @@ export function ChatWordsText({
               )}
             </button>
           );
+          return markedChars ? chip : glued(chip, k);
         }
         if (w.text.includes('\n')) return <br key={k} />;
         return (

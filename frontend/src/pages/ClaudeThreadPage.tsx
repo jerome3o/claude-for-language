@@ -52,7 +52,8 @@ export function ClaudeThreadPage() {
 
   return (
     <ClaudeThreadView
-      key={id === 'new' ? 'new' : 'thread'}
+      key={id}
+      backTo={cardReturn !== null ? 'card' : from ?? '/chats'}
       threadId={id}
       newContext={newContext}
       autoSend={autoSend}

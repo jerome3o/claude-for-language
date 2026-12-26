@@ -3,12 +3,13 @@
  * (its own hand + public tiles). Discard: the tile that leaves the hand fewest tiles from ready (shanten),
  * then the one with the most useful draws left (ukeire), keeping what the variant needs (a 1 / 9, the suits);
  * 缺一门 tiles first. Claims: always 胡; 碰 / 吃 / 杠 when it brings the hand closer (or opens a hand that must
- * open). Declares 听 whenever it may. Deterministic, so the Lab port (MahjongBot.kt) is parity-tested.
+ * open). At a money table it keeps to one suit once nearly all its tiles are in it (清一色 / 混一色 double).
+ * Declares 听 whenever it may. Deterministic, so the Lab port (MahjongBot.kt) is parity-tested.
  */
 import { applyMahjong, seatsToAct, turnOptions } from './game';
 import { shanten } from './hand';
 import { kindsInPlay } from './scoring';
-import { KINDS, SUITS, countKinds, isSuited, kindIndex, rank, type Tile } from './tiles';
+import { KINDS, SUITS, countKinds, isSuited, kindIndex, rank, type Suit, type Tile } from './tiles';
 import type { MahjongAction, MahjongGame, SeatState } from './types';
 
 function shapeOpts(g: MahjongGame, melded: number) {
@@ -71,6 +72,19 @@ function ukeire(g: MahjongGame, rest: readonly Tile[], melded: number, base: num
   return n;
 }
 
+/** How many tiles of other suits a hand may still hold when it starts keeping to one suit. */
+const FLUSH_STRAYS = 2;
+
+/** Money table: the suit this hand keeps to (at most `FLUSH_STRAYS` tiles of the others, none of them claimed), or null. */
+function flushSuit(g: MahjongGame, s: SeatState): Suit | null {
+  if (g.rules.scoring !== 'money') return null;
+  for (const su of SUITS) {
+    if (s.melds.some((m) => isSuited(m.tiles[0]) && m.tiles[0][0] !== su)) continue;
+    if (s.hand.filter((t) => isSuited(t) && t[0] !== su).length <= FLUSH_STRAYS) return su;
+  }
+  return null;
+}
+
 /** 1 when throwing `t` breaks something the variant needs (the last 1 / 9, a suit we need). */
 function requirementPenalty(g: MahjongGame, s: SeatState, rest: readonly Tile[], t: Tile): number {
   const r = g.rules;
@@ -92,12 +106,16 @@ function chooseDiscard(g: MahjongGame, seat: number, candidates: readonly Tile[]
   const s = g.seat[seat];
   const melded = s.melds.length;
   const seenC = seen(g);
+  const keep = flushSuit(g, s);
+  const stray = (t: Tile) => keep !== null && isSuited(t) && t[0] !== keep;
   let best: Tile = candidates[0];
   let bestKey: number[] | null = null;
   // First pass: shanten + penalty; ukeire only for the tied best.
   const rows = candidates.map((t) => {
     const rest = without(s.hand, [t]);
-    return { t, rest, sh: sh(g, rest, melded), pen: requirementPenalty(g, s, rest, t) };
+    // Keeping to one suit: a tile of another suit goes first, even one step further from ready.
+    const off = !stray(t) && rest.some(stray) ? 1 : 0;
+    return { t, rest, sh: sh(g, rest, melded), pen: requirementPenalty(g, s, rest, t) + off };
   });
   let minSh = 99;
   for (const r of rows) minSh = Math.min(minSh, r.sh + r.pen);
@@ -153,6 +171,8 @@ export function botAction(g: MahjongGame, seat: number): MahjongAction | null {
     if (!o || g.claim.responses[seat]) return null;
     if (o.win) return { type: 'win' };
     const tile = g.claim.tile;
+    const keep = flushSuit(g, s);
+    if (keep !== null && isSuited(tile) && tile[0] !== keep) return { type: 'pass' };
     const cur = sh(g, s.hand, s.melds.length);
     const mustOpen = g.rules.open_required && s.melds.every((m) => m.type === 'kong' && m.concealed);
     if (o.kong) {

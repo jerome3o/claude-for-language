@@ -16,7 +16,8 @@ export function hash32(s: string): number {
   return h >>> 0;
 }
 
-function next(x: number): number {
+/** One xorshift32 step (never 0 from a non-zero start). */
+export function nextRandom(x: number): number {
   x ^= x << 13;
   x >>>= 0;
   x ^= x >>> 17;
@@ -28,9 +29,9 @@ export function shuffle<T>(items: readonly T[], seed: string): T[] {
   const out = items.slice();
   let x = hash32(seed) || 1;
   // A few warm-up steps so close seeds ("…:1", "…:2") diverge at once.
-  for (let i = 0; i < 4; i++) x = next(x);
+  for (let i = 0; i < 4; i++) x = nextRandom(x);
   for (let i = out.length - 1; i > 0; i--) {
-    x = next(x);
+    x = nextRandom(x);
     const j = x % (i + 1);
     const t = out[i];
     out[i] = out[j];

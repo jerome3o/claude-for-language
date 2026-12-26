@@ -1,7 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.ui.chat
 
-import dev.jeromeswannack.chineselearning.lab.data.api.CLAUDE_USER_ID
-import dev.jeromeswannack.chineselearning.lab.data.api.relationship
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +13,8 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import dev.jeromeswannack.chineselearning.lab.data.api.CLAUDE_USER_ID
+import dev.jeromeswannack.chineselearning.lab.data.api.relationship
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatPair
 import dev.jeromeswannack.chineselearning.lab.ui.connections.factory
@@ -76,8 +76,8 @@ private fun ResolvedChatRoute(nav: LabNav, relId: String, convId: String) {
         value = practice ?: Routes.chat(relId, runCatching { ChatPair.primaryOf(nav.app, convId) }.getOrDefault(convId))
     }
     when (val t = target) {
-        null -> Unit
-        Routes.chat(relId, convId) -> ChatRoute(nav, relId, convId)
+        null -> Unit // (a few ms: the shell's paper shows)
+        Routes.chat(relId, convId) -> dev.jeromeswannack.chineselearning.lab.ui.chats.WithChatsPane(nav, dev.jeromeswannack.chineselearning.lab.ui.chats.personRowKey(convId)) { ChatRoute(nav, relId, convId) }
         else -> LaunchedEffect(t) { nav.back(); nav.open(t) }
     }
 }
@@ -168,8 +168,9 @@ private fun ChatRoute(nav: LabNav, relId: String, convId: String) {
     fun has(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     val call = dev.jeromeswannack.chineselearning.lab.ui.calls.relationshipCallBanner(nav, relId, Routes.chat(relId, convId))
     val wordActions = rememberChatWordActions(nav.app)
-    ChatScreen(
-        ui,
+    val cardActions = rememberChatCardActions(nav.app)
+    // Made once: a new object for every state would draw every bubble again (docs/CHAT.md "The Lab chat").
+    val actions = remember(vm, nav, context) {
         ChatActions(
             onBack = nav::back,
             onDraft = vm::setDraft,
@@ -252,7 +253,97 @@ private fun ChatRoute(nav: LabNav, relId: String, convId: String) {
             onSharePhoto = vm::sharePhoto,
             onForwardPhoto = { m -> vm.startForward(listOf(m.id)) },
             onDeletePhoto = vm::askDelete,
-        ),
+            peekImage = vm::peekImage,
+        )
+    }
+    val sheetActions = remember(vm, nav, context, wordActions, cardActions) {
+        ChatSheetActions(
+            onDismiss = { vm.openSheet(null) },
+            moveAdded = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "chat_discuss"),
+            onReact = vm::react,
+            onSaveCards = { cards, deck, new -> vm.saveCards(cards, deck, new) },
+            onHelpMeSayIt = vm::helpMeSayIt,
+            onToggleOption = vm::toggleOption,
+            onPersonLink = { link ->
+                vm.openSheet(null)
+                nav.app.analytics.track("chat.person_link", mapOf("link" to link.id))
+                nav.open(link.labPath)
+            },
+            onSaveDiscussCards = vm::saveDiscussCards,
+            onOpenAppPath = { path -> vm.openSheet(null); nav.open(path) },
+            onEdit = vm::startEdit,
+            onAskDelete = vm::askDelete,
+            onDelete = vm::delete,
+            onPin = vm::setPinned,
+            onCamera = {
+                // CAMERA is declared (video calls), so TakePicture needs it granted.
+                if (has(android.Manifest.permission.CAMERA)) launchCamera() else cameraPermission.launch(android.Manifest.permission.CAMERA)
+            },
+            onGallery = { vm.openSheet(null); picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onVideo = { vm.openSheet(null); videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+            onFile = {
+                vm.openSheet(null)
+                runCatching { filePicker.launch(dev.jeromeswannack.chineselearning.lab.core.ChatFiles.FILE_TYPES.values.distinct().toTypedArray()) }
+            },
+            onRemovePhoto = vm::removePhoto,
+            onForwardTo = vm::forwardTo,
+            onCloseForward = vm::closeForward,
+            onShareFile = { path, name, mime ->
+                vm.openSheet(null)
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", java.io.File(path))
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType(mime).putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                runCatching { context.startActivity(android.content.Intent.createChooser(send, name)) }
+            },
+            onSaveFile = { path, name, _ -> vm.openSheet(null); saving = path; runCatching { saveCopy.launch(name) } },
+            onAlbumMenuAction = { id, ids ->
+                val head = vm.albumHead(vm.albumPhotos(ids))
+                if (id == dev.jeromeswannack.chineselearning.lab.core.MessageMenu.OPEN_COACH && head != null) vm.openInCoach(head, "menu")?.let(nav::open)
+                else vm.onAlbumMenuAction(id, ids)
+            },
+            onDeleteAll = vm::deleteAll,
+            onSendPhoto = vm::sendPhoto,
+            onDiscardPhoto = vm::discardPhoto,
+            onJump = vm::jumpTo,
+            loadLocalImage = vm::localImage,
+            wordActions = wordActions,
+            onWordAdded = vm::wordAdded,
+            onMakeFlashcards = { vm.startSelecting() },
+            onPinyinAll = vm::setPinyinAll,
+            onTranslationAll = vm::setTranslationAll,
+            review = ReviewActions(
+                onClose = vm::closeReview,
+                onToggle = vm::reviewToggle,
+                onEdit = vm::reviewEdit,
+                onOpenEdit = vm::reviewOpenEdit,
+                onPickDeck = vm::reviewPickDeck,
+                onNewDeck = vm::reviewNewDeck,
+                onSave = vm::saveReview,
+                move = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "chat_flashcards"),
+                onMoved = vm::reviewMoved,
+            ),
+            onSaveCorrection = vm::saveCorrection,
+            onRemoveCorrection = vm::removeCorrection,
+            onMenuAction = { id, m ->
+                if (id == dev.jeromeswannack.chineselearning.lab.core.MessageMenu.OPEN_COACH) {
+                    // Count the menu action like every other, then open the Coach.
+                    nav.app.analytics.track("chat.menu_action", mapOf("action" to id, "kind" to (m.attachment?.kind ?: "text")))
+                    vm.openInCoach(m, "menu")?.let(nav::open)
+                } else vm.onMenuAction(id, m)
+            },
+            onOpenCoach = { m, source -> vm.openInCoach(m, source)?.let(nav::open) },
+            cards = cardActions,
+            onRetryExplain = vm::retryExplain,
+            onCloseExplain = vm::closeExplain,
+            onOpenSearch = vm::openSearch,
+            onOpenHelp = { vm.openSheet(ChatSheet.HelpMeSayIt) },
+            onToggleListening = vm.listening::toggle,
+            onHideAll = vm.listening::hideAll,
+            onPlayText = vm::playText,
+        )
+    }
+    ChatScreen(
+        ui,
+        actions,
         callBanner = call?.let { b ->
             {
                 dev.jeromeswannack.chineselearning.lab.ui.calls.InlineCallBanner(b.callId, b.title, b.kind == dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts.Kind.INCOMING) {
@@ -263,89 +354,7 @@ private fun ChatRoute(nav: LabNav, relId: String, convId: String) {
     ) {
         ChatSheetHost(
             ui,
-            ChatSheetActions(
-                onDismiss = { vm.openSheet(null) },
-                moveAdded = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "chat_discuss"),
-                onReact = vm::react,
-                onSaveCards = { cards, deck, new -> vm.saveCards(cards, deck, new) },
-                onHelpMeSayIt = vm::helpMeSayIt,
-                onToggleOption = vm::toggleOption,
-                onPersonLink = { link ->
-                    vm.openSheet(null)
-                    nav.app.analytics.track("chat.person_link", mapOf("link" to link.id))
-                    nav.open(link.labPath)
-                },
-                onSaveDiscussCards = vm::saveDiscussCards,
-                onOpenAppPath = { path -> vm.openSheet(null); nav.open(path) },
-                onEdit = vm::startEdit,
-                onAskDelete = vm::askDelete,
-                onDelete = vm::delete,
-                onPin = vm::setPinned,
-                onCamera = {
-                    // CAMERA is declared (video calls), so TakePicture needs it granted.
-                    if (has(android.Manifest.permission.CAMERA)) launchCamera() else cameraPermission.launch(android.Manifest.permission.CAMERA)
-                },
-                onGallery = { vm.openSheet(null); picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onVideo = { vm.openSheet(null); videoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-                onFile = {
-                    vm.openSheet(null)
-                    runCatching { filePicker.launch(dev.jeromeswannack.chineselearning.lab.core.ChatFiles.FILE_TYPES.values.distinct().toTypedArray()) }
-                },
-                onRemovePhoto = vm::removePhoto,
-                onForwardTo = vm::forwardTo,
-                onCloseForward = vm::closeForward,
-                onShareFile = { path, name, mime ->
-                    vm.openSheet(null)
-                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", java.io.File(path))
-                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType(mime).putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    runCatching { context.startActivity(android.content.Intent.createChooser(send, name)) }
-                },
-                onSaveFile = { path, name, _ -> vm.openSheet(null); saving = path; runCatching { saveCopy.launch(name) } },
-                onAlbumMenuAction = { id, ids ->
-                    val head = vm.albumHead(vm.albumPhotos(ids))
-                    if (id == dev.jeromeswannack.chineselearning.lab.core.MessageMenu.OPEN_COACH && head != null) vm.openInCoach(head, "menu")?.let(nav::open)
-                    else vm.onAlbumMenuAction(id, ids)
-                },
-                onDeleteAll = vm::deleteAll,
-                onSendPhoto = vm::sendPhoto,
-                onDiscardPhoto = vm::discardPhoto,
-                onJump = vm::jumpTo,
-                loadLocalImage = vm::localImage,
-                wordActions = wordActions,
-                onWordAdded = vm::wordAdded,
-                onMakeFlashcards = { vm.startSelecting() },
-                onPinyinAll = vm::setPinyinAll,
-                onTranslationAll = vm::setTranslationAll,
-                review = ReviewActions(
-                    onClose = vm::closeReview,
-                    onToggle = vm::reviewToggle,
-                    onEdit = vm::reviewEdit,
-                    onOpenEdit = vm::reviewOpenEdit,
-                    onPickDeck = vm::reviewPickDeck,
-                    onNewDeck = vm::reviewNewDeck,
-                    onSave = vm::saveReview,
-                    move = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "chat_flashcards"),
-                    onMoved = vm::reviewMoved,
-                ),
-                onSaveCorrection = vm::saveCorrection,
-                onRemoveCorrection = vm::removeCorrection,
-                onMenuAction = { id, m ->
-                    if (id == dev.jeromeswannack.chineselearning.lab.core.MessageMenu.OPEN_COACH) {
-                        // Count the menu action like every other, then open the Coach.
-                        nav.app.analytics.track("chat.menu_action", mapOf("action" to id, "kind" to (m.attachment?.kind ?: "text")))
-                        vm.openInCoach(m, "menu")?.let(nav::open)
-                    } else vm.onMenuAction(id, m)
-                },
-                onOpenCoach = { m, source -> vm.openInCoach(m, source)?.let(nav::open) },
-                cards = rememberChatCardActions(nav.app),
-                onRetryExplain = vm::retryExplain,
-                onCloseExplain = vm::closeExplain,
-                onOpenSearch = vm::openSearch,
-                onOpenHelp = { vm.openSheet(ChatSheet.HelpMeSayIt) },
-                onToggleListening = vm.listening::toggle,
-                onHideAll = vm.listening::hideAll,
-                onPlayText = vm::playText,
-            ),
+            sheetActions,
         )
     }
 }

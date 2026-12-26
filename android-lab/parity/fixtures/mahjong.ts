@@ -1,6 +1,6 @@
 /**
  * 🀄 Mahjong (shared/mahjong): tile names, the seeded wall, rule normalizing, hand shapes / waits / shanten,
- * scoring + payments per variant, viewFor, and whole games replayed step by step (bots plus random human-ish
+ * scoring + payments per variant (and the money table's working, guide and practice), viewFor, and whole games replayed step by step (bots plus random human-ish
  * moves, refusals and timed-out claim windows). Writes mahjong.json; checked by core/…/mahjong/MahjongParityTest.kt.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -34,6 +34,24 @@ import {
   turnOptions,
   viewFor,
   waitingKinds,
+  answerText,
+  askText,
+  changedFromPreset,
+  guideSpokenTexts,
+  kuai,
+  moneyChoices,
+  moneyParts,
+  moneyQuestion,
+  moneySentence,
+  moneySum,
+  moneyWorking,
+  numberZh,
+  playSituation,
+  presetKey,
+  presetName,
+  ruleFieldsFor,
+  situationHand,
+  whoAnswer,
   type MahjongAction,
   type MahjongGame,
   type MahjongRules,
@@ -62,7 +80,7 @@ const pick = <T>(xs: readonly T[]): T => xs[int(xs.length)];
 const tiles = TILE_CODES.map((t) => ({ t, name: tileName(t), glyph: tileGlyph(t) }));
 const walls = ['a', 'seed:1', 'seed:2', '王老师', ''].map((seed) => ({ seed, hash: hash32(seed), wall: shuffle(buildTiles(MAHJONG_PRESETS.cantonese), seed).join('') }));
 
-const VALUES: unknown[] = [true, false, 0, 1, 2, 3, 4, 8, 13, 99, -1, 2.5, 1e9, 'yes', '3', null, 'northeast', 'sichuan', 'bloody', 'end', 'rotate', 'keeps', 'winner', 'guobiao', 'all_pay', 'discarder', [], {}];
+const VALUES: unknown[] = [true, false, 0, 1, 2, 3, 4, 8, 13, 99, -1, 2.5, 1e9, 'yes', '3', null, 'northeast', 'sichuan', 'bloody', 'end', 'rotate', 'keeps', 'winner', 'guobiao', 'money', 'all_pay', 'discarder', [], {}];
 const KEYS = ['preset', ...Object.keys(MAHJONG_PRESETS.northeast).filter((k) => k !== 'preset'), 'junk'];
 const normalize = Array.from({ length: 300 }, () => {
   const input: Record<string, unknown> = {};
@@ -71,7 +89,7 @@ const normalize = Array.from({ length: 300 }, () => {
   if (r() < 0.5) input.preset = pick(PRESET_ORDER);
   const seats = pick([2, 4]);
   const out = normalizeRules(input, seats);
-  return { input, seats, out, problem: rulesProblem(out, seats) };
+  return { input, seats, out, problem: rulesProblem(out, seats), key: presetKey(out), name: presetName(out).zh, changed: changedFromPreset(out), fields: ruleFieldsFor(out).length };
 });
 
 // ---------------------------------------------------------------- hands
@@ -178,6 +196,7 @@ const scores = Array.from({ length: 900 }, (_, i) => {
     selfDraw: r() < 0.4, robKong: r() < 0.08, afterKong: r() < 0.08, kongDiscard: r() < 0.08, lastTile: r() < 0.08,
     bao: rules.bao && r() < 0.3, baoTile: rules.bao ? pick([winTile, 'z5', 'm3']) : null, flowers,
     ready: r() < 0.7, dealer: r() < 0.3, seatWind: 27 + int(4), roundWind: 27 + int(4), voidSuit: rules.missing_suit ? pick(['m', 'p', 's']) : null,
+    onDeal: rules.scoring === 'money' && r() < 0.1,
   };
   const score = scoreWin(input);
   const winner = int(4);
@@ -267,4 +286,23 @@ for (const preset of PRESET_ORDER) {
   }
 }
 
-writeFileSync(join(OUT, 'mahjong.json'), JSON.stringify({ tiles, walls, normalize, hands, scores, games }));
+// ---------------------------------------------------------------- the money: working, sentences, the practice
+const moneyScores = Array.from({ length: 200 }, (_, i) => {
+  const s = playSituation(moneyQuestion('w', 16 + i).situation).score;
+  const w = moneyWorking(s)!;
+  return { score: s, working: { adds: w.adds.map((x) => x.id), sum: w.sum, doubles: w.doubles.map((d) => [d.item.id, d.after]), each: w.each, extra: w.extra.map((x) => x.id), capped: w.capped }, sum: moneySum(s.money!), sentence: moneySentence(s.money!) };
+});
+const practice = Array.from({ length: 400 }, (_, i) => {
+  const q = moneyQuestion('parity', i);
+  const res = playSituation(q.situation);
+  const h = situationHand(q.situation);
+  return {
+    n: i, q, hand: { concealed: h.concealed, melds: h.melds, win: h.win, flowers: h.flowers },
+    result: { deltas: res.deltas.map((d) => d + 0), each: res.each, total: res.total, pay: res.pay },
+    asks: q.asks.map((a) => ({ ask: a, text: askText(a, q.situation), choices: a === 'who' ? [] : moneyChoices(a, res) })),
+    who: whoAnswer(q.situation), answer: answerText(q.situation, res),
+  };
+});
+const numbers = [...Array.from({ length: 130 }, (_, i) => i), 168, 200, 202, 504, 1000, 1001, 1010, 1100, 2222, 9999, 10000].map((n) => ({ n, zh: numberZh(n), kuai: kuai(n) }));
+
+writeFileSync(join(OUT, 'mahjong.json'), JSON.stringify({ tiles, walls, normalize, hands, scores, games, moneyScores, practice, numbers, parts: moneyParts(), guideSpoken: guideSpokenTexts() }));

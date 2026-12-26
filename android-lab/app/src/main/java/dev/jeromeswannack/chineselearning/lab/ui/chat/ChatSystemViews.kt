@@ -46,8 +46,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
  * a bubble: no ticks, reactions, listening-mode hiding, read-aloud or word chips. Long press = Copy.
  */
 @Composable
-fun SystemMessageRow(m: ChatMessageDto, ui: ChatUi, actions: ChatActions) {
-    val view = ui.systemView(m) ?: return
+fun SystemMessageRow(m: ChatMessageDto, view: SystemMessages.View, actions: ChatActions) {
     SystemMessageView(
         view, ChatLogic.formatTime(m.created_at),
         onAction = { path -> actions.onOpenPath(path, view.kind) },
@@ -71,9 +70,9 @@ fun SystemMessageView(
     var open by rememberSaveable { mutableStateOf(false) }
     val bg = if (view.quiet) Color.Transparent else c.dayPill
     val ink = if (view.quiet) c.dayText.copy(alpha = 0.75f) else c.dayText
-    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("chat-system"), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp).testTag("chat-system"), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+            Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).background(bg)
                 .combinedClickable(onClick = {}, onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPress()
@@ -98,13 +97,13 @@ fun SystemMessageView(
                 if (open) Text(body, style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.fillMaxWidth())
                 Text(
                     if (open) "Hide" else if (view.kind == "install_howto") "Show the steps" else "More",
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = c.mine,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).bouncyClickable { open = !open }.heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = c.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).bouncyClickable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
             view.action?.let { a ->
                 Row(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(c.mine)
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(c.mine)
                         .bouncyClickable { onAction(a.section?.let { sec -> a.path + (if ('?' in a.path) "&" else "?") + "section=" + android.net.Uri.encode(sec) } ?: a.path) }.padding(horizontal = 18.dp, vertical = 9.dp).testTag("chat-system-action"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

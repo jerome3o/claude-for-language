@@ -5,7 +5,7 @@
  * empty blue frame); flowers = the character with a small drawn blossom. Hold a tile for its name.
  */
 import { memo, useRef, type PointerEvent } from 'react';
-import { isFlower, isHonor, kindIndex, rank, tileGlyph, type Tile } from '@shared/mahjong';
+import { isFlower, isHonor, kindIndex, rank, tileGlyph, type Meld, type Tile } from '@shared/mahjong';
 
 const INK = '#1b1b3a';
 const RED = '#c0392b';
@@ -228,3 +228,19 @@ export const MahjongTile = memo(function MahjongTile({ tile, size = 44, selected
     </button>
   );
 });
+
+/** Melds in a row; a hidden kong lies with its two ends face down. */
+export function MeldRow({ melds, size, testId }: { melds: Meld[]; size: number; testId?: string }) {
+  if (melds.length === 0) return null;
+  return (
+    <div className="mj-melds" data-testid={testId}>
+      {melds.map((m, i) => (
+        <span key={i} className="mj-meld" data-type={m.type}>
+          {m.tiles.length === 0 || (m.concealed && m.tiles.length === 4)
+            ? (m.tiles.length ? m.tiles : [null, null, null, null]).map((t, j) => <MahjongTile key={j} tile={m.concealed && (j === 0 || j === 3) ? null : t} size={size} />)
+            : m.tiles.map((t, j) => <MahjongTile key={j} tile={t} size={size} />)}
+        </span>
+      ))}
+    </div>
+  );
+}

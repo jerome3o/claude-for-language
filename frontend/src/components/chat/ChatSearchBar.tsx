@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ChatIcon } from './icons';
 
 /**
  * Search inside the open chat: the field, "3 of 12", ↑ older / ↓ newer.
@@ -62,7 +63,7 @@ export function ChatSearchBar({
         ↓
       </button>
       <button type="button" className="chat-search-close" onClick={onClose} aria-label="Close search">
-        ✕
+        <ChatIcon name="close" size={18} />
       </button>
     </div>
   );

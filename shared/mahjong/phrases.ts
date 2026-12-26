@@ -49,6 +49,8 @@ export const MAHJONG_PHRASES = {
   want_it: p('want_it', '你要吗？', 'nǐ yào ma?', 'Do you want it?'),
   so_close: p('so_close', '差一点儿', 'chà yìdiǎnr', 'So close'),
   flower: p('flower', '补花', 'bǔ huā', 'A flower — draw again'),
+  who_pays: p('who_pays', '谁给钱？', 'shéi gěi qián?', 'Who pays?'),
+  how_much: p('how_much', '多少钱？', 'duōshao qián?', 'How much is it?'),
 } as const satisfies Record<string, MahjongPhrase>;
 
 export type MahjongPhraseId = keyof typeof MAHJONG_PHRASES;
@@ -82,15 +84,20 @@ export function suggestedPhrases(v: MahjongView, seat: number, selected: Tile | 
   if (v.phase === 'over') {
     const r = v.result;
     const wins = r?.wins ?? [];
+    const worth = () => {
+      if (v.rules.scoring !== 'money') return add(P.how_many_fan);
+      add(P.who_pays);
+      add(P.how_much);
+    };
     if (wins.length === 0) {
       add(P.no_winner);
     } else if (wins.some((w) => v.me.includes(w.seat))) {
       add(P.i_won);
-      add(P.how_many_fan);
+      worth();
     } else {
       add(P.congrats);
       add(P.lucky);
-      add(P.how_many_fan);
+      worth();
       add(P.so_close);
     }
     add(P.again);

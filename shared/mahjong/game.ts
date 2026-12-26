@@ -205,7 +205,8 @@ export function selfDrawScore(g: MahjongGame, seat: number): { score: HandScore;
   // Only on a drawn tile: after a 吃 / 碰 you discard (you would have won on the discard itself).
   if (g.phase !== 'play' || g.turn !== seat || s.won || s.drawn === null) return null;
   const tile = s.drawn;
-  const plain = scoreWin(winInput(g, seat, s.hand, tile, { selfDraw: true, afterKong: g.after_kong }));
+  const onDeal = seat === g.dealer && g.seat.every((x) => x.discards.length === 0 && x.melds.length === 0);
+  const plain = scoreWin(winInput(g, seat, s.hand, tile, { selfDraw: true, afterKong: g.after_kong, onDeal }));
   let bao: HandScore | null = null;
   if (g.rules.bao && s.ready && g.bao !== null && s.drawn !== null && s.drawn === g.bao) {
     bao = scoreWin(winInput(g, seat, s.hand, tile, { selfDraw: true, afterKong: g.after_kong, bao: true }));

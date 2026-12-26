@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { baseMime, pickRecorderMime } from '../../services/chatMedia';
 import { formatDuration } from '../../services/chatThread';
+import { ChatIcon } from './icons';
 import { createMediaTrack, type MediaTrack, holdMic } from '../../utils/audioPlayback';
 
 const MAX_MS = 5 * 60 * 1000;
@@ -191,11 +192,11 @@ export function VoiceComposer({
   return (
     <div className="chat-voice-composer" data-testid="voice-composer" data-mode="locked">
       <button type="button" className="chat-round-btn chat-voice-cancel" onClick={() => stop('cancel')} aria-label="Discard recording">
-        🗑
+        <ChatIcon name="trash" size={20} />
       </button>
       {phase === 'preview' && preview ? (
         <button type="button" className="chat-voice-preview" onClick={togglePreview} aria-label={playing ? 'Pause' : 'Listen back'}>
-          <span aria-hidden="true">{playing ? '⏸' : '▶'}</span> {formatDuration(preview.ms)}
+          <ChatIcon name={playing ? 'pause' : 'play'} size={18} /> {formatDuration(preview.ms)}
         </button>
       ) : (
         <div className="chat-voice-recording" role="status">
@@ -218,7 +219,7 @@ export function VoiceComposer({
         }}
         aria-label="Send voice message"
       >
-        ➤
+        <ChatIcon name="send" />
       </button>
     </div>
   );

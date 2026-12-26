@@ -1,0 +1,95 @@
+/*
+ * The chat's one visual language (docs/CHAT.md "Look"): colours, corners, type and motion for the chats
+ * with people, the chats with Claude and the Chats list. Every chat stylesheet reads these; none of them
+ * sets a colour of its own for a surface, a line or a text.
+ *
+ * ONE rule about the chat's stylesheets: a selector is styled in ONE file. Vite loads them in the order
+ * the modules happen to be imported, so two files styling `.chat-bubble` fight and the winner is luck
+ * (that is how the grouped bubbles were lost until Dec 2026).
+ */
+:root {
+  --chat-accent: #2c6bed;
+  --chat-accent-strong: #1f57d0;
+  --chat-accent-text: #1f57d0; /* words and icons in the accent: ≥ 5.5:1 on every surface here */
+  --chat-accent-soft: #e9f0fe;
+  --chat-on-accent: #ffffff;
+
+  --chat-bg: #ffffff;
+  --chat-side: #f7f8fa; /* the list beside a chat, bars */
+  --chat-fill: #f0f2f5; /* their bubbles, the box you type in, quiet buttons */
+  --chat-fill-strong: #e4e7ec;
+  --chat-line: #e5e8ec;
+  --chat-text: #1b1d21;
+  --chat-text-2: #5c6370; /* 5.9:1 on white, 5.2:1 on --chat-fill */
+
+  --chat-mine: var(--chat-accent);
+  --chat-mine-text: #ffffff;
+  --chat-mine-meta: #ffffff;
+  --chat-theirs: var(--chat-fill);
+  --chat-theirs-text: var(--chat-text);
+
+  --chat-danger: #c62f38;
+  --chat-danger-soft: #fdecec;
+  --chat-ok: #13743a;
+  --chat-ok-soft: #e7f6ec;
+  --chat-warn: #8a5300;
+  --chat-warn-soft: #fff5dd;
+
+  --chat-r-bubble: 18px;
+  --chat-r-tail: 6px;
+  --chat-r-card: 14px;
+  --chat-r-control: 10px;
+
+  --chat-pop: 0 10px 32px rgba(17, 24, 39, 0.16), 0 0 0 1px rgba(17, 24, 39, 0.06);
+  --chat-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* The widest a conversation gets, however wide the window is. */
+  --chat-column: 780px;
+}
+
+/* The web is light-only today; the dark set applies under an explicit data-theme="dark" (index.css). */
+:root[data-theme='dark'] {
+  --chat-accent: #6b9aff;
+  --chat-accent-strong: #8db1ff;
+  --chat-accent-text: #8db1ff;
+  --chat-accent-soft: rgba(107, 154, 255, 0.16);
+  --chat-on-accent: #0b1220;
+  --chat-bg: #111113;
+  --chat-side: #17171a;
+  --chat-fill: #26262b;
+  --chat-fill-strong: #34343a;
+  --chat-line: #2c2c31;
+  --chat-text: #ececf0;
+  --chat-text-2: #a9adb8;
+  --chat-mine: #2c62d6;
+  --chat-danger: #ff8d8d;
+  --chat-danger-soft: rgba(255, 110, 110, 0.14);
+  --chat-ok: #7ddc9b;
+  --chat-ok-soft: rgba(74, 200, 120, 0.14);
+  --chat-warn: #ffd27a;
+  --chat-warn-soft: rgba(255, 196, 80, 0.14);
+  --chat-pop: 0 10px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* In a chat the app's red primary is the chat's blue: one colour for "do it", with a person or with Claude. */
+.chat-page,
+.chats-page,
+.chats-desk,
+.claude-chat-page {
+  --color-primary: var(--chat-accent);
+  --color-primary-dark: var(--chat-accent-strong);
+}
+
+/* ---- Motion: short, small, off when the system asks for less ---- */
+@keyframes chat-fade-in {
+  from { opacity: 0; }
+}
+@keyframes chat-rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes chat-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@keyframes chat-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}

@@ -14,7 +14,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 
 .claude-chat-failed {
@@ -27,33 +27,47 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: 0.15rem;
+  gap: 0.1rem;
+  margin: 0 0 0.25rem -0.35rem;
 }
 .claude-chat-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 44px;
   height: 44px;
   padding: 0 0.6rem;
   border-radius: 999px;
-  border: 1px solid var(--color-border, #e2e8f0);
-  background: var(--color-surface, #f8fafc);
-  color: var(--color-text, #1f2937);
-  font-size: 0.95rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chat-text-2);
+  font-size: 0.9375rem;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 .claude-chat-tool.on {
-  border-color: var(--color-primary, #2c6bed);
-  color: var(--color-primary, #2c6bed);
-  background: rgba(44, 107, 237, 0.1);
+  border-color: var(--chat-accent);
+  color: var(--chat-accent-text);
+  background: var(--chat-accent-soft);
+}
+.claude-chat-tool:hover:not(.on) {
+  background: var(--chat-fill);
+  color: var(--chat-text);
 }
 .claude-chat-tool:active {
   transform: scale(0.94);
 }
+.claude-chat-tools .reader-read-aloud-mic:not(.listening):not(.has-result) {
+  border-color: transparent;
+  background: transparent;
+}
+.claude-chat-tools .reader-read-aloud-mic:not(.listening):hover {
+  background: var(--chat-fill);
+}
 .claude-chat-tool-hint {
   font-size: 0.8rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 .claude-chat-read-back {
   max-width: 100%;
@@ -67,7 +81,7 @@
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
-  background: var(--color-bg, #fff);
+  background: var(--chat-bg);
 }
 .claude-chat-header {
   position: sticky;
@@ -76,26 +90,47 @@
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.5rem 0.75rem;
-  padding-top: max(0.5rem, env(safe-area-inset-top));
-  background: var(--color-bg, #fff);
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
+  min-height: 60px;
+  padding: max(0.4rem, env(safe-area-inset-top)) 0.5rem 0.4rem 0.35rem;
+  background: var(--chat-bg);
+  border-bottom: 1px solid var(--chat-line);
 }
 .claude-chat-back,
 .claude-chat-more {
-  min-width: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
   height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 50%;
   background: transparent;
-  font-size: 1.25rem;
+  color: var(--chat-text-2);
   cursor: pointer;
-  color: inherit;
+}
+.claude-chat-back:hover,
+.claude-chat-more:hover:not(:disabled) {
+  background: var(--chat-fill);
+  color: var(--chat-text);
+}
+.claude-chat-more:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.claude-chat-header .chats-avatar {
+  margin-right: 0.25rem;
+}
+@media (max-width: 639px) {
+  /* A phone's header needs the room for the title. */
+  .claude-chat-header .chats-avatar { display: none; }
 }
 .claude-chat-title {
   flex: 1;
   min-width: 0;
   font-weight: 600;
+  font-size: 1.0625rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -103,31 +138,37 @@
 .claude-chat-body {
   flex: 1;
   padding: 0.75rem 0.75rem 1rem;
-  max-width: 760px;
+  max-width: var(--chat-column);
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
 }
 .claude-chat-empty {
   margin: 1.5rem 0.25rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
   font-size: 0.9375rem;
 }
 .claude-chat-empty h2 {
   font-size: 1.25rem;
   margin: 0 0 0.35rem;
-  color: var(--color-text, #111);
+  color: var(--chat-text);
 }
 .claude-chat-composer {
   position: sticky;
   bottom: 0;
   padding: 0.5rem 0.75rem;
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-  background: var(--color-bg, #fff);
-  border-top: 1px solid var(--color-border, #e5e7eb);
+  background: var(--chat-bg);
+  border-top: 1px solid var(--chat-line);
+}
+@media (min-width: 900px) {
+  .claude-chat-page > .claude-chat-composer {
+    border-top-color: transparent;
+    padding-bottom: 0.9rem;
+  }
 }
 .claude-chat-composer > * {
-  max-width: 760px;
+  max-width: var(--chat-column);
   margin: 0 auto;
 }
 /* The thread view's composer row holds ClaudeChatComposer, which carries the same class: pad it once. */
@@ -150,7 +191,8 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(15, 20, 30, 0.4);
+  animation: chat-fade-in 0.14s ease-out;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -158,10 +200,11 @@
 .claude-chat-menu {
   width: 100%;
   max-width: 480px;
-  background: var(--color-bg, #fff);
-  border-radius: 16px 16px 0 0;
-  padding: 0.5rem 0 max(0.75rem, env(safe-area-inset-bottom));
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
+  background: var(--chat-bg);
+  border-radius: 20px 20px 0 0;
+  padding: 0.5rem 0.35rem max(0.75rem, env(safe-area-inset-bottom));
+  box-shadow: 0 -6px 28px rgba(17, 24, 39, 0.16);
+  animation: chat-rise-in 0.18s var(--chat-ease);
 }
 @media (min-width: 640px) {
   .claude-chat-menu-backdrop {
@@ -170,9 +213,13 @@
     background: transparent;
   }
   .claude-chat-menu {
-    margin: 3.5rem 1rem 0 0;
+    margin: 3.6rem 0.75rem 0 0;
+    padding: 0.35rem;
     width: 320px;
-    border-radius: 12px;
+    border-radius: var(--chat-r-card);
+    box-shadow: var(--chat-pop);
+    transform-origin: top right;
+    animation: chat-pop-in 0.14s var(--chat-ease);
   }
 }
 .claude-chat-menu button {
@@ -181,13 +228,18 @@
   min-height: 48px;
   align-items: center;
   gap: 0.6rem;
-  padding: 0 1rem;
+  padding: 0 0.85rem;
   border: 0;
+  border-radius: var(--chat-r-control);
   background: transparent;
   font-size: 1rem;
   color: inherit;
   text-align: left;
   cursor: pointer;
+}
+.claude-chat-menu button:hover:not(:disabled),
+.claude-chat-menu button:focus-visible {
+  background: var(--chat-fill);
 }
 .claude-chat-menu button:disabled {
   opacity: 0.55;
@@ -202,6 +254,84 @@
 .claude-chat-read-back .reader-read-aloud-result,
 .claude-chat-read-back .reader-read-aloud-hint {
   margin: 0.25rem 0 0.5rem;
+}
+
+/* ---- The composer looks like the one in a chat with a person (chat-signal.css): one filled field that
+   grows, a round send, 🎤 Say it in the chat's blue. (components/voice/VoiceTextInput is shared with the
+   study cards; only inside a Claude chat does it look like this.) ---- */
+.claude-chat-composer .voice-input-box {
+  padding: 0.62rem 1rem;
+  border: 0;
+  border-radius: 22px;
+  background: var(--chat-fill);
+  color: var(--chat-text);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.claude-chat-composer .voice-input-box:focus {
+  outline: none;
+  background: var(--chat-bg);
+  box-shadow: inset 0 0 0 1.5px var(--chat-accent);
+}
+.claude-chat-composer .voice-input-box::placeholder {
+  color: var(--chat-text-2);
+}
+.claude-chat-composer .voice-input-mic,
+.claude-chat-composer .voice-input-send {
+  display: inline-grid;
+  place-items: center;
+}
+.claude-chat-composer .voice-input-send span {
+  display: inline-grid;
+}
+.claude-chat-composer .voice-input-mic {
+  color: var(--chat-text);
+  border-color: var(--btn-outline);
+  background: var(--chat-bg);
+}
+.claude-chat-composer .voice-input-mic:hover {
+  background: var(--chat-fill);
+}
+.claude-chat-composer .voice-input-send {
+  background: var(--chat-accent);
+  color: var(--chat-on-accent);
+}
+.claude-chat-composer .voice-input-send:hover:not([aria-disabled='true']) {
+  background: var(--chat-accent-strong);
+}
+.claude-chat-composer .voice-input-row .btn {
+  min-height: 44px;
+  border-radius: 22px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.claude-chat-composer .voice-input-row .btn-primary {
+  border-color: transparent;
+  background: var(--chat-accent);
+  color: var(--chat-on-accent);
+}
+.claude-chat-composer .voice-input-row .btn-primary:hover:not([aria-disabled='true']) {
+  background: var(--chat-accent-strong);
+}
+.claude-chat-composer .voice-input-row .btn-secondary {
+  padding: 0 1rem;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+}
+.claude-chat-composer .voice-input-row .btn-secondary:hover {
+  background: var(--chat-fill);
+}
+.claude-chat-composer .voice-input-live {
+  min-height: 44px;
+  border: 0;
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1.5px rgba(214, 61, 69, 0.5);
+}
+.claude-chat-composer .voice-input-review {
+  border: 0;
+  background: var(--chat-side);
 }
 
 /* ---- Claude threads (components/claude/ClaudeThreadView.tsx) ---- */
@@ -232,7 +362,7 @@
 }
 .claude-chat-status-line {
   font-size: 0.8rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
   margin: 0.2rem 0 0 0.25rem;
 }
 
@@ -243,11 +373,11 @@
   align-items: center;
   gap: 0.35rem;
   font-size: 0.8rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
   margin-top: 0.15rem;
 }
 .claude-chat-queued.failed {
-  color: var(--color-danger, #b42318);
+  color: var(--chat-danger);
 }
 .claude-chat-queued-discard {
   min-width: 36px;
@@ -274,8 +404,8 @@
 /* Opened from a study card: "← Back to your card" under the header (the card comes back as it was). */
 .claude-thread-back-to-card {
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-bg, #fff);
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-bg);
 }
 .claude-thread-back-to-card .btn {
   min-height: 44px;
@@ -286,9 +416,9 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.35rem 0.75rem 0.5rem;
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-bg, #fff);
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-bg);
 }
 .claude-thread-chip {
   display: inline-flex;
@@ -298,9 +428,9 @@
   max-width: 100%;
   padding: 0 0.75rem;
   border-radius: 999px;
-  border: 1px solid #d97706;
-  background: rgba(217, 119, 6, 0.08);
-  color: var(--color-text, #1f2937);
+  border: 0;
+  background: var(--chat-fill);
+  color: var(--chat-text);
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
@@ -320,9 +450,9 @@ button.claude-thread-chip::after {
   margin: 0;
   padding: 0.3rem 0.75rem 0.45rem;
   font-size: 0.8125rem;
-  color: var(--color-text-light, #555);
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-bg, #fff);
+  color: var(--chat-text-2);
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-bg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,15 +461,15 @@ button.claude-thread-chip::after {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;
   border-radius: 12px;
-  background: var(--color-surface, #f8fafc);
-  border: 1px solid var(--color-border, #e2e8f0);
-  color: var(--color-text-light, #555);
+  background: var(--chat-side);
+  border: 1px solid var(--chat-line);
+  color: var(--chat-text-2);
   font-size: 0.9rem;
 }
 .claude-thread-offline {
   margin: 0.5rem 0;
   font-size: 0.85rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 
 /* Suggestion chips above the composer: one scrolling row. */
@@ -356,14 +486,17 @@ button.claude-thread-chip::after {
 .claude-thread-chips button {
   flex: 0 0 auto;
   min-height: 40px;
-  padding: 0 0.85rem;
+  padding: 0 0.95rem;
   border-radius: 999px;
-  border: 1px solid var(--color-border, #e2e8f0);
-  background: var(--color-surface, #f8fafc);
-  color: var(--color-text, #1f2937);
+  border: 0;
+  background: var(--chat-fill);
+  color: var(--chat-text);
   font-size: 0.875rem;
   cursor: pointer;
   white-space: nowrap;
+}
+.claude-thread-chips button:hover:not(:disabled) {
+  background: var(--chat-fill-strong);
 }
 .claude-thread-chips button:disabled {
   opacity: 0.5;
@@ -382,9 +515,9 @@ button.claude-thread-chip::after {
   min-height: 44px;
   padding: 0 1rem;
   border-radius: 999px;
-  border: 1px solid var(--color-primary, #2c6bed);
+  border: 1px solid var(--chat-accent);
   background: transparent;
-  color: var(--color-primary, #2c6bed);
+  color: var(--chat-accent-text);
   font-weight: 600;
   font-size: 0.9375rem;
   cursor: pointer;
@@ -395,7 +528,7 @@ button.claude-thread-chip::after {
 }
 .claude-composer-hint {
   font-size: 0.8rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
   margin: 0.35rem 0 0;
 }
 /* The hint with a control at its end (the Chats box's ⚡ Quick toggle): the hint wraps, the control never does. */
@@ -467,7 +600,7 @@ button.claude-thread-chip::after {
   min-height: 22px;
   padding: 0;
   border: 0;
-  background: var(--color-bg, #fff);
+  background: var(--chat-bg);
   border-radius: 0.9rem 0.9rem 0 0;
   cursor: grab;
   touch-action: none;
@@ -477,10 +610,10 @@ button.claude-thread-chip::after {
   width: 40px;
   height: 4px;
   border-radius: 999px;
-  background: var(--color-border, #cbd5e1);
+  background: var(--chat-line);
 }
 .claude-sheet-handle:focus-visible span {
-  background: var(--color-primary, #2c6bed);
+  background: var(--chat-accent);
 }
 .claude-thread-sheet .claude-chat-header {
   padding: 0 0.5rem 0.35rem 0.75rem;
@@ -502,8 +635,8 @@ button.claude-thread-chip::after {
   align-items: center;
   gap: 0.4rem;
   padding: 0.35rem 0.75rem;
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-bg, #fff);
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-bg);
 }
 .card-claude-earlier-head {
   display: flex;
@@ -511,7 +644,7 @@ button.claude-thread-chip::after {
   align-items: center;
   justify-content: space-between;
   font-size: 0.8125rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 .card-claude-earlier-hide {
   min-width: 44px;
@@ -544,7 +677,7 @@ button.claude-thread-chip::after {
   cursor: pointer;
 }
 .card-claude-earlier-list button:hover {
-  background: var(--color-surface, #f8fafc);
+  background: var(--chat-side);
 }
 .card-claude-earlier-preview {
   flex: 1;
@@ -557,7 +690,7 @@ button.claude-thread-chip::after {
 .card-claude-earlier-time {
   flex-shrink: 0;
   font-size: 0.75rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 /* Claude's card tools under a reply: "✓ Claude edited this card · Undo". */
 .card-claude-tools {
@@ -610,8 +743,8 @@ button.claude-thread-chip::after {
 .claude-thread-closed {
   margin: 0;
   padding: 0.75rem 1rem;
-  border-top: 1px solid var(--color-border, #e5e7eb);
-  color: var(--color-text-light, #666);
+  border-top: 1px solid var(--chat-line);
+  color: var(--chat-text-2);
   font-size: 0.9rem;
   text-align: center;
 }
@@ -643,8 +776,8 @@ button.claude-thread-chip::after {
   min-height: 52px;
   padding: 0.5rem 0.75rem;
   border-radius: 12px;
-  border: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-surface, #f8fafc);
+  border: 1px solid var(--chat-line);
+  background: var(--chat-side);
   color: inherit;
   text-decoration: none;
 }
@@ -671,13 +804,13 @@ button.claude-thread-chip::after {
 }
 .card-claude-thread-meta {
   font-size: 0.75rem;
-  color: var(--color-text-light, #666);
+  color: var(--chat-text-2);
 }
 .card-claude-thread-open {
   flex-shrink: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--color-primary, #2c6bed);
+  color: var(--chat-accent-text);
 }
 
 /* "👁 Minghui can read this chat" — shared with the tutor (shared/claude/visibility.ts). */
@@ -685,14 +818,13 @@ button.claude-thread-chip::after {
   margin: 0;
   padding: 0.25rem 0.75rem 0.4rem;
   font-size: 0.8125rem;
-  color: var(--color-text-light, #555);
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
-  background: var(--color-bg, #fff);
+  color: var(--chat-text-2);
+  border-bottom: 1px solid var(--chat-line);
+  background: var(--chat-bg);
 }
 
 /* A Claude sheet open over the page: the 💬 feedback button would sit on its ➤ send. */
-body:has(.card-claude-overlay:not([hidden])) .feedback-fab,
-body:has(.discuss-claude-overlay) .feedback-fab {
+html.claude-sheet-open .feedback-fab {
   display: none;
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +31,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,27 +51,28 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.style.TextDecoration
-import dev.jeromeswannack.chineselearning.lab.core.ChatBubbles
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.core.ChatBubbles
 import dev.jeromeswannack.chineselearning.lab.core.ChatLearning
 import dev.jeromeswannack.chineselearning.lab.core.MessageTools
 import dev.jeromeswannack.chineselearning.lab.core.ReaderWords
@@ -76,16 +80,15 @@ import dev.jeromeswannack.chineselearning.lab.data.api.ChatCorrectionDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ChatMessageDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ReaderWordDto
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatPinyin
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip
 import dev.jeromeswannack.chineselearning.lab.ui.kit.MarkdownText
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
-import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
-import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 
 /*
  * docs/CHAT.md PR 3 in the Lab chat: word chips (+ pinyin over each word), the 拼 / EN toggles,
@@ -99,17 +102,14 @@ import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
  * green underline), punctuation / English stay plain. With pinyin on, each word carries its
  * pinyin above it. Without words yet: the plain text (+ the phone's own pinyin line).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChineseText(
-    m: ChatMessageDto,
+internal fun ChineseText(
     text: String,
     words: List<ReaderWordDto>?,
     isMe: Boolean,
     color: Color,
-    ui: ChatUi,
+    ui: RowUi,
     onChip: (Int) -> Unit,
-    fontSize: TextUnit = 17.sp,
     /** Room kept free at the end of the last line (round 2: the time + ticks sit there). */
     reserve: Dp = 0.dp,
     /** A long press on a word chip opens the message's menu like one anywhere on the bubble. */
@@ -119,13 +119,12 @@ fun ChineseText(
     text = text,
     // Picking messages: the plain text (taps select the message). Without Claude's words (yet, or
     // they failed): the words made on the phone (data/text/DeviceWords), never single characters.
-    words = if (ui.selection != null) null else words ?: DeviceWords.of(text),
+    words = if (ui.selecting) null else words ?: DeviceWords.of(text),
     isMe = isMe,
     color = color,
-    showPinyin = ui.aids.pinyin(m.id) && ui.selection == null,
+    showPinyin = ui.pinyin,
     known = ui.known,
     onChip = onChip,
-    fontSize = fontSize,
     reserve = reserve,
     onLongPress = onLongPress,
     plain = plain,
@@ -153,54 +152,78 @@ fun ChineseWords(
     /** The chips' colours on a screen with its own palette (the audio-lesson player); null = the chat's. */
     chipColors: WordChipColors? = null,
 ) {
-    val pinyinColor = chipColors?.pinyin ?: if (isMe) Color.White.copy(alpha = 0.82f) else Lab.colors.accent
+    val pinyinColor = chipColors?.pinyin ?: if (isMe) Color.White.copy(alpha = 0.82f) else chatColors().accent
     if (words == null) {
-        val line = if (showPinyin) ChatPinyin.line(text) else null
+        val line = if (showPinyin) remember(text) { ChatPinyin.line(text) } else null
         val plainReserve = if (line == null) reserve else 0.dp
-        if (plain != null) plain(plainReserve) else ReservedText(withLinks(AnnotatedString(text)), plainReserve, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
+        if (plain != null) plain(plainReserve) else ReservedText(remember(text) { withLinks(AnnotatedString(text)) }, plainReserve, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
         if (line != null) ReservedText(AnnotatedString(line), reserve, color = pinyinColor, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp).testTag("chat-pinyin"))
         return
     }
     FlowRow(
         Modifier.testTag("chat-words"),
         horizontalArrangement = Arrangement.spacedBy(1.dp),
-        verticalArrangement = Arrangement.spacedBy(if (showPinyin) 4.dp else 3.dp),
+        verticalArrangement = Arrangement.spacedBy(if (showPinyin) 4.dp else 2.dp),
     ) {
         // Links first (ChatBubbles.linkPieces, shared/chats/bubbles.ts): ONE link per URL however the
         // words split it — never chips — so a long URL wraps as one text and opens when tapped.
-        val pieces = remember(words) { ChatBubbles.linkPieces(words.map { it.text }) }
-        fun isChip(p: ChatBubbles.LinkPiece) = p.word != null && MessageTools.looksLikeChinese(p.text) && ReaderWords.isTappable(p.text)
-        // Punctuation wraps with its word (never a "。" alone at the start of a line): one FlowRow item per group.
-        for (group in wrapGroups(pieces.map { it.text })) {
-            val first = pieces[group.first()]
-            if (first.text.contains('\n')) {
-                Spacer(Modifier.fillMaxWidth())
-                continue
-            }
-            Row {
-                // A chip / a link on its own; the plain text around it (punctuation, a space, an English word) as ONE run.
-                var k = 0
-                while (k < group.size) {
-                    val p = pieces[group[k]]
-                    val url = p.url
-                    if (url != null) {
-                        LinkSegment(url, color, showPinyin, fontSize)
-                        k++
-                        continue
-                    }
-                    if (isChip(p)) {
-                        val i = p.word!!
-                        Segment(words[i], chip = true, known = p.text.trim() in known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) { onChip(i) }
-                        k++
-                        continue
-                    }
-                    val run = StringBuilder()
-                    while (k < group.size && pieces[group[k]].let { it.url == null && !isChip(it) }) run.append(pieces[group[k++]].text)
-                    Segment(ReaderWordDto(run.toString(), "", ""), chip = false, known = false, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) {}
-                }
+        // Worked out once per message: how it wraps, which pieces are words, which are plain text.
+        val lines = remember(words) { wordRuns(words) }
+        for (group in lines) {
+            when {
+                group.isEmpty() -> Spacer(Modifier.fillMaxWidth())
+                group.size == 1 -> WordRunView(group[0], words, known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors, onChip)
+                else -> Row { for (run in group) WordRunView(run, words, known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors, onChip) }
             }
         }
-        if (reserve > 0.dp) Spacer(Modifier.width(reserve).height(16.dp))
+        // As tall as the time's own line, which grows with the phone's text size.
+        if (reserve > 0.dp) Spacer(Modifier.width(reserve).height(with(LocalDensity.current) { 16.sp.toDp() }))
+    }
+}
+
+/** A piece of a message as it is drawn: a word chip ([word] = its index), a link, or a run of plain text. */
+internal class WordRun(val text: String, val word: Int? = null, val url: String? = null)
+
+/**
+ * The runs of [ChineseWords], grouped for wrapping: punctuation wraps with its word (never a "。" alone at the start of
+ * a line). A chip / a link on its own; the plain text around it (punctuation, a space, an English word) as ONE run; an
+ * empty group = a line break.
+ */
+internal fun wordRuns(words: List<ReaderWordDto>): List<List<WordRun>> {
+    val pieces = ChatBubbles.linkPieces(words.map { it.text })
+    fun isChip(p: ChatBubbles.LinkPiece) = p.word != null && MessageTools.looksLikeChinese(p.text) && ReaderWords.isTappable(p.text)
+    return wrapGroups(pieces.map { it.text }).map { group ->
+        if (pieces[group.first()].text.contains('\n')) return@map emptyList()
+        val out = ArrayList<WordRun>(group.size)
+        val plain = StringBuilder()
+        fun flush() { if (plain.isNotEmpty()) { out += WordRun(plain.toString()); plain.setLength(0) } }
+        for (i in group) {
+            val p = pieces[i]
+            when {
+                p.url != null -> { flush(); out += WordRun(p.text, url = p.url) }
+                isChip(p) -> { flush(); out += WordRun(p.text, word = p.word) }
+                else -> plain.append(p.text)
+            }
+        }
+        flush()
+        out
+    }
+}
+
+@Composable
+private fun WordRunView(
+    run: WordRun, words: List<ReaderWordDto>, known: Set<String>, showPinyin: Boolean, isMe: Boolean, color: Color, pinyinColor: Color, fontSize: TextUnit,
+    onLongPress: (() -> Unit)?, chipColors: WordChipColors?, onChip: (Int) -> Unit,
+) {
+    val i = run.word
+    when {
+        run.url != null -> LinkSegment(run.url, color, showPinyin, fontSize)
+        i != null -> WordChip(run.text, words[i].pinyin, run.text.trim() in known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) { onChip(i) }
+        showPinyin -> Column {
+            Text(" ", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+            Text(run.text, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
+        }
+        else -> Text(run.text, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
     }
 }
 
@@ -255,7 +278,7 @@ fun ReservedText(
         Text(text, color = color, fontSize = fontSize, lineHeight = lineHeight, fontStyle = fontStyle, modifier = modifier)
         return
     }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val width = with(density) { reserve.toSp() }
     val full = remember(text) { buildAnnotatedString { append(text); append(" "); appendInlineContent(RESERVE_ID, " ") } }
     val inline = remember(width) {
@@ -268,36 +291,40 @@ fun ReservedText(
 
 private const val RESERVE_ID = "meta-reserve"
 
+/**
+ * One Chinese word you can tap: a faint tint, or (already in a deck) only a thin line under it. A long message holds
+ * thirty of them, so a chip is one text: its tint, line and press are drawn, not laid out or clipped in layers.
+ */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun Segment(w: ReaderWordDto, chip: Boolean, known: Boolean, showPinyin: Boolean, isMe: Boolean, color: Color, pinyinColor: Color, fontSize: TextUnit, onLongPress: (() -> Unit)?, chipColors: WordChipColors?, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (showPinyin) Text(if (chip) w.pinyin else " ", color = pinyinColor, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
-        if (!chip) {
-            Text(w.text, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
-            return@Column
+private fun WordChip(text: String, pinyin: String, known: Boolean, showPinyin: Boolean, isMe: Boolean, color: Color, pinyinColor: Color, fontSize: TextUnit, onLongPress: (() -> Unit)?, chipColors: WordChipColors?, onClick: () -> Unit) {
+    val c = chatColors()
+    val tint = chipColors?.tint ?: if (isMe) c.chipMine else c.chip
+    val line = chipColors?.knownLine ?: if (isMe) Color.White.copy(alpha = 0.55f) else c.onTheirs.copy(alpha = 0.32f)
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed = source.collectIsPressedAsState()
+    val chip = Modifier
+        .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onLongPress)
+        .drawBehind {
+            val r = CornerRadius(6.dp.toPx())
+            if (pressed.value) drawRoundRect(color.copy(alpha = 0.22f), cornerRadius = r)
+            else if (!known) drawRoundRect(tint, topLeft = Offset(0f, 1.dp.toPx()), size = Size(size.width, size.height - 2.dp.toPx()), cornerRadius = r)
+            if (known) {
+                val h = 1.5.dp.toPx()
+                drawRoundRect(line, topLeft = Offset(2.dp.toPx(), size.height - h), size = Size(size.width - 4.dp.toPx(), h), cornerRadius = CornerRadius(h))
+            }
         }
-        val tint = chipColors?.tint ?: if (isMe) Color.White.copy(alpha = 0.12f) else Lab.colors.accentSoft.copy(alpha = 0.42f)
-        val line = chipColors?.knownLine ?: if (isMe) Color.White.copy(alpha = 0.75f) else Palette.Good.copy(alpha = 0.75f)
-        Text(
-            w.text,
-            color = color,
-            fontSize = fontSize,
-            lineHeight = fontSize * 1.42f,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                .then(
-                    if (onLongPress == null) Modifier.bouncyClickable(pressedScale = 0.88f, onClick = onClick)
-                    else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongPress),
-                )
-                .then(if (known) Modifier.drawBehind {
-                    val h = 1.5.dp.toPx()
-                    drawRect(line, topLeft = Offset(2.dp.toPx(), size.height - h - 1.dp.toPx()), size = Size(size.width - 4.dp.toPx(), h))
-                } else Modifier.background(tint))
-                .semantics { contentDescription = if (known) "${w.text}, in your decks" else w.text }
-                .testTag("chat-word-chip")
-                // Tighter than before (2dp a side): Chinese reads as a line, not as separate tiles.
-                .padding(horizontal = 1.dp),
-        )
+        .semantics { contentDescription = if (known) "$text, in your decks" else text }
+        .testTag("chat-word-chip")
+        // Tight: Chinese reads as a line, not as separate tiles.
+        .padding(horizontal = 1.dp)
+    if (!showPinyin) {
+        Text(text, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f, modifier = chip)
+        return
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(pinyin, color = pinyinColor, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+        Text(text, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f, modifier = chip)
     }
 }
 
@@ -307,7 +334,7 @@ private fun LinkSegment(url: String, color: Color, showPinyin: Boolean, fontSize
     Column {
         if (showPinyin) Text(" ", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
         Text(
-            withLinks(AnnotatedString(url)),
+            remember(url) { withLinks(AnnotatedString(url)) },
             color = color,
             fontSize = fontSize,
             lineHeight = fontSize * 1.42f,
@@ -336,8 +363,6 @@ data class WordChipColors(val tint: Color, val knownLine: Color, val pinyin: Col
 @Composable
 fun TranslationLine(text: String, isMe: Boolean, reserve: Dp = 0.dp) {
     Column(Modifier.padding(top = 6.dp).testTag("chat-translation")) {
-        Box(Modifier.width(36.dp).height(1.dp).background(if (isMe) Color.White.copy(alpha = 0.45f) else Lab.colors.ink.copy(alpha = 0.12f)))
-        Spacer(Modifier.height(5.dp))
         ReservedText(AnnotatedString(text), reserve, color = if (isMe) Color.White.copy(alpha = 0.88f) else Lab.colors.ink.copy(alpha = 0.62f), fontSize = 15.sp, lineHeight = 21.sp)
     }
 }
@@ -387,7 +412,7 @@ fun CorrectionCard(m: ChatMessageDto, c: ChatCorrectionDto, tutorView: Boolean, 
     val diff = remember(m.content, c.text) { ChatLearning.correctionDiff(m.content, c.text) }
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.padding(top = 4.dp).widthIn(max = 320.dp).clip(shape).background(Lab.colors.card).border(1.dp, Palette.Good.copy(alpha = 0.45f), shape)
+        Modifier.padding(top = 4.dp).widthIn(max = 320.dp).clip(shape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, shape)
             .then(if (tutorView) Modifier.clickable(onClickLabel = "Edit the correction", onClick = onEdit) else Modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp)
             .testTag("chat-correction"),
@@ -423,14 +448,14 @@ fun CorrectionCard(m: ChatMessageDto, c: ChatCorrectionDto, tutorView: Boolean, 
 /** A round check at the start of a message in selection mode. */
 @Composable
 fun SelectCircle(selected: Boolean, enabled: Boolean) {
-    val bg by animateColorAsState(if (selected) Lab.colors.accent else Color.Transparent, label = "sel")
+    val bg by animateColorAsState(if (selected) chatColors().accent else Color.Transparent, label = "sel")
     val scale by animateFloatAsState(if (selected) 1f else 0.9f, spring(Spring.DampingRatioMediumBouncy), label = "selScale")
-    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(24.dp).scale(scale).alpha(if (enabled) 1f else 0.25f).clip(CircleShape).background(bg)
-                .border(2.dp, if (selected) Lab.colors.accent else Lab.colors.muted.copy(alpha = 0.6f), CircleShape),
+                .border(2.dp, if (selected) chatColors().accent else Lab.colors.muted.copy(alpha = 0.6f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { if (selected) Text("✓", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        ) { if (selected) Text("✓", color = if (chatColors().dark) chatColors().screen else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -496,15 +521,8 @@ fun ProposingRow() {
 /** The ✓ in the composer (the learner's draft has Chinese). */
 @Composable
 fun CheckDraftButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).bouncyClickable(enabled = enabled && !busy, pressedScale = 0.85f, onClick = onClick).alpha(if (enabled) 1f else 0.4f).testTag("chat-check-draft"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Palette.Good)
-        else Box(Modifier.size(32.dp).clip(CircleShape).border(2.dp, Palette.Good, CircleShape).semantics { contentDescription = "Check my Chinese" }, contentAlignment = Alignment.Center) {
-            Text("✓", color = Palette.Good, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        }
-    }
+    if (busy) Box(Modifier.size(44.dp, 48.dp).testTag("chat-check-draft"), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = chatColors().accent) }
+    else ChatIconButton(Icons.Outlined.TaskAlt, "Check my Chinese", Modifier.testTag("chat-check-draft"), tint = chatColors().accent, enabled = enabled, size = 44.dp, onClick = onClick)
 }
 
 /**
