@@ -200,7 +200,7 @@
   inset: -10px -4px;
 }
 .chat-message.sent .chat-voice-speed {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(8, 20, 66, 0.24);
 }
 .chat-voice-note {
   display: flex;
@@ -246,7 +246,7 @@
   background: var(--chat-bg);
 }
 .chat-message.sent .chat-file-icon {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(8, 20, 66, 0.2);
 }
 .chat-file-text {
   display: flex;
@@ -328,7 +328,7 @@
   align-items: center;
   gap: 0.75rem;
   margin: 1rem 0 0.35rem;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-size: 0.8125rem;
   font-weight: 600;
 }
@@ -420,7 +420,7 @@
 .chat-pinned-icon {
   flex: none;
   display: inline-flex;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-pinned-text {
   display: flex;
@@ -443,7 +443,7 @@
   min-width: 56px;
   border: none;
   background: none;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;

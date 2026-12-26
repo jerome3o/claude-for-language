@@ -94,7 +94,7 @@ html.chats-desk-open .sync-badge {
 .chats-desk-rail .tab-bar-item-active,
 .chats-desk-rail .tab-bar-item-active:hover {
   background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chats-desk-rail .tab-bar-badge {
   background: var(--chat-accent);

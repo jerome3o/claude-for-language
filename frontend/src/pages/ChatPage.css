@@ -71,7 +71,7 @@ html.chat-open .sync-badge {
 .chat-header-icon.active,
 .chat-header-icon[aria-expanded='true'] {
   background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-header-icon:disabled {
   opacity: 0.4;
@@ -121,7 +121,7 @@ a.chat-header-person:focus-visible .chat-header-name {
   text-overflow: ellipsis;
 }
 .chat-header-typing {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-header-queue {
   color: var(--chat-warn);
@@ -230,7 +230,7 @@ a.chat-header-person:focus-visible .chat-header-name {
   font-size: 0.875rem;
   cursor: pointer;
 }
-.chat-notify-nudge-on { color: var(--chat-accent); font-weight: 600; }
+.chat-notify-nudge-on { color: var(--chat-accent-text); font-weight: 600; }
 .chat-notify-nudge-on:disabled { opacity: 0.6; }
 .chat-notify-nudge-close { color: var(--chat-text-2); }
 
@@ -259,7 +259,7 @@ a.chat-header-person:focus-visible .chat-header-name {
 .reply-bar-name {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .reply-bar-text {
   font-size: 0.875rem;
@@ -447,7 +447,7 @@ a.chat-header-person:focus-visible .chat-header-name {
 }
 .deck-option-new {
   border-style: dashed;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .new-deck-input-row {
   display: flex;
@@ -527,7 +527,7 @@ a.chat-header-person:focus-visible .chat-header-name {
 .option-pinyin,
 .correction-pinyin {
   font-size: 0.875rem;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   margin-bottom: 0.125rem;
 }
 .option-english,
@@ -612,7 +612,7 @@ a.chat-header-person:focus-visible .chat-header-name {
   font-weight: 600;
 }
 .chat-drop-card svg {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-drop-sub {
   font-size: 0.875rem;

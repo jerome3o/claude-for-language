@@ -195,6 +195,15 @@ test.describe('bottom tab bar', () => {
         await bar(page).locator(`[data-tab="${tab}"]`).click();
         await page.waitForLoadState('networkidle');
         await expect(bar(page).locator(`[data-tab="${tab}"]`)).toHaveAttribute('aria-current', 'page');
+        if (tab === 'chats' && vp.width >= 900) {
+          // The desktop chats: the same bar stands at the left of the list (docs/CHAT.md "Desktop").
+          await expect(page.getByTestId('chats-desk')).toBeVisible();
+          const rail = (await bar(page).boundingBox())!;
+          expect(rail.x).toBeLessThan(10);
+          expect(rail.width).toBeLessThan(100);
+          await expect(page.locator('html')).not.toHaveClass(/has-tab-bar/);
+          continue;
+        }
         await expectBarAnchored(page, `on tab ${tab}`);
         await expectNothingHidden(page, `on tab ${tab}`);
       }

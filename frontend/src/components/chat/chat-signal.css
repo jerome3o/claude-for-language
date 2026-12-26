@@ -12,15 +12,18 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   outline: none;
+  --chat-gutter: 0.75rem;
+  /* One reading column, however wide the window. */
+  padding: var(--chat-gutter) max(var(--chat-gutter), calc((100% - var(--chat-column)) / 2 + var(--chat-gutter)));
 }
 .chat-messages-inner {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  box-sizing: border-box;
-  max-width: var(--chat-column);
-  margin: 0 auto;
-  padding: 0.75rem;
+}
+.chat-messages:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -2px;
 }
 /* A short chat sits at the bottom, by the composer. */
 .chat-messages-inner > :first-child {
@@ -262,7 +265,7 @@
 }
 .chat-message.sent .reply-preview {
   border-left-color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(8, 20, 66, 0.2);
 }
 .reply-preview-name {
   font-size: 0.8125rem;
@@ -413,7 +416,7 @@
   min-height: 32px;
   border: 0;
   background: transparent;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -514,7 +517,7 @@
   text-decoration: none;
 }
 .chat-message.sent .chat-link-preview {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(8, 20, 66, 0.2);
 }
 /* A fixed shape, so the thread doesn't move when the picture arrives. */
 .chat-link-preview-img {
@@ -623,7 +626,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
@@ -741,7 +744,7 @@
   color: var(--chat-text);
 }
 .chat-pill-btn.active {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-pill-btn.chat-check-btn {
   color: var(--chat-ok);
@@ -916,7 +919,7 @@
   display: grid;
   place-items: center;
   background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-emoji-panel {
   width: min(360px, calc(100% - 1.2rem));
@@ -1070,7 +1073,7 @@
 /* ---- Wide windows ---- */
 @media (min-width: 640px) {
   .chat-message { max-width: 76%; }
-  .chat-messages-inner { padding: 1rem; }
+  .chat-messages { --chat-gutter: 1rem; }
   .chat-input-form { padding-left: 1rem; padding-right: 1rem; }
 }
 @media (min-width: 900px) {
@@ -1090,7 +1093,7 @@
   padding: 0 0.75rem;
   border-radius: 999px;
   background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;

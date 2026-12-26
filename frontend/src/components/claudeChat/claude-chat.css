@@ -48,7 +48,7 @@
 }
 .claude-chat-tool.on {
   border-color: var(--chat-accent);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   background: var(--chat-accent-soft);
 }
 .claude-chat-tool:hover:not(.on) {
@@ -517,7 +517,7 @@ button.claude-thread-chip::after {
   border-radius: 999px;
   border: 1px solid var(--chat-accent);
   background: transparent;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-weight: 600;
   font-size: 0.9375rem;
   cursor: pointer;
@@ -810,7 +810,7 @@ button.claude-thread-chip::after {
   flex-shrink: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 
 /* "👁 Minghui can read this chat" — shared with the tutor (shared/claude/visibility.ts). */

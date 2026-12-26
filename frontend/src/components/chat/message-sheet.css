@@ -172,7 +172,7 @@
 }
 
 .msg-sheet-action.active .msg-sheet-action-icon {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .msg-sheet-action.danger,
 .msg-sheet-action.danger .msg-sheet-action-icon {

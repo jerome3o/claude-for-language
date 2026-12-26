@@ -21,6 +21,8 @@ export function useMessageKeys(listRef: RefObject<HTMLElement | null>, onLeave: 
     (e: KeyboardEvent) => {
       const list = listRef.current;
       if (!list || e.altKey || e.ctrlKey || e.metaKey) return;
+      // Something is open over the chat (a picture, the menu): the keys are its.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       const at = e.target as HTMLElement;
       if (/^(INPUT|TEXTAREA|SELECT|VIDEO|AUDIO)$/.test(at.tagName)) return;
       const bubble = at.closest<HTMLElement>('.chat-bubble');

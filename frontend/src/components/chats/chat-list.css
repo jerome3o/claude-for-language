@@ -21,7 +21,7 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   cursor: pointer;
 }
 .chats-new:hover {
@@ -127,7 +127,7 @@
   font-weight: 700;
 }
 .chats-row-unread .chats-row-time {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-weight: 600;
 }
 .chats-unread {
@@ -202,7 +202,7 @@
   border: none;
   border-radius: 999px;
   background: var(--chat-accent-soft);
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;

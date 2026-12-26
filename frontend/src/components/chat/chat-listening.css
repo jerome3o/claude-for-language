@@ -159,7 +159,7 @@
 
 /* Header: subtitle + the menu switch */
 .chat-header-listening {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 .chat-menu-switch {
   margin-left: auto;

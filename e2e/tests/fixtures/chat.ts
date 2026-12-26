@@ -35,7 +35,9 @@ export async function chatPair(request: APIRequestContext, tutor: ChatUser, stud
 }
 
 export async function chatSay(request: APIRequestContext, user: ChatUser, convId: string, content: string) {
-  const r = await chatApi<{ id: string }>(request, `/api/conversations/${convId}/messages`, { method: 'POST', token: user.token, data: { content } });
+  const send = () => chatApi<{ id: string }>(request, `/api/conversations/${convId}/messages`, { method: 'POST', token: user.token, data: { content } });
+  let r = await send();
+  if (r.status === 503) r = await send(); // the dev worker, a hundred messages at once
   expect(r.status).toBe(201);
   return r.body;
 }

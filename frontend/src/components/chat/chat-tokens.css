@@ -10,6 +10,7 @@
 :root {
   --chat-accent: #2c6bed;
   --chat-accent-strong: #1f57d0;
+  --chat-accent-text: #1f57d0; /* words and icons in the accent: ≥ 5.5:1 on every surface here */
   --chat-accent-soft: #e9f0fe;
   --chat-on-accent: #ffffff;
 
@@ -23,13 +24,13 @@
 
   --chat-mine: var(--chat-accent);
   --chat-mine-text: #ffffff;
-  --chat-mine-meta: rgba(255, 255, 255, 0.92);
+  --chat-mine-meta: #ffffff;
   --chat-theirs: var(--chat-fill);
   --chat-theirs-text: var(--chat-text);
 
   --chat-danger: #c62f38;
   --chat-danger-soft: #fdecec;
-  --chat-ok: #15803d;
+  --chat-ok: #13743a;
   --chat-ok-soft: #e7f6ec;
   --chat-warn: #8a5300;
   --chat-warn-soft: #fff5dd;
@@ -50,6 +51,7 @@
 :root[data-theme='dark'] {
   --chat-accent: #6b9aff;
   --chat-accent-strong: #8db1ff;
+  --chat-accent-text: #8db1ff;
   --chat-accent-soft: rgba(107, 154, 255, 0.16);
   --chat-on-accent: #0b1220;
   --chat-bg: #111113;

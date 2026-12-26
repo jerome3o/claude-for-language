@@ -65,37 +65,52 @@ test('stays at the end when it is there, and never moves someone reading above',
   await page.context().close();
 });
 
+const LONG = 'I went to the market this morning and bought far too many oranges, so tell me if you would like some of them.';
+
 test('older messages come in above the one being read', async ({ browser, request }) => {
   test.setTimeout(240_000);
   const sam = await chatUser(request, 'Sam');
   const lin = await chatUser(request, '林老师');
   const a = await chatPair(request, lin, sam);
-  // More than a chat fetches by itself (a page, then up to 300 quietly).
-  for (let i = 1; i <= 360; i += 8) await Promise.all(Array.from({ length: 8 }, (_, k) => chatSay(request, (i + k) % 5 ? lin : sam, a.convId, `消息${String(i + k).padStart(3, '0')}`)));
+  // Under 200: more than that within two minutes and a chat starts over from the newest 200 (its catch-up overlaps).
+  // Three lines each, so the first page (50) alone is well past "near the top", which asks for the next one.
+  const N = 192;
+  for (let i = 1; i <= N; i += 8) await Promise.all(Array.from({ length: 8 }, (_, k) => chatSay(request, (i + k) % 5 ? lin : sam, a.convId, `Message ${String(i + k).padStart(3, '0')}: ${LONG}`)));
   const all = await chatApi<{ messages: Array<{ content: string }> }>(request, `/api/conversations/${a.convId}/messages?limit=500`, { token: sam.token });
   const order = all.body.messages.map((m) => m.content);
-  expect(order.length).toBe(360);
+  expect(order.length).toBe(N);
 
-  const page = await chatPage(browser, sam, PHONE);
-  await page.goto(a.path);
-  await expect(chatBubble(page, order[359])).toBeInViewport({ timeout: 20000 });
-  await expect(page.getByTestId('chat-message')).toHaveCount(300, { timeout: 20000 });
-  expect(await fromEnd(page)).toBeLessThan(3); // the quiet fill moved nothing
-
-  // Hold the older page, read near the top, let it in: the same message is still where it was.
+  // The older page is held until `release`.
   let release: () => void = () => {};
   const held = new Promise<void>((r) => (release = r));
+  const page = await chatPage(browser, sam, PHONE);
   await page.route(/\/messages\?.*before=/, async (route) => {
     await held;
     await route.continue();
   });
-  await chatBubble(page, order[70]).scrollIntoViewIfNeeded();
+  await page.goto(a.path);
+  await expect(chatBubble(page, order[N - 1])).toBeInViewport({ timeout: 20000 });
+  await expect(page.getByTestId('chat-message')).toHaveCount(50);
+
+  // Read near the top, let it in: the same message is still where it was.
+  const reading = order[N - 45];
+  await chatBubble(page, reading).scrollIntoViewIfNeeded();
   await expect(page.getByTestId('chat-loading-older')).toBeVisible();
   await page.waitForTimeout(500);
-  const y = await topOf(page, order[70]);
+  const y = await topOf(page, reading);
   release();
-  await expect(page.getByTestId('chat-message')).toHaveCount(360, { timeout: 15000 });
+  await expect(page.getByTestId('chat-message')).toHaveCount(N, { timeout: 15000 });
   await page.waitForTimeout(300);
-  expect(Math.abs((await topOf(page, order[70])) - y)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await topOf(page, reading)) - y)).toBeLessThanOrEqual(2);
+
+  // Opened again it fetches them quietly by itself, and stays at the end.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const names = indexedDB.databases ? indexedDB.databases() : Promise.resolve([]);
+    void names.then((dbs) => dbs.forEach((d) => d.name && indexedDB.deleteDatabase(d.name))).then(() => done());
+  }));
+  await page.reload();
+  await expect(page.getByTestId('chat-message')).toHaveCount(N, { timeout: 20000 });
+  await expect(chatBubble(page, order[N - 1])).toBeInViewport();
+  await expect.poll(() => fromEnd(page)).toBeLessThan(3);
   await page.context().close();
 });

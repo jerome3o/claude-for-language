@@ -102,7 +102,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .chat-message.received .chat-link {
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 
 .chat-pinyin-line {
@@ -186,7 +186,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
@@ -481,7 +481,7 @@
   right: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--chat-accent);
+  color: var(--chat-accent-text);
 }
 
 .chat-card-fields {
