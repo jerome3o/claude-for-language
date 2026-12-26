@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { LiveCallBanner } from '../calls/CallBanner';
+import { CalendarHomeCards } from '../calendar/CalendarCard';
 import { useQuery } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getMyRelationships } from '../../api/client';
@@ -36,6 +37,7 @@ export function TutorHome() {
         <h1>{firstName ? `Hi ${firstName}` : 'Teaching'}</h1>
         <p className="tutor-home-lead">Your students, and everything you make for them.</p>
 
+        <CalendarHomeCards />
         <Link to="/connections" className="tutor-home-students card">
           <span className="tutor-home-students-icon" aria-hidden="true">👥</span>
           <span className="tutor-home-students-text">
@@ -55,6 +57,7 @@ export function TutorHome() {
           <NavRow icon="🗂️" label="Lesson Library" desc="Mini lessons you assign" to="/library" />
           <NavRow icon="📚" label="Readers" desc="Graded stories to share" to="/readers" />
           <NavRow icon="🃏" label="Decks" desc="Word lists you send as homework" to="/decks" />
+          <NavRow icon="🗓️" label="Lesson calendar" desc="When you’re both free, and booked lessons" to="/calendar" />
           <NavRow icon="📹" label="Video calls (beta)" desc="Lessons with a whiteboard and a transcript" to="/calls" />
         </NavSection>
 

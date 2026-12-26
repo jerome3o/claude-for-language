@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.data.chat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.data.calls.LessonTimePush
 import dev.jeromeswannack.chineselearning.lab.ui.connections.Connections
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -14,7 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * notification (and a nudge for an open chat), and the message onto the phone before anyone taps
  * (docs/CHAT.md "Opening a chat fast"); `chat_correction` (PR 3) → a "✏️ <tutor> corrected
  * your message" line in that conversation's notification; `chat_read` → drop that conversation's
- * notification (read on another device). Data-only messages, so this runs for every push.
+ * notification (read on another device); `lesson_calendar` → a lesson-time notification
+ * (data/calls/LessonTimePush.kt). Data-only messages, so this runs for every push.
  */
 class LabMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
@@ -24,6 +26,7 @@ class LabMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val app = application as? LabApp ?: return
+        LessonTimePush.parse(message.data)?.let { return LessonTimePush.onMessage(app, it) }
         when (val event = ChatPushData.parse(message.data)) {
             is PushEvent.Message -> runBlocking { ChatPush.onMessage(app, event) }
             is PushEvent.Read -> {

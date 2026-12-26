@@ -25,6 +25,7 @@ import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
 import { clearInPersonData } from '../services/inPerson/recording';
 import { clearGameHistoryData } from '../services/gameHistory';
+import { clearCalendarCopies } from '../services/calendarCopies';
 import { clearStoredThreads, startChatThreadSync } from '../services/chatThreadStore';
 import { forgetPushSync, releasePushForSignOut } from '../services/push';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
@@ -191,6 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
             await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
             await clearStoredThreads();
+            clearCalendarCopies();
           }
         }
         writeOwner(userData);

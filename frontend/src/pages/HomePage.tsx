@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LiveCallBanner } from '../components/calls/CallBanner';
 import { NextLessonLine } from '../components/lessons/NextLessonLine';
+import { CalendarHomeCards } from '../components/calendar/CalendarCard';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -219,6 +220,7 @@ function StudyHome() {
 
         {/* 📅 Next lesson with my tutor (docs/VIDEO_CALLS.md "Scheduled lessons"). */}
         <NextLessonLine role="student" variant="home" showName />
+        <CalendarHomeCards />
 
         {/* Connection requests used to wait on the Tutor tab (gone, Nov 2026). */}
         <ConnectionRequestsBanner />

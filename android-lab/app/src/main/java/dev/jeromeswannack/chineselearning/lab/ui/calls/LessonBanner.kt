@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts
 import dev.jeromeswannack.chineselearning.lab.core.calls.ScheduledLessons
 import dev.jeromeswannack.chineselearning.lab.data.api.NewScheduledLessonBody
+import dev.jeromeswannack.chineselearning.lab.data.api.calendarCode
 import dev.jeromeswannack.chineselearning.lab.data.api.ScheduledLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.api.deleteScheduledLesson
 import dev.jeromeswannack.chineselearning.lab.data.api.relationshipScheduledLessons
@@ -285,7 +286,7 @@ fun TutorLessonsSection(nav: LabNav, relId: String, studentName: String) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     suspend fun reload() {
         runCatching { app.repo.api.relationshipScheduledLessons(relId) }.onSuccess { fresh = it }
-        app.scheduledLessons.refresh()
+        app.calendar.refreshAll()
     }
     LaunchedEffect(relId, online) { if (online) reload() }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(60_000) } }
@@ -308,9 +309,11 @@ fun TutorLessonsSection(nav: LabNav, relId: String, studentName: String) {
             onDismiss = { confirm = null }, dismissLabel = "Keep", danger = true,
         )
     }
+    val calendar by app.calendar.mine.collectAsStateWithLifecycle(null)
     if (adding) {
         AddLessonSheet(
             studentName,
+            theirZone = calendar?.pairs?.firstOrNull { it.relationship_id == relId }?.zone?.takeIf(dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones::known),
             onDismiss = { adding = false },
             onSave = { body ->
                 app.repo.api.scheduleLessons(relId, body)
@@ -329,7 +332,7 @@ private fun defaultStart(zone: ZoneId): Pair<LocalDate, LocalTime> {
 /** ＋ Add: date, time, length, repeat weekly × N, note. The Save row is pinned (LabFormSheet). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AddLessonSheet(studentName: String, onDismiss: () -> Unit, onSave: suspend (NewScheduledLessonBody) -> Unit, zone: ZoneId = ZoneId.systemDefault(), initial: Pair<LocalDate, LocalTime>? = null) {
+fun AddLessonSheet(studentName: String, onDismiss: () -> Unit, onSave: suspend (NewScheduledLessonBody) -> Unit, zone: ZoneId = ZoneId.systemDefault(), initial: Pair<LocalDate, LocalTime>? = null, theirZone: String? = null) {
     val start = remember { initial ?: defaultStart(zone) }
     var date by remember { mutableStateOf(start.first) }
     var time by remember { mutableStateOf(start.second) }
@@ -338,23 +341,24 @@ fun AddLessonSheet(studentName: String, onDismiss: () -> Unit, onSave: suspend (
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var outside by remember(date, time, minutes, repeat) { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LabFormSheet(
         onDismiss = onDismiss,
         title = "Plan a lesson with $studentName",
-        footerAbove = error?.let { e -> { Text(e, color = dev.jeromeswannack.chineselearning.lab.ui.theme.Palette.Again, style = MaterialTheme.typography.bodySmall) } },
+        footerAbove = outside?.let { o -> { dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice("$o Book it only if you two agreed on it.") } } ?: error?.let { e -> { Text(e, color = dev.jeromeswannack.chineselearning.lab.ui.theme.Palette.Again, style = MaterialTheme.typography.bodySmall) } },
         footer = {
             TeachButton("Cancel", Modifier.weight(1f).height(52.dp), enabled = !saving, onClick = onDismiss)
-            TeachButton(if (saving) "Saving…" else if (repeat > 1) "Add $repeat lessons" else "Add lesson", Modifier.weight(1f).height(52.dp), primary = true, enabled = !saving) {
+            TeachButton(if (saving) "Saving…" else if (outside != null) "Book it anyway" else if (repeat > 1) "Add $repeat lessons" else "Add lesson", Modifier.weight(1f).height(52.dp), primary = true, enabled = !saving) {
                 saving = true
                 error = null
                 val startsAt = java.time.ZonedDateTime.of(date, time, zone).toInstant().toString()
                 scope.launch {
-                    runCatching { onSave(NewScheduledLessonBody(startsAt, minutes, repeat, zone.id, note.trim().ifEmpty { null })) }
+                    runCatching { onSave(NewScheduledLessonBody(startsAt, minutes, repeat, zone.id, note.trim().ifEmpty { null }, outside_ok = outside != null)) }
                         .onSuccess { onDismiss() }
-                        .onFailure { error = it.userMessage() }
+                        .onFailure { if (it.calendarCode() == "outside_free_times") outside = it.userMessage().replace(Regex(" Send outside_ok.*$"), "") else error = it.userMessage() }
                     saving = false
                 }
             }
@@ -373,6 +377,10 @@ fun AddLessonSheet(studentName: String, onDismiss: () -> Unit, onSave: suspend (
             listOf(1, 4, 8, 12).forEach { n -> LabChip(if (n == 1) "Just once" else "× $n weeks", selected = repeat == n) { repeat = n } }
         }
         OutlinedTextField(note, { note = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, placeholder = { Text("e.g. Chapter 8 + homework check") }, singleLine = true)
+        val at = java.time.ZonedDateTime.of(date, time, zone).toInstant().toEpochMilli()
+        if (theirZone != null) dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarLabels.twoTimes(at, at + minutes * 60_000L, zone.id, theirZone, studentName.substringBefore(' '), System.currentTimeMillis()).let { t ->
+            Text("${t.theirs}${if (t.theirNight) " · 🌙 night there" else ""}", color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("lesson-their-time"))
+        }
         Text("In your time (${zone.id}). $studentName sees it in theirs. You both get a “Join” banner from 10 minutes before.", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(4.dp))
     }

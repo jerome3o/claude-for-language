@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -262,6 +263,7 @@ fun StudentsDashboardRoute(nav: LabNav) {
         canInvite = canInvite,
         notice = notice,
         recentHomework = recent,
+        calendar = { dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarHomeCards(nav) },
         actions = DashboardActions(
             open = nav::open,
             message = { o -> vm.message(o) { conv -> nav.open(Routes.chat(o.relationship_id, conv)) } },
@@ -389,7 +391,12 @@ private fun StudentPageRoute(nav: LabNav, relId: String, rel: RelationshipDto, s
                     StudentProfileActions(edit = { profileEditor = it }, retry = { vm.profile.resource.refresh() }),
                 )
             },
-            nextLesson = { dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonFromStore(nav, relationshipId = relId, role = "tutor") },
+            nextLesson = {
+                androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonFromStore(nav, relationshipId = relId, role = "tutor")
+                    dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarLinkFromStore(nav, relId, name)
+                }
+            },
             scheduledLessons = { dev.jeromeswannack.chineselearning.lab.ui.calls.TutorLessonsSection(nav, relId, name) },
             preparedActivities = {
                 PreparedActivitiesSection(

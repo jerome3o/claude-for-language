@@ -245,6 +245,17 @@ class ChatListeningAppTest {
         assertEquals(cached.since, last["since"]!!.jsonPrimitive.content)
     }
 
+    /** Changes made one right after the other on a screen (toggle, then Hide all) are kept and sent in that order. */
+    @Test fun quickChangesFromAScreenKeepTheirOrder() {
+        val times = (0 until 60).map { "2026-10-02T09:${it.toString().padStart(2, '0')}:00.000Z" }
+        val screen = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate)
+        times.forEach { t -> screen.launch { ChatListeningStore.setConversation(app, "c1", true, t) } }
+        fun rows() = runBlocking { app.outbox.all() }.filter { it.kind == ChatListeningStore.KIND_SET }
+        idle("the PUTs") { rows().size == times.size }
+        assertEquals(times, rows().map { app.repo.api.json.parseToJsonElement(it.bodyJson!!).jsonObject["since"]!!.jsonPrimitive.content })
+        assertEquals(times.last(), runBlocking { ChatListeningStore.setting(app.cache, "c1") }.since)
+    }
+
     @Test fun inboxAndNotificationsSayNewMessage() = runBlocking {
         val state = ChatListeningStore.state(app.cache)
         val row = ChatListRow(

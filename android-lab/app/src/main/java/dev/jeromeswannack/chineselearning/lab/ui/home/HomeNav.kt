@@ -39,6 +39,7 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                 ),
                 onOpen = nav::open,
                 callBanner = { LiveCallBanner(nav, CallBannerVariant.CARD, Routes.HOME) },
+                calendar = { dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarHomeCards(nav) },
             )
         } else {
             val vm: HomeViewModel = viewModel(factory = HomeViewModel.Factory(app))
@@ -57,6 +58,7 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                     androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                         // 📅 Next lesson with my tutor (docs/VIDEO_CALLS.md "Scheduled lessons").
                         dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonFromStore(nav, role = "student", showName = true, card = true)
+                        dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarHomeCards(nav)
                         dev.jeromeswannack.chineselearning.lab.ui.connections.ConnectionRequestsHomeRow(nav)
                         HomeHomeworkSlot(nav)
                     }

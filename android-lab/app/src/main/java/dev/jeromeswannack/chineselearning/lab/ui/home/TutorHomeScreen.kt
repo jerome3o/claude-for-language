@@ -37,9 +37,10 @@ data class TutorHomeUi(
  * button — students, the things they make, and "Try it as your student".
  */
 @Composable
-fun TutorHomeScreen(ui: TutorHomeUi, onOpen: (String) -> Unit, callBanner: (@Composable () -> Unit)? = null) {
+fun TutorHomeScreen(ui: TutorHomeUi, onOpen: (String) -> Unit, callBanner: (@Composable () -> Unit)? = null, calendar: (@Composable () -> Unit)? = null) {
     LabScreen(title = ui.firstName?.let { "Hi $it" } ?: "Teaching", subtitle = "Your students, and everything you make for them.") {
         if (callBanner != null) item { callBanner() }
+        if (calendar != null) item { calendar() }
         item {
             Row(
                 Modifier.fillMaxWidth().bouncyClickable { onOpen(Routes.CONNECTIONS) }.clip(RoundedCornerShape(22.dp)).background(Lab.colors.accentSoft).padding(20.dp),
@@ -68,6 +69,7 @@ fun TutorHomeScreen(ui: TutorHomeUi, onOpen: (String) -> Unit, callBanner: (@Com
                     { NavRow("🗂️", "Lesson Library", desc = "Mini lessons you assign", onClick = { onOpen(Routes.LIBRARY) }) },
                     { NavRow("📚", "Readers", desc = "Graded stories to share", onClick = { onOpen(Routes.readers()) }) },
                     { NavRow("🃏", "Decks", desc = "Word lists you send as homework", onClick = { onOpen(Routes.DECKS) }) },
+                    { NavRow("🗓️", "Lesson calendar", desc = "When you’re both free, and booked lessons", onClick = { onOpen(Routes.calendar()) }) },
                     { NavRow("📹", "Video calls (beta)", desc = "Lessons with a whiteboard and a transcript", onClick = { onOpen(Routes.calls()) }) },
                 ),
             )

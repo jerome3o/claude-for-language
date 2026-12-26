@@ -148,6 +148,8 @@ object Routes {
     fun geography() = "/practice/geography"
 
     // ---- calls (package J) ----
+    /** 🗓️ The lesson calendar with one tutor / student (docs/CALENDAR.md). */
+    fun calendar(relId: String? = null) = if (relId == null) "/calendar" else "/calendar/${seg(relId)}"
     fun calls() = "/calls"
     fun call(id: String) = "/calls/${seg(id)}"
     fun callReview(id: String) = "/calls/${seg(id)}/review"

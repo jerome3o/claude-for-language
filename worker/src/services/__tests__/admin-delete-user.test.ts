@@ -72,6 +72,13 @@ function seed(db: SqliteD1) {
   exec(db, "INSERT INTO card_flags (id, relationship_id, student_id, tutor_id, note_id, message) VALUES ('f-1', 'rel-1', ?, ?, 's-note', 'help')", STUDENT, TUTOR);
   exec(db, "INSERT INTO tutor_lesson_log (id, relationship_id, tutor_id, student_id, lesson_at) VALUES ('ll-1', 'rel-1', ?, ?, '2026-09-20')", TUTOR, STUDENT);
   exec(db, "INSERT INTO scheduled_lessons (id, relationship_id, tutor_id, student_id, starts_at, duration_minutes, ends_at, created_by) VALUES ('sl-1', 'rel-1', ?, ?, '2026-12-10T09:00:00.000Z', 60, '2026-12-10T10:00:00.000Z', ?)", TUTOR, STUDENT, TUTOR);
+  // The shared calendar (docs/CALENDAR.md): both people's entries, a trip, an open request.
+  for (const [who, n] of [[TUTOR, 't'], [STUDENT, 's']]) {
+    exec(db, `INSERT INTO calendar_weekly (id, user_id, relationship_id, weekday, start_min, end_min, time_zone) VALUES ('cw-${n}', ?, 'rel-1', 2, 1080, 1260, 'Europe/London')`, who);
+    exec(db, `INSERT INTO calendar_dates (id, user_id, relationship_id, kind, start_date, end_date, time_zone, set_at) VALUES ('cd-${n}', ?, 'rel-1', 'busy', '2026-12-10', '2026-12-10', 'Europe/London', '2026-12-01')`, who);
+  }
+  exec(db, "INSERT INTO calendar_trips (id, user_id, time_zone, start_date) VALUES ('ct-1', ?, 'Asia/Tokyo', '2026-12-10')", TUTOR);
+  exec(db, "INSERT INTO lesson_time_requests (id, relationship_id, kind, asked_by, proposed_by, awaiting_id, starts_at, ends_at, duration_minutes, created_at, updated_at) VALUES ('lr-1', 'rel-1', 'book', ?, ?, ?, '2026-12-11T09:00:00.000Z', '2026-12-11T10:00:00.000Z', 60, 'x', 'x')", STUDENT, STUDENT, TUTOR);
   exec(db, "INSERT INTO student_summaries (id, relationship_id, range_from, range_to, narrative_en, narrative_zh, stats_json) VALUES ('ss-1', 'rel-1', 'a', 'b', 'en', 'zh', '{}')");
   exec(db, "INSERT INTO tutor_note_jobs (id, relationship_id, tutor_id, student_id, notes) VALUES ('job-1', 'rel-1', ?, ?, 'notes')", TUTOR, STUDENT);
   exec(db, "INSERT INTO student_profiles (relationship_id, tutor_id, student_id, body) VALUES ('rel-1', ?, ?, 'Adult beginner')", TUTOR, STUDENT);
@@ -187,7 +194,7 @@ describe('deleteUserAccount', () => {
       .toEqual([{ assigned_by: null, library_item_id: null, assigned_relationship_id: null }]);
     // The relationship and everything in it are gone (incl. the student's messages there).
     expect(db.rows('SELECT COUNT(*) AS n FROM claude_learner_memory')[0]).toEqual({ n: 0 });
-    for (const table of ['tutor_relationships', 'conversations', 'messages', 'shared_decks', 'shared_readers', 'card_flags', 'calls', 'call_recording_pieces', 'call_transcript_segments', 'tutor_note_jobs', 'student_profiles', 'student_summaries', 'tutor_lesson_log', 'scheduled_lessons', 'homework_assignments', 'tutor_recording_marks']) {
+    for (const table of ['tutor_relationships', 'conversations', 'messages', 'shared_decks', 'shared_readers', 'card_flags', 'calls', 'call_recording_pieces', 'call_transcript_segments', 'tutor_note_jobs', 'student_profiles', 'student_summaries', 'tutor_lesson_log', 'scheduled_lessons', 'lesson_time_requests', 'calendar_weekly', 'calendar_dates', 'calendar_trips', 'homework_assignments', 'tutor_recording_marks']) {
       expect(db.rows(`SELECT COUNT(*) AS n FROM ${table}`)[0], table).toEqual({ n: 0 });
     }
     // The bystander is untouched.

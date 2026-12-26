@@ -94,6 +94,10 @@ android {
                 // Robolectric / Roborazzi tests are CPU-bound and independent per class: run them in
                 // parallel JVMs (3 on a 4-vCPU CI runner).
                 it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceAtLeast(1)
+                // Gradle's 512 MB is no longer enough: each Robolectric sandbox keeps its word lists, resources and
+                // finished test apps, so a JVM ends at 400–500 MB, and one that runs out dies with "exit value 1"
+                // and no failed test to show for it.
+                it.maxHeapSize = "1g"
             }
         }
     }

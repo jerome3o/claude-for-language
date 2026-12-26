@@ -71,6 +71,8 @@ data class TutorPageUi(
     val liveCallIncoming: Boolean = true,
     /** "Next lesson: Thu 9:00" (ui/calls/LessonBanner.kt nextLessonText); null hides it. */
     val nextLesson: String? = null,
+    /** 🗓️ The way into the calendar with them (ui/calendar CalendarLinkFromStore). */
+    val calendar: (@Composable () -> Unit)? = null,
     val callBusy: Boolean = false,
     /** Pages on the lesson board (video calls); 0 hides the row. */
     val boardPages: Int = 0,
@@ -153,6 +155,7 @@ fun TutorPageScreen(ui: TutorPageUi, actions: TutorPageActions, section: String?
             }
         }
         if (!isClaude && ui.nextLesson != null) item { dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonLine(ui.nextLesson) }
+        if (!isClaude && ui.calendar != null) item { ui.calendar.invoke() }
         if (!isClaude && ui.liveCallId != null) item {
             dev.jeromeswannack.chineselearning.lab.ui.calls.InlineCallBanner(ui.liveCallId, ui.liveCallTitle, ui.liveCallIncoming) { actions.onJoinCall(ui.liveCallId) }
         }

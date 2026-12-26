@@ -102,6 +102,8 @@ fun StudentsDashboardScreen(
     /** Each student's newest homework (relationship id → row), from the homework library. */
     recentHomework: Map<String, LibraryItem> = emptyMap(),
     today: String = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey(),
+    /** A lesson time to answer, or "You're in Tokyo now" (ui/calendar CalendarHomeCards); draws nothing otherwise. */
+    calendar: (@Composable () -> Unit)? = null,
 ) {
     LabScreen(
         title = "My students",
@@ -111,6 +113,7 @@ fun StudentsDashboardScreen(
             }
         },
     ) {
+        if (calendar != null) item { calendar() }
         item {
             LoadableContent(state, onRetry = actions.refresh) { data ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

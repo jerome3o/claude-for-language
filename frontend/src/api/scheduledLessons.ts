@@ -28,6 +28,17 @@ export interface NewScheduledLesson {
   repeat_weekly_count?: number;
   /** The planner's IANA zone, so weekly repeats keep the wall-clock time across DST. */
   time_zone?: string;
+  /** Where this device is: saved as the tutor's home zone when there is none yet. */
+  device_zone?: string;
+  /** The tutor has seen that it is outside the free times the two shared. */
+  outside_ok?: boolean;
+}
+
+/** Why the server didn't: `outside_free_times` (can be sent again with outside_ok), `taken`, … */
+export class LessonRefusedError extends Error {
+  constructor(message: string, public code: string | null) {
+    super(message);
+  }
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -42,7 +53,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Unknown error' }));
-    throw new Error(error.error || `HTTP ${response.status}`);
+    throw new LessonRefusedError(error.error || `HTTP ${response.status}`, error.code ?? null);
   }
   return response.json();
 }
