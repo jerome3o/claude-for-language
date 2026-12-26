@@ -37,7 +37,7 @@ class CalendarParityTest {
         homeZone = o.str("home_zone"),
         trips = o.list("trips").map { it.jsonObject }.map { CalendarTrip(it.str("id")!!, it.str("time_zone")!!, it.str("start_date")!!, it.str("end_date"), HoursMode.entries.first { m -> m.wire == it.str("hours") }) },
         weekly = o.list("weekly").map { it.jsonObject }.map { WeeklyHours(it.str("id")!!, it.num("weekday"), it.num("start_min"), it.num("end_min"), it.str("time_zone")!!, it.bool("follows"), it.str("relationship_id")) },
-        dates = o.list("dates").map { it.jsonObject }.map { DateEntry(it.str("id")!!, it.str("kind") == "free", it.str("start_date")!!, it.str("end_date")!!, it.numOrNull("start_min"), it.numOrNull("end_min"), it.str("time_zone")!!, it.str("relationship_id"), it.str("set_at")!!) },
+        dates = o.list("dates").map { it.jsonObject }.map { DateEntry(it.str("id")!!, it.str("kind") == "free", it.str("start_date")!!, it.str("end_date")!!, it.numOrNull("start_min"), it.numOrNull("end_min"), it.str("time_zone")!!, it.str("relationship_id"), it.str("set_at")!!, if ("starts_at" in it) CalendarSpan(java.time.Instant.parse(it.str("starts_at")!!).toEpochMilli(), java.time.Instant.parse(it.str("ends_at")!!).toEpochMilli()) else null) },
     )
 
     @Test
@@ -74,7 +74,7 @@ class CalendarParityTest {
 
             val free = CalendarPeople.freeSpans(p, "a", from, to, booked)
             assertEquals(spans(c["free"]!!), free, "$label free")
-            assertEquals(c.bool("said"), CalendarPeople.hasSaidWhen(p, "a"), "$label said")
+            assertEquals(c.bool("said"), CalendarPeople.hasSaidWhen(p, "a", c.str("today")!!), "$label said")
             val zones = CalendarPeople.zoneSpans(p, from, to)
             assertEquals(c.list("zones").map { it.jsonObject }.map { ZoneSpan(it.ms("start"), it.ms("end"), it.str("zone")) }, zones, "$label zones")
             assertEquals(c.str("inZone"), CalendarPeople.zoneInSpans(zones, now), "$label zone now")
@@ -129,6 +129,12 @@ class CalendarParityTest {
     fun textAndNames() {
         for (o in root.list("clocks").map { it.jsonObject }) assertEquals(o.numOrNull("r"), CalendarZones.parseClock(o.str("s")), "clock ${o["s"]}")
         for (o in root.list("clockTexts").map { it.jsonObject }) assertEquals(o.str("r"), CalendarZones.clockText(o.num("m")))
+        for (o in root.list("same").map { it.jsonObject }) {
+            val got = listOf("Asia/Jerusalem" to "Europe/Athens", "Europe/Paris" to "Europe/Berlin", "Asia/Beirut" to "Europe/Athens").map { (a, b) -> CalendarZones.sameClock(a, b, o.ms("at")) }
+            assertEquals(o.list("r").map { it.jsonPrimitive.boolean }, got, "same clock at ${o["at"]}")
+            assertEquals(listOf(false, true), got.take(2), "Jerusalem and Athens never, Paris and Berlin always")
+        }
+        for (o in root.list("ends").map { it.jsonObject }) assertEquals(o.list("r").map { it.jsonPrimitive.content }, listOf(CalendarZones.addDays(o.str("d")!!, 1), CalendarZones.addDays(o.str("d")!!, -1)))
         for (o in root.list("dates").map { it.jsonObject }) assertEquals(o.bool("r"), CalendarZones.isDateKey(o.str("s")), "date ${o["s"]}")
         for (o in root.list("cities").map { it.jsonObject }) assertEquals(o.str("r"), CalendarZones.zoneCity(o.str("z")!!))
         for (o in root.list("canonical").map { it.jsonObject }) {
@@ -138,7 +144,7 @@ class CalendarParityTest {
     }
 
     private companion object {
-        val ZONES = listOf("Europe/London", "America/New_York", "Asia/Shanghai", "Pacific/Auckland", "Asia/Kathmandu", "Australia/Lord_Howe", "Asia/Tokyo", "America/Los_Angeles", "Europe/Lisbon", "UTC")
+        val ZONES = listOf("Europe/London", "America/New_York", "Asia/Shanghai", "Pacific/Auckland", "Asia/Kathmandu", "Australia/Lord_Howe", "Asia/Tokyo", "America/Los_Angeles", "Europe/Lisbon", "UTC", "Asia/Jerusalem", "Europe/Athens")
         val DAYS = listOf("2027-03-14", "2027-03-28", "2027-04-04", "2027-09-26", "2027-10-03", "2027-10-31", "2027-11-07", "2027-01-05", "2026-12-31", "2028-02-29")
     }
 }

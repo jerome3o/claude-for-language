@@ -102,15 +102,9 @@ export interface NewScheduledLesson {
   created_by: string;
 }
 
-export async function updateScheduledLesson(
-  db: D1Database,
-  id: string,
-  fields: { starts_at: string; duration_minutes: number; ends_at: string; note: string | null }
-): Promise<void> {
-  await db
-    .prepare(`UPDATE scheduled_lessons SET starts_at = ?, duration_minutes = ?, ends_at = ?, note = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(fields.starts_at, fields.duration_minutes, fields.ends_at, fields.note, id)
-    .run();
+/** Only the note: the time is written by `moveLessonIfFree` (db/calendar-queries.ts) and nothing else. */
+export async function updateLessonNote(db: D1Database, id: string, note: string | null): Promise<void> {
+  await db.prepare(`UPDATE scheduled_lessons SET note = ?, updated_at = datetime('now') WHERE id = ?`).bind(note, id).run();
 }
 
 export async function deleteScheduledLesson(db: D1Database, id: string): Promise<boolean> {

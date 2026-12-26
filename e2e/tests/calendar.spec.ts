@@ -108,6 +108,9 @@ test('London and Shanghai: both say when they are free, the student asks, the tu
   await sheet.getByTestId('calendar-lesson-go').click();
   await expect(s.getByTestId('lesson-request')).toContainText('You asked for a lesson');
   await expect(s.getByTestId('lesson-request')).toContainText('09:00–10:00');
+  // The hour that is asked about isn't offered again; the one after it still is.
+  await expect(s.getByTestId('suits-slot')).toHaveCount(1);
+  await expect(s.getByTestId('suits-slot')).toContainText('10:00');
   // Nothing is booked yet, and the student can't book.
   expect((await api(request, '/api/scheduled-lessons', { token: student.token })).body.lessons).toEqual([]);
   expect((await api(request, `/api/relationships/${relId}/scheduled-lessons`, { method: 'POST', token: student.token, data: { starts_at: londonIso(9) } })).status).toBe(403);

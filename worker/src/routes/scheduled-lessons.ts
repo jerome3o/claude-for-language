@@ -8,9 +8,10 @@
  *   GET    /relationships/:relId/scheduled-lessons        → { lessons, now }  either side
  *   POST   /relationships/:relId/scheduled-lessons        → 201 { lessons }   TUTOR only
  *          { starts_at (ISO with Z / offset) | date + time + time_zone, duration_minutes?,
- *            note?, repeat_weekly_count?, time_zone?, outside_ok? }
+ *            note?, repeat_weekly_count?, time_zone?, outside_ok?, device_zone? }
  *   PATCH  /scheduled-lessons/:id                         → { lesson }        TUTOR only
  *          { starts_at | date + time + time_zone, duration_minutes?, note?, outside_ok? }
+ *          Only what is sent changes; 409 `changed` when the lesson moved in the meantime.
  *   DELETE /scheduled-lessons/:id                         → { success }       TUTOR only
  *
  * A time either person has another lesson at is refused (409 `taken`), checked by the statement
@@ -70,7 +71,7 @@ scheduledLessons.get('/relationships/:relId/scheduled-lessons', async (c) => {
 
 // ============ Writes (the tutor) ============
 
-type LessonBody = LessonTimeInput & { duration_minutes?: unknown; note?: unknown; repeat_weekly_count?: unknown; outside_ok?: unknown };
+type LessonBody = LessonTimeInput & { duration_minutes?: unknown; note?: unknown; repeat_weekly_count?: unknown; outside_ok?: unknown; device_zone?: unknown };
 const bodyOf = (c: Context<{ Bindings: Env }>) => c.req.json<LessonBody>().catch(() => ({}) as LessonBody);
 const spanOf = (l: { starts_at: string; ends_at: string }) => ({ start: Date.parse(l.starts_at), end: Date.parse(l.ends_at) });
 
@@ -104,7 +105,7 @@ scheduledLessons.post('/relationships/:relId/scheduled-lessons', async (c) => {
     await checkOutside(c.env.DB, pair, rows.map(spanOf), b.outside_ok);
     const ids = await insertLessonsIfFree(c.env.DB, rows);
     if (!ids) throw await refusedBooking(c.env.DB, pair, rows.map(spanOf));
-    await firstZone(c.env.DB, me, canonicalZone(b.time_zone));
+    await firstZone(c.env.DB, me, canonicalZone(b.device_zone));
     const now = new Date().toISOString();
     for (const r of rows) await closeRequestsFor(c.env.DB, relId, r, now);
     const lessons = (await Promise.all(ids.map((id) => q.getScheduledLesson(c.env.DB, id, me)))).filter((l): l is q.ScheduledLessonView => !!l);
@@ -132,14 +133,19 @@ scheduledLessons.patch('/scheduled-lessons/:id', async (c) => {
     const movesStart = (typeof b.starts_at === 'string' && b.starts_at.trim() !== '') || b.date !== undefined || b.time !== undefined;
     const startsAt = movesStart ? resolveLessonStart(b, Date.now()).toISOString() : lesson.starts_at;
     const minutes = b.duration_minutes !== undefined ? resolveLessonMinutes(b.duration_minutes) : lesson.duration_minutes;
-    const note = b.note !== undefined ? resolveLessonNote(b.note) : lesson.note;
+    const note = b.note !== undefined ? resolveLessonNote(b.note) : undefined;
     const next = { starts_at: startsAt, duration_minutes: minutes, ends_at: endOf(startsAt, minutes), note };
     if (startsAt === lesson.starts_at && minutes === lesson.duration_minutes) {
-      await q.updateScheduledLesson(c.env.DB, id, next);
+      if (note !== undefined) await q.updateLessonNote(c.env.DB, id, note);
     } else {
       const pair = await pairFor(c.env.DB, lesson.relationship_id, me);
       await checkOutside(c.env.DB, pair, [spanOf(next)], b.outside_ok, id);
-      if (!(await moveLessonIfFree(c.env.DB, { id, tutor_id: lesson.tutor_id, student_id: lesson.student_id, ...next }))) throw await refusedBooking(c.env.DB, pair, [spanOf(next)], id);
+      if (!(await moveLessonIfFree(c.env.DB, { id, tutor_id: lesson.tutor_id, student_id: lesson.student_id, ...next }, lesson))) {
+        const is = await q.getScheduledLesson(c.env.DB, id, me);
+        if (!is) throw new CalendarError(404, 'Lesson not found');
+        if (is.starts_at !== lesson.starts_at || is.ends_at !== lesson.ends_at) throw new CalendarError(409, 'The lesson was moved in the meantime. Look again. Nothing was changed.', { code: 'changed' });
+        throw await refusedBooking(c.env.DB, pair, [spanOf(next)], id);
+      }
       await closeRequestsFor(c.env.DB, lesson.relationship_id, { lessonId: id }, new Date().toISOString());
       void trackServer('lesson_slot.changed', { action: 'move' }, { env: c.env, userId: me });
       later(c, tellOther(c.env, pair, 'moved', spanOf(next), id, { was: spanOf(lesson) }));

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarLabels
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarPerson
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpan
+import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpans
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarTravel
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones
 import dev.jeromeswannack.chineselearning.lab.core.calendar.HoursMode
@@ -147,7 +148,8 @@ fun SuitsBothCard(model: PairModel, week: CalendarSpan, zone: String, now: Long,
     val thisWeek = now >= week.start && now < week.end
     val until = if (thisWeek) now + 7 * CalendarZones.DAY_MS else week.end
     val slots = remember(model, week, zone, now / 60_000) {
-        CalendarLabels.lessonSlots(model.both.map { CalendarSpan(maxOf(it.start, week.start), minOf(it.end, until)) }.filter { it.end > it.start }, 60, zone, model::theirZone, now)
+        // A time already asked about is answered above, not offered again.
+        CalendarLabels.lessonSlots(CalendarSpans.subtract(model.both, model.requests.map { it.span }).map { CalendarSpan(maxOf(it.start, week.start), minOf(it.end, until)) }.filter { it.end > it.start }, 60, zone, model::theirZone, now)
     }
     var all by remember { mutableStateOf(false) }
     val c = calendarColors

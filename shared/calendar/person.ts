@@ -10,7 +10,7 @@
  *   zone they were given in; whole days mean the days where the person is then.
  * - Each date is expanded on its own, so a clock change never shifts anything.
  */
-import { addDays, clockText, DAY_MINUTES, DAY_MS, dateAt, edgeAt, resolveWall, wallAt, weekdayOf } from './zones';
+import { addDays, clockText, DAY_MINUTES, DAY_MS, dateAt, daysBetween, edgeAt, resolveWall, wallAt, weekdayOf } from './zones';
 import { clipSpans, mergeSpans, subtractSpans, type Span } from './intervals';
 
 /** During a trip the weekly hours keep their clock time there (`clock`) or stay on home time (`moment`). */
@@ -53,6 +53,9 @@ export interface DateEntry {
   relationship_id: string | null;
   /** When it was said (ISO): where two overlap, the later one counts. */
   set_at: string;
+  /** The exact moments, when it was given as moments: a clock time that happens twice doesn't say which. */
+  starts_at?: string | null;
+  ends_at?: string | null;
 }
 
 export interface CalendarPerson {
@@ -133,8 +136,10 @@ export function weeklyOn(p: Pick<CalendarPerson, 'home_zone' | 'trips'>, rule: W
 export function weeklySpans(p: Pick<CalendarPerson, 'home_zone' | 'trips'>, rule: WeeklyHours, from: number, to: number): Span[] {
   const out: Span[] = [];
   // A date is at most 14 h away from UTC's, and an entry at most a day long.
-  const last = dateAt(to + 2 * DAY_MS, 'UTC');
-  for (let d = dateAt(from - 2 * DAY_MS, 'UTC'); d <= last; d = addDays(d, 1)) {
+  const first = dateAt(from - 2 * DAY_MS, 'UTC');
+  const days = daysBetween(first, dateAt(to + 2 * DAY_MS, 'UTC'));
+  for (let i = 0; i <= days; i++) {
+    const d = addDays(first, i);
     if (weekdayOf(d) !== rule.weekday) continue;
     const s = weeklyOn(p, rule, d);
     if (s && s.end > from && s.start < to) out.push(s);
@@ -143,6 +148,10 @@ export function weeklySpans(p: Pick<CalendarPerson, 'home_zone' | 'trips'>, rule
 }
 
 export function dateEntrySpan(p: Pick<CalendarPerson, 'home_zone' | 'trips'>, e: DateEntry): Span | null {
+  if (e.starts_at && e.ends_at) {
+    const [start, end] = [Date.parse(e.starts_at), Date.parse(e.ends_at)];
+    return end > start ? { start, end } : null;
+  }
   const whole = e.start_min === null || e.end_min === null;
   const start = edgeAt(e.start_date, whole ? 0 : e.start_min!, whole ? zoneOn(p, e.start_date) ?? e.time_zone : e.time_zone);
   const end = edgeAt(e.end_date, whole ? DAY_MINUTES : e.end_min!, whole ? zoneOn(p, e.end_date) ?? e.time_zone : e.time_zone);
@@ -166,9 +175,13 @@ export function freeSpans(p: CalendarPerson, relationshipId: string | null, from
   return clipSpans(subtractSpans(free, booked), from, to);
 }
 
-/** Has the person said anything about when they are free for this pair? Until then nothing is "outside" it. */
-export const hasSaidWhen = (p: CalendarPerson, relationshipId: string | null): boolean =>
-  p.weekly.some((w) => concerns(relationshipId, w)) || p.dates.some((d) => d.kind === 'free' && concerns(relationshipId, d));
+/**
+ * Has the person said anything about when they are free for this pair, from `today` on? Until then
+ * nothing is "outside" it. It is about the person, not about the weeks being looked at: with one free
+ * Saturday given, every other time is outside.
+ */
+export const hasSaidWhen = (p: CalendarPerson, relationshipId: string | null, today: string): boolean =>
+  p.weekly.some((w) => concerns(relationshipId, w)) || p.dates.some((d) => d.kind === 'free' && d.end_date >= today && concerns(relationshipId, d));
 
 /** "18:00–21:00", "22:00–02:00". */
 export const weeklyText = (w: Pick<WeeklyHours, 'start_min' | 'end_min'>): string => `${clockText(w.start_min)}–${w.end_min === DAY_MINUTES ? '24:00' : clockText(w.end_min)}`;

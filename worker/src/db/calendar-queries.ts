@@ -8,7 +8,8 @@ import type { NewScheduledLesson } from './scheduled-lessons-queries';
 
 type WeeklyRow = Omit<WeeklyHours, 'follows'> & { follows: number };
 const WEEKLY = 'id, weekday, start_min, end_min, time_zone, follows, relationship_id';
-const DATES = 'id, kind, start_date, end_date, start_min, end_min, time_zone, relationship_id, set_at';
+const DATES = 'id, kind, start_date, end_date, start_min, end_min, time_zone, relationship_id, set_at, starts_at, ends_at';
+const ACTIVE = `(relationship_id IS NULL OR relationship_id IN (SELECT id FROM tutor_relationships WHERE status = 'active'))`;
 const TRIPS = 'id, time_zone, start_date, end_date, hours';
 
 /** The profile's zone as the phones can read it (java.time minds the spelling). */
@@ -24,12 +25,11 @@ export interface PersonRows {
 
 /** A person's own entries; dated ones only from `sinceDate` on. Entries narrowed to a pair that ended are left out. */
 export async function loadPerson(db: D1Database, userId: string, sinceDate: string): Promise<PersonRows> {
-  const active = `(relationship_id IS NULL OR relationship_id IN (SELECT id FROM tutor_relationships WHERE status = 'active'))`;
   const [user, trips, weekly, dates] = await db.batch([
     db.prepare('SELECT time_zone FROM users WHERE id = ?').bind(userId),
     db.prepare(`SELECT ${TRIPS} FROM calendar_trips WHERE user_id = ? AND (end_date IS NULL OR end_date >= ?) ORDER BY start_date, id`).bind(userId, sinceDate),
-    db.prepare(`SELECT ${WEEKLY} FROM calendar_weekly WHERE user_id = ? AND ${active} ORDER BY weekday, start_min, id`).bind(userId),
-    db.prepare(`SELECT ${DATES} FROM calendar_dates WHERE user_id = ? AND end_date >= ? AND ${active} ORDER BY start_date, start_min, id`).bind(userId, sinceDate),
+    db.prepare(`SELECT ${WEEKLY} FROM calendar_weekly WHERE user_id = ? AND ${ACTIVE} ORDER BY weekday, start_min, id`).bind(userId),
+    db.prepare(`SELECT ${DATES} FROM calendar_dates WHERE user_id = ? AND end_date >= ? AND ${ACTIVE} ORDER BY start_date, start_min, id`).bind(userId, sinceDate),
   ]);
   return {
     home_zone: homeOf((user.results as { time_zone: string | null }[])[0]?.time_zone),
@@ -108,15 +108,15 @@ export async function getWeekly(db: D1Database, userId: string, id: string): Pro
 export async function insertDate(db: D1Database, userId: string, e: Omit<DateEntry, 'id'>): Promise<string> {
   const id = crypto.randomUUID();
   await db
-    .prepare('INSERT INTO calendar_dates (id, user_id, relationship_id, kind, start_date, end_date, start_min, end_min, time_zone, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, userId, e.relationship_id, e.kind, e.start_date, e.end_date, e.start_min, e.end_min, e.time_zone, e.set_at)
+    .prepare('INSERT INTO calendar_dates (id, user_id, relationship_id, kind, start_date, end_date, start_min, end_min, time_zone, set_at, starts_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, userId, e.relationship_id, e.kind, e.start_date, e.end_date, e.start_min, e.end_min, e.time_zone, e.set_at, e.starts_at ?? null, e.ends_at ?? null)
     .run();
   return id;
 }
 export async function updateDate(db: D1Database, userId: string, e: DateEntry): Promise<void> {
   await db
-    .prepare('UPDATE calendar_dates SET relationship_id = ?, kind = ?, start_date = ?, end_date = ?, start_min = ?, end_min = ?, time_zone = ?, set_at = ? WHERE id = ? AND user_id = ?')
-    .bind(e.relationship_id, e.kind, e.start_date, e.end_date, e.start_min, e.end_min, e.time_zone, e.set_at, e.id, userId)
+    .prepare('UPDATE calendar_dates SET relationship_id = ?, kind = ?, start_date = ?, end_date = ?, start_min = ?, end_min = ?, time_zone = ?, set_at = ?, starts_at = ?, ends_at = ? WHERE id = ? AND user_id = ?')
+    .bind(e.relationship_id, e.kind, e.start_date, e.end_date, e.start_min, e.end_min, e.time_zone, e.set_at, e.starts_at ?? null, e.ends_at ?? null, e.id, userId)
     .run();
 }
 export const getDate = (db: D1Database, userId: string, id: string): Promise<DateEntry | null> =>
@@ -126,16 +126,24 @@ export async function deleteEntry(db: D1Database, table: 'calendar_weekly' | 'ca
   const r = await db.prepare(`DELETE FROM ${table} WHERE id = ? AND user_id = ?`).bind(id, userId).run();
   return (r.meta?.changes ?? 0) > 0;
 }
-export async function countEntries(db: D1Database, table: 'calendar_weekly' | 'calendar_dates' | 'calendar_trips', userId: string): Promise<number> {
-  return Number((await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).bind(userId).first<{ n: number }>())?.n ?? 0);
+/** The entries that still count: not over by `today`, not for a pair that has ended (nobody could see or remove those). `except`: about to be replaced. */
+export async function countEntries(db: D1Database, table: 'calendar_weekly' | 'calendar_dates' | 'calendar_trips', userId: string, today: string, except: string[] = []): Promise<number> {
+  const current = table === 'calendar_weekly' ? ACTIVE : table === 'calendar_dates' ? `end_date >= ?2 AND ${ACTIVE}` : '(end_date IS NULL OR end_date >= ?2)';
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?1 AND ?2 IS NOT NULL AND ${current} AND id NOT IN (SELECT value FROM json_each(?3))`)
+    .bind(userId, today, JSON.stringify(except))
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
 }
 
 // ---------------------------------------------------------------- where they are
 
 export const homeStatement = (db: D1Database, userId: string, zone: string): D1PreparedStatement => db.prepare('UPDATE users SET time_zone = ? WHERE id = ?').bind(zone, userId);
 /**
- * The first time someone gives a time of their own, the zone they give it in says where they are:
- * saved as home when there is none yet, so the other person sees their local time. Never changes one.
+ * The first time someone says when they are free, or their app sends the zone of the device in hand,
+ * that says where they are: saved as home when there is none yet, so the other person sees their
+ * local time. Never changes one, and never taken from the zone a lesson time was given in: a Claude
+ * may well have booked in the other person's.
  */
 export async function firstZone(db: D1Database, userId: string, zone: string | null): Promise<void> {
   if (zone) await db.prepare('UPDATE users SET time_zone = ? WHERE id = ? AND time_zone IS NULL').bind(zone, userId).run();
@@ -179,15 +187,22 @@ export async function insertLessonsIfFree(db: D1Database, rows: NewScheduledLess
   return (res.meta?.changes ?? 0) >= rows.length ? ids : null;
 }
 
-/** Move / resize a lesson unless either person has another one then (or the pair has ended). */
-export async function moveLessonIfFree(db: D1Database, l: { id: string; tutor_id: string; student_id: string; starts_at: string; ends_at: string; duration_minutes: number; note: string | null }): Promise<boolean> {
+/**
+ * Move / resize a lesson unless either person has another one then, the pair has ended, or it is no
+ * longer where it was when it was read (`was`). `note` undefined = leave it.
+ */
+export async function moveLessonIfFree(
+  db: D1Database,
+  l: { id: string; tutor_id: string; student_id: string; starts_at: string; ends_at: string; duration_minutes: number; note?: string | null },
+  was: { starts_at: string; ends_at: string }
+): Promise<boolean> {
   const res = await db
     .prepare(
-      `UPDATE scheduled_lessons SET starts_at = ?2, ends_at = ?3, duration_minutes = ?4, note = ?5, updated_at = datetime('now')
-       WHERE id = ?1 AND EXISTS (SELECT 1 FROM tutor_relationships WHERE id = relationship_id AND status = 'active')
+      `UPDATE scheduled_lessons SET starts_at = ?2, ends_at = ?3, duration_minutes = ?4, note = CASE WHEN ?10 THEN ?5 ELSE note END, updated_at = datetime('now')
+       WHERE id = ?1 AND starts_at = ?8 AND ends_at = ?9 AND EXISTS (SELECT 1 FROM tutor_relationships WHERE id = relationship_id AND status = 'active')
          AND NOT ${clash('?6', '?7', '?2', '?3', '?1')}`
     )
-    .bind(l.id, l.starts_at, l.ends_at, l.duration_minutes, l.note, l.tutor_id, l.student_id)
+    .bind(l.id, l.starts_at, l.ends_at, l.duration_minutes, l.note ?? null, l.tutor_id, l.student_id, was.starts_at, was.ends_at, l.note === undefined ? 0 : 1)
     .run();
   return (res.meta?.changes ?? 0) > 0;
 }
@@ -242,15 +257,25 @@ export async function openRequests(db: D1Database, userId: string, nowIso: strin
 export const getRequest = (db: D1Database, userId: string, id: string): Promise<LessonRequestRow | null> =>
   db.prepare(`SELECT ${REQ} ${REQ_FROM} WHERE q.id = ?2`).bind(userId, id).first<LessonRequestRow>();
 
-/** Insert unless the same question is already open (the same lesson, or a time that overlaps). */
+/**
+ * Insert unless the same question is already open (the same lesson, or a time that overlaps). What
+ * nobody answered in time (see REQ_OPEN) is closed first: no longer shown, it mustn't stand in the way.
+ */
 export async function insertRequest(
   db: D1Database,
   r: Pick<LessonRequestRow, 'relationship_id' | 'kind' | 'lesson_id' | 'asked_by' | 'awaiting_id' | 'starts_at' | 'ends_at' | 'duration_minutes' | 'note'>,
   nowIso: string
 ): Promise<string | null> {
   const id = crypto.randomUUID();
-  const res = await db
-    .prepare(
+  const [, res] = await db.batch([
+    db
+      .prepare(
+        `UPDATE lesson_time_requests SET status = 'closed', updated_at = ?2 WHERE relationship_id = ?1 AND status = 'pending' AND (
+           (kind != 'cancel' AND starts_at <= ?2)
+           OR (kind != 'book' AND NOT EXISTS (SELECT 1 FROM scheduled_lessons l WHERE l.id = lesson_id AND l.ends_at > ?2)))`
+      )
+      .bind(r.relationship_id, nowIso),
+    db.prepare(
       `INSERT INTO lesson_time_requests (id, relationship_id, kind, lesson_id, asked_by, proposed_by, awaiting_id, starts_at, ends_at, duration_minutes, note, created_at, updated_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11
        WHERE EXISTS (SELECT 1 FROM tutor_relationships WHERE id = ?2 AND status = 'active')
@@ -258,8 +283,8 @@ export async function insertRequest(
          AND NOT EXISTS (SELECT 1 FROM lesson_time_requests WHERE relationship_id = ?2 AND status = 'pending' AND (
            (?3 != 'book' AND lesson_id = ?4) OR (?3 = 'book' AND kind = 'book' AND starts_at < ?8 AND ends_at > ?7)))`
     )
-    .bind(id, r.relationship_id, r.kind, r.lesson_id, r.asked_by, r.awaiting_id, r.starts_at, r.ends_at, r.duration_minutes, r.note, nowIso)
-    .run();
+      .bind(id, r.relationship_id, r.kind, r.lesson_id, r.asked_by, r.awaiting_id, r.starts_at, r.ends_at, r.duration_minutes, r.note, nowIso),
+  ]);
   return (res.meta?.changes ?? 0) > 0 ? id : null;
 }
 

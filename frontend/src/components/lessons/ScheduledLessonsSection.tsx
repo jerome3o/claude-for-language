@@ -144,6 +144,7 @@ export function AddLessonSheet({ relId, studentName, onClose, initial }: { relId
         duration_minutes: minutes,
         repeat_weekly_count: repeat,
         time_zone: deviceTimeZone(),
+        device_zone: deviceTimeZone(),
         note: note.trim() || null,
         ...(outside ? { outside_ok: true } : {}),
       });

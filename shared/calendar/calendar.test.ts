@@ -114,12 +114,43 @@ describe('zones', () => {
     expect(sameClock(LONDON, 'Africa/Abidjan', now)).toBe(false); // the same only in winter
   });
 
+  it('zones that change their clocks a few days apart are never the same, whatever day it is asked', () => {
+    // 2027: Jerusalem goes forward on Fri 26 March, Athens on Sun 28 March.
+    const from = at('2026-12-20T03:00:00Z');
+    const days = Array.from({ length: 60 }, (_, i) => from + i * 24 * HOUR_MS);
+    expect(days.filter((t) => sameClock('Asia/Jerusalem', 'Europe/Athens', t))).toEqual([]);
+    expect(days.every((t) => sameClock('Europe/Paris', 'Europe/Berlin', t))).toBe(true);
+  });
+
+  it('dates never run out: the last one stays the last', () => {
+    expect([addDays('9999-12-31', 1), addDays('9999-12-30', 1), addDays('1000-01-01', -1)]).toEqual(['9999-12-31', '9999-12-31', '1000-01-01']);
+    const p = person({ trips: [trip({ end_date: '9999-12-31' })] });
+    expect(zoneSpans(p, at('2027-01-01T00:00:00Z'), at('2027-01-20T00:00:00Z')).map((z) => z.zone)).toEqual([LONDON, TOKYO]);
+    const far = Date.parse('+010000-01-05T00:00:00Z');
+    expect(weeklySpans(person(), weekly(), far, far + 24 * HOUR_MS).length).toBeLessThan(3); // ends at all
+  });
+
   it('dates and clocks', () => {
     expect(isDateKey('2027-02-29')).toBe(false);
     expect(isDateKey('2028-02-29')).toBe(true);
     expect(weekdayOf('2027-01-03')).toBe(7);
     expect(weekDates('2027-01-03')).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']);
     expect([parseClock('24:00'), parseClock('9:05'), parseClock('24:01'), parseClock('9:60'), parseClock('9am')]).toEqual([1440, 545, null, null, null]);
+  });
+});
+
+describe('a time given as moments', () => {
+  it('stays exactly those moments in the hour that happens twice', () => {
+    // London 31 Oct 2027: 01:00–02:00 comes twice, from 00:00Z and from 01:00Z.
+    const second = { start: at('2027-10-31T01:00:00Z'), end: at('2027-10-31T01:30:00Z') };
+    const e = dated({ time_zone: LONDON, ...spanAsEntry(second, LONDON), starts_at: new Date(second.start).toISOString(), ends_at: new Date(second.end).toISOString() });
+    expect(freeSpans(person({ dates: [e] }), null, at('2027-10-30T00:00:00Z'), at('2027-11-02T00:00:00Z'))).toEqual([second]);
+  });
+
+  it('a person who gave single dates has said when, for every other week too, until those are over', () => {
+    const p = person({ dates: [dated()] });
+    expect(hasSaidWhen(p, null, '2027-01-09')).toBe(true);
+    expect(hasSaidWhen(p, null, '2027-01-10')).toBe(false);
   });
 });
 
@@ -197,7 +228,7 @@ describe('free times', () => {
     expect(spans(freeSpans(p, 'r1', ...day))).toEqual(['2027-01-09T18:00Z/2027-01-09T21:00Z']);
     expect(spans(freeSpans(p, 'r2', ...day))).toEqual(['2027-01-09T10:00Z/2027-01-09T12:00Z']);
     expect(freeSpans(p, null, ...day)).toEqual([]);
-    expect([hasSaidWhen(p, 'r1'), hasSaidWhen(p, 'r3')]).toEqual([true, false]);
+    expect([hasSaidWhen(p, 'r1', '2027-01-01'), hasSaidWhen(p, 'r3', '2027-01-01')]).toEqual([true, false]);
   });
   it('whole days are days where they are then; times stay where they were said', () => {
     const p = person({ trips: [trip()], dates: [dated({ start_min: null, end_min: null, start_date: '2027-01-09', end_date: '2027-01-11' })] });

@@ -5,6 +5,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.DAY_MS
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.addDays
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.clockText
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.dateAt
+import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.daysBetween
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.edgeAt
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.wallAt
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones.weekdayOf
@@ -28,6 +29,8 @@ data class DateEntry(
     val timeZone: String,
     val relationshipId: String?,
     val setAt: String,
+    /** The exact moments, when it was given as moments: a clock time that happens twice doesn't say which. */
+    val exact: CalendarSpan? = null,
 )
 
 data class CalendarPerson(
@@ -98,16 +101,16 @@ object CalendarPeople {
 
     fun weeklySpans(p: CalendarPerson, rule: WeeklyHours, from: Long, to: Long): List<CalendarSpan> {
         val out = mutableListOf<CalendarSpan>()
-        val last = dateAt(to + 2 * DAY_MS, "UTC")
-        var d = dateAt(from - 2 * DAY_MS, "UTC")
-        while (d <= last) {
+        val first = dateAt(from - 2 * DAY_MS, "UTC")
+        for (i in 0..daysBetween(first, dateAt(to + 2 * DAY_MS, "UTC"))) {
+            val d = addDays(first, i)
             if (weekdayOf(d) == rule.weekday) weeklyOn(p, rule, d)?.let { if (it.end > from && it.start < to) out += it }
-            d = addDays(d, 1)
         }
         return out
     }
 
     fun dateEntrySpan(p: CalendarPerson, e: DateEntry): CalendarSpan? {
+        if (e.exact != null) return e.exact.takeIf { it.end > it.start }
         val whole = e.startMin == null || e.endMin == null
         val start = edgeAt(e.startDate, if (whole) 0 else e.startMin!!, if (whole) zoneOn(p, e.startDate) ?: e.timeZone else e.timeZone)
         val end = edgeAt(e.endDate, if (whole) DAY_MINUTES else e.endMin!!, if (whole) zoneOn(p, e.endDate) ?: e.timeZone else e.timeZone)
@@ -125,8 +128,9 @@ object CalendarPeople {
         return CalendarSpans.clip(CalendarSpans.subtract(free, booked), from, to)
     }
 
-    fun hasSaidWhen(p: CalendarPerson, relationshipId: String?): Boolean =
-        p.weekly.any { concerns(relationshipId, it.relationshipId) } || p.dates.any { it.free && concerns(relationshipId, it.relationshipId) }
+    /** Has the person said anything about when they are free, from [today] on? About them, not about the weeks being looked at. */
+    fun hasSaidWhen(p: CalendarPerson, relationshipId: String?, today: String): Boolean =
+        p.weekly.any { concerns(relationshipId, it.relationshipId) } || p.dates.any { it.free && it.endDate >= today && concerns(relationshipId, it.relationshipId) }
 
     fun weeklyText(startMin: Int, endMin: Int): String = "${clockText(startMin)}–${if (endMin == DAY_MINUTES) "24:00" else clockText(endMin)}"
 

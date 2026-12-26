@@ -60,7 +60,7 @@ describe('lesson calendar tools', () => {
   it('there is one tool per thing, and those that notify the other person need confirm: true', async () => {
     const { tools, run, writes } = fake(BASE);
     expect([...tools.keys()].sort()).toEqual([
-      'answer_lesson_request', 'cancel_scheduled_lesson', 'find_lesson_times', 'get_lesson_calendar', 'list_scheduled_lessons', 'plan_travel', 'remove_free_time', 'remove_travel',
+      'answer_lesson_request', 'cancel_scheduled_lesson', 'find_lesson_times', 'get_lesson_calendar', 'list_my_scheduled_lessons', 'list_scheduled_lessons', 'plan_travel', 'remove_free_time', 'remove_travel',
       'request_lesson_time', 'schedule_lesson', 'set_free_date', 'set_time_zone', 'set_weekly_free_hours', 'update_scheduled_lesson',
     ]);
     for (const [name, t] of tools) {
@@ -103,6 +103,9 @@ describe('lesson calendar tools', () => {
   it('find_lesson_times offers half hours inside both, and says who has not said anything', async () => {
     const { json } = await fake(BASE).run('find_lesson_times', { duration_minutes: 90 });
     expect(json.count).toBe(4);
+    // Not what is already asked about.
+    const asked = fake({ ...BASE, 'GET /api/relationships/rel-1/calendar': VIEW({ requests: [REQUEST({ starts_at: '2027-01-05T09:00:00.000Z', ends_at: '2027-01-05T10:00:00.000Z' })] }) });
+    expect((await asked.run('find_lesson_times')).json.times[0].starts_at).toBe('2027-01-05T10:00:00.000Z');
     expect(json.times[3]).toMatchObject({ starts_at: '2027-01-05T10:30:00.000Z', for_Ana: 'Tue 5 Jan 2027, 18:30–20:00 Shanghai time' });
     const none = fake({ ...BASE, 'GET /api/relationships/rel-1/calendar': VIEW({ both: [], them: { ...VIEW().them, said: false, free: [] } }) });
     expect((await none.run('find_lesson_times')).json.why_so_few).toBe('Ana Lima has not said when they are free.');
@@ -114,6 +117,30 @@ describe('lesson calendar tools', () => {
     expect(f.writes()).toEqual([{ method: 'POST', path: '/api/relationships/rel-1/scheduled-lessons', body: { date: '2027-01-05', time: '14:00', time_zone: 'America/New_York', repeat_weekly_count: 1 } }]);
     expect(json.done).toMatch(/^BOOKED with Ana Lima/);
     expect(json.lessons[0]).toMatchObject({ for_user: 'Tue 5 Jan 2027, 19:00–20:00 London time', for_Ana: 'Wed 6 Jan 2027, 03:00–04:00 Shanghai time', as_given: 'Tue 5 Jan 2027, 14:00–15:00 New York time' });
+  });
+
+  it('something done is reported as done even when the calendar cannot be read afterwards', async () => {
+    const down = new ApiError(500, 'Could not load the calendar', {});
+    const moved = LESSON({ starts_at: '2027-01-06T10:00:00.000Z', ends_at: '2027-01-06T11:00:00.000Z' });
+    const f = fake({
+      ...BASE, 'GET /api/relationships/rel-1/calendar': down, 'POST /api/relationships/rel-1/scheduled-lessons': { lessons: [LESSON()] }, 'PATCH /api/scheduled-lessons/l1': { lesson: moved },
+      'DELETE /api/scheduled-lessons/l1': { success: true }, 'POST /api/lesson-requests/q1/accept': { request: REQUEST({ status: 'accepted' }) },
+    });
+    const booked = await f.run('schedule_lesson', { student_name: 'Ana', starts_at: START, confirm: true });
+    expect(booked.error).toBe(false);
+    expect(booked.json).toMatchObject({ done: expect.stringMatching(/^BOOKED with Ana Lima/), lessons: [{ lesson_id: 'l1', starts_at: START, local_times: expect.stringContaining('could not be read') }] });
+    expect((await f.run('update_scheduled_lesson', { lesson_id: 'l1', starts_at: moved.starts_at, confirm: true })).json.done).toBe('MOVED; Ana Lima has been notified.');
+    expect((await f.run('cancel_scheduled_lesson', { lesson_id: 'l1', confirm: true })).json.done).toMatch(/^CANCELLED/);
+    expect((await f.run('answer_lesson_request', { request_id: 'q1', answer: 'accept', rev: 1, confirm: true })).json.done).toBe('ACCEPTED: the lesson is booked. The other person has been notified.');
+    const s = fake({ ...BASE, 'GET /api/calendar': CAL(['student']), 'GET /api/relationships/rel-1/calendar': down, 'POST /api/relationships/rel-1/lesson-requests': { request: REQUEST({ asked_by_me: true }) } });
+    expect((await s.run('request_lesson_time', { what: 'new', starts_at: START, confirm: true })).json.done).toMatch(/^ASKED/);
+  });
+
+  it('the old name for learners still lists the lessons they take, in any zone asked for', async () => {
+    const f = fake({ ...BASE, 'GET /api/calendar': CAL(['student']), 'GET /api/scheduled-lessons': { lessons: [LESSON({ my_role: 'student' }), LESSON({ id: 'l2', my_role: 'tutor' })] } });
+    const { json } = await f.run('list_my_scheduled_lessons', { time_zone: 'America/New_York' });
+    expect(json).toMatchObject({ count: 1, lessons: [{ lesson_id: 'l1', user_is: 'student', as_given: 'Tue 5 Jan 2027, 14:00–15:00 New York time' }] });
+    expect((await f.run('list_scheduled_lessons')).json.count).toBe(2);
   });
 
   it('outside free times: nothing booked, both local times, and how to go on', async () => {

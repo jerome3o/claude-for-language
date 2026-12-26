@@ -23,7 +23,8 @@
  *   POST   /lesson-requests/:id/withdraw                                  who asked, or made the last proposal
  *
  * Booking, moving and cancelling stay the tutor's, in routes/scheduled-lessons.ts.
- * <start> = starts_at (ISO with Z / offset) | date + time + time_zone.
+ * <start> = starts_at (ISO with Z / offset) | date + time + time_zone. The apps also send `device_zone`,
+ * where the device is: saved as the sender's home zone when they have none.
  */
 import { Hono, type Context } from 'hono';
 import type { Env } from '../types';
@@ -32,8 +33,9 @@ import {
   addDays, canonicalZone, dateAt, dateEntrySpan, DAY_MINUTES, DAY_MS, daysBetween, isDateKey, overlappingTrip, parseClock, sameClock, spanAsEntry, tripAt, tripEndsBefore, zoneOn,
   type DateEntry, type HoursMode, type Trip, type WeeklyHours,
 } from '@shared/calendar';
-import { CalendarError, checkOutside, isoOf, later, myPairs, pairCalendar, pairFor, refusedBooking, requestView, tellOther, type Pair } from '../services/calendar';
+import { ASKS_PER_HOUR, CalendarError, checkOutside, isoOf, later, myPairs, pairCalendar, pairFor, refusedBooking, requestView, tellOther, type Pair } from '../services/calendar';
 import { resolveLessonMinutes, resolveLessonNote, resolveLessonStart } from '../services/lesson-times';
+import { allowHourlyCounter } from '../middleware/cost-guard';
 import { getScheduledLesson } from '../db/scheduled-lessons-queries';
 import * as q from '../db/calendar-queries';
 
@@ -45,6 +47,10 @@ const MAX = { weekly: 80, dates: 400, trips: 60 } as const;
 /** The widest range one calendar request covers. */
 const MAX_RANGE_DAYS = 100;
 const MAX_AHEAD_DAYS = 400;
+/** A trip's last day: a year or two abroad, not year 9999. */
+const MAX_TRIP_DAYS = 800;
+/** Times further off than this are a mistake, not a page of the calendar. */
+const SANE_MS = 20 * 366 * DAY_MS;
 
 export function calendarFail(c: Ctx, error: unknown, fallback: string): Response {
   if (error instanceof CalendarError) return c.json({ error: error.message, ...error.extra }, error.status);
@@ -88,7 +94,7 @@ calendar.get('/relationships/:relId/calendar', run('Could not load the calendar'
     const v = c.req.query(name);
     if (!v) return fallback;
     const t = Date.parse(v);
-    if (!Number.isFinite(t)) throw bad(`${name} must be an ISO date-time`);
+    if (!Number.isFinite(t) || Math.abs(t - now) > SANE_MS) throw bad(`${name} must be an ISO date-time not too far away`);
     return t;
   };
   const from = time('from', now - 8 * DAY_MS);
@@ -120,8 +126,8 @@ async function narrowTo(db: D1Database, me: string, value: unknown): Promise<str
   if (typeof value !== 'string') throw bad('relationship_id must be a string');
   return (await pairFor(db, value, me)).rel.id;
 }
-async function roomFor(db: D1Database, me: string, kind: keyof typeof MAX, adding: number): Promise<void> {
-  if ((await q.countEntries(db, `calendar_${kind}`, me)) + adding > MAX[kind]) throw bad('That is more entries than the calendar holds. Remove some old ones first.');
+async function roomFor(db: D1Database, me: string, kind: keyof typeof MAX, adding: number, replacing: string[] = []): Promise<void> {
+  if ((await q.countEntries(db, `calendar_${kind}`, me, addDays(dateAt(Date.now(), 'UTC'), -1), replacing)) + adding > MAX[kind]) throw bad('That is more entries than the calendar holds. Remove some old ones first.');
 }
 
 /** Clock times of a weekly entry: an end at or before the start is the next morning. */
@@ -143,7 +149,7 @@ calendar.post('/calendar/weekly', run('Could not save your free hours', async (c
   if (!zone) throw bad('Say which time zone these hours are in (time_zone)');
   const relationship_id = await narrowTo(db, me, b.relationship_id);
   const replace = Array.isArray(b.replace_ids) ? b.replace_ids.filter((x): x is string => typeof x === 'string').slice(0, MAX.weekly) : [];
-  await roomFor(db, me, 'weekly', Math.max(0, days.length - replace.length));
+  await roomFor(db, me, 'weekly', days.length, replace);
   const own = await mine(db, me, Date.now());
   // Hours that follow the person are read on their own clock, so they must be given on it.
   const follows = b.follows === undefined ? !own.home_zone || sameClock(own.home_zone, zone, Date.now()) : b.follows === true;
@@ -174,6 +180,9 @@ calendar.patch('/calendar/weekly/:id', run('Could not change your free hours', a
   const zone = zoneFrom(b.time_zone);
   if (b.follows !== undefined || zone) {
     const home = (await mine(db, me, Date.now())).home_zone;
+    if (b.follows === true && home && zone && !sameClock(home, zone, Date.now())) {
+      throw bad(`Hours that follow you are on your home clock (${home}). Give them in it, or send follows: false to tie them to ${zone}.`);
+    }
     next.follows = b.follows === undefined ? !home || sameClock(home, zone!, Date.now()) : b.follows === true;
     next.time_zone = next.follows ? home ?? zone ?? old.time_zone : zone ?? old.time_zone;
   }
@@ -197,9 +206,10 @@ async function dateEntryFrom(c: Ctx, me: string, b: Body, old: DateEntry | null)
     const iso = (v: unknown) => (typeof v === 'string' && /(Z|[+-]\d{2}:?\d{2})$/i.test(v) ? Date.parse(v) : NaN);
     const span = { start: iso(b.starts_at), end: iso(b.ends_at) };
     if (!Number.isFinite(span.start) || !Number.isFinite(span.end) || span.end <= span.start) throw bad('starts_at and ends_at must be ISO date-times, the end after the start');
+    if (Math.abs(span.start - now) > SANE_MS || Math.abs(span.end - now) > SANE_MS) throw bad('That is too far away');
     const zone = given ?? zoneOn(own, dateAt(span.start, own.home_zone ?? 'UTC')) ?? null;
     if (!zone) throw bad('Say which time zone this is in (time_zone)');
-    e = { kind, relationship_id, time_zone: zone, set_at, ...spanAsEntry(span, zone) };
+    e = { kind, relationship_id, time_zone: zone, set_at, ...spanAsEntry(span, zone), starts_at: isoOf(span.start), ends_at: isoOf(span.end) };
   } else {
     const start_date = b.date !== undefined ? dateFrom(b.date, 'date') : old?.start_date;
     if (!start_date) throw bad('Give a date');
@@ -213,7 +223,9 @@ async function dateEntryFrom(c: Ctx, me: string, b: Body, old: DateEntry | null)
     if (end_date < start_date) throw bad('end_date is before date');
     const zone = given ?? (old ? old.time_zone : zoneOn(own, start_date));
     if (!zone) throw bad('Say which time zone this is in (time_zone)');
-    e = { kind, relationship_id, start_date, end_date, start_min, end_min, time_zone: zone, set_at };
+    // Changing only what it is, or for whom, keeps the exact moments.
+    const sameTime = [b.date, b.end_date, b.start, b.end, b.time_zone].every((v) => v === undefined);
+    e = { kind, relationship_id, start_date, end_date, start_min, end_min, time_zone: zone, set_at, starts_at: (sameTime && old?.starts_at) || null, ends_at: (sameTime && old?.ends_at) || null };
   }
   if (daysBetween(e.start_date, e.end_date) > 180) throw bad('That is longer than half a year');
   const span = dateEntrySpan(own, { id: '', ...e });
@@ -266,6 +278,7 @@ function tripFrom(b: Body, own: q.PersonRows, old: Trip | null, now: number): Om
   if (end_date && end_date < start_date) throw bad('The last day is before the first');
   const today = dateAt(now, zone);
   if (end_date && end_date < today) throw bad('Those dates are in the past');
+  if (end_date && daysBetween(today, end_date) > MAX_TRIP_DAYS) throw bad('That last day is too far away. Leave it out if you don’t know it yet.');
   if (daysBetween(today, start_date) > MAX_AHEAD_DAYS || daysBetween(start_date, today) > MAX_AHEAD_DAYS) throw bad('Those dates are too far away');
   const other = overlappingTrip(own.trips, start_date, end_date, old?.id);
   if (other) throw new CalendarError(409, `You already have a trip on some of those days (${other.time_zone}, ${other.start_date} to ${other.end_date ?? 'no end'}). Change or remove that one first.`, { code: 'trip_overlap', trip_id: other.id });
@@ -391,13 +404,16 @@ calendar.post('/relationships/:relId/lesson-requests', run('Could not send your 
   }
   const t = kind === 'cancel' ? { starts_at: lesson!.starts_at, ends_at: lesson!.ends_at, duration_minutes: lesson!.duration_minutes } : await proposedTime(c, pair, b, lesson?.duration_minutes ?? 60, lesson?.id ?? null);
   if (kind === 'move' && t.starts_at === lesson!.starts_at && t.duration_minutes === lesson!.duration_minutes) throw bad('The lesson is already at that time');
+  if (!(await allowHourlyCounter(c.env, `lesson_ask:${pair.rel.id}`, ASKS_PER_HOUR, now))) {
+    throw new CalendarError(429, 'That is a lot of requests in one hour. Wait a little, or send a message.', { code: 'rate_limited' });
+  }
   const id = await q.insertRequest(
     db,
     { relationship_id: pair.rel.id, kind, lesson_id: lesson?.id ?? null, asked_by: me, awaiting_id: pair.other, starts_at: t.starts_at, ends_at: t.ends_at, duration_minutes: t.duration_minutes, note },
     isoOf(now)
   );
   if (!id) throw new CalendarError(409, kind === 'book' ? 'You have already asked about that time' : 'You have already asked about this lesson', { code: 'already_asked' });
-  await q.firstZone(db, me, canonicalZone(b.time_zone));
+  await q.firstZone(db, me, canonicalZone(b.device_zone));
   track(c, me, kind, 'ask');
   later(c, tellOther(c.env, pair, kind === 'book' ? 'asked' : kind === 'move' ? 'asked_move' : 'asked_cancel', { start: Date.parse(t.starts_at), end: Date.parse(t.ends_at) }, id, kind === 'move' ? { was: { start: Date.parse(lesson!.starts_at), end: Date.parse(lesson!.ends_at) } } : {}));
   return c.json({ request: requestView((await q.getRequest(db, me, id))!, me) }, 201);

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
-  addDays, aheadText, clockAt, clockChanges, clockText, dateAt, dateTextFrom, DAY_MS, dayRange, edgeAt, lessonSlots, minutesAhead, MINUTE_MS, spanText, tripAt, wallAt, weekDates, weekdayName, weekdayOf, weekText, zoneAt, zoneCity, zoneTime, dayMonth, sameClock,
+  subtractSpans, addDays, aheadText, clockAt, clockChanges, clockText, dateAt, dateTextFrom, DAY_MS, dayRange, edgeAt, lessonSlots, minutesAhead, MINUTE_MS, spanText, tripAt, wallAt, weekDates, weekdayName, weekdayOf, weekText, zoneAt, zoneCity, zoneTime, dayMonth, sameClock,
   type Span,
 } from '@shared/calendar';
 import { DEFAULT_LESSON_MINUTES } from '@shared/calls';
@@ -354,7 +354,8 @@ function SuitsBoth({ model, span, zone, now, onPick, readOnly, few = false }: { 
   // This week means the next seven days: on a Saturday the useful times are after the weekend.
   const thisWeek = now >= span.start && now < span.end;
   const until = thisWeek ? now + 7 * DAY_MS : span.end;
-  const inWeek = model.both.map((s) => ({ start: Math.max(s.start, span.start), end: Math.min(s.end, until) })).filter((s) => s.end > s.start);
+  // A time already asked about is answered above, not offered again.
+  const inWeek = subtractSpans(model.both, model.requests).map((s) => ({ start: Math.max(s.start, span.start), end: Math.min(s.end, until) })).filter((s) => s.end > s.start);
   const slots = lessonSlots(inWeek, DEFAULT_LESSON_MINUTES, zone, model.theirZone, now);
   // One a stretch first: the starts half an hour apart are for whoever opens the list.
   const byDay = new Map<string, typeof slots>();

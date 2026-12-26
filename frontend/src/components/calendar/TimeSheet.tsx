@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { clockText, DAY_MINUTES, inNight, instantAt, isDateKey, parseClock, resolveWall, spanAsWeekly, wallAt, weekdayName, zoneTime, type Span } from '@shared/calendar';
 import { DEFAULT_LESSON_MINUTES, MAX_LESSON_MINUTES, MAX_WEEKLY_REPEAT, MIN_LESSON_MINUTES } from '@shared/calls';
 import { addDate, addWeekly, askForLesson, bookLesson, CalendarApiError, moveLesson, suggestTime, type LessonRequest, type OwnCalendar } from '../../api/calendar';
-import type { ScheduledLesson } from '../../api/scheduledLessons';
+import { deviceTimeZone, type ScheduledLesson } from '../../api/scheduledLessons';
 import { lessonLength } from '../lessons/lessonFormat';
 import { Sheet } from './Sheet';
 import { describe } from './WeekGrid';
@@ -79,7 +79,7 @@ export function TimeSheet({ model, own, pairCount, initial, intent, zone, onClos
       setBusy(false);
     }
   };
-  const lessonBody = (s: Span) => ({ starts_at: new Date(s.start).toISOString(), duration_minutes: minutes, note: note.trim() || null, time_zone: zone, ...(outside ? { outside_ok: true } : {}) });
+  const lessonBody = (s: Span) => ({ starts_at: new Date(s.start).toISOString(), duration_minutes: minutes, note: note.trim() || null, time_zone: zone, device_zone: deviceTimeZone(), ...(outside ? { outside_ok: true } : {}) });
   const goLesson = () => {
     if (!span) return;
     if (intent.kind === 'suggest') return act(() => suggestTime(intent.request, { ...lessonBody(span), note: note.trim() || intent.request.note }), `Suggested to ${name}`);

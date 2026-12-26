@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS calendar_dates (
   end_min INTEGER,
   time_zone TEXT NOT NULL,
   set_at TEXT NOT NULL,
+  -- UTC ISO, when it was given as moments (a drag on the calendar): kept, because a clock time that
+  -- happens twice doesn't say which of the two was meant.
+  starts_at TEXT,
+  ends_at TEXT,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (relationship_id) REFERENCES tutor_relationships(id) ON DELETE CASCADE
 );

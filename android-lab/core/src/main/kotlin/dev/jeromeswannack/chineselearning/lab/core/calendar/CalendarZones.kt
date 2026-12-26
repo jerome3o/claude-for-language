@@ -38,8 +38,11 @@ object CalendarZones {
     private fun parse(date: String): LocalDate? = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(date)) runCatching { LocalDate.parse(date) }.getOrNull() else null
     fun isDateKey(date: String?): Boolean = date != null && parse(date) != null
     private fun dateMs(date: String): Long = LocalDate.parse(date).toEpochDay() * DAY_MS
-    private fun dateKey(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).toString()
-    fun addDays(date: String, days: Int): String = LocalDate.parse(date).plusDays(days.toLong()).toString()
+    private val FIRST_DAY = LocalDate.of(1000, 1, 1).toEpochDay()
+    private val LAST_DAY = LocalDate.of(9999, 12, 31).toEpochDay()
+    /** Dates stop at the last one four digits can say, so they always compare as text. */
+    private fun dateKey(epochDay: Long): String = LocalDate.ofEpochDay(epochDay.coerceIn(FIRST_DAY, LAST_DAY)).toString()
+    fun addDays(date: String, days: Int): String = dateKey(LocalDate.parse(date).toEpochDay() + days)
     fun daysBetween(a: String, b: String): Int = ((dateMs(b) - dateMs(a)) / DAY_MS).toInt()
 
     /** 1 = Monday … 7 = Sunday. */
@@ -119,8 +122,12 @@ object CalendarZones {
         return out
     }
 
-    /** Do two zones show the same clock from [from] on (checked weekly for a year)? */
-    fun sameClock(a: String, b: String, from: Long): Boolean = a == b || (0..53).all { w -> (from + w * 7 * DAY_MS).let { offsetMs(it, a) == offsetMs(it, b) } }
+    /** Do two zones show the same clock for a year from [from]'s day on? Every day at noon UTC: some change their clocks only days apart. */
+    fun sameClock(a: String, b: String, from: Long): Boolean {
+        if (a == b) return true
+        val day = Math.floorDiv(from, DAY_MS)
+        return (0..371).all { d -> ((day + d) * DAY_MS + 12 * HOUR_MS).let { offsetMs(it, a) == offsetMs(it, b) } }
+    }
 
     // ---- names
 

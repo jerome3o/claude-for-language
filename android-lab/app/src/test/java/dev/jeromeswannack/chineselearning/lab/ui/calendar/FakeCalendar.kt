@@ -39,7 +39,7 @@ class FakeCalendar(val now: Long = Instant.parse("2027-01-04T09:00:00Z").toEpoch
     private val range = CalendarSpan(now - 8 * CalendarZones.DAY_MS, now + 42 * CalendarZones.DAY_MS)
     private fun free(own: OwnCalendarDto) = CalendarPeople.freeSpans(own.toPerson(), "rel", range.start, range.end, lessons)
     private fun side(own: OwnCalendarDto, name: String) = CalendarSideDto(
-        id = name, name = name, said = CalendarPeople.hasSaidWhen(own.toPerson(), "rel"), free = free(own).map(::iso),
+        id = name, name = name, said = CalendarPeople.hasSaidWhen(own.toPerson(), "rel", CalendarZones.addDays(CalendarZones.dateAt(now, "UTC"), -1)), free = free(own).map(::iso),
         zones = CalendarPeople.zoneSpans(own.toPerson(), range.start, range.end).map { ZoneSpanDto(msIso(it.start), msIso(it.end), it.zone) },
     )
     private fun iso(s: CalendarSpan) = IsoSpanDto(msIso(s.start), msIso(s.end))

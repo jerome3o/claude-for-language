@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import calendar from '../calendar';
 import scheduledLessons from '../scheduled-lessons';
-import { addDays, dateAt, instantAt, weekdayOf } from '@shared/calendar';
+import { addDays, clockChanges, dateAt, instantAt, weekdayOf } from '@shared/calendar';
 import type { Env } from '../../types';
 
 const pushes: { to: string[]; data: Record<string, string> }[] = [];
@@ -146,7 +146,71 @@ describe('shared calendar API', () => {
     });
   });
 
+  describe('how far it can be asked', () => {
+    const view = (who: typeof ana, q: string) => who('GET', `/relationships/rel-a/calendar${q}`);
+
+    it('where someone was and when they were free before the last weeks is not told', async () => {
+      db.raw.run("INSERT INTO calendar_trips (id, user_id, time_zone, start_date, end_date) VALUES ('old', ?, 'Asia/Tokyo', ?, ?)", [TUTOR, day(-200), day(-180)]);
+      await tutor('POST', '/calendar/weekly', { weekdays: [1, 2, 3, 4, 5, 6, 7], start: '10:00', end: '12:00', time_zone: SHANGHAI });
+      const old = await view(ana, `?from=${day(-195)}T00:00:00Z&to=${day(-185)}T00:00:00Z`);
+      expect(old.status).toBe(200);
+      expect(old.json.them.free).toEqual([]);
+      expect(JSON.stringify(old.json)).not.toContain('Tokyo');
+      const wide = (await view(ana, `?from=${day(-60)}T00:00:00Z&to=${day(20)}T00:00:00Z`)).json;
+      expect(wide.them.free.length).toBeGreaterThan(20);
+      expect(wide.from.slice(0, 10) >= day(-36)).toBe(true);
+      expect(wide.them.free[0].start.slice(0, 10) >= day(-36)).toBe(true);
+      expect(wide.them.zones[0].start.slice(0, 10) >= day(-36)).toBe(true);
+    });
+
+    it('a range in the year 10000 is refused, not searched', async () => {
+      await tutor('POST', '/calendar/weekly', { weekdays: [2], start: '10:00', end: '12:00', time_zone: SHANGHAI });
+      for (const from of ['%2B010000-01-05T00:00:00Z', '-010000-01-05T00:00:00Z', 'soon']) expect((await view(ana, `?from=${from}`)).status, from).toBe(400);
+      expect((await tutor('POST', '/calendar/dates', { kind: 'free', starts_at: '+010000-01-05T00:00:00Z', ends_at: '+010000-01-06T00:00:00Z' })).status).toBe(400);
+    });
+
+    it('a trip ends within a couple of years, or has no end; one that says 9999 breaks nobody', async () => {
+      const trip = (end_date: string | null) => tutor('POST', '/calendar/trips', { time_zone: 'Asia/Tokyo', start_date: day(3), end_date });
+      expect((await trip('9999-12-31')).status).toBe(400);
+      expect((await tutor('POST', '/calendar/arrived', { time_zone: 'Asia/Tokyo', end_date: '9999-12-31' })).status).toBe(400);
+      const made = (await trip(null)).json.me.trips[0];
+      expect((await tutor('PATCH', `/calendar/trips/${made.id}`, { end_date: '9999-12-31' })).status).toBe(400);
+      db.raw.run("UPDATE calendar_trips SET end_date = '9999-12-31'");
+      for (const who of [ana, tutor]) expect((await view(who, '')).status).toBe(200);
+    });
+  });
+
   describe('my own entries', () => {
+    it('only what still counts takes up room, and naming entries that are not there makes none', async () => {
+      for (let i = 0; i < 400; i++) db.raw.run("INSERT INTO calendar_dates (id, user_id, kind, start_date, end_date, time_zone, set_at) VALUES (?, ?, 'free', '2026-01-01', '2026-01-01', ?, '2026-01-01')", [`d${i}`, TUTOR, SHANGHAI]);
+      expect((await tutor('POST', '/calendar/dates', { kind: 'free', date: day(3) })).status).toBe(201);
+      db.raw.run('UPDATE calendar_dates SET start_date = ?, end_date = ?', [day(3), day(3)]);
+      expect((await tutor('POST', '/calendar/dates', { kind: 'free', date: day(4) })).status).toBe(400);
+      const nobody = Array.from({ length: 80 }, (_, i) => `x${i}`);
+      let n = 0;
+      for (let h = 0; h < 14; h++) n += (await ana('POST', '/calendar/weekly', { weekdays: [1, 2, 3, 4, 5, 6, 7], start: `${h}:00`, end: '23:00', time_zone: LONDON, replace_ids: nobody })).status === 201 ? 7 : 0;
+      expect(n).toBe(77);
+    });
+
+    it('moments stay moments in the hour that comes twice, also when only the kind changes', async () => {
+      const back = clockChanges(LONDON, Date.now(), Date.now() + 395 * 86_400_000).find((c) => c.minutes < 0)!;
+      const span = { start: new Date(back.at).toISOString(), end: new Date(back.at + 30 * 60_000).toISOString() };
+      const { id } = (await ana('POST', '/calendar/dates', { kind: 'busy', starts_at: span.start, ends_at: span.end, time_zone: LONDON })).json;
+      await ana('PATCH', `/calendar/dates/${id}`, { kind: 'free' });
+      const around = `?from=${new Date(back.at - 86_400_000).toISOString()}&to=${new Date(back.at + 86_400_000).toISOString()}`;
+      expect((await tutor('GET', `/relationships/rel-a/calendar${around}`)).json.them.free).toEqual([span]);
+      // A new clock time is a clock time again.
+      const me = (await ana('PATCH', `/calendar/dates/${id}`, { start: '05:00', end: '06:00' })).json.me;
+      expect(me.dates[0]).toMatchObject({ start_min: 300, starts_at: null });
+    });
+
+    it('hours that follow me are changed on my own clock, or not at all', async () => {
+      const { id } = (await ana('POST', '/calendar/weekly', { weekdays: [2], start: '18:00', end: '20:00', time_zone: LONDON })).json.me.weekly[0];
+      expect((await ana('PATCH', `/calendar/weekly/${id}`, { start: '09:00', end: '10:00', time_zone: SHANGHAI, follows: true })).status).toBe(400);
+      expect((await ana('GET', '/calendar')).json.me.weekly[0]).toMatchObject({ start_min: 1080, time_zone: LONDON });
+      expect((await ana('PATCH', `/calendar/weekly/${id}`, { start: '09:00', end: '10:00', time_zone: SHANGHAI })).json.me.weekly[0]).toMatchObject({ follows: false, time_zone: SHANGHAI });
+    });
+
     it('weekly hours: several days, past midnight, once each, with a real zone', async () => {
       const w = await ana('POST', '/calendar/weekly', { weekdays: [2, 4], start: '22:00', end: '01:30', time_zone: LONDON });
       expect(w.json.me.weekly.map((x: Record<string, unknown>) => [x.weekday, x.start_min, x.end_min, x.follows])).toEqual([[2, 1320, 1530, true], [4, 1320, 1530, true]]);
@@ -173,10 +237,10 @@ describe('shared calendar API', () => {
       expect((await ana('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: SHANGHAI })).json.me).toMatchObject({ home_zone: LONDON, weekly: [{ follows: false, time_zone: SHANGHAI }] });
       expect((await ana('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: SHANGHAI, follows: true })).status).toBe(400);
       expect((await ben('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: 'Asia/Kathmandu' })).json.me).toMatchObject({ home_zone: expect.stringMatching(/Kat/), weekly: [{ follows: true }] });
-      // Asking for a lesson says it too, but nothing ever changes a home zone that is there.
+      // The app asking for a lesson says it too (the device's zone), but nothing ever changes a home zone that is there.
       db.raw.run('UPDATE users SET time_zone = NULL WHERE id = ?', [BEN]);
-      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(6), time: '18:00', time_zone: LONDON, outside_ok: true });
-      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(7), time: '18:00', time_zone: SHANGHAI, outside_ok: true });
+      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(6), time: '18:00', time_zone: LONDON, device_zone: LONDON, outside_ok: true });
+      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(7), time: '18:00', time_zone: SHANGHAI, device_zone: SHANGHAI, outside_ok: true });
       expect((await tutor('GET', '/relationships/rel-b/calendar')).json.them.zones[0].zone).toBe(LONDON);
     });
 
@@ -295,6 +359,45 @@ describe('shared calendar API', () => {
     });
   });
 
+  describe('two people at once', () => {
+    it('a note saved while the lesson is being moved keeps the move', async () => {
+      const l = (await tutor('POST', '/relationships/rel-a/scheduled-lessons', { starts_at: iso(day(5), 9), outside_ok: true })).json.lessons[0];
+      const move = (await ana('POST', '/relationships/rel-a/lesson-requests', { kind: 'move', lesson_id: l.id, starts_at: iso(day(5), 14) })).json.request;
+      /** Runs `first` right before the next write to scheduled_lessons that isn't its own. */
+      const before = (first: () => Promise<unknown>) => {
+        const real = db.prepare.bind(db);
+        let armed = true;
+        db.prepare = ((sql: string) => {
+          const st = real(sql);
+          if (!armed || !/^\s*UPDATE scheduled_lessons/.test(sql)) return st;
+          armed = false;
+          const bind = st.bind.bind(st);
+          st.bind = (...args: unknown[]) => {
+            const bound = bind(...args);
+            const run = bound.run.bind(bound);
+            bound.run = (async () => (await first(), run())) as typeof bound.run;
+            return bound;
+          };
+          return st;
+        }) as typeof db.prepare;
+      };
+      before(async () => expect((await tutor('POST', `/lesson-requests/${move.id}/accept`, { rev: 1 })).status).toBe(200));
+      expect((await tutor('PATCH', `/scheduled-lessons/${l.id}`, { note: 'Bring the book' })).json.lesson).toMatchObject({ starts_at: iso(day(5), 14), note: 'Bring the book' });
+      // Two moves at once: the second one hasn't seen the first.
+      before(async () => expect((await tutor('PATCH', `/scheduled-lessons/${l.id}`, { starts_at: iso(day(5), 16) })).status).toBe(200));
+      expect((await tutor('PATCH', `/scheduled-lessons/${l.id}`, { duration_minutes: 30 })).json.code).toBe('changed');
+      expect((await tutor('GET', '/scheduled-lessons')).json.lessons[0]).toMatchObject({ starts_at: iso(day(5), 16), duration_minutes: 60, note: 'Bring the book' });
+    });
+
+    it('two lessons that already overlap (from before this rule): the note can still change', async () => {
+      const l = (await tutor('POST', '/relationships/rel-a/scheduled-lessons', { starts_at: iso(day(5), 9), outside_ok: true })).json.lessons[0];
+      const other = (await tutor('POST', '/relationships/rel-b/scheduled-lessons', { starts_at: iso(day(5), 12), outside_ok: true })).json.lessons[0];
+      db.raw.run('UPDATE scheduled_lessons SET starts_at = ?, ends_at = ? WHERE id = ?', [l.starts_at, l.ends_at, other.id]);
+      expect((await tutor('PATCH', `/scheduled-lessons/${l.id}`, { note: 'Both of you' })).json.lesson.note).toBe('Both of you');
+      expect((await tutor('PATCH', `/scheduled-lessons/${l.id}`, { duration_minutes: 45, outside_ok: true })).json.code).toBe('taken');
+    });
+  });
+
   describe('asking for a time', () => {
     const ask = async (h = 9, more: Record<string, unknown> = {}) => (await ana('POST', '/relationships/rel-a/lesson-requests', { starts_at: iso(day(5), h, LONDON), ...more })).json.request;
 
@@ -343,6 +446,57 @@ describe('shared calendar API', () => {
       expect((await tutor('POST', `/lesson-requests/${c.id}/withdraw`)).json.request.status).toBe('withdrawn');
       expect(db.rows('SELECT id FROM scheduled_lessons')).toHaveLength(0);
       expect((await ana('GET', '/relationships/rel-a/calendar')).json.requests).toEqual([]);
+    });
+
+    it('a move nobody answered in time does not lock the lesson', async () => {
+      const l = (await tutor('POST', '/relationships/rel-a/scheduled-lessons', { starts_at: iso(day(10), 9), outside_ok: true })).json.lessons[0];
+      const old = (await ana('POST', '/relationships/rel-a/lesson-requests', { kind: 'move', lesson_id: l.id, starts_at: iso(day(3), 9) })).json.request;
+      db.raw.run('UPDATE lesson_time_requests SET starts_at = ?, ends_at = ?', [iso(day(-1), 9), iso(day(-1), 10)]);
+      expect((await ana('GET', '/relationships/rel-a/calendar')).json.requests).toEqual([]);
+      const next = await ana('POST', '/relationships/rel-a/lesson-requests', { kind: 'move', lesson_id: l.id, starts_at: iso(day(12), 9) });
+      expect(next.status).toBe(201);
+      expect((await tutor('POST', `/lesson-requests/${old.id}/suggest`, { rev: 1, starts_at: iso(day(11), 9) })).json).toMatchObject({ code: 'answered', status: 'closed' });
+      // One that is still open does stand in the way.
+      expect((await ana('POST', '/relationships/rel-a/lesson-requests', { kind: 'cancel', lesson_id: l.id })).json.code).toBe('already_asked');
+    });
+
+    it('with only a single free date given, every later week is outside it', async () => {
+      await tutor('POST', '/calendar/dates', { kind: 'free', date: day(5), start: '10:00', end: '12:00' });
+      const at = (n: number, more = {}) => ana('POST', '/relationships/rel-a/lesson-requests', { starts_at: iso(day(n), 9), ...more });
+      expect((await at(20)).json).toMatchObject({ code: 'outside_free_times', outside: ['them'] });
+      expect((await at(3)).json.code).toBe('outside_free_times');
+      expect((await ana('GET', `/relationships/rel-a/calendar?from=${day(15)}T00:00:00Z`)).json.them).toMatchObject({ said: true, free: [] });
+      expect((await at(20, { outside_ok: true })).status).toBe(201);
+    });
+
+    it('asking over and over stops at the hour\'s limit, and one notification shows the latest', async () => {
+      let refused = null;
+      for (let i = 0; i < 30 && !refused; i++) {
+        const r = await ana('POST', '/relationships/rel-a/lesson-requests', { starts_at: iso(day(5), 9) });
+        if (r.status !== 201) refused = r;
+        else await ana('POST', `/lesson-requests/${r.json.request.id}/withdraw`);
+      }
+      expect(refused).toMatchObject({ status: 429, json: { code: 'rate_limited' } });
+      await settle();
+      expect(pushes.length).toBe(30);
+      expect(new Set(pushes.map((p) => p.data.tag)).size).toBe(1);
+      // The other pair has its own hour.
+      expect((await ben('POST', '/relationships/rel-b/lesson-requests', { starts_at: iso(day(5), 9) })).status).toBe(201);
+    });
+
+    it('a lesson time never says where its sender lives; their device or their own free times do', async () => {
+      const home = async () => (await ben('GET', '/calendar')).json.me.home_zone;
+      const ask = (h: string, more = {}) => ben('POST', '/relationships/rel-b/lesson-requests', { date: day(5), time: h, time_zone: SHANGHAI, ...more });
+      expect((await ask('09:00')).status).toBe(201);
+      expect(await home()).toBeNull();
+      expect((await ask('14:00', { device_zone: 'Asia/Kathmandu' })).status).toBe(201);
+      const set = await home();
+      expect(['Asia/Kathmandu', 'Asia/Katmandu']).toContain(set);
+      await ask('18:00', { device_zone: LONDON });
+      expect(await home()).toBe(set);
+      db.raw.run('UPDATE users SET time_zone = NULL WHERE id = ?', [TUTOR]);
+      await tutor('POST', '/relationships/rel-b/scheduled-lessons', { date: day(8), time: '09:00', time_zone: LONDON, outside_ok: true });
+      expect((await tutor('GET', '/calendar')).json.me.home_zone).toBeNull();
     });
 
     it('the same time twice, the past, and the tutor asking are refused', async () => {

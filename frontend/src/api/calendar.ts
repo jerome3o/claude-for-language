@@ -136,8 +136,10 @@ export interface TimeInput {
   duration_minutes: number;
   note?: string | null;
   outside_ok?: boolean;
-  /** Where I am as I say it: saved as my home zone when there is none yet. */
+  /** The clock the time was chosen on: weekly repeats keep it. */
   time_zone?: string;
+  /** Where this device is: saved as my home zone when there is none yet. */
+  device_zone?: string;
 }
 export const bookLesson = (relId: string, b: TimeInput & { repeat_weekly_count?: number }) => request<{ lessons: ScheduledLesson[] }>('POST', `/relationships/${id(relId)}/scheduled-lessons`, b);
 export const moveLesson = (lessonId: string, b: Partial<TimeInput>) => request<{ lesson: ScheduledLesson }>('PATCH', `/scheduled-lessons/${id(lessonId)}`, b);

@@ -74,8 +74,11 @@ export function dateMs(date: string): number {
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return dateKey(ms) === date ? ms : NaN;
 }
+/** Dates stop at the last one four digits can say, so they always compare as text and none is ever "NaN". */
+const FIRST_DATE_MS = Date.UTC(1000, 0, 1);
+const LAST_DATE_MS = Date.UTC(9999, 11, 31);
 function dateKey(utcMs: number): string {
-  const d = new Date(utcMs);
+  const d = new Date(Math.min(Math.max(utcMs, FIRST_DATE_MS), LAST_DATE_MS));
   return `${String(d.getUTCFullYear()).padStart(4, '0')}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 export const isDateKey = (date: unknown): date is string => typeof date === 'string' && Number.isFinite(dateMs(date));
@@ -189,14 +192,26 @@ export function clockChanges(zone: string, from: number, to: number): ClockChang
   return out;
 }
 
-/** Do two zones show the same clock from `from` on (checked weekly for a year)? Paris and Berlin do; London and Abidjan only in winter. */
+const sameClocks = new Map<string, boolean>();
+/**
+ * Do two zones show the same clock for a year from `from`'s day on? Paris and Berlin do; London and
+ * Abidjan only in winter. Every day at noon UTC, so that zones changing their clocks a few days
+ * apart (Jerusalem and Athens) are never the same, whatever day it is asked.
+ */
 export function sameClock(a: string, b: string, from: number): boolean {
   if (a === b) return true;
-  for (let week = 0; week <= 53; week++) {
-    const t = from + week * 7 * DAY_MS;
-    if (offsetMs(t, a) !== offsetMs(t, b)) return false;
+  const day = Math.floor(from / DAY_MS);
+  const key = `${a}|${b}|${day}`;
+  const known = sameClocks.get(key);
+  if (known !== undefined) return known;
+  let same = true;
+  for (let d = 0; same && d <= 371; d++) {
+    const t = (day + d) * DAY_MS + 12 * HOUR_MS;
+    same = offsetMs(t, a) === offsetMs(t, b);
   }
-  return true;
+  if (sameClocks.size > 2000) sameClocks.clear();
+  sameClocks.set(key, same);
+  return same;
 }
 
 // ---------------------------------------------------------------- names

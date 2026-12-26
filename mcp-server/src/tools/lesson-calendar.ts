@@ -3,7 +3,7 @@
  * that person can do in the app, with the same permissions, because every tool calls the main API
  * as the signed-in user (worker routes/calendar.ts and routes/scheduled-lessons.ts).
  *
- *   reading     get_lesson_calendar, find_lesson_times, list_scheduled_lessons
+ *   reading     get_lesson_calendar, find_lesson_times, list_scheduled_lessons (list_my_scheduled_lessons: its old name for learners)
  *   my own      set_weekly_free_hours, set_free_date, remove_free_time, plan_travel, remove_travel, set_time_zone
  *   the tutor   schedule_lesson, update_scheduled_lesson, cancel_scheduled_lesson
  *   the student request_lesson_time
@@ -20,7 +20,7 @@ import { errorResult, guard, jsonResult } from './context.js';
 import { ApiError, type ApiClient } from '../api.js';
 import { nameMatches } from './homework-send.js';
 import {
-  addDays, aheadText, canonicalZone, dateAt, dateText, edgeAt, fullTime, inNight, isDateKey, lessonSlots, sameClock, tripText, wallAt, weekdayName, weeklyText, zoneInSpans, zoneTime, clockText,
+  addDays, aheadText, canonicalZone, dateAt, dateText, edgeAt, fullTime, inNight, isDateKey, lessonSlots, sameClock, tripText, wallAt, weekdayName, weeklyText, zoneInSpans, zoneTime, clockText, subtractSpans,
   type DateEntry, type Trip, type WeeklyHours, type ZoneSpan,
 } from '../../../shared/calendar';
 
@@ -126,17 +126,23 @@ export function bothTimes(view: Pick<PairView, 'me' | 'them'>, startIso: string,
   };
 }
 
-const lessonOut = (view: PairView, l: LessonRow, zone?: string | null) => ({ lesson_id: l.id, ...bothTimes(view, l.starts_at, l.ends_at, zone), minutes: l.duration_minutes, ...(l.note ? { note: l.note } : {}), ...(l.series_id ? { series_id: l.series_id } : {}) });
+/** After something was done, a calendar that can't be read must not look as if it failed: then UTC, and why. */
+const timesOr = (view: PairView | null, startIso: string, endIso: string, zone?: string | null) =>
+  view
+    ? bothTimes(view, startIso, endIso, zone)
+    : { starts_at: startIso, ends_at: endIso, ...(zone ? { as_given: fullTime(ms(startIso), ms(endIso), zone) } : {}), local_times: 'The calendar could not be read just now; get_lesson_calendar has both local times.' };
 
-function requestOut(view: PairView, r: RequestRow) {
+const lessonOut = (view: PairView | null, l: LessonRow, zone?: string | null) => ({ lesson_id: l.id, ...timesOr(view, l.starts_at, l.ends_at, zone), minutes: l.duration_minutes, ...(l.note ? { note: l.note } : {}), ...(l.series_id ? { series_id: l.series_id } : {}) });
+
+function requestOut(view: PairView | null, r: RequestRow, name = view?.them.name ?? 'the other person') {
   const what = { book: 'a lesson at this time', move: 'to move a lesson to this time', cancel: 'to cancel this lesson' }[r.kind];
   return {
     request_id: r.id,
     rev: r.rev,
-    asks: `${r.asked_by_me ? 'The user' : view.them.name} asked for ${what}${r.rev > 1 ? `; ${r.proposed_by_me ? 'the user' : view.them.name} then suggested this time instead` : ''}`,
-    whose_turn: r.awaiting_me ? 'the user (answer_lesson_request: accept, decline or suggest)' : `${view.them.name} (the user can withdraw)`,
-    ...bothTimes(view, r.starts_at, r.ends_at),
-    ...(r.kind === 'move' && r.lesson_starts_at ? { lesson_is_now: bothTimes(view, r.lesson_starts_at, r.lesson_ends_at ?? r.lesson_starts_at) } : {}),
+    asks: `${r.asked_by_me ? 'The user' : name} asked for ${what}${r.rev > 1 ? `; ${r.proposed_by_me ? 'the user' : name} then suggested this time instead` : ''}`,
+    whose_turn: r.awaiting_me ? 'the user (answer_lesson_request: accept, decline or suggest)' : `${name} (the user can withdraw)`,
+    ...timesOr(view, r.starts_at, r.ends_at),
+    ...(r.kind === 'move' && r.lesson_starts_at ? { lesson_is_now: timesOr(view, r.lesson_starts_at, r.lesson_ends_at ?? r.lesson_starts_at) } : {}),
     ...(r.note ? { note: r.note } : {}),
   };
 }
@@ -201,6 +207,9 @@ const viewAround = (api: ApiClient, relId: string, lessons: { starts_at: string;
   // A long series is wider than one view may be; the zones in it always reach a year ahead.
   return pairView(api, relId, from, Math.min(Math.max(...lessons.map((l) => ms(l.ends_at))) + HOUR, from + 99 * 24 * HOUR));
 };
+
+/** The same once something has been done: null rather than an error. */
+const viewAfter = (api: ApiClient, relId: string, lessons: { starts_at: string; ends_at: string }[]): Promise<PairView | null> => viewAround(api, relId, lessons).catch(() => null);
 
 /** A booking / request refused as outside free times: say so with both local times, and how to go on. */
 async function orOutside<T>(api: ApiClient, relId: string, args: StartArgs, fn: () => Promise<T>): Promise<T> {
@@ -275,7 +284,7 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
 
   server.tool(
     'find_lesson_times',
-    'Times a lesson would suit both people: inside the free times of both, on the half hours, each in both local times. Leaves out anyone\'s night (23:00–07:00) unless asked. Books nothing.',
+    'Times a lesson would suit both people: inside the free times of both, on the half hours, each in both local times, without the times already asked about. Leaves out anyone\'s night (23:00–07:00) unless asked. Books nothing.',
     {
       relationship_id: RELATIONSHIP,
       with_name: WITH_NAME,
@@ -291,7 +300,7 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
         const [from, to] = range(mine.me.home_zone ?? 'UTC', now, from_date, days ?? 14);
         const v = await pairView(api, pair.relationship_id, from, to);
         const theirs = zonesOf(v.them);
-        const slots = lessonSlots(v.both.map((s) => ({ start: ms(s.start), end: ms(s.end) })), duration_minutes ?? 60, zoneInSpans(zonesOf(v.me), now) ?? 'UTC', (t) => zoneInSpans(theirs, t), now).filter((s) => include_night || !s.night);
+        const slots = lessonSlots(subtractSpans(v.both.map((s) => ({ start: ms(s.start), end: ms(s.end) })), v.requests.filter((r) => r.kind !== 'cancel').map((r) => ({ start: ms(r.starts_at), end: ms(r.ends_at) }))), duration_minutes ?? 60, zoneInSpans(zonesOf(v.me), now) ?? 'UTC', (t) => zoneInSpans(theirs, t), now).filter((s) => include_night || !s.night);
         const missing = [...(v.me.said ? [] : ['the user']), ...(v.them.said ? [] : [v.them.name])];
         return jsonResult({
           with: v.them.name,
@@ -305,28 +314,43 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
       })
   );
 
+  const IN_ZONE = z.string().optional().describe(`Also say the times in this zone: ${ZONE} The user's and the other person's local times come anyway.`);
+  const PAST = z.boolean().optional().describe('Also lessons that ended in the last 30 days.');
+  const lessonList = async (all: LessonRow[], timeZone?: string) => {
+    const views = new Map<string, PairView | null>();
+    for (const id of new Set(all.map((l) => l.relationship_id))) views.set(id, await viewAfter(api, id, all.filter((l) => l.relationship_id === id)));
+    const zone = canonicalZone(timeZone);
+    return jsonResult({
+      count: all.length,
+      lessons: all.map((l) => ({ with: l.other_user_name, user_is: l.my_role, relationship_id: l.relationship_id, ...lessonOut(views.get(l.relationship_id) ?? null, l, zone) })),
+    });
+  };
+  const booked = async (past?: boolean) => (await api.get<{ lessons: LessonRow[] }>(`/api/scheduled-lessons${past ? '?include_past=1' : ''}`)).lessons;
+
   server.tool(
     'list_scheduled_lessons',
     'Booked lesson times, earliest first, as tutor or as student: all of the user\'s, or with one person. Each in both local times, with lesson_id. Not list_my_lessons, which lists past video calls. include_past adds the last 30 days.',
-    { relationship_id: RELATIONSHIP, with_name: WITH_NAME, include_past: z.boolean().optional().describe('Also lessons that ended in the last 30 days.') },
-    async ({ relationship_id, with_name, include_past }) =>
+    { relationship_id: RELATIONSHIP, with_name: WITH_NAME, time_zone: IN_ZONE, include_past: PAST },
+    async ({ relationship_id, with_name, time_zone, include_past }) =>
       guard(async () => {
         const only = relationship_id || with_name ? (await resolvePair(api, relationship_id, with_name)).pair.relationship_id : null;
-        const all = (await api.get<{ lessons: LessonRow[] }>(`/api/scheduled-lessons${include_past ? '?include_past=1' : ''}`)).lessons.filter((l) => !only || l.relationship_id === only);
-        const views = new Map<string, PairView>();
-        for (const id of new Set(all.map((l) => l.relationship_id))) views.set(id, await viewAround(api, id, all.filter((l) => l.relationship_id === id)));
-        return jsonResult({
-          count: all.length,
-          lessons: all.map((l) => ({ with: l.other_user_name, user_is: l.my_role, relationship_id: l.relationship_id, ...lessonOut(views.get(l.relationship_id)!, l) })),
-        });
+        return lessonList((await booked(include_past)).filter((l) => !only || l.relationship_id === only), time_zone);
       })
+  );
+
+  // Its old name for learners: setups that call it keep working.
+  server.tool(
+    'list_my_scheduled_lessons',
+    'The booked lesson times the user has as a STUDENT, earliest first, each in both local times. The same as list_scheduled_lessons, which also covers lessons they teach. include_past adds the last 30 days.',
+    { time_zone: IN_ZONE, include_past: PAST },
+    async ({ time_zone, include_past }) => guard(async () => lessonList((await booked(include_past)).filter((l) => l.my_role === 'student'), time_zone))
   );
 
   // ---- my own free times and where I am
 
   const mineResult = async (what: string, own?: Own) => {
-    const me = own ?? (await api.get<MyCalendar>('/api/calendar')).me;
-    return jsonResult({ done: what, nobody_was_notified: true, user: ownOut(me, Date.now()) });
+    const me = own ?? (await api.get<MyCalendar>('/api/calendar').catch(() => null))?.me;
+    return jsonResult({ done: what, nobody_was_notified: true, ...(me ? { user: ownOut(me, Date.now()) } : {}) });
   };
 
   server.tool(
@@ -456,7 +480,7 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
             ...startBody(start), ...(duration_minutes !== undefined ? { duration_minutes } : {}), ...(repeat_weekly_count !== undefined ? { repeat_weekly_count } : {}), ...(note !== undefined ? { note } : {}), ...(outside_ok ? { outside_ok } : {}),
           })
         );
-        const v = await viewAround(api, pair.relationship_id, r.lessons);
+        const v = await viewAfter(api, pair.relationship_id, r.lessons);
         return jsonResult({ done: `BOOKED with ${pair.name}, who has been notified.`, count: r.lessons.length, lessons: r.lessons.map((l) => lessonOut(v, l, canonicalZone(start.time_zone))) });
       })
   );
@@ -472,9 +496,10 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
         if (!Object.keys(change).some((k) => k !== 'time_zone')) throw new Error('Nothing to change: give a new start, duration_minutes or note.');
         const old = await myLesson(api, lesson_id);
         const { lesson } = await orOutside(api, old.relationship_id, start, () => api.patch<{ lesson: LessonRow }>(`/api/scheduled-lessons/${encodeURIComponent(lesson_id)}`, { ...change, ...(outside_ok ? { outside_ok } : {}) }));
-        const v = await viewAround(api, lesson.relationship_id, [lesson, old]);
+        const v = await viewAfter(api, lesson.relationship_id, [lesson, old]);
+        const name = v?.them.name ?? old.other_user_name ?? 'The student';
         const moved = lesson.starts_at !== old.starts_at || lesson.duration_minutes !== old.duration_minutes;
-        return jsonResult({ done: moved ? `MOVED; ${v.them.name} has been notified.` : 'Changed the note.', lesson: lessonOut(v, lesson, canonicalZone(start.time_zone)), ...(moved ? { it_was: bothTimes(v, old.starts_at, old.ends_at) } : {}) });
+        return jsonResult({ done: moved ? `MOVED; ${name} has been notified.` : 'Changed the note.', lesson: lessonOut(v, lesson, canonicalZone(start.time_zone)), ...(moved ? { it_was: timesOr(v, old.starts_at, old.ends_at) } : {}) });
       })
   );
 
@@ -486,9 +511,9 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
       guard(async () => {
         if (confirm !== true) return errorResult(NEEDS_CONFIRM);
         const old = await myLesson(api, lesson_id);
-        const v = await viewAround(api, old.relationship_id, [old]);
         await api.delete(`/api/scheduled-lessons/${encodeURIComponent(lesson_id)}`);
-        return jsonResult({ done: `CANCELLED; ${v.them.name} has been notified.`, it_was: lessonOut(v, old) });
+        const v = await viewAfter(api, old.relationship_id, [old]);
+        return jsonResult({ done: `CANCELLED; ${v?.them.name ?? old.other_user_name ?? 'the student'} has been notified.`, it_was: lessonOut(v, old) });
       })
   );
 
@@ -518,8 +543,8 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
             kind: what === 'new' ? 'book' : what, ...(lesson_id ? { lesson_id } : {}), ...(what === 'cancel' ? {} : startBody(start)), ...(duration_minutes !== undefined ? { duration_minutes } : {}), ...(note !== undefined ? { note } : {}), ...(outside_ok ? { outside_ok } : {}),
           })
         );
-        const v = await viewAround(api, relId, [request]);
-        return jsonResult({ done: `ASKED ${v.them.name}, who has been notified. Nothing is booked or changed until they answer.`, request: requestOut(v, request) });
+        const v = await viewAfter(api, relId, [request]);
+        return jsonResult({ done: `ASKED ${v?.them.name ?? 'the tutor'}, who has been notified. Nothing is booked or changed until they answer.`, request: requestOut(v, request) });
       })
   );
 
@@ -548,14 +573,15 @@ export function registerLessonCalendarTools(ctx: ToolContext): void {
               return orOutside(api, relId, start, () => api.post<{ request: RequestRow }>(path, { rev, ...startBody(start), ...(duration_minutes !== undefined ? { duration_minutes } : {}), ...(note !== undefined ? { note } : {}), ...(outside_ok ? { outside_ok } : {}) }));
             })()
           : api.post<{ request: RequestRow }>(path, answer === 'accept' ? { rev } : {}));
-        const v = await viewAround(api, request.relationship_id, [request]);
+        const v = await viewAfter(api, request.relationship_id, [request]);
+        const name = v?.them.name ?? 'the other person';
         const done = {
           accept: request.kind === 'cancel' ? 'ACCEPTED: the lesson is cancelled.' : request.kind === 'move' ? 'ACCEPTED: the lesson is moved.' : 'ACCEPTED: the lesson is booked.',
           decline: 'DECLINED. Nothing was booked or changed.',
-          suggest: `SUGGESTED another time; it is ${v.them.name}'s turn.`,
+          suggest: `SUGGESTED another time; it is ${name}'s turn.`,
           withdraw: 'WITHDRAWN. Nothing was booked or changed.',
         }[answer];
-        return jsonResult({ done: `${done} ${v.them.name} has been notified.`, time: bothTimes(v, request.starts_at, request.ends_at, canonicalZone(start.time_zone)), ...(answer === 'suggest' ? { request: requestOut(v, request) } : {}) });
+        return jsonResult({ done: `${done} ${name[0].toUpperCase()}${name.slice(1)} has been notified.`, time: timesOr(v, request.starts_at, request.ends_at, canonicalZone(start.time_zone)), ...(answer === 'suggest' ? { request: requestOut(v, request) } : {}) });
       })
   );
 }

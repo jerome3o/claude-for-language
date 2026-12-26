@@ -28,6 +28,8 @@ export interface NewScheduledLesson {
   repeat_weekly_count?: number;
   /** The planner's IANA zone, so weekly repeats keep the wall-clock time across DST. */
   time_zone?: string;
+  /** Where this device is: saved as the tutor's home zone when there is none yet. */
+  device_zone?: string;
   /** The tutor has seen that it is outside the free times the two shared. */
   outside_ok?: boolean;
 }

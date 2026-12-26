@@ -10,6 +10,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.WeeklyHours
 import dev.jeromeswannack.chineselearning.lab.core.calendar.ZoneSpan
 import dev.jeromeswannack.chineselearning.lab.data.Api
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
+import dev.jeromeswannack.chineselearning.lab.data.calls.CalendarStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -32,8 +33,10 @@ data class WeeklyDto(val id: String, val weekday: Int, val start_min: Int, val e
 @Serializable
 data class DateEntryDto(
     val id: String, val kind: String, val start_date: String, val end_date: String, val start_min: Int? = null, val end_min: Int? = null,
-    val time_zone: String, val relationship_id: String? = null, val set_at: String = "",
-)
+    val time_zone: String, val relationship_id: String? = null, val set_at: String = "", val starts_at: String? = null, val ends_at: String? = null,
+) {
+    val exact get() = if (starts_at != null && ends_at != null) CalendarSpan(isoMs(starts_at), isoMs(ends_at)) else null
+}
 
 @Serializable
 data class OwnCalendarDto(val home_zone: String? = null, val trips: List<TripDto> = emptyList(), val weekly: List<WeeklyDto> = emptyList(), val dates: List<DateEntryDto> = emptyList()) {
@@ -42,7 +45,7 @@ data class OwnCalendarDto(val home_zone: String? = null, val trips: List<TripDto
         homeZone = home_zone?.takeIf(CalendarZones::known),
         trips = trips.filter { CalendarZones.known(it.time_zone) }.map { CalendarTrip(it.id, it.time_zone, it.start_date, it.end_date, if (it.hours == "moment") HoursMode.MOMENT else HoursMode.CLOCK) },
         weekly = weekly.filter { CalendarZones.known(it.time_zone) }.map { WeeklyHours(it.id, it.weekday, it.start_min, it.end_min, it.time_zone, it.follows, it.relationship_id) },
-        dates = dates.filter { CalendarZones.known(it.time_zone) }.map { DateEntry(it.id, it.kind == "free", it.start_date, it.end_date, it.start_min, it.end_min, it.time_zone, it.relationship_id, it.set_at) },
+        dates = dates.filter { CalendarZones.known(it.time_zone) }.map { DateEntry(it.id, it.kind == "free", it.start_date, it.end_date, it.start_min, it.end_min, it.time_zone, it.relationship_id, it.set_at, it.exact) },
     )
 }
 
@@ -145,6 +148,8 @@ private data class RequestDto(val request: LessonTimeRequestDto)
 
 private fun time(span: CalendarSpan, note: String?, zone: String?, outsideOk: Boolean) = arrayOf<Pair<String, Any?>>(
     "starts_at" to msIso(span.start), "duration_minutes" to ((span.end - span.start) / 60_000L).toInt(), "note" to note, "time_zone" to (zone ?: ""), "outside_ok" to outsideOk,
+    // Where this phone is: saved as my home zone when there is none yet.
+    "device_zone" to CalendarStore.deviceZone(),
 )
 
 suspend fun Api.bookLesson(relId: String, span: CalendarSpan, note: String?, zone: String, repeat: Int, outsideOk: Boolean) {

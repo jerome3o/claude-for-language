@@ -19,10 +19,11 @@ import { bookedLessons, loadPerson, loadWhereabouts, openRequests, type BookedRo
 import { listRelationshipScheduledLessons } from '../db/scheduled-lessons-queries';
 import { pushToUsers } from './push';
 import { pushToDevices } from './push/devices';
+import { allowHourlyCounter } from '../middleware/cost-guard';
 
 export class CalendarError extends Error {
   constructor(
-    public status: 400 | 403 | 404 | 409,
+    public status: 400 | 403 | 404 | 409 | 429,
     message: string,
     public extra: Record<string, unknown> = {}
   ) {
@@ -68,9 +69,10 @@ const spanOf = (l: { starts_at: string; ends_at: string }): Span => ({ start: Da
 
 /** `exceptLessonId`: a lesson being moved doesn't stand in its own way. */
 export async function personTimes(db: D1Database, userId: string, relId: string, from: number, to: number, exceptLessonId: string | null = null): Promise<PersonTimes> {
-  const [person, all] = await Promise.all([loadPerson(db, userId, addDays(dateAt(from, 'UTC'), -2)), bookedLessons(db, userId, isoOf(from), isoOf(to))]);
+  const now = Date.now();
+  const [person, all] = await Promise.all([loadPerson(db, userId, addDays(dateAt(Math.min(from, now), 'UTC'), -2)), bookedLessons(db, userId, isoOf(from), isoOf(to))]);
   const booked = all.filter((l) => l.id !== exceptLessonId);
-  return { person, booked, said: hasSaidWhen(person, relId), free: freeSpans(person, relId, from, to, booked.map(spanOf)) };
+  return { person, booked, said: hasSaidWhen(person, relId, addDays(dateAt(now, 'UTC'), -1)), free: freeSpans(person, relId, from, to, booked.map(spanOf)) };
 }
 
 const isoSpans = (spans: readonly Span[]) => spans.map((s) => ({ start: isoOf(s.start), end: isoOf(s.end) }));
@@ -84,8 +86,15 @@ async function userCard(db: D1Database, id: string): Promise<{ id: string; name:
 async function theirSide(db: D1Database, id: string, t: PersonTimes, from: number, to: number) {
   return { ...(await userCard(db, id)), said: t.said, zones: zonesOf(t.person, from, to), free: isoSpans(t.free) };
 }
-/** As far ahead as a lesson can be, whatever range is asked for: every lesson needs its local time. */
-const zonesOf = (p: CalendarPerson, from: number, to: number) => zoneSpans(p, from, Math.max(to, Date.now() + 401 * DAY_MS)).map((z) => ({ start: isoOf(z.start), end: isoOf(z.end), zone: z.zone }));
+/**
+ * How far a pair's calendar goes, whatever is asked for: the last five weeks (`include_past` lists 30
+ * days of lessons) and as far ahead as a lesson can be. Where someone was and when they were free
+ * before that is nobody else's business.
+ */
+export const VIEW_BACK_MS = 35 * DAY_MS;
+export const VIEW_AHEAD_MS = 401 * DAY_MS;
+/** As far ahead as a lesson can be: every lesson needs its local time. */
+const zonesOf = (p: CalendarPerson, from: number, to: number) => zoneSpans(p, from, Math.max(to, Date.now() + VIEW_AHEAD_MS)).map((z) => ({ start: isoOf(z.start), end: isoOf(z.end), zone: z.zone }));
 
 /** A request as one side sees it. */
 export function requestView(r: LessonRequestRow, me: string) {
@@ -110,8 +119,12 @@ export function requestView(r: LessonRequestRow, me: string) {
   };
 }
 
-export async function pairCalendar(db: D1Database, pair: Pair, from: number, to: number, now: number) {
+export async function pairCalendar(db: D1Database, pair: Pair, askedFrom: number, askedTo: number, now: number) {
   const { me, other, rel } = pair;
+  const within = (t: number) => Math.min(Math.max(t, now - VIEW_BACK_MS), now + VIEW_AHEAD_MS);
+  const from = within(askedFrom);
+  // A range wholly outside leaves an instant of nothing, so the page can still say where everyone is.
+  const to = Math.max(within(askedTo), from + 1);
   const [mine, theirs, lessons, requests] = await Promise.all([
     personTimes(db, me, rel.id, from, to),
     personTimes(db, other, rel.id, from, to),
@@ -218,6 +231,10 @@ export async function refusedBooking(db: D1Database, pair: Pair, spans: readonly
 // ---------------------------------------------------------------- telling the other person
 
 export type LessonNews = 'asked' | 'asked_move' | 'asked_cancel' | 'suggested' | 'accepted' | 'accepted_cancel' | 'declined' | 'withdrawn' | 'booked' | 'moved' | 'cancelled';
+/** At most this many new requests an hour in one pair, and pushes an hour to one person in it. */
+export const ASKS_PER_HOUR = 20;
+export const PUSHES_PER_HOUR = 30;
+
 const NEWS: Record<LessonNews, (name: string) => string> = {
   asked: (n) => `${n} asks for a lesson`,
   asked_move: (n) => `${n} asks to move a lesson`,
@@ -232,18 +249,26 @@ const NEWS: Record<LessonNews, (name: string) => string> = {
   cancelled: (n) => `${n} cancelled a lesson`,
 };
 
-/** The push: who, what, and the time on the RECIPIENT's clock where they'll be then, with the zone named. Never throws. */
+const ABOUT_LESSON: readonly LessonNews[] = ['booked', 'moved', 'cancelled'];
+
+/**
+ * The push: who, what, and the time on the RECIPIENT's clock where they'll be then, with the zone
+ * named. Requests of one pair share one notification, so the newest replaces the last; a booked
+ * lesson has its own. Over the hour's limit it stays silent: the calendar has it. Never throws.
+ */
 export async function tellOther(env: Env, pair: Pair, news: LessonNews, span: Span, subjectId: string, more: { count?: number; was?: Span } = {}): Promise<void> {
   try {
+    if (!(await allowHourlyCounter(env, `lesson_push:${pair.rel.id}:${pair.other}`, PUSHES_PER_HOUR, Date.now()))) return;
+    const about = ABOUT_LESSON.includes(news) ? subjectId : pair.rel.id;
     const [from, person] = await Promise.all([userCard(env.DB, pair.me), loadPerson(env.DB, pair.other, addDays(dateAt(Date.now(), 'UTC'), -2))]);
     const zone = zoneAt(person, span.start);
     const first = from.name.split(/\s+/)[0];
     const when = zone ? `${twoTimes(span.start, span.end, zone, null, '', Date.now()).mine} ${zoneTime(zone)}` : null;
     const was = zone && more.was ? ` (it was ${twoTimes(more.was.start, more.was.end, zone, null, '', Date.now()).mine})` : '';
     const body = when ? `${when}${was}${more.count && more.count > 1 ? `, and the ${more.count - 1} weeks after` : ''}` : 'Open the calendar to see when';
-    const data = { type: 'lesson_calendar', title: NEWS[news](first), body, url: `/calendar/${pair.rel.id}`, tag: `lesson-time-${subjectId}`, relationship_id: pair.rel.id };
+    const data = { type: 'lesson_calendar', title: NEWS[news](first), body, url: `/calendar/${pair.rel.id}`, tag: `lesson-time-${about}`, relationship_id: pair.rel.id };
     await Promise.allSettled([
-      pushToUsers(env, [pair.other], data, { ttl: 86400, urgency: 'high', topic: `les${subjectId.replace(/[^A-Za-z0-9]/g, '').slice(0, 28)}` }),
+      pushToUsers(env, [pair.other], data, { ttl: 86400, urgency: 'high', topic: `les${about.replace(/[^A-Za-z0-9]/g, '').slice(0, 28)}` }),
       pushToDevices(env, [pair.other], { ...data, recipient_id: pair.other }, { collapseKey: data.tag, ttlSeconds: 86400 }),
     ]);
   } catch (err) {

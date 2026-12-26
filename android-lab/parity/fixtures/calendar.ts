@@ -28,7 +28,7 @@ const r = rng(20270103);
 const int = (n: number) => Math.floor(r() * n);
 const pick = <T>(xs: readonly T[]): T => xs[int(xs.length)];
 
-const ZONES = ['Europe/London', 'America/New_York', 'Asia/Shanghai', 'Pacific/Auckland', 'Asia/Kathmandu', 'Australia/Lord_Howe', 'Asia/Tokyo', 'America/Los_Angeles', 'Europe/Lisbon', 'UTC'];
+const ZONES = ['Europe/London', 'America/New_York', 'Asia/Shanghai', 'Pacific/Auckland', 'Asia/Kathmandu', 'Australia/Lord_Howe', 'Asia/Tokyo', 'America/Los_Angeles', 'Europe/Lisbon', 'UTC', 'Asia/Jerusalem', 'Europe/Athens'];
 /** Days around which some zone above changes its clocks, and plain ones. */
 const DAYS = ['2027-03-14', '2027-03-28', '2027-04-04', '2027-09-26', '2027-10-03', '2027-10-31', '2027-11-07', '2027-01-05', '2026-12-31', '2028-02-29'];
 
@@ -63,7 +63,9 @@ const cases = Array.from({ length: 160 }, (_, k) => {
       const start = near(8);
       const whole = int(2) === 0;
       const a = int(46) * 30;
+      const exact = !whole && k % 3 === 0 ? Date.parse(`${start}T00:00:00Z`) + a * 60_000 : null;
       return {
+        ...(exact === null ? {} : { starts_at: new Date(exact).toISOString(), ends_at: new Date(exact + 5_400_000).toISOString() }),
         id: `d${i}`, kind: pick(['free', 'busy'] as const), start_date: start, end_date: whole ? addDays(start, int(3)) : start,
         start_min: whole ? null : a, end_min: whole ? null : Math.min(1440, a + 60 + int(8) * 30), time_zone: pick(ZONES), relationship_id: rel(), set_at: `2027-01-0${1 + int(3)}T00:00:00.000Z`,
       };
@@ -83,7 +85,7 @@ const cases = Array.from({ length: 160 }, (_, k) => {
   const picked = pickSpan(date, f, to, zone);
   return {
     k, f, to, now, person, booked, range, zone, theirZone, span, date,
-    free, said: hasSaidWhen(person, 'a'), zones: theirs, inZone: zoneInSpans(theirs, now),
+    free, said: hasSaidWhen(person, 'a', day), today: day, zones: theirs, inZone: zoneInSpans(theirs, now),
     entries: person.dates.map((d) => dateEntrySpan(person, d)),
     blocks: weekDates(date).map((d) => dayBlocks(free, d, zone).map((b) => [b.from_min, b.to_min])),
     day: dayRange(date, zone),
@@ -115,6 +117,9 @@ writeFileSync(
     cases,
     clocks: ['9:05', '18:30', '24:00', '24:01', '9:60', '', '9am', ' 07:00 '].map((s) => ({ s, r: parseClock(s) })),
     clockTexts: [0, 5, 1439, 1440, 1500].map((m) => ({ m, r: clockText(m) })),
+    // Two zones that change their clocks days apart, asked on every day of a year.
+    same: Array.from({ length: 366 }, (_, i) => Date.parse('2026-12-20T03:00:00Z') + i * DAY_MS).map((at) => ({ at, r: [['Asia/Jerusalem', 'Europe/Athens'], ['Europe/Paris', 'Europe/Berlin'], ['Asia/Beirut', 'Europe/Athens']].map(([a, b]) => sameClock(a, b, at)) })),
+    ends: ['9999-12-31', '9999-12-30', '1000-01-01'].map((d) => ({ d, r: [addDays(d, 1), addDays(d, -1)] })),
     dates: ['2027-02-29', '2028-02-29', '2027-1-05', '', '2027-13-01'].map((s) => ({ s, r: isDateKey(s) })),
     cities: ['Asia/Katmandu', 'Asia/Calcutta', 'America/Argentina/Buenos_Aires', 'Australia/Lord_Howe', 'UTC', 'Asia/Ho_Chi_Minh'].map((z) => ({ z, r: zoneCity(z) })),
     canonical: ['Europe/London', 'UTC', 'GMT', 'Etc/UTC', '+08:00', 'GMT+8', 'Etc/GMT-8', 'EST', 'Mars/Base', '', 'Asia/Kathmandu'].map((z) => ({ z, r: canonicalZone(z) !== null, utc: canonicalZone(z) === 'UTC' })),

@@ -104,6 +104,8 @@ class CalendarScreenTest {
         assertEquals("lesson Any outsideOk=false", fake.calls.last())
         scrollTo("lesson-request")
         compose.onNodeWithText("You asked for a lesson").assertExists()
+        // The one time that suited both is asked about now, so it isn't offered again.
+        compose.onAllNodesWithTag("suits-slot").assertCountEquals(0)
         assertEquals(emptyList<Any>(), fake.lessons)
 
         // Wang reads it on the Shanghai clock and says yes.
