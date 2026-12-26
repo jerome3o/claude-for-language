@@ -1,8 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.ui.chat
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,19 +17,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +63,6 @@ import androidx.compose.ui.window.DialogProperties
 import dev.jeromeswannack.chineselearning.lab.core.ChatBubbles
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
-import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 
 /*
  * Photo albums (docs/CHAT.md "Photo albums"): photos picked together are one message each but ONE
@@ -88,20 +84,17 @@ private fun AlbumPhoto.createdAt(): String = message?.created_at ?: Js.toIsoStri
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumTile(photo: AlbumPhoto, more: Int, actions: ChatActions, modifier: Modifier, onOpen: () -> Unit, onMenu: () -> Unit) {
-    val bitmap by produceState<ImageBitmap?>(null, photo.id) {
-        value = runCatching {
-            photo.message?.let { actions.loadImage(it, 720) } ?: photo.pending?.filePath?.let { actions.loadLocalImage(it, 720) }
-        }.getOrNull()
+    val (bitmap, shown) = rememberPhoto(photo.id, actions) { side ->
+        photo.message?.let { actions.loadImage(it, side) } ?: photo.pending?.filePath?.let { actions.loadLocalImage(it, side) }
     }
-    val shown by animateFloatAsState(if (bitmap != null) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "tile")
     Box(
         modifier.background(Lab.colors.faint).combinedClickable(onClick = onOpen, onLongClick = onMenu, onClickLabel = "Open photo", onLongClickLabel = "Album actions")
             .testTag("chat-album-tile"),
         contentAlignment = Alignment.Center,
     ) {
-        val b = bitmap
-        if (b != null) Image(b, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(shown))
-        else Text("📷", fontSize = 24.sp, modifier = Modifier.alpha(0.45f))
+        val b = bitmap.value
+        if (b != null) Image(b, contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown.value })
+        else Icon(Icons.Outlined.Image, null, Modifier.size(24.dp), tint = Lab.colors.muted.copy(alpha = 0.5f))
         if (more > 0) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                 Text("+$more", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
@@ -122,7 +115,7 @@ fun AlbumCollage(photos: List<AlbumPhoto>, actions: ChatActions, onOpen: (Int) -
     val (tiles, more) = ChatBubbles.albumTiles(photos.size)
     val h = albumHeight(tiles)
     fun tile(i: Int, m: Modifier) = @Composable { AlbumTile(photos[i], if (i == tiles - 1) more else 0, actions, m, { onOpen(i) }, onMenu) }
-    Box(Modifier.size(ALBUM_WIDTH, h).clip(RoundedCornerShape(14.dp)).testTag("chat-album")) {
+    Box(Modifier.size(ALBUM_WIDTH, h).testTag("chat-album")) {
         when (tiles) {
             2 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                 tile(0, Modifier.weight(1f).fillMaxSize())()
@@ -155,7 +148,7 @@ fun AlbumCollage(photos: List<AlbumPhoto>, actions: ChatActions, onOpen: (Int) -
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AlbumBubbleRow(row: ChatRow.Album, ui: ChatUi, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
+fun AlbumBubbleRow(row: ChatRow.Album, ui: RowUi, actions: ChatActions, onView: (ViewerTarget) -> Unit) {
     val mine = row.mine
     val c = chatColors()
     val layout = row.layout
@@ -163,18 +156,18 @@ fun AlbumBubbleRow(row: ChatRow.Album, ui: ChatUi, actions: ChatActions, onView:
     val bg = if (mine) c.mine else c.theirs
     val fg = if (mine) c.onMine else c.onTheirs
     val caption = row.caption?.content?.takeIf { it.isNotBlank() }
-    val showMeta = layout.lastInGroup || layout.id in ui.timeShown || row.pending
+    val showMeta = layout.lastInGroup || ui.timeShown || row.pending
     val meta = if (!showMeta) null else metaText(
         BubbleMeta(
             ChatLogic.formatTime(row.last.createdAt()), layout.tick,
             pinned = row.messages.any { !it.pinned_at.isNullOrEmpty() },
         ),
-        if (mine) c.metaMine else c.metaTheirs, if (mine) Color.White else Lab.colors.accent,
+        if (mine) c.metaMine else c.metaTheirs, if (mine) Color.White else c.accent,
     )
     val haptic = LocalHapticFeedback.current
     val ids = row.messages.map { it.id }
     val openMenu: () -> Unit = {
-        if (ids.isNotEmpty() && ui.selection == null) {
+        if (ids.isNotEmpty() && !ui.selecting) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             actions.onOpenAlbumMenu(ids)
         }
@@ -183,30 +176,29 @@ fun AlbumBubbleRow(row: ChatRow.Album, ui: ChatUi, actions: ChatActions, onView:
         actions.onAlbumViewerOpen(row.photos.size, i)
         onView(ViewerTarget(null, null, album = row.photos, index = i))
     }
-    val reply = row.photos.first().message?.reply_to
     val lastMsg = row.last.message
     val headMsg = row.head.message
     val bubble: @Composable () -> Unit = {
-        ChatLongPress {
-            Box(
-                Modifier.clip(shape).background(if (caption == null && reply == null) Color.Transparent else bg)
-                    .combinedClickable(onClick = { actions.onToggleTime(layout.id) }, onLongClick = openMenu, onLongClickLabel = "Album actions")
-                    .testTag("chat-album-bubble")
-                    .semantics { contentDescription = "${row.photos.size} photos" + (caption?.let { ": $it" } ?: "") },
-            ) {
-                Column(Modifier.widthIn(max = ALBUM_WIDTH + 6.dp).padding(3.dp)) {
-                    reply?.let { r -> Box(Modifier.padding(start = 3.dp, end = 3.dp, top = 3.dp)) { ReplyQuote(r, mine, ui) { actions.onJumpTo(r.id) } } }
-                    Box {
-                        AlbumCollage(row.photos, actions, open, openMenu)
-                        if (caption == null && meta != null) PhotoMeta(AnnotatedString(meta.text))
-                    }
-                    if (caption != null) Box(Modifier.width(ALBUM_WIDTH)) {
-                        val reserve = rememberMetaWidth(meta)
-                        ReservedText(AnnotatedString(caption), reserve, color = fg, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-                        MetaCorner(meta)
-                    }
+        Box(
+            Modifier.clip(shape).background(bg)
+                .combinedClickable(onClick = { actions.onToggleTime(layout.id) }, onLongClick = openMenu, onLongClickLabel = "Album actions")
+                .testTag("chat-album-bubble")
+                .semantics { contentDescription = "${row.photos.size} photos" + (caption?.let { ": $it" } ?: "") },
+        ) {
+            // Edge to edge like a single photo: the bubble's own corners cut the collage.
+            Column(Modifier.width(ALBUM_WIDTH)) {
+                ui.quote?.let { Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { ReplyQuote(it, mine, actions.onJumpTo) } }
+                Box {
+                    AlbumCollage(row.photos, actions, open, openMenu)
+                    if (caption == null && meta != null) PhotoMeta(AnnotatedString(meta.text))
+                }
+                if (caption != null) Box(Modifier.fillMaxWidth()) {
+                    val reserve = rememberMetaWidth(meta)
+                    ReservedText(AnnotatedString(caption), reserve, color = fg, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    MetaCorner(meta)
                 }
             }
+            if (ui.highlighted) HighlightRing(shape)
         }
     }
     Row(
@@ -214,17 +206,10 @@ fun AlbumBubbleRow(row: ChatRow.Album, ui: ChatUi, actions: ChatActions, onView:
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
     ) {
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-            SwipeToReply(enabled = ui.selection == null && headMsg != null, onReply = { actions.onReply(headMsg) }) {
-                if (lastMsg != null) Reactions(lastMsg, mine, ui, actions, bubble) else bubble()
+            SwipeToReply(enabled = !ui.selecting && headMsg != null, onReply = { actions.onReply(headMsg) }) {
+                if (lastMsg != null) Reactions(lastMsg, mine, ui.myId, actions, bubble) else bubble()
             }
-            if (row.failed) {
-                Text(
-                    "Not sent · Tap to retry", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Palette.Again,
-                    modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp))
-                        .clickable { row.photos.mapNotNull { it.pending }.filter { it.failed }.forEach { actions.onRetryPending(it.clientId) } }
-                        .padding(horizontal = 4.dp, vertical = 6.dp).testTag("chat-not-sent"),
-                )
-            }
+            if (row.failed) NotSent { row.photos.mapNotNull { it.pending }.filter { it.failed }.forEach { actions.onRetryPending(it.clientId) } }
         }
     }
 }

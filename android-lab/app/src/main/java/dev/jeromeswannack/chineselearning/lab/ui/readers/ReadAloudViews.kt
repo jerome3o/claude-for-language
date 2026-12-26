@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,12 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -298,7 +299,11 @@ fun rememberReadAloud(
 
 /** 🎤 in the page's audio row (beside the speed chip): Read it aloud · ⏹ Stop · Say it again. */
 @Composable
-fun ReadAloudMic(ui: ReadAloudUi, onClick: () -> Unit, idleLabel: String = ReadAloud.LABEL, tag: String = ReadAloudTags.MIC) {
+fun ReadAloudMic(
+    ui: ReadAloudUi, onClick: () -> Unit, idleLabel: String = ReadAloud.LABEL, tag: String = ReadAloudTags.MIC,
+    /** Idle, only the glyph: it sits among other quiet tools (under a Claude answer). */
+    quiet: Boolean = false,
+) {
     val listening = ui.phase == "listening"
     val finishing = ui.phase == "finishing"
     val label = when {
@@ -307,20 +312,22 @@ fun ReadAloudMic(ui: ReadAloudUi, onClick: () -> Unit, idleLabel: String = ReadA
         ui.result != null -> ReadAloud.AGAIN
         else -> idleLabel
     }
-    val pulse = rememberInfiniteTransition(label = "readAloud")
-    val s by pulse.animateFloat(1f, if (listening) 1.08f else 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    // A quiet one only moves while it listens: under every answer of a Claude chat it kept the screen drawing for ever.
+    val pulse = if (listening || !quiet) rememberInfiniteTransition(label = "readAloud").animateFloat(1f, if (listening) 1.08f else 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse") else null
     val bg = when {
         listening -> Palette.Again
         ui.result != null -> Violet.copy(alpha = 0.12f)
+        quiet -> Color.Transparent
         else -> Lab.colors.faint
     }
     val border = when {
         listening -> Palette.Again
         ui.result != null -> Violet.copy(alpha = 0.45f)
+        quiet -> Color.Transparent
         else -> Lab.colors.cardBorder
     }
     Box(
-        Modifier.size(44.dp).scale(s).clip(CircleShape).background(bg).border(1.dp, border, CircleShape)
+        Modifier.size(if (quiet) 48.dp else 44.dp).graphicsLayer { val s = pulse?.value ?: 1f; scaleX = s; scaleY = s }.clip(CircleShape).background(bg).border(1.dp, border, CircleShape)
             .bouncyClickable(!finishing, 0.9f, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label; selected = listening }
             .testTag(tag),
@@ -328,6 +335,7 @@ fun ReadAloudMic(ui: ReadAloudUi, onClick: () -> Unit, idleLabel: String = ReadA
     ) {
         if (finishing) CircularProgressIndicator(Modifier.size(18.dp), color = Violet, strokeWidth = 2.dp)
         else if (listening) Icon(Icons.Filled.Stop, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        else if (quiet) Icon(Icons.Outlined.Mic, contentDescription = null, tint = Lab.colors.muted, modifier = Modifier.size(22.dp))
         else Text("🎤", fontSize = 18.sp, color = Lab.colors.ink)
     }
 }

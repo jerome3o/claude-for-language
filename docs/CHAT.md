@@ -443,7 +443,63 @@ total time, and a **speed chip 1× → 1.5× → 2×** (remembered on the device
 - A long press on a word chip (or on a voice transcript) opens the same menu as the bubble — otherwise a long press on
   Chinese text would only ever hit a chip.
 - "A quick tap" on the mic = released within 250 ms; the menu is a bottom sheet at every width (the message is shown
-  lifted inside it); the voice transcript stays a card under the bubble.
+  lifted inside it); the voice transcript sits in the voice bubble, under a hairline.
+
+## The Lab chat: look and smoothness (Dec 2026)
+Jerome: "can you also make the in app chat much nicer too, it's currently pretty janky I'd love it to run smoother and
+feel more new/modern." The Lab app only; every feature and rule above and below is unchanged. Code: `ui/chat/ChatLook.kt`
+(colours, shapes, frame, icon buttons, motion), `ChatRowUi.kt` (what a row draws), `ChatScreen.kt` `MessageList`,
+`ChatComposer.kt` `ComposerPill`, `ui/claudechat/ClaudeChatThread.kt` `claudeMessages`, `ui/claude/ClaudeBox.kt`, `ui/chats/ChatsPane.kt`.
+
+**One family.** Chats with people, Claude threads and the Chats tab take everything from `ChatLook.kt`:
+- `chatColors()`: mine `#2c6bed` / `#3568d4` dark (white text ≥ 4.5:1), theirs the app's card colour on its warm paper (in a
+  sheet, whose paper is card-coloured, the page's colour: `LocalChatOnCard`), one blue for every control in a chat.
+- 20 dp corners, 6 dp where a bubble faces its group; 2 dp inside a group, 12 dp between. Icons are Material's (`ChatIconButton`,
+  48 dp to touch), not emoji. A word that isn't in a deck has a faint tint, one that is only a thin line.
+- **The box is one pill** (`ComposerPill`: lead · body · tools · trail) whatever he is doing: `( + ⌨ [Say it] 〰 )`,
+  `( ✕ live words ⏹ )`, `( ↺ text ✎ ✓ ➤ )`, typing `( + Message ☺ 🎤 ✓ 〰|➤ )`, recording. Text longer than its place takes the
+  whole width over the buttons. The waveform and ➤ trade places with a spring; the mic stays ONE call site.
+- A chat this phone has nothing of loads as ghost bubbles; an empty one shows who it is with; offline is one line over the box.
+
+**Unfolded** (≥ 700 dp, `isWideChat`): the list stays beside the chat (`WithChatsPane`). The routes are the phone's: a chat is
+still its own screen in the back stack, so links, notifications and a restored stack work as before; a row in the side
+list takes the open chat's place (`LabNav.replace`: ← goes to the list, not through every chat looked at). The list's
+ViewModel is the activity's, so it stands still between chats. `/chats` itself: the list, and Claude's box in the room left.
+A thread opened from a study card keeps the whole screen; a chat alone never gets wider than 720 dp.
+
+**Nothing jumps.** The thread is laid out from the bottom (`reverseLayout`), newest first, over a small row of its own
+("end"). A lazy list keeps its place by its lowest visible row, so at the end a new message, the keyboard or a picture push
+the older rows up in the same frame; scrolled up, nothing that arrives below or loads above moves what is read, and the
+round ↓ becomes a blue "3 new messages" pill. My sent message keeps the row its waiting bubble had (`client_id` is the
+key). A link's picture has its room before it comes; photos in memory are there in the first frame (`peekImage`).
+
+**Only what changed is drawn again.** `ChatUi` changes for every letter typed and twenty times a second while a voice message
+plays. No bubble gets it: the thread and the box each take their part (`forThread`, `forComposer`, `rememberSame`), a row its
+own `RowUi` + message + layout, equal = skipped; the actions are made once in the route. What moves (swipe, dots, caret,
+waveforms, the recording dot) is read while drawing. **A new field a row needs goes into `RowUi`; never pass `ChatUi` to a
+row.** Counted with the Compose compiler's trace events on the real screen (`ChatRecompositionTest`, `ClaudeRecompositionTest`;
+`CHAT_TRACE=1` lists the composables):
+
+| One change | Bubbles drawn again, before → after | All composables |
+|---|---|---|
+| a letter typed | 15 of 15 → 0 | 1,783 → 181 |
+| a tick of a voice message (20 a second) | 15 → 0 | 1,943 → 157 |
+| a reaction | 15 → 1 | 1,858 → 446 |
+| a message arrives | 14 → 1 (the new one) | 1,720 → 500 |
+| Claude thread: a piece of a streamed reply, 41 messages | 41 → 1 | 2,568 → 192 |
+
+A Claude thread's messages are rows of the list, one each (`claudeMessages`; the whole conversation was ONE row): only
+what shows exists. A take of 🎤 Read it back, and its marks, keep their row while he scrolls (`LocalPinnableContainer`).
+
+**Motion** respects "Remove animations" (`rememberReduceMotion`): a new row opens from the bottom edge (`Modifier.arriving`),
+the reactions of the menu spring up one after the other, swipe to reply pulls heavier past its threshold with a tick.
+
+**Writes finish.** Listening mode's changes and drafts are made under process-wide locks, off the caller's thread and to the end
+(`ChatListeningStore.change`, `ChatViewModel.saveDraft`): a chat that closes mid-write neither keeps the lock nor loses the write.
+
+Tests: `ChatListPlaceTest` (nothing jumps, in the same frame), `ChatsBesideAppTest` (unfolded, real routes), `ChatRecompositionTest`,
+`ClaudeRecompositionTest`, `ChatListeningLockTest`; shots `makeover-*` (`ChatMakeoverScreenshots`).
+
 ## Round 2 — PR 3: the rest of a normal chat app (migration 0095_chat_forward.sql)
 
 ```sql

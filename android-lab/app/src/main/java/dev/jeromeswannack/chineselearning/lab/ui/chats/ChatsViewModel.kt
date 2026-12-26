@@ -37,7 +37,15 @@ import java.util.TimeZone
  * on a socket reconnect and when a Claude reply finishes (a reply starting marks its row "Writing a
  * reply…" at once). The box at the bottom starts a Claude thread (offline: queued).
  */
-class ChatsViewModel(private val app: LabApp) : ViewModel() {
+class ChatsViewModel(
+    private val app: LabApp,
+    /** The list beside an open chat (ChatsPane.kt), not the tab: not an "inbox open". */
+    pane: Boolean = false,
+) : ViewModel() {
+    /** Where that list was scrolled to when the last chat closed. */
+    var paneIndex = 0
+    var paneOffset = 0
+
     private val local = MutableStateFlow(
         Local(language = app.prefs.askClaudeLanguage),
     )
@@ -66,7 +74,7 @@ class ChatsViewModel(private val app: LabApp) : ViewModel() {
     init {
         viewModelScope.launch { val me = Connections.myId(app.cache); local.update { it.copy(myId = me) } }
         // chat.inbox_open once, when both lists are in (cached or fetched) — both kinds counted.
-        viewModelScope.launch {
+        if (!pane) viewModelScope.launch {
             val ready = _ui.filter { it.loaded && it.threadsLoaded }.first()
             val items = ready.items
             app.analytics.track("chat.inbox_open", mapOf("conversations" to items.size, "unread" to items.count { it.unread > 0 }))

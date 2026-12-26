@@ -179,6 +179,15 @@ class LabNav(
         if (!controller.popBackStack()) controller.navigate(Routes.HOME_ROUTE)
     }
 
+    /** [path] in the place of the screen on top (a chat opened from the list beside another chat): ← goes where it went. */
+    fun replace(path: String) {
+        if (currentFullPath() == path) return
+        val top = controller.currentBackStackEntry?.destination?.id ?: return open(path)
+        try {
+            controller.navigate(Routes.routeForPath(path)) { popUpTo(top) { inclusive = true } }
+        } catch (_: IllegalArgumentException) { open(path) }
+    }
+
     fun openInMainApp(path: String) = handoff(path)
 
     /** The web path of the screen on top. */

@@ -120,6 +120,10 @@ class ChatMediaStore(private val app: LabApp) {
         }
     }
 
+    /** What [image] / [localImage] would answer from memory, now: drawn in the row's first frame. */
+    fun peek(messageId: String, maxSide: Int): ImageBitmap? = bitmaps.get("$messageId@$maxSide")
+    fun peekLocal(path: String, maxSide: Int): ImageBitmap? = bitmaps.get("local:$path@$maxSide")
+
     /** A photo for a bubble ([maxSide] px) or the viewer; memory first. */
     suspend fun image(m: ChatMessageDto, maxSide: Int): ImageBitmap? {
         val key = "${m.id}@$maxSide"
@@ -140,7 +144,8 @@ class ChatMediaStore(private val app: LabApp) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(f.absolutePath, bounds)
             val sample = ChatMediaSizing.sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
-            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+            // (prepareToDraw: uploaded to the GPU from here, not in the frame that first shows it.)
+            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })?.also { it.prepareToDraw() }?.asImageBitmap()
         }.getOrNull()
     }
 

@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,28 +60,34 @@ import dev.jeromeswannack.chineselearning.lab.data.api.ClaudeMessageDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachConversationDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachThreadDto
 import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
+import dev.jeromeswannack.chineselearning.lab.ui.chat.ChatFrame
+import dev.jeromeswannack.chineselearning.lab.ui.chat.ChatIconButton
 import dev.jeromeswannack.chineselearning.lab.ui.chat.DeckChoice
 import dev.jeromeswannack.chineselearning.lab.ui.chat.ListeningUi
+import dev.jeromeswannack.chineselearning.lab.ui.chat.LocalChatOnCard
+import dev.jeromeswannack.chineselearning.lab.ui.chat.MAX_BUBBLE
 import dev.jeromeswannack.chineselearning.lab.ui.chat.ReviewActions
 import dev.jeromeswannack.chineselearning.lab.ui.chat.ReviewPanel
 import dev.jeromeswannack.chineselearning.lab.ui.chat.ReviewUi
+import dev.jeromeswannack.chineselearning.lab.ui.chat.bubbleShape
 import dev.jeromeswannack.chineselearning.lab.ui.chat.chatColors
+import dev.jeromeswannack.chineselearning.lab.ui.claudechat.AutoPlayAnswers
 import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatMsg
-import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatThread
 import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatThreadActions
+import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeThinking
+import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeThreadSheets
+import dev.jeromeswannack.chineselearning.lab.ui.claudechat.claudeMessages
+import dev.jeromeswannack.chineselearning.lab.ui.claudechat.rememberClaudeMessages
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachChatActions
-import dev.jeromeswannack.chineselearning.lab.ui.coach.EmbeddedAnalysisItem
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachChatUi
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachMessageItem
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachToolResults
+import dev.jeromeswannack.chineselearning.lab.ui.coach.EmbeddedAnalysisItem
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabBottomSheet
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabFooterSheet
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreenFrame
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
-import dev.jeromeswannack.chineselearning.lab.ui.kit.ScreenTitle
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
-import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextFieldContent
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceDictation
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceFirstActions
@@ -271,13 +282,12 @@ fun ClaudeThreadScreen(
     /** ← is hidden (a tab's root has nowhere to go back to). */
     showBack: Boolean = true,
 ) {
-    val listState = rememberLazyListState()
+    // It opens at its end (an index past the last row is the last row), not at the top for a frame.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = remember { if (ui.messages.isEmpty()) 0 else ui.messages.size + 8 })
     var menu by remember { mutableStateOf(menuPreview) }
     var adding by remember { mutableStateOf<Chunk?>(null) }
     val voiceLang = if (ui.language == AskClaude.ZH) "zh" else "en"
     val voice = androidx.compose.runtime.key(voiceLang) { rememberVoiceDictation("claude_thread", voiceLang) }
-    val liveVoice by voice.ui.collectAsState()
-    val voiceUi = voicePreview ?: liveVoice
     val voiceActions = rememberVoiceFirstActions(voice, ui.draft, onFill = actions.onDraft) { a ->
         actions.onDraft(a.text)
         actions.onSend(a.text, a.source == "spoken", "ask", null)
@@ -294,12 +304,10 @@ fun ClaudeThreadScreen(
     }
     // A spoken message that failed to send: into the box (typing) so it can be fixed or sent again.
     LaunchedEffect(ui.sendError) {
-        if (ui.sendError != null && ui.draft.isNotBlank() && liveVoice.state.mode == VoiceDictation.VOICE && liveVoice.phase == "idle") voice.type()
+        if (ui.sendError != null && ui.draft.isNotBlank() && voice.ui.value.state.mode == VoiceDictation.VOICE && voice.ui.value.phase == "idle") voice.type()
     }
     // Follow the end of the thread only while the reader is at it, and after my own new message
-    // (ThreadScroll). The whole conversation is ONE lazy item ("thread"), so the old
-    // animateScrollToItem(last item) put the TOP of the conversation on screen on every poll that
-    // grew the reply (Jerome, Nov 2026: "it scrolls me back up to the top immediately").
+    // (ThreadScroll) — Jerome, Nov 2026: "it scrolls me back up to the top immediately".
     val mine = ui.messages.count { it.role == "user" } + (if (ui.sending != null) 1 else 0)
     FollowThreadEnd(listState, mine)
     val thinking = if (ui.language == AskClaude.ZH) CoachAsk.THINKING_ZH else CoachAsk.THINKING_EN
@@ -314,45 +322,57 @@ fun ClaudeThreadScreen(
             else -> chip?.text ?: CoachAsk.LABEL
         }
     }
-    val coachUi = ui.coachView()
-    val firstAnalysisId = ui.messages.firstOrNull { it.content_type == "analysis" && it.status == null }?.id
-    // A reply that carries a check card as JSON: the card, then its prose (EmbeddedAnalysis.kt).
-    val chatMessages = expandEmbeddedAnalyses(
-        ui.messages.map { m ->
-            ClaudeChatMsg(
-                m.id, m.role, m.content, m.answer_lang, m.status, m.error ?: ui.queueFailed[m.id], m.translation,
-                contentType = m.content_type, streaming = m.streaming, queued = m.queued, queueFailed = m.id in ui.queueFailed, autoCheck = m.auto_check,
+    val coachUi = remember(ui.messages, ui.threadId, ui.online, ui.retryingId, ui.lessonRequesting, ui.lessonSaving, ui.lessonError) { ui.coachView() }
+    val firstAnalysisId = remember(ui.messages) { ui.messages.firstOrNull { it.content_type == "analysis" && it.status == null }?.id }
+    val rowsById = remember(ui.messages) { ui.messages.associateBy { it.id } }
+    // A reply that carries a check card as JSON: the card, then its prose (EmbeddedAnalysis.kt). Read once per
+    // change of the messages, not for every letter typed.
+    val chatMessages = rememberClaudeMessages(
+        remember(ui.messages, ui.queueFailed) {
+            expandEmbeddedAnalyses(
+                ui.messages.map { m ->
+                    ClaudeChatMsg(
+                        m.id, m.role, m.content, m.answer_lang, m.status, m.error ?: ui.queueFailed[m.id], m.translation,
+                        contentType = m.content_type, streaming = m.streaming, queued = m.queued, queueFailed = m.id in ui.queueFailed, autoCheck = m.auto_check,
+                    )
+                },
             )
         },
     )
-    val threadActions = ClaudeChatThreadActions(
-        onWord = actions.thread.onWord, translate = actions.thread.translate, retry = actions.thread.retry, play = actions.thread.play,
-        listen = actions.thread.listen, reveal = actions.thread.reveal, toggleSlow = actions.thread.toggleSlow, audioBusy = actions.thread.audioBusy,
-        onReadBackWords = actions.thread.onReadBackWords, stopAudio = actions.thread.stopAudio, track = actions.thread.track,
-        statusLine = { m -> ui.liveTool?.takeIf { it.messageId == m.id }?.let { ClaudeChats.turnStatusLine(it.status, it.tool, ui.language) } },
-        onDiscardQueued = actions.thread.onDiscardQueued,
-        cards = actions.cards,
-        openCoach = actions.onOpenCoach,
-        onAskWhy = { q -> actions.onDraft(q); voice.type() },
-        language = ui.language,
-        online = ui.online,
-    )
+    val liveTool = androidx.compose.runtime.rememberUpdatedState(ui.liveTool)
+    // One object while nothing in it changes: the messages are skipped when it is the same (ClaudeRecompositionTest).
+    val threadActions = remember(actions, ui.language, ui.online, voice) {
+        ClaudeChatThreadActions(
+            onWord = actions.thread.onWord, translate = actions.thread.translate, retry = actions.thread.retry, play = actions.thread.play,
+            listen = actions.thread.listen, reveal = actions.thread.reveal, toggleSlow = actions.thread.toggleSlow, audioBusy = actions.thread.audioBusy,
+            onReadBackWords = actions.thread.onReadBackWords, stopAudio = actions.thread.stopAudio, track = actions.thread.track,
+            statusLine = { m -> liveTool.value?.takeIf { it.messageId == m.id }?.let { ClaudeChats.turnStatusLine(it.status, it.tool, ui.language) } },
+            onDiscardQueued = actions.thread.onDiscardQueued,
+            cards = actions.cards,
+            openCoach = actions.onOpenCoach,
+            onAskWhy = { q -> actions.onDraft(q); voice.type() },
+            language = ui.language,
+            online = ui.online,
+        )
+    }
+    val threadView = dev.jeromeswannack.chineselearning.lab.ui.claudechat.rememberClaudeThreadView(threadActions)
+    AutoPlayAnswers(chatMessages, ui.listening, ui.listen, threadActions)
     val offlineNoCache = !ui.isNew && !ui.hasThread && !ui.loading && ui.loadError != null
     val empty = ui.messages.isEmpty() && ui.sending == null
 
-    val headerTitle = "${if (general) CoachAsk.ICON + " " else ""}$title"
+    val headerTitle = title
     val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (ui.tutorView == null) {
             ListenToggle(ui.listening, actions.onListening)
             Spacer(Modifier.width(4.dp))
             LanguageToggle(ui.language, actions.onLanguage)
-            HeaderButton("⋯", enabled = ui.threadId != null || menuItems.isNotEmpty(), tag = ClaudeThreadTags.MORE) { menu = true }
+            ChatIconButton(Icons.Rounded.MoreVert, "Chat menu", Modifier.testTag(ClaudeThreadTags.MORE), tint = Lab.colors.ink, enabled = ui.threadId != null || menuItems.isNotEmpty()) { menu = true }
         }
     }
     ThreadFrame(sheet) {
         Column(Modifier.fillMaxSize()) {
             if (sheet) SheetHeader(headerTitle, headerActions)
-            else ScreenTitle(headerTitle, onBack = if (showBack) actions.onBack else null, actions = headerActions)
+            else ThreadHeader(headerTitle, if (showBack) actions.onBack else null, headerActions)
             // The tutor: only the card chip leads somewhere (her view of the student's card). The sheet
             // is open over what it is about: no chip saying so.
             if (!sheet) chip?.let { c -> if (ui.tutorView != null && c.link?.kind != ClaudeChats.CARD) ContextChip(c.copy(link = null), actions.onContext) else ContextChip(c, actions.onContext) }
@@ -367,7 +387,7 @@ fun ClaudeThreadScreen(
             headerExtra?.invoke()
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().testTag(ClaudeThreadTags.LIST), state = listState,
-                contentPadding = if (sheet) PaddingValues(horizontal = 10.dp, vertical = 8.dp) else PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!ui.online && ui.hasThread) item("offline") {
@@ -423,40 +443,42 @@ fun ClaudeThreadScreen(
                         }
                     }
                 }
-                item("thread") {
-                    ClaudeChatThread(
-                        chatMessages, ui.listening, ui.listen, ui.listenNotice, ui.playingText, thinking, ui.known, threadActions,
-                        readBackPreview = readBackPreview,
-                        special = { m ->
-                            val owner = CoachJsonReply.embeddedOwner(m.id)
-                            if (owner != null) {
-                                val proseShown = chatMessages.any { it.id == owner }
-                                EmbeddedAnalysisItem(
-                                    m.id, m.text, pending = m.status == "pending", online = ui.online,
-                                    toolResults = if (proseShown) null else ui.messages.firstOrNull { it.id == owner }?.tool_results,
-                                ) { adding = it }
-                            } else ui.messages.firstOrNull { it.id == m.id }?.let { row ->
-                                CoachMessageItem(row.asCoach(), coachUi, actions.coach, ui.coachAction, isFirstAnalysis = row.id == firstAnalysisId) { adding = it }
+                claudeMessages(
+                    chatMessages, threadView, threadActions, ui.listening, ui.listen, ui.listenNotice, ui.playingText, thinking, ui.known,
+                    readBackPreview = readBackPreview,
+                    special = { m ->
+                        val owner = CoachJsonReply.embeddedOwner(m.id)
+                        if (owner != null) {
+                            val proseShown = chatMessages.any { it.id == owner }
+                            EmbeddedAnalysisItem(
+                                m.id, m.text, pending = m.status == "pending", online = ui.online,
+                                toolResults = if (proseShown) null else rowsById[owner]?.tool_results,
+                            ) { adding = it }
+                        } else rowsById[m.id]?.let { row ->
+                            CoachMessageItem(row.asCoach(), coachUi, actions.coach, ui.coachAction, isFirstAnalysis = row.id == firstAnalysisId) { adding = it }
+                        }
+                    },
+                    after = { m ->
+                        val row = rowsById[m.id]
+                        val raw = row?.tool_results
+                        if (row == null || (toolResults == null && raw.isNullOrBlank())) null
+                        else {
+                            {
+                                // The lines' links say which context they were opened from (claude.tool_result_open).
+                                androidx.compose.runtime.CompositionLocalProvider(LocalResultContext provides ui.context.kind) {
+                                    if (toolResults != null) toolResults(row) else Column { CoachToolResults(raw!!) }
+                                }
                             }
-                        },
-                        after = { m ->
-                            val row = ui.messages.firstOrNull { it.id == m.id }
-                            val raw = row?.tool_results
-                            // The lines' links say which context they were opened from (claude.tool_result_open).
-                            androidx.compose.runtime.CompositionLocalProvider(LocalResultContext provides ui.context.kind) {
-                                if (row != null && toolResults != null) toolResults(row)
-                                else if (!raw.isNullOrBlank()) Column { CoachToolResults(raw) }
-                            }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
                 ui.sending?.takeIf { s -> ui.messages.none { it.role == "user" && it.queued && it.content == s } }?.let { s ->
                     item("sending") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag(ClaudeThreadTags.SENDING)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Text(s, color = Color.White, fontSize = 17.sp, modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).background(chatColors().mine.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 9.dp))
+                                Text(s, color = Color.White, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(start = 48.dp, top = 4.dp).widthIn(max = MAX_BUBBLE).clip(bubbleShape(true, true, true)).background(chatColors().mine.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 9.dp))
                             }
-                            ClaudeChatThread(listOf(ClaudeChatMsg("sending-reply", "assistant", "", status = "pending")), false, ListeningUi(), null, null, "…", emptySet(), ClaudeChatThreadActions())
+                            ClaudeThinking("…")
                         }
                     }
                 }
@@ -469,58 +491,11 @@ fun ClaudeThreadScreen(
                 Text(it, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag(ClaudeThreadTags.CLOSED))
             }
             if (!ui.readOnly && closedNote == null) {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Lab.colors.card)
-                        .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                        .padding(horizontal = if (sheet) 10.dp else 12.dp, vertical = if (sheet) 8.dp else 12.dp)
-                        .testTag(ClaudeThreadTags.COMPOSER),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val chips = ui.chips
-                    if (chips.isNotEmpty()) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(ClaudeThreadTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (c in chips) SuggestionChip(c.label, ClaudeThreadTags.chip(c.id)) {
-                                // 🆘 How do I say…: into the box, to be finished.
-                                if (c.fill) {
-                                    actions.onDraft(c.question)
-                                    voice.type()
-                                } else actions.onSend(c.question, false, "ask", c.id)
-                            }
-                        }
-                    }
-                    VoiceTextFieldContent(
-                        ui = voiceUi,
-                        value = ui.draft,
-                        onValueChange = actions.onDraft,
-                        actions = voiceActions,
-                        submitLabel = if (ui.busy) "…" else "Send",
-                        placeholder = if (ui.language == AskClaude.ZH) CoachAsk.PLACEHOLDER_ZH else CoachAsk.PLACEHOLDER_EN,
-                        multiline = true,
-                        lang = voiceLang,
-                        enabled = !ui.busy,
-                        compact = true,
-                        sendInRow = true,
-                    )
-                    // What a Check / Explain / Translate button would send: the take under review, else the box.
-                    val current = NoteSearch.jsTrim(if (voiceUi.state.mode == VoiceDictation.VOICE) voiceUi.finalText.ifEmpty { ui.draft } else ui.draft)
-                    val composer = ClaudeChats.composerFor(ui.context.kind, current, ui.started)
-                    val others = composer.intents.filter { it != "ask" }
-                    if (others.isNotEmpty()) {
-                        Row(Modifier.fillMaxWidth().testTag(ClaudeThreadTags.INTENTS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (intent in others) {
-                                val enabled = composer.enabled && !ui.busy && current.isNotEmpty()
-                                IntentButton(ClaudeChats.INTENT_LABELS.getValue(intent), enabled, ClaudeThreadTags.intent(intent), Modifier.weight(1f)) {
-                                    actions.onDraft(current)
-                                    actions.onSend(current, voiceUi.state.mode == VoiceDictation.VOICE && voiceUi.finalText.isNotEmpty(), intent, null)
-                                }
-                            }
-                        }
-                    }
-                    composer.hint?.takeIf { current.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = Lab.colors.muted) }
-                }
+                ThreadBox(ui, actions, voice, voiceActions, voicePreview, voiceLang)
             }
         }
     }
+    ClaudeThreadSheets(threadView, chatMessages)
     if (menu) {
         LabBottomSheet(onDismiss = { menu = false }) {
             Column(Modifier.fillMaxWidth().testTag(ClaudeThreadTags.MENU)) {
@@ -561,11 +536,72 @@ fun ClaudeThreadScreen(
     }
 }
 
-/** The page: the usual screen frame (system bar insets); the sheet: just the sheet's own colour. */
+/** The box: the suggestion chips before the first message, the pill, ✏️ Check / 🔍 Explain. It follows the microphone by itself. */
+@Composable
+private fun ThreadBox(
+    ui: ClaudeThreadUi, actions: ClaudeThreadActions, voice: dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationController,
+    voiceActions: dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextFieldActions, voicePreview: VoiceDictationUi?, voiceLang: String,
+) {
+    val liveVoice by voice.ui.collectAsState()
+    val voiceUi = voicePreview ?: liveVoice
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).testTag(ClaudeThreadTags.COMPOSER), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val chips = ui.chips
+        if (chips.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(ClaudeThreadTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (c in chips) SuggestionChip(c.label, ClaudeThreadTags.chip(c.id)) {
+                    // 🆘 How do I say…: into the box, to be finished.
+                    if (c.fill) {
+                        actions.onDraft(c.question)
+                        voice.type()
+                    } else actions.onSend(c.question, false, "ask", c.id)
+                }
+            }
+        }
+        ClaudeBox(
+            voiceUi, ui.draft, actions.onDraft, voiceActions,
+            placeholder = if (ui.language == AskClaude.ZH) CoachAsk.PLACEHOLDER_ZH else CoachAsk.PLACEHOLDER_EN,
+            submitLabel = if (ui.busy) "…" else "Send", lang = voiceLang, enabled = !ui.busy,
+        )
+        // What a Check / Explain / Translate button would send: the take under review, else the box.
+        val current = NoteSearch.jsTrim(if (voiceUi.state.mode == VoiceDictation.VOICE) voiceUi.finalText.ifEmpty { ui.draft } else ui.draft)
+        val composer = ClaudeChats.composerFor(ui.context.kind, current, ui.started)
+        val others = composer.intents.filter { it != "ask" }
+        if (others.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().testTag(ClaudeThreadTags.INTENTS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (intent in others) {
+                    val enabled = composer.enabled && !ui.busy && current.isNotEmpty()
+                    IntentButton(ClaudeChats.INTENT_LABELS.getValue(intent), enabled, ClaudeThreadTags.intent(intent), Modifier.weight(1f)) {
+                        actions.onDraft(current)
+                        actions.onSend(current, voiceUi.state.mode == VoiceDictation.VOICE && voiceUi.finalText.isNotEmpty(), intent, null)
+                    }
+                }
+            }
+        }
+        composer.hint?.takeIf { current.isNotEmpty() }?.let { Text(it, fontSize = 13.sp, color = Lab.colors.muted, modifier = Modifier.padding(horizontal = 12.dp)) }
+    }
+}
+
+/** The page: the chats' frame (paper, system bars, a reading width); the sheet: the sheet's own colour, the bubbles suited to it. */
 @Composable
 private fun ThreadFrame(sheet: Boolean, content: @Composable () -> Unit) {
-    if (!sheet) return LabScreenFrame(Modifier.testTag(ClaudeThreadTags.SCREEN), content)
-    Box(Modifier.fillMaxSize().background(Lab.colors.card).testTag(ClaudeThreadTags.SCREEN)) { content() }
+    if (!sheet) return ChatFrame(Modifier.testTag(ClaudeThreadTags.SCREEN)) { content() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatOnCard provides true) {
+        Box(Modifier.fillMaxSize().background(Lab.colors.card).testTag(ClaudeThreadTags.SCREEN)) { content() }
+    }
+}
+
+/** ← · the title (two lines when it needs them) · 🎧 · 中文 | EN · ⋯: the height of a chat's header. */
+@Composable
+private fun ThreadHeader(title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) ChatIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Lab.colors.ink, onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(onBack))
+        dev.jeromeswannack.chineselearning.lab.ui.chats.ClaudeAvatar(32.dp)
+        Text(
+            title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).semantics { heading() }.testTag(ClaudeThreadTags.TITLE),
+        )
+        actions()
+    }
 }
 
 /** The sheet's one compact header row: title (ellipsis) · 🎧 · 中文 | EN · ⋯ — no ✕, no big top padding. */
@@ -573,23 +609,13 @@ private fun ThreadFrame(sheet: Boolean, content: @Composable () -> Unit) {
 private fun SheetHeader(title: String, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink,
+            title, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag(ClaudeThreadTags.TITLE),
         )
         actions()
     }
 }
 
-@Composable
-private fun HeaderButton(label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Text(
-        label, fontSize = 22.sp, color = Lab.colors.ink,
-        modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).alpha(if (enabled) 1f else 0.4f)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp).testTag(tag),
-    )
-}
-
-/** "📇 Asked on card · 银行 ›" — orange outline (Claude's colour in the Chats tab), tappable when it leads somewhere. */
 /** A role-play: who Claude plays and who he is, under the context chip. */
 @Composable
 private fun PracticeRoles(aiRole: String?, userRole: String?) {
@@ -602,19 +628,22 @@ private fun PracticeRoles(aiRole: String?, userRole: String?) {
     )
 }
 
+/** "📇 Asked on card · 银行 ›": tappable when it leads somewhere. */
 @Composable
 private fun ContextChip(c: ClaudeChats.HeaderChip, onOpen: (ClaudeChats.Link) -> Unit) {
-    val orange = Color(0xFFD97706)
+    val ink = chatColors().accent
     val link = c.link
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp)) {
         Row(
-            Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).background(orange.copy(alpha = 0.08f)).border(1.dp, orange, RoundedCornerShape(50))
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50))
                 .then(if (link != null) Modifier.bouncyClickable(pressedScale = 0.96f, role = Role.Button) { onOpen(link) } else Modifier)
-                .padding(horizontal = 14.dp).testTag(ClaudeThreadTags.CONTEXT_CHIP),
+                .testTag(ClaudeThreadTags.CONTEXT_CHIP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${c.icon} ${c.text}", color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (link != null) Text(" ›", color = Lab.colors.muted, fontSize = 15.sp)
+            Row(Modifier.clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.1f)).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${c.icon} ${c.text}", color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (link != null) Text(" ›", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -622,20 +651,20 @@ private fun ContextChip(c: ClaudeChats.HeaderChip, onOpen: (ClaudeChats.Link) ->
 @Composable
 private fun SuggestionChip(label: String, tag: String, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(Lab.colors.faint).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
-            .bouncyClickable(pressedScale = 0.95f, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp).testTag(tag),
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(chatColors().field).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
+            .bouncyClickable(pressedScale = 0.95f, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = Lab.colors.ink, fontSize = 14.sp, maxLines = 1) }
 }
 
 @Composable
 private fun IntentButton(label: String, enabled: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     Box(
-        modifier.heightIn(min = 48.dp).clip(shape).border(1.5.dp, Lab.colors.accent.copy(alpha = 0.5f), shape).alpha(if (enabled) 1f else 0.45f)
+        modifier.heightIn(min = 48.dp).clip(shape).border(1.dp, Lab.colors.outline, shape).alpha(if (enabled) 1f else 0.45f)
             .bouncyClickable(enabled, 0.95f, onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1) }
+    ) { Text(label, color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1) }
 }
 
 @Composable

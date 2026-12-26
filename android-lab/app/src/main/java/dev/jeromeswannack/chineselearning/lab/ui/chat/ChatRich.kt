@@ -10,13 +10,13 @@ import dev.jeromeswannack.chineselearning.lab.data.api.enc
 import dev.jeromeswannack.chineselearning.lab.data.chat.ChatActions as ChatWrites
 import dev.jeromeswannack.chineselearning.lab.data.platform.Outbox
 import dev.jeromeswannack.chineselearning.lab.data.platform.OutboxEntity
-import kotlinx.serialization.json.Json
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.json.Json
 
 /**
  * A message I sent that the server hasn't confirmed yet — read from the Outbox, so it survives
@@ -231,19 +231,25 @@ class TypingThrottle(private val everyMs: Long = ChatRich.TYPING_SEND_EVERY_MS) 
     fun reset() { lastSent = Long.MIN_VALUE / 2; lastDraft = "" }
 }
 
+/**
+ * A message's place in the list. Mine keeps the one its unsent bubble had: when the server's copy replaces it, the
+ * same row goes on (it used to leave and come back, a flash under the newest message).
+ */
+private fun rowKey(m: ChatMessageDto): String = m.client_id?.takeIf { it.isNotEmpty() }?.let { "p-$it" } ?: m.id
+
 /** One row of the message list. */
 sealed interface ChatRow {
     val key: String
     data class Day(val label: String, override val key: String) : ChatRow
     data object Unread : ChatRow { override val key = "unread" }
     /** A message and where it sits in its group (chat round 2: ChatBubbles, parity-tested). */
-    data class Msg(val message: ChatMessageDto, val layout: ChatBubbles.Layout) : ChatRow { override val key = message.id }
+    data class Msg(val message: ChatMessageDto, val layout: ChatBubbles.Layout) : ChatRow { override val key = rowKey(message) }
     data class Pending(val bubble: PendingBubble, val layout: ChatBubbles.Layout) : ChatRow { override val key = "p-" + bubble.clientId }
     /** A line the app posted on someone's behalf: a centred row, not a bubble (docs/CHAT.md "System messages"). */
     data class System(val message: ChatMessageDto, val layout: ChatBubbles.Layout) : ChatRow { override val key = message.id }
     /** Photos sent together drawn as ONE bubble (docs/CHAT.md "Photo albums"); some may still be in my outbox. */
     data class Album(val photos: List<AlbumPhoto>, val layout: ChatBubbles.Layout) : ChatRow {
-        override val key = "album-" + layout.id
+        override val key = "album-" + photos.first().let { p -> p.message?.let(::rowKey) ?: p.id }
         /** The server messages of the album (sent photos), oldest first. */
         val messages: List<ChatMessageDto> get() = photos.mapNotNull { it.message }
         /** The photo whose caption shows under the collage (the last one with a caption). */

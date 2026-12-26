@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,16 +100,20 @@ fun NavGraphBuilder.claudeThreadGraph(nav: LabNav) {
         val isNew = id == ClaudeThreadViewModel.NEW
         val text = a?.getString("text")?.trim()?.takeIf { it.isNotEmpty() }
         val intent = a?.getString("intent")?.takeIf { it in ClaudeChats.INTENT_LABELS.keys }
-        ClaudeThreadRoute(
+        val source = a?.getString("source") ?: if (isNew) "coach" else "link"
+        val screen: @Composable () -> Unit = { ClaudeThreadRoute(
             nav,
             id = id,
             newContext = if (isNew) newThreadContext(a?.getString("context"), a?.getString("note_id"), a?.getString("message_id"), a?.getString("conversation_id"), a?.getString("label")) else null,
             autoSend = if (isNew && text != null && intent != null) text to intent else null,
             fromMessage = a?.getString("from_message")?.takeIf { it.isNotEmpty() },
             draft = a?.getString("draft"),
-            source = a?.getString("source") ?: if (isNew) "coach" else "link",
+            source = source,
             hasSentence = a?.getString("has_sentence") == "1",
-        )
+        ) }
+        // Over a study card there is only the card to go back to.
+        if (source == SOURCE_STUDY_CARD) screen()
+        else dev.jeromeswannack.chineselearning.lab.ui.chats.WithChatsPane(nav, dev.jeromeswannack.chineselearning.lab.ui.chats.claudeRowKey(id), screen)
     }
 }
 
@@ -216,8 +221,9 @@ fun ClaudeThreadContent(
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val explore = rememberExplorerTap(explorerSource)
-    ClaudeThreadScreen(
-        ui,
+    val cards = remember(app) { coachCardActions(app) }
+    // Made once: a new object for every word of a reply would draw every message again (docs/CHAT.md "The Lab chat").
+    val actions = remember(app, vm, open, back, started, onClose, explore, cards) {
         ClaudeThreadActions(
             onBack = back,
             onClose = onClose,
@@ -227,7 +233,7 @@ fun ClaudeThreadContent(
             onListening = vm::setListening,
             onContext = { link -> vm.contextPath(link) { path -> open(path) } },
             onMakeCards = vm::makeCards,
-            onRecap = { ui.threadId?.let { open(Routes.claudeThreadRecap(it)) } },
+            onRecap = { vm.ui.value.threadId?.let { open(Routes.claudeThreadRecap(it)) } },
             onRetryLoad = vm::reload,
             thread = ClaudeChatThreadActions(
                 onWord = { w, sentence, _ ->
@@ -265,7 +271,7 @@ fun ClaudeThreadContent(
                 onPlayLesson = { messageId, content -> vm.playLesson(messageId, content) { path -> open(path) } },
                 onSaveLesson = vm::saveMistakeLesson,
             ),
-            cards = coachCardActions(app),
+            cards = cards,
             onOpenCoach = { m, source ->
                 SayBetter.openInCoachRequest(if (m.mine) "me" else "claude", m.text, null, null, null, null, "me")?.let { req ->
                     vm.track(if (source == "menu") "open_coach" else "open_coach_$source", m.mine)
@@ -273,7 +279,11 @@ fun ClaudeThreadContent(
                 }
             },
             onShare = vm::toggleShare,
-        ),
+        )
+    }
+    ClaudeThreadScreen(
+        ui,
+        actions,
         sheet = sheet,
         headerExtra = headerExtra,
         menuItems = menuItems,
