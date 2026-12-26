@@ -1,6 +1,7 @@
 import type { MessageWithSender } from '../../types';
 import { formatBytes } from './FileBubble';
 import { formatDuration } from '../../services/chatThread';
+import { useSheetKeys } from '../../hooks/useSheetKeys';
 import './message-sheet.css';
 
 function when(iso: string | null | undefined): string | null {
@@ -22,6 +23,7 @@ export function MessageInfoSheet({ message, myId, otherName, otherReadAt, onClos
   otherReadAt: string | null;
   onClose: () => void;
 }) {
+  const panel = useSheetKeys<HTMLDivElement>(onClose);
   const mine = message.sender_id === myId;
   const att = message.attachment;
   const rows: Array<[string, string]> = [];
@@ -42,7 +44,7 @@ export function MessageInfoSheet({ message, myId, otherName, otherReadAt, onClos
 
   return (
     <div className="msg-sheet-overlay" onClick={onClose}>
-      <div className="msg-sheet chat-info-sheet" role="dialog" aria-label="Message info" data-testid="chat-info-sheet" onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} className="msg-sheet chat-info-sheet" role="dialog" aria-label="Message info" data-testid="chat-info-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="msg-sheet-handle" aria-hidden="true" />
         <div className="msg-sheet-preview">
           <span className="msg-sheet-preview-name">Message info</span>

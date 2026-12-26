@@ -85,7 +85,7 @@ test('Coach (the Chats box) → a word I already have → ⚡ Study it today →
 
   // Chats → the box → 🔍 Explain → add 银行, which I already have.
   await page.goto('/chats');
-  await page.getByTestId('claude-chat-voice-type').click(); // voice first: ✏️ Type opens the box
+  // (A wide window: the box is open for typing. On a phone ✏️ Type opens it — claude-chats-tab.spec.ts.)
   await page.getByTestId('claude-chat-voice-text').fill(SENTENCE);
   await page.getByTestId('claude-composer-explain').click();
   await expect(page.getByTestId('coach-explain-result')).toBeVisible({ timeout: 15000 });

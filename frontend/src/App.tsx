@@ -99,6 +99,8 @@ const ConversationVoicesPage = lazy(() => import('./pages/ConversationVoicesPage
 const SearchPage = lazy(() => import('./pages/SearchPage').then(m => ({ default: m.SearchPage })));
 const DecksPage = lazy(() => import('./pages/DecksPage').then(m => ({ default: m.DecksPage })));
 const FindCardPage = lazy(() => import('./pages/FindCardPage').then(m => ({ default: m.FindCardPage })));
+const ChatsShell = lazy(() => import('./components/chats/ChatsShell').then(m => ({ default: m.ChatsShell })));
+const ChatsIndex = lazy(() => import('./components/chats/ChatsShell').then(m => ({ default: m.ChatsIndex })));
 const ChatsPage = lazy(() => import('./pages/ChatsPage').then(m => ({ default: m.ChatsPage })));
 const MorePage = lazy(() => import('./pages/MorePage').then(m => ({ default: m.MorePage })));
 const MoreGroupPage = lazy(() => import('./pages/more/MoreGroupPage').then(m => ({ default: m.MoreGroupPage })));
@@ -275,6 +277,16 @@ function MapQuizRedirect() {
   return looped ? <p style={{ padding: 16 }}><a href="/maps">Open the Map Quiz</a></p> : <LazyFallback />;
 }
 
+/** A chat that couldn't be drawn says so in its place; the next chat starts afresh (the frame around them stays). */
+function ChatOrError() {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary key={pathname} fallbackTitle="Chat couldn't load">
+      <ChatRoute />
+    </ErrorBoundary>
+  );
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<LazyFallback />}>
@@ -290,15 +302,15 @@ function AppRoutes() {
       <Route path="/maps/*" element={<MapQuizRedirect />} />
       {/* Bottom tab bar destinations: Chats (every conversation) and More. Decks (deck list + card
           search) left the bar for More's first row; /decks is unchanged. */}
-      <Route
-        path="/chats"
-        element={
-          <ProtectedRoute>
-            <Header />
-            <ChatsPage />
-          </ProtectedRoute>
-        }
-      />
+      {/* Every chat in one frame (components/chats/ChatsShell.tsx, docs/CHAT.md "Desktop"): on a wide window the
+          list stays beside the open chat; on a phone each route is its own screen, as ever. */}
+      <Route element={<ProtectedRoute><ChatsShell /></ProtectedRoute>}>
+        <Route path="/chats" element={<ChatsIndex phone={<><Header /><ChatsPage /></>} />} />
+        <Route path="/connections/:relId/chat/:convId" element={<ChatOrError />} />
+        {/* The one chat with that person (docs/CHAT.md "One chat per pair") */}
+        <Route path="/connections/:relId/chat" element={<ChatOrError />} />
+        <Route path="/chats/claude/:id" element={<ClaudeThreadPage />} />
+      </Route>
       <Route
         path="/decks"
         element={
@@ -460,27 +472,6 @@ function AppRoutes() {
       <Route path="/calls/:id/review" element={<ProtectedRoute><Header /><CallReviewPage /></ProtectedRoute>} />
       <Route path="/group-classes" element={<ProtectedRoute><Header /><GroupClassesPage /></ProtectedRoute>} />
       <Route path="/group-class/:id" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't open the class"><GroupClassPage /></ErrorBoundary></ProtectedRoute>} />
-      <Route
-        path="/connections/:relId/chat/:convId"
-        element={
-          <ProtectedRoute>
-            <ErrorBoundary fallbackTitle="Chat couldn't load">
-              <ChatRoute />
-            </ErrorBoundary>
-          </ProtectedRoute>
-        }
-      />
-      {/* The one chat with that person (docs/CHAT.md "One chat per pair") */}
-      <Route
-        path="/connections/:relId/chat"
-        element={
-          <ProtectedRoute>
-            <ErrorBoundary fallbackTitle="Chat couldn't load">
-              <ChatRoute />
-            </ErrorBoundary>
-          </ProtectedRoute>
-        }
-      />
       <Route
         path="/connections/:relId/progress"
         element={
@@ -841,7 +832,6 @@ function AppRoutes() {
       {/* The learner's ＋ Add tab (docs/ADD_TAB.md). The old ✦ Claude tab (/claude) → the Chats tab's Claude box. */}
       <Route path="/add" element={<ProtectedRoute><Header /><AddPage /></ProtectedRoute>} />
       <Route path="/claude" element={<Navigate to="/chats?compose=1" replace />} />
-      <Route path="/chats/claude/:id" element={<ProtectedRoute><ClaudeThreadPage /></ProtectedRoute>} />
       <Route path="/chats/claude/:id/recap" element={<ProtectedRoute><ClaudeChatRecapPage /></ProtectedRoute>} />
       <Route path="/coach/chat/:id" element={<ProtectedRoute><CoachChatRedirect /></ProtectedRoute>} />
       <Route path="/coach/chat/:id/recap" element={<ProtectedRoute><ClaudeChatRecapPage /></ProtectedRoute>} />

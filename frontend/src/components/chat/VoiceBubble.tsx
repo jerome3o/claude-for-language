@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useChatMedia } from '../../services/chatMedia';
 import { formatDuration } from '../../services/chatThread';
+import { ChatIcon } from './icons';
 import { ChatWordsText, type TappedWord } from './ChatWords';
 import type { ChatWord } from '../../types';
 import { nextVoiceSpeed, useWaveform, voiceSpeed } from '../../services/voiceWaveform';
@@ -135,7 +136,7 @@ export function VoiceBubble({
           onClick={toggle}
           aria-label={playing ? 'Pause voice message' : 'Play voice message'}
         >
-          {wantPlay && !url ? <span className="chat-spinner" aria-hidden="true" /> : playing ? '⏸' : '▶'}
+          {wantPlay && !url ? <span className="chat-spinner" aria-hidden="true" /> : <ChatIcon name={playing ? 'pause' : 'play'} size={20} />}
         </button>
         <div
           className="chat-voice-wave"
@@ -175,6 +176,7 @@ export function VoiceBubble({
               known={known}
               onTapWord={onTapWord}
               suppressTap={suppressTap}
+              chipTabIndex={-1}
             />
           </div>
           {showTranslation && translation && <div className="chat-translation">{translation}</div>}

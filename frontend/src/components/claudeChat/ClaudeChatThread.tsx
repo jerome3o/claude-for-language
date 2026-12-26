@@ -51,9 +51,11 @@ import { getTTSWithCache } from '../../services/ttsCache';
 import { speakWithBrowserTTS } from '../../services/audioCache';
 import { createAudioPlayer } from '../../utils/audioPlayback';
 import { track } from '../../services/analytics';
+import { ChatIcon } from '../chat/icons';
 import '../chat/chat-learning.css';
 import '../chat/chat-signal.css';
 import '../chat/chat-listening.css';
+import '../chat/chat-sheets.css';
 import '../askClaude/ask-claude.css';
 import './claude-chat.css';
 
@@ -454,7 +456,7 @@ function HoverMenuButton({ onMenu }: { onMenu: (anchor: MenuAnchor) => void }) {
   return (
     <div className="chat-hover-tools">
       <button type="button" className="chat-hover-btn" aria-label="Message actions" onClick={(e) => onMenu({ x: e.clientX, y: e.clientY })}>
-        ⋯
+        <ChatIcon name="more" size={18} />
       </button>
     </div>
   );

@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 import { chipsFor, composerFor, type ClaudeChip, type ClaudeComposer } from '@shared/claude/contexts';
 import type { ClaudeIntent } from '@shared/claude/context';
 import type { AskLanguage } from '@shared/study/askClaude';
+import { useInChatsDesk } from './desk';
 import { ClaudeChatComposer } from '../claudeChat/ClaudeChatComposer';
 import { COACH_MODE_NOTE, COACH_MODE_NOTE_MS, COACH_QUICK_CHECK_LABEL, type CoachMode } from '@shared/coach/quick';
 import { CoachQuickToggle } from '../coach/CoachQuickToggle';
@@ -62,6 +63,7 @@ export function chatsComposerChips(language: AskLanguage, compact: boolean): Cla
 
 export function ChatsComposer(props: ChatsComposerProps) {
   const { value, onChange, busy, error, language, online, compact = false, openRequest = 0 } = props;
+  const desk = useInChatsDesk();
   const [typeRequest, setTypeRequest] = useState(0);
 
   useEffect(() => {
@@ -101,6 +103,8 @@ export function ChatsComposer(props: ChatsComposerProps) {
         language={language}
         online={online}
         surface="chats_compose"
+        // At a keyboard: one row, box · 🎤 · ➤.
+        compact={desk}
         placeholder={CHATS_COMPOSE_PLACEHOLDER}
         submitLabel="Ask"
         intentsLabel="Or send as"

@@ -12,6 +12,7 @@
  *   question, so Claude reads them as they stand now.
  * - Offline: the question is queued (services/claudeThreads.ts) and sent when a connection comes back.
  */
+import { useRootClass } from '../../hooks/useRootClass';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { resumeThreadFor } from '@shared/claude/contexts';
 import type { ClaudeContextSnapshot, ClaudeThreadContext } from '@shared/claude/context';
@@ -38,6 +39,7 @@ export interface ContextClaudeSheetProps {
 }
 
 export function ContextClaudeSheet(props: ContextClaudeSheetProps) {
+  useRootClass('claude-sheet-open');
   const { context } = props;
   const { isOnline } = useNetwork();
   const threads = useContextThreads(context);

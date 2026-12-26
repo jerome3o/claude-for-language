@@ -7,11 +7,14 @@ import { TabBar } from './nav/TabBar';
 import './Header.css';
 
 /**
+ * `rail`: standing up at the left of the desktop chats (components/chats/ChatsShell.tsx) — the same header
+ * and tabs, styled there.
+ *
  * App chrome: the title, the notification bell and the avatar (which opens
  * the More page), plus the bottom tab bar. Everything that used to live in
  * the avatar dropdown is on /more now, grouped.
  */
-export function Header() {
+export function Header({ rail = false }: { rail?: boolean } = {}) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -170,7 +173,7 @@ export function Header() {
         </div>
       </div>
     </header>
-    {user && <TabBar />}
+    {user && <TabBar rail={rail} />}
     </>
   );
 }

@@ -390,7 +390,7 @@ test('check my Chinese before sending → Use this replaces the draft', async ({
   // The tutor never gets the ✓ (it is the learner's tool).
   const tutorPage = await openAs(browser, tutor, chatPath, { width: 1280, height: 860 }, noWords);
   await expect(tutorPage.getByText('你昨天做了什么？')).toBeVisible({ timeout: 20000 });
-  await tutorPage.getByTestId('chat-type-btn').click();
+  // (A wide window: the box is open for typing, no ⌨️ to tap first.)
   await tutorPage.getByRole('textbox', { name: 'Message' }).fill('很好！');
   await tutorPage.getByRole('textbox', { name: 'Message' }).fill('你说得很好');
   await expect(tutorPage.getByRole('button', { name: 'Check my Chinese' })).toHaveCount(0);

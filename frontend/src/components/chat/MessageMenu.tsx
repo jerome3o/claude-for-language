@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MenuActionId, MenuItem } from '@shared/chats/messageMenu';
+import { ChatIcon, type ChatIconName } from './icons';
 import './message-sheet.css';
 
 export type MenuAnchor = { x: number; y: number } | null;
@@ -21,6 +22,41 @@ interface MessageMenuProps {
   onAction: (id: MenuActionId) => void;
   onReact: (emoji: string) => void;
   onClose: () => void;
+}
+
+/** The actions' icons (the shared menu's emoji stay for the Lab app and for an id this build doesn't know). */
+const ICONS: Partial<Record<MenuActionId, ChatIconName>> = {
+  say_better: 'sparkle',
+  open_coach: 'coach',
+  reply: 'reply',
+  copy: 'copy',
+  forward: 'forward',
+  translate: 'translate',
+  explain: 'search',
+  save_card: 'cardPlus',
+  select_cards: 'cards',
+  check: 'check',
+  view_corrections: 'edit',
+  correct: 'edit',
+  remove_correction: 'eraser',
+  correction_card: 'cardPlus',
+  play: 'speaker',
+  discuss: 'chat',
+  pin: 'pin',
+  unpin: 'pin',
+  info: 'info',
+  edit: 'edit',
+  delete: 'trash',
+  select: 'select',
+};
+
+/** The hairlines: what to do with the message · its Chinese · keeping it. The order is the shared menu's. */
+function sectionOf(id: MenuActionId, after?: MenuActionId): string {
+  // "Open in Coach" sits with "How to say it better" when it follows it, else with the Chinese tools.
+  if (id === 'say_better' || (id === 'open_coach' && after === 'say_better')) return 'better';
+  if (id === 'reply' || id === 'copy' || id === 'forward') return 'message';
+  if (id === 'pin' || id === 'unpin' || id === 'info' || id === 'edit' || id === 'delete' || id === 'select') return 'keep';
+  return 'chinese';
 }
 
 const WIDE_QUERY = '(min-width: 640px)';
@@ -82,9 +118,28 @@ export function MessageMenu({
     setPos({ top, left });
   }, [isPopover, anchor, showAllEmojis, items.length]);
 
+  // Focus goes into the menu (once it is placed: it is invisible until then) and back to where it was; ↑ / ↓ move through it.
+  const placed = !isPopover || !!pos;
+  const before = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    panelRef.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    if (!placed || before.current) return;
+    before.current = (document.activeElement as HTMLElement | null) ?? document.body;
+    const first = anchor ? '.msg-sheet-action:not([disabled])' : 'button:not([disabled])';
+    panelRef.current?.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
+  }, [placed, anchor]);
+  useEffect(() => () => {
+    const at = document.activeElement;
+    if (before.current?.isConnected && (!at || at === document.body)) before.current.focus({ preventScroll: true });
   }, []);
+  const onArrow = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const buttons = [...(panelRef.current?.querySelectorAll<HTMLElement>('.msg-sheet-action:not([disabled])') ?? [])];
+    if (buttons.length === 0) return;
+    e.preventDefault();
+    const i = buttons.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'ArrowDown' ? i + 1 : i < 0 ? buttons.length - 1 : i - 1;
+    buttons[(next + buttons.length) % buttons.length].focus();
+  };
 
   const short = preview.length > 90 ? preview.slice(0, 90) + '…' : preview;
 
@@ -105,6 +160,7 @@ export function MessageMenu({
         aria-label="Message actions"
         data-testid="message-menu"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={onArrow}
       >
         {!isPopover && <div className="msg-sheet-handle" aria-hidden="true" />}
         {!isPopover && (
@@ -160,21 +216,25 @@ export function MessageMenu({
         )}
 
         <div className="msg-sheet-actions">
-          {items.map((item) => {
+          {items.map((item, i) => {
             const blocked = item.needsInternet && !isOnline;
+            const icon = ICONS[item.id];
+            const separated = i > 0 && sectionOf(items[i - 1].id, items[i - 2]?.id) !== sectionOf(item.id, items[i - 1].id);
             return (
+              <Fragment key={item.id}>
+              {separated && <div className="msg-sheet-separator" aria-hidden="true" />}
               <button
-                key={item.id}
                 type="button"
                 className={`msg-sheet-action${item.danger ? ' danger' : ''}${item.active ? ' active' : ''}${item.id === 'say_better' ? ' say-better' : ''}`}
                 onClick={() => onAction(item.id)}
                 disabled={blocked}
                 data-tool={item.id}
               >
-                <span className="msg-sheet-action-icon" aria-hidden="true">{item.icon}</span>
+                <span className="msg-sheet-action-icon" aria-hidden="true">{icon ? <ChatIcon name={icon} size={20} /> : item.icon}</span>
                 <span className="msg-sheet-action-label">{item.label}</span>
                 {blocked && <span className="msg-sheet-action-hint">Needs internet</span>}
               </button>
+              </Fragment>
             );
           })}
         </div>

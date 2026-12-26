@@ -38,9 +38,18 @@ export function useFollowEnd(bodyRef: RefObject<HTMLElement | null>, endRef: Ref
     lastMine.current = mine;
   }, [mine]);
 
+  const opened = useRef(false);
   useEffect(() => {
-    if (enabled && follow.current) endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [changeKey, mine, enabled, endRef]);
+    if (!enabled) return;
+    // A thread opens AT its end; after that a new message glides in, a line of a streaming reply just follows.
+    const first = !opened.current;
+    opened.current = true;
+    if (!follow.current) return;
+    const end = endRef.current;
+    const below = end ? end.getBoundingClientRect().bottom - Math.min(bodyRef.current?.getBoundingClientRect().bottom ?? 0, window.innerHeight) : 0;
+    const still = first || Math.abs(below) < 60 || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    end?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'end' });
+  }, [changeKey, mine, enabled, endRef, bodyRef]);
 
   /** Follow again from here (a send). */
   return useCallback(() => { follow.current = true; }, []);

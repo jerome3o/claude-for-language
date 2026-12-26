@@ -80,6 +80,9 @@ import {
   type LocalClaudeThread,
 } from '../../services/claudeThreads';
 import { track, trackError } from '../../services/analytics';
+import { ChatIcon } from '../chat/icons';
+import { ClaudeAvatar } from '../chats/ChatAvatar';
+import '../chats/chat-avatar.css';
 import '../claudeChat/claude-chat.css';
 import { takeTap } from '../../services/takeLock';
 
@@ -134,6 +137,8 @@ export interface ClaudeThreadViewProps {
   variant?: 'page' | 'sheet';
   /** ← (page) */
   onBack?: () => void;
+  /** Where ← goes: with the list of chats beside it, ← to '/chats' isn't shown (chats-shell.css). */
+  backTo?: string;
   /** The sheet's grab handle (tap / drag down) and Escape. */
   onClose?: () => void;
   /** A fresh thread exists now (the page moves to its URL). */
@@ -208,6 +213,11 @@ export function toChatMessage(m: LocalClaudeMessage): ClaudeChatMessage {
     queueFailed: m.queue_failed,
     auto_check: m.auto_check ?? null,
   };
+}
+
+/** The messages scroll in their own box (a sheet; the pane beside the list), not with the page. */
+function scrollsItself(body: HTMLElement | null, variant: 'page' | 'sheet'): boolean {
+  return variant === 'sheet' || (!!body && getComputedStyle(body).overflowY === 'auto');
 }
 
 function sendErrorText(err: unknown): string {
@@ -318,7 +328,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
     restored.current = true;
     const top = returnTo.scroll;
     requestAnimationFrame(() => {
-      if (variant === 'sheet') {
+      if (scrollsItself(bodyRef.current, variant)) {
         if (bodyRef.current) bodyRef.current.scrollTop = top;
       } else {
         window.scrollTo(0, top);
@@ -330,7 +340,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
   const openResult = useCallback(
     (link: ResultLink) => {
       track('claude.tool_result_open', { kind: link.kind, context: ctx.kind });
-      const scroll = variant === 'sheet' ? bodyRef.current?.scrollTop ?? null : window.scrollY;
+      const scroll = scrollsItself(bodyRef.current, variant) ? bodyRef.current?.scrollTop ?? null : window.scrollY;
       const ret: ClaudeReturn = { thread_id: threadId ?? null, source, ref: contextRefOf(ctx as { kind: string }), page: ctx.kind === 'reader' && typeof ctx.page === 'number' ? ctx.page : null, scroll, at: Date.now() };
       const here = location.state && typeof location.state === 'object' ? (location.state as Record<string, unknown>) : {};
       navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: { ...here, claudeReturn: ret } });
@@ -610,6 +620,18 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
     void setLanguage(l, 'sheet');
   };
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation(); // the menu, not the sheet under it
+      setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [menuOpen]);
+
   const hasClaude = rows.some((m) => m.role === 'assistant' && !m.status && m.content_type === 'text');
   const empty = rows.length === 0 && !sending;
   const offlineNoCache = !isNew && !thread && !state.loading && !!state.error;
@@ -633,12 +655,13 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
       {sheet && <SheetHandle onClose={props.onClose} />}
       <header className="claude-chat-header">
         {!sheet && !props.hideBack && (
-          <button type="button" className="claude-chat-back" onClick={() => { if (takeTap() === 'run') props.onBack?.(); }} aria-label="Back" data-testid="claude-thread-back">
-            ←
+          <button type="button" className="claude-chat-back" onClick={() => { if (takeTap() === 'run') props.onBack?.(); }} aria-label="Back" data-to={props.backTo} data-testid="claude-thread-back">
+            <ChatIcon name="back" />
           </button>
         )}
+        {!sheet && <ClaudeAvatar size={38} />}
         <div className="claude-chat-title" data-testid="claude-thread-title">
-          {ctx.kind === 'general' ? `${COACH_ASK_ICON} ` : ''}
+          {sheet && ctx.kind === 'general' ? `${COACH_ASK_ICON} ` : ''}
           {title}
         </div>
         {!tutor && (<>
@@ -651,7 +674,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
           onClick={toggleListening}
           data-testid="claude-thread-listen-toggle"
         >
-          🎧
+          <ChatIcon name="headphones" size={20} />
         </button>
         <div className="ask-lang-toggle" role="group" aria-label="Claude answers in">
           <button type="button" aria-pressed={language === 'zh'} className={language === 'zh' ? 'on' : ''} onClick={() => pickLanguage('zh')} data-testid="claude-thread-lang-zh">
@@ -662,7 +685,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
           </button>
         </div>
         <button type="button" className="claude-chat-more" onClick={() => setMenuOpen(true)} aria-label="More" data-testid="claude-thread-more" disabled={!threadId && !props.menuItems?.length}>
-          ⋯
+          <ChatIcon name="more" />
         </button>
         </>)}
       </header>

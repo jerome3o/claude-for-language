@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MessageWithSender } from '../../types';
 import { lastMessagePreview } from '../../services/chatThread';
+import { ChatIcon } from './icons';
 
 function preview(m: MessageWithSender): string {
   return lastMessagePreview({ content: m.content, attachment: m.attachment, deleted_at: m.deleted_at }) || 'Message';
@@ -29,7 +30,7 @@ export function PinnedBar({ pinned, onJump }: { pinned: MessageWithSender[]; onJ
     <>
       <div className="chat-pinned-bar" data-testid="chat-pinned-bar">
         <button type="button" className="chat-pinned-main" onClick={() => onJump(top.id)}>
-          <span className="chat-pinned-icon" aria-hidden="true">📌</span>
+          <span className="chat-pinned-icon" aria-hidden="true"><ChatIcon name="pin" size={18} /></span>
           <span className="chat-pinned-text">
             <span className="chat-pinned-label">Pinned · {top.sender.name || 'Unknown'}</span>
             <span className="chat-pinned-preview">{preview(top)}</span>
@@ -37,7 +38,7 @@ export function PinnedBar({ pinned, onJump }: { pinned: MessageWithSender[]; onJ
         </button>
         {pinned.length > 1 && (
           <button type="button" className="chat-pinned-more" onClick={() => setShowList(true)} aria-label={`All ${pinned.length} pinned messages`}>
-            {pinned.length} ⋯
+            All {pinned.length}
           </button>
         )}
       </div>
