@@ -116,29 +116,48 @@ class ApiCalendarSaves(private val app: LabApp, private val relId: String?) : Ca
     override suspend fun answer(r: LessonTimeRequestDto, answer: String) = then { api.answerLessonRequest(r, answer) }
 }
 
+/**
+ * The copies of one pair's calendar on this phone: the one kept for offline, and the last week further
+ * off. That one answers for the range it was asked for, not the one it has: the server never goes back
+ * more than five weeks (services/calendar.ts VIEW_BACK_MS), so an older week comes back empty.
+ */
+internal class PairCopies {
+    var kept: PairCalendarDto? = null
+    private var far: Pair<LongRange, PairCalendarDto>? = null
+
+    /** The copy to show for the week [from, to), null while it isn't here yet. */
+    fun week(from: Long, to: Long): PairCalendarDto? =
+        kept?.takeIf { isoMs(it.from) <= from && isoMs(it.to) >= to } ?: far?.takeIf { (asked, _) -> asked.first <= from && asked.last >= to }?.second
+
+    fun fetched(from: Long, to: Long, data: PairCalendarDto) { far = from..to to data }
+
+    fun clear() {
+        kept = null
+        far = null
+    }
+}
+
 /** One pair's data around the week on screen; the weeks right ahead come with the copy kept for offline. */
 class PairCalendarViewModel(private val app: LabApp, private val relId: String) : ViewModel() {
     data class State(val pair: PairCalendarDto? = null, val gone: Boolean = false, val error: String? = null)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
-    private var kept: PairCalendarDto? = null
-    private var far: PairCalendarDto? = null
+    private val copies = PairCopies()
     private var wanted: Pair<Long, Long>? = null
 
     init {
         viewModelScope.launch {
             app.calendar.pair(relId).collect { copy ->
-                kept = copy
+                copies.kept = copy
                 show()
             }
         }
     }
 
-    private fun covers(d: PairCalendarDto?, w: Pair<Long, Long>) = d != null && isoMs(d.from) <= w.first && isoMs(d.to) >= w.second
     private fun show() {
         val w = wanted
-        _state.value = _state.value.let { s -> s.copy(pair = if (s.gone) null else if (w == null || covers(kept, w)) kept else far?.takeIf { covers(it, w) }) }
+        _state.value = _state.value.let { s -> s.copy(pair = if (s.gone) null else if (w == null) copies.kept else copies.week(w.first, w.second)) }
     }
 
     /** Shows [from, to) (the week on screen) and fetches it. */
@@ -151,11 +170,16 @@ class PairCalendarViewModel(private val app: LabApp, private val relId: String) 
         viewModelScope.launch {
             runCatching {
                 if (near) app.calendar.fetchPair(relId, now - 9 * CalendarZones.DAY_MS, now + 42 * CalendarZones.DAY_MS, keep = true)
-                else far = app.calendar.fetchPair(relId, from - 2 * CalendarZones.DAY_MS, to + 9 * CalendarZones.DAY_MS, keep = false)
+                else {
+                    val (first, last) = from - 2 * CalendarZones.DAY_MS to to + 9 * CalendarZones.DAY_MS
+                    val data = app.calendar.fetchPair(relId, first, last, keep = false)
+                    // Not over the week on screen now, when they tapped on before this one came.
+                    if (wanted == from to to) copies.fetched(first, last, data)
+                }
             }.onSuccess { _state.value = _state.value.copy(error = null, gone = false); show() }
                 .onFailure { e ->
                     val gone = e is HttpException && e.code == 404
-                    if (gone) { kept = null; far = null }
+                    if (gone) copies.clear()
                     _state.value = State(if (gone) null else _state.value.pair, gone, if (gone) null else e.userMessage())
                 }
         }
