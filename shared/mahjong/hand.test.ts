@@ -37,7 +37,7 @@ describe('tiles', () => {
 
   it('builds each preset\'s tile set', () => {
     const sizes = Object.fromEntries(PRESET_ORDER.map((p) => [p, buildTiles(presetRules(p)).length]));
-    expect(sizes).toEqual({ northeast: 136, harbin: 112, sichuan: 108, cantonese: 144, guobiao: 144, twoplayer: 64 });
+    expect(sizes).toEqual({ northeast_money: 144, northeast: 136, harbin: 112, sichuan: 108, cantonese: 144, guobiao: 144, twoplayer: 64 });
     for (const p of PRESET_ORDER) expect(tileCount(presetRules(p))).toBe(sizes[p]);
   });
 });
@@ -55,8 +55,8 @@ describe('rng', () => {
 
 describe('rules', () => {
   it('normalizes untrusted input from the preset', () => {
-    expect(normalizeRules(null)).toEqual(MAHJONG_PRESETS.northeast);
-    expect(normalizeRules({ preset: 'nope', chow: 'yes', min_fan: 1e9, claim_ms: -5, __proto__x: 1 })).toEqual({ ...MAHJONG_PRESETS.northeast, min_fan: 88, max_fan: 88, claim_ms: 0 });
+    expect(normalizeRules(null)).toEqual(MAHJONG_PRESETS.northeast_money);
+    expect(normalizeRules({ preset: 'nope', chow: 'yes', min_fan: 1e9, claim_ms: -5, __proto__x: 1 })).toEqual({ ...MAHJONG_PRESETS.northeast_money, min_fan: 88, claim_ms: 0 });
     const r = normalizeRules({ preset: 'guobiao', bao: true });
     expect(r.bao && r.declare_ready).toBe(true);
     expect(normalizeRules({ preset: 'twoplayer' }, 2).suits).toBe(1);
@@ -75,7 +75,7 @@ describe('rules', () => {
   it('marks what differs from the preset; every field is described', () => {
     expect(changedFromPreset(presetRules('sichuan'))).toEqual([]);
     expect(changedFromPreset({ ...presetRules('sichuan'), chow: true })).toEqual(['chow']);
-    const keys = Object.keys(presetRules('northeast')).filter((k) => k !== 'preset').sort();
+    const keys = Object.keys(presetRules('northeast')).filter((k) => k !== 'preset' && k !== 'variant').sort();
     expect(RULE_FIELDS.map((f) => f.key).sort()).toEqual(keys);
   });
 });

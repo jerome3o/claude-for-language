@@ -3,7 +3,7 @@ import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
 import type { ActivitySession } from '@shared/call-activities';
-import { botAction, buildTiles, mahjongDice, mahjongWall, seatsToAct, shuffle, sortTiles, tableEvents, type MahjongAction, type MahjongGame, type MahjongTableEvent, type MahjongView, type Tile } from '@shared/mahjong';
+import { botAction, buildTiles, mahjongDice, mahjongWall, presetRules, seatsToAct, shuffle, sortTiles, tableEvents, type MahjongAction, type MahjongGame, type MahjongTableEvent, type MahjongView, type Tile } from '@shared/mahjong';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -200,7 +200,8 @@ describe('CallRoom: 🀄 mahjong', () => {
     expect(session.spec.kind).toBe('mahjong');
     expect(session.roles).toEqual({ a: STUDENT, b: TUTOR });
     expect(session.data.mahjong).toMatchObject({ status: 'lobby', seats: 2, game_id: null });
-    expect(session.data.mahjong!.rules.preset).toBe('northeast');
+    // The money table is the default, under an id apps already installed know (`presetKey`).
+    expect(session.data.mahjong!.rules).toMatchObject({ preset: 'northeast', variant: 'money', scoring: 'money' });
     // Garbage in the rules never gets through: the preset + valid keys only.
     await r.say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'config', seats: 4, rules: { preset: 'harbin', chow: 'yes', min_fan: 1e9, evil: '<script>' } } });
     const pub = s.of('activity').at(-1)!.session!.data.mahjong!;
@@ -234,7 +235,7 @@ describe('CallRoom: 🀄 mahjong', () => {
 
   it('plays whole hands through the room — legal moves only, never leaking, the lesson gets a line per hand', async () => {
     for (const seats of [2, 4] as const) {
-      for (const preset of ['northeast', 'harbin', 'sichuan']) {
+      for (const preset of ['northeast_money', 'northeast', 'harbin', 'sichuan']) {
         // "Wait for an answer" (0) is not a call's rule: the room gives every claim a time limit.
         const { t, s, say, session, game, socketFor } = await started(seats, { preset, claim_ms: 0 });
         expect(game().rules.claim_ms).toBe(15000);
@@ -271,6 +272,11 @@ describe('CallRoom: 🀄 mahjong', () => {
         expect(pub.hands).toBe(1);
         expect(pub.log).toHaveLength(1);
         expect(pub.log[0]).toMatch(/^Hand 1/);
+        if (preset === 'northeast_money') {
+          expect(pub.log[0]).toMatch(/^Hand 1 \(东北麻将, \d seats\) · (a draw|.* · [^·]*\d 块( each)? · \+\d+$)/);
+          expect(pub.log[0]).not.toContain('番');
+          expect(pub.scores.reduce((a, b) => a + b, 0)).toBe(0);
+        }
         expect(pub.scores).toEqual(game().seat.map((x) => x.score));
         // At the end every hand is shown to both.
         expect(s.view()!.seat.every((x) => x.hand !== null)).toBe(true);
@@ -287,8 +293,39 @@ describe('CallRoom: 🀄 mahjong', () => {
         expect(s.view()!.seat.filter((x) => !mineS.includes(x.seat)).every((x) => x.hand === null)).toBe(true);
       }
     }
-    // Six whole games with a bot choosing every move: a few seconds locally, longer on a shared CI runner.
+    // Eight whole games with a bot choosing every move: a few seconds locally, longer on a shared CI runner.
   }, 60_000);
+
+  it('an app from before the money table: its config is the strict Northeast, and a game dealt before goes on', async () => {
+    const { t, s, say, session, game, ctx } = await started(2, { preset: 'northeast_money' });
+    expect(game().rules).toMatchObject({ preset: 'northeast', variant: 'money' });
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'lobby' } });
+    // An old app sends the rules back without `variant` (and doesn't know the money scoring).
+    const { variant: _gone, ...old } = presetRules('northeast');
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: { op: 'config', seats: 2, rules: old } });
+    expect(t.of('activity').at(-1)!.session!.data.mahjong!.rules).toEqual(presetRules('northeast'));
+    // A game whose saved rules have no `variant` at all is still played, scored the strict way.
+    await say(t, { type: 'mahjong', session_id: session.session_id, op: { op: 'start' } });
+    const g = game();
+    ctx.store.set('mahjong', { ...g, rules: { ...old, claim_ms: 15000 } });
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(game(), 0, { type: 'discard', tile: g.seat[0].hand[0] }) });
+    expect(game().v).toBe(g.v + 1);
+  });
+
+  it('a hidden kong of winds at the money table: nothing the other person gets tells which tile it is, or what it counts', async () => {
+    const { t, s, say, session, game, ctx } = await started(2, { preset: 'northeast_money' });
+    const g = game();
+    const hand = ['m1', 'm4', 'm7', 'p1', 'p4', 'p7', 's1', 's4', 's7', 'z4', 'z4', 'z4', 'z4', 'z6'];
+    ctx.store.set('mahjong', { ...g, wall: ['m2', 'm3', 'p2', 'p3'], seat: g.seat.map((x, i) => (i === 0 ? { ...x, hand, drawn: 'z6', flowers: [] } : { ...x, hand: x.hand.map(() => 'p9'), flowers: [] })) });
+    const before = t.raw.length;
+    await say(s, { type: 'mahjong', session_id: session.session_id, op: actOp(game(), 0, { type: 'kong', tile: 'z4' }) });
+    expect(game().seat[0].melds[0]).toMatchObject({ type: 'kong', concealed: true, tiles: ['z4', 'z4', 'z4', 'z4'] });
+    const got = t.raw.slice(before).join('\n');
+    expect(got).not.toBe('');
+    expect(got).not.toContain('z4');
+    expect(got).not.toContain('wind_kong');
+    expect(got).not.toContain('"money":{');
+  });
 
   it('refuses a move for the other person’s seat, out of turn, malformed or for an old session — nothing changes', async () => {
     const { t, s, say, session, game } = await started(2);

@@ -11,7 +11,8 @@ import {
   botAction,
   newGame,
   normalizeRules,
-  presetRules,
+  presetKey,
+  savedLobbyRules,
   seatsToAct,
   viewFor,
   type MahjongAction,
@@ -39,12 +40,12 @@ function load(): Saved {
     if (raw) {
       const s = JSON.parse(raw) as Saved;
       const seats = s.seats === 4 ? 4 : 2;
-      return { seats, rules: normalizeRules(s.rules, seats), game: s.game && typeof s.game === 'object' && Array.isArray(s.game.seat) ? s.game : null };
+      return { seats, rules: savedLobbyRules(s.rules, seats), game: s.game && typeof s.game === 'object' && Array.isArray(s.game.seat) ? s.game : null };
     }
   } catch {
     /* a broken save starts fresh */
   }
-  return { seats: 2, rules: normalizeRules(presetRules('northeast'), 2), game: null };
+  return { seats: 2, rules: normalizeRules(null, 2), game: null };
 }
 
 function save(s: Saved) {
@@ -113,7 +114,7 @@ export function MahjongPage() {
     const g = newGame({ id: randomSeed(), seed: fixedSeed ?? randomSeed(), rules: { ...rules, claim_ms: 0 }, seats, now: Date.now() });
     if (!g) return;
     setState({ seats, rules, game: g });
-    track('mahjong.start', { mode: seats, preset: rules.preset, in_call: false });
+    track('mahjong.start', { mode: seats, preset: presetKey(rules), in_call: false });
   };
 
   const thinking = botSeat !== undefined && game?.phase === 'play' ? `${names[botSeat]} is thinking…` : null;

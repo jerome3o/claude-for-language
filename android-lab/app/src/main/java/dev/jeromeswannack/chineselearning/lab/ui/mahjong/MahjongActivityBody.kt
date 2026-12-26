@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongCall
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongRulesKit
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongView
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.serialization.json.JsonObject
@@ -64,9 +65,9 @@ fun MahjongActivityBody(
                 onChange = { n, r -> send(MahjongCall.configOp(n, r)) },
                 onStart = {
                     send(MahjongCall.startOp())
-                    track("mahjong.start", mapOf("mode" to pub.seats, "preset" to pub.rules.preset, "in_call" to true))
+                    track("mahjong.start", mapOf("mode" to pub.seats, "preset" to MahjongRulesKit.presetKey(pub.rules), "in_call" to true))
                 },
-                inCall = true, log = pub.log,
+                inCall = true, log = pub.log, voice = voice, track = track,
             )
         }
         return

@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import type { ActivitySession } from '@shared/call-activities';
 import { rolesOf } from '@shared/call-activities';
 import { mahjongLobby, seatRoles, type MahjongOp } from '@shared/mahjong/call';
-import type { MahjongView } from '@shared/mahjong';
+import { presetKey, type MahjongView } from '@shared/mahjong';
 import { MahjongLobby } from './MahjongLobby';
 import { MahjongTable } from './MahjongTable';
 import { track } from '../../services/analytics';
@@ -59,7 +59,7 @@ export function MahjongActivity({ session, me, view, send, now }: MahjongActivit
         onChange={(seats, rules) => send({ op: 'config', seats, rules })}
         onStart={() => {
           send({ op: 'start' });
-          track('mahjong.start', { mode: pub.seats, preset: pub.rules.preset, in_call: true });
+          track('mahjong.start', { mode: pub.seats, preset: presetKey(pub.rules), in_call: true });
         }}
       />
     );

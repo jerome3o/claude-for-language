@@ -52,7 +52,13 @@ fun NavGraphBuilder.mahjongGraph(nav: LabNav) {
 }
 
 @Serializable
-data class MahjongSolo(val seats: Int = 2, val rules: MahjongRules = MahjongRulesKit.preset("northeast"), val game: MahjongGame? = null)
+data class MahjongSolo(
+    val seats: Int = 2,
+    val rules: MahjongRules = MahjongRulesKit.preset(MahjongRulesKit.DEFAULT_PRESET),
+    val game: MahjongGame? = null,
+    /** 1 once saved by an app that has the money table: before that, the untouched old default moves to the new one. */
+    val lobbyV: Int = 0,
+)
 
 const val MAHJONG_ME = 0
 val MAHJONG_BOTS = listOf("小明", "小红", "小刚")
@@ -70,7 +76,8 @@ class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Lon
     init {
         viewModelScope.launch {
             runCatching { app?.cache?.get(KEY, MahjongSolo.serializer()) }.getOrNull()?.let { saved ->
-                state = saved.copy(seats = if (saved.seats == 4) 4 else 2, rules = MahjongRulesKit.fix(saved.rules, if (saved.seats == 4) 4 else 2))
+                val seats = if (saved.seats == 4) 4 else 2
+                state = saved.copy(seats = seats, rules = MahjongRulesKit.savedLobbyRules(saved.rules, seats, before = saved.lobbyV < 1), lobbyV = 1)
             }
             snapshotFlow { state.game }.collectLatest { g ->
                 if (g == null || g.phase == "over") return@collectLatest
@@ -87,7 +94,7 @@ class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Lon
     }
 
     private fun set(next: MahjongSolo) {
-        state = next
+        state = next.copy(lobbyV = 1)
         save()
     }
 
@@ -107,7 +114,7 @@ class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Lon
         // Solo: a claim window waits for you (no clock).
         val g = MahjongEngine.newGame(UUID.randomUUID().toString(), seed, state.rules.copy(claimMs = 0), state.seats) ?: return
         set(state.copy(game = g))
-        app?.analytics?.track("mahjong.start", mapOf("mode" to state.seats, "preset" to state.rules.preset, "in_call" to false))
+        app?.analytics?.track("mahjong.start", mapOf("mode" to state.seats, "preset" to MahjongRulesKit.presetKey(state.rules), "in_call" to false))
     }
 
     fun act(seat: Int, action: MahjongAction) {
@@ -154,7 +161,7 @@ fun MahjongSoloScreen(vm: MahjongSoloViewModel, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             if (view == null) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    MahjongLobby(s.seats, s.rules, onChange = vm::configure, onStart = { vm.start() }, inCall = false, seatLabels = "You + 1 bot" to "You + 3 bots")
+                    MahjongLobby(s.seats, s.rules, onChange = vm::configure, onStart = { vm.start() }, inCall = false, seatLabels = "You + 1 bot" to "You + 3 bots", voice = vm.voice, track = { e, p -> vm.track(e, p) })
                 }
             } else {
                 val botSeat = if (g.phase != "over") MahjongEngine.seatsToAct(g).firstOrNull { it != MAHJONG_ME } else null

@@ -150,7 +150,7 @@ import { findActivity, geoCallResolveAction, geoCallViewFor, joinActivity, prepa
 import { recordCallGeoRound } from '../services/geography';
 import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import { buildDirectionsSpec } from '@shared/directions/spec';
-import { applyMahjong, mahjongWakeAt, newGame as newMahjongGame, rulesProblem as mahjongRulesProblem, tickMahjong, viewFor as mahjongViewFor, type MahjongGame } from '@shared/mahjong';
+import { applyMahjong, mahjongWakeAt, newGame as newMahjongGame, rulesProblem as mahjongRulesProblem, presetKey as mahjongPresetKey, tickMahjong, viewFor as mahjongViewFor, type MahjongGame } from '@shared/mahjong';
 import { backToLobby, buildMahjongSpec, configureLobby, handLine, mahjongLobby, mahjongMoveCurrent, mahjongSituation, parseMahjongOp, seatRoles, seatsForRoles, MAHJONG_CALL_DEFAULT_CLAIM_MS, MAHJONG_CALL_PAUSE_MS, type MahjongPublic } from '@shared/mahjong/call';
 import { takePreparedForCall } from '../services/prepared-activities/store';
 import { applyReviewMark, buildReviewSpec } from '../services/calls/review-activity';
@@ -1266,7 +1266,7 @@ export class CallRoom extends DurableObject<Env> {
         if (!game) return;
         const next = await this.putMahjongPublic(session, { ...pub, rules, status: 'playing', game_id: game.id, hands: 0, scores: game.seat.map(() => 0) }, a);
         await this.commitMahjong(next, null, game);
-        await this.logRoom(`${a.name} dealt a game of mahjong (${pub.seats} seats, ${pub.rules.preset})`, a);
+        await this.logRoom(`${a.name} dealt a game of mahjong (${pub.seats} seats, ${mahjongPresetKey(pub.rules)})`, a);
         return;
       }
       case 'lobby': {

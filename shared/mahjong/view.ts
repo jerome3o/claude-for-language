@@ -164,7 +164,7 @@ function respText(r: ClaimResponse | null): string {
 }
 
 function winText(w: WinRecord): string {
-  return `${w.seat}<${w.from}:${w.tile}:${w.self_draw ? 's' : 'd'}:${w.score.fan}/${w.score.raw_fan}:${w.score.shape}:${w.score.win_kind}:${w.score.items.map((i) => `${i.id}x${i.count}=${i.fan}`).join('+')}:${w.deltas.join(',')}`;
+  return `${w.seat}<${w.from}:${w.tile}:${w.self_draw ? 's' : 'd'}:${w.score.fan}/${w.score.raw_fan}:${w.score.shape}:${w.score.win_kind}:${w.score.items.map((i) => `${i.id}x${i.count}=${i.fan}`).join('+')}:${w.deltas.join(',')}${w.score.money ? `:${w.score.money.base}+${w.score.money.flowers}x${w.score.money.doubles}=${w.score.money.each}` : ''}`;
 }
 
 /** Every field of the state as one line per part; equal digests = equal games. */

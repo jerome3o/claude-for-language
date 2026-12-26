@@ -7,12 +7,13 @@
  * sliding as they move); my own hand is the rack along its bottom edge. Chinese-learning touches: 吃 chī / 碰 pèng /
  * 杠 gàng / 胡 hú / 过 guò / 听 tīng / 打 dǎ on the buttons, hold any tile for its name (一万 yí wàn …), every
  * discard and claim said in a speech bubble from that seat (🔊 reads it aloud), a strip of things to say now, and
- * the win screen names the hand and each scoring item in Chinese + pinyin + English.
+ * the win screen names the hand and each scoring item in Chinese + pinyin + English — or, at the default money table,
+ * works the money out step by step (`MoneySteps`). 📖 opens the 胡牌 guide over the game.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PRESET_NAMES,
   announcement,
+  presetName,
   sortTiles,
   suggestedPhrases,
   tableEvents,
@@ -20,13 +21,14 @@ import {
   type MahjongAction,
   type MahjongPhrase,
   type MahjongView,
-  type Meld,
   type ScoreItem,
   type Suit,
   type Tile,
   type WinRecord,
 } from '@shared/mahjong';
-import { MahjongTile } from './MahjongTile';
+import { MahjongTile, MeldRow } from './MahjongTile';
+import { GuideSheet } from './MahjongGuide';
+import { MoneySteps } from './MoneySteps';
 import { MahjongFelt, prefersReducedMotion, type FeltBatch } from './MahjongFelt';
 import { prefetchMahjongVoice, readAnnounce, sayMahjong, writeAnnounce } from './mahjongVoice';
 import { track } from '../../services/analytics';
@@ -60,21 +62,6 @@ function sayTile(t: Tile): string {
   return `${n.zh} ${n.pinyin}`;
 }
 
-function MeldRow({ melds, size, testId }: { melds: Meld[]; size: number; testId?: string }) {
-  if (melds.length === 0) return null;
-  return (
-    <div className="mj-melds" data-testid={testId}>
-      {melds.map((m, i) => (
-        <span key={i} className="mj-meld" data-type={m.type}>
-          {m.tiles.length === 0 || (m.concealed && m.tiles.length === 4)
-            ? (m.tiles.length ? m.tiles : [null, null, null, null]).map((t, j) => <MahjongTile key={j} tile={m.concealed && (j === 0 || j === 3) ? null : t} size={size} />)
-            : m.tiles.map((t, j) => <MahjongTile key={j} tile={t} size={size} />)}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function ItemRow({ it, unit }: { it: ScoreItem; unit: string }) {
   return (
     <li className="mj-item" data-testid="mj-win-item" data-id={it.id}>
@@ -96,12 +83,22 @@ function WinScreen({ v, names, nextHand, toLobby, inCall, onPeek }: { v: Mahjong
   const r = v.result;
   if (!r) return null;
   const unit = v.rules.scoring === 'guobiao' ? '分' : '番';
+  const money = v.rules.scoring === 'money';
+  const payer = (s: number) => {
+    const you = names[s] === 'You';
+    // Two hands each: which of the two pays.
+    if (inCall && v.seats === 4) return { zh: `${you ? '你' : names[s]}（${windOf(v, s)}）`, en: `${you ? 'your' : `${names[s]}’s`} ${windOf(v, s)} hand` };
+    return you ? { zh: '你', pinyin: 'nǐ', en: 'You' } : { zh: names[s], en: names[s] };
+  };
+  // Two hands each in a call: what it comes to between the two people.
+  const people = [...new Set(names)];
+  const totals = inCall && v.seats === 4 && people.length === 2 ? people.map((n) => ({ n, d: r.deltas.reduce((t, d, s) => t + (names[s] === n ? d : 0), 0) })) : null;
   return (
     <div className="mj-over" role="dialog" aria-label="The hand is over" data-testid="mj-over" data-outcome={r.outcome}>
       {r.outcome === 'draw' || r.wins.length === 0 ? (
         <div className="mj-over-head">
           <div className="mj-over-big">流局</div>
-          <div className="mj-over-py">liújú — nobody won, the wall ran out</div>
+          <div className="mj-over-py">liújú — nobody won, the wall ran out{money ? '. Nobody pays.' : ''}</div>
         </div>
       ) : (
         r.wins.map((w, i) => {
@@ -120,17 +117,30 @@ function WinScreen({ v, names, nextHand, toLobby, inCall, onPeek }: { v: Mahjong
                 {(r.hands[w.seat] ?? []).map((t, j) => <MahjongTile key={j} tile={t} size={26} highlight={t === w.tile && j === (r.hands[w.seat] ?? []).indexOf(w.tile)} />)}
                 <MeldRow melds={seat.melds} size={22} />
               </div>
-              <ul className="mj-items">{w.score.items.map((it) => <ItemRow key={it.id} it={it} unit={unit} />)}</ul>
-              <div className="mj-total" data-testid="mj-win-total">= {w.score.fan} {unit}{w.score.raw_fan > w.score.fan ? ` (capped from ${w.score.raw_fan})` : ''}</div>
+              {seat.flowers.length > 0 && money && <div className="mj-over-tiles">{seat.flowers.map((t) => <MahjongTile key={t} tile={t} size={22} />)}</div>}
+              {w.score.money ? (
+                <MoneySteps score={w.score} payers={w.deltas.flatMap((d, s) => (d < 0 ? [payer(s)] : []))} total={w.deltas[w.seat]} />
+              ) : (
+                <>
+                  <ul className="mj-items">{w.score.items.map((it) => <ItemRow key={it.id} it={it} unit={unit} />)}</ul>
+                  <div className="mj-total" data-testid="mj-win-total">= {w.score.fan} {unit}{w.score.raw_fan > w.score.fan ? ` (capped from ${w.score.raw_fan})` : ''}</div>
+                </>
+              )}
             </div>
           );
         })
       )}
       <div className="mj-deltas" data-testid="mj-deltas">
         {r.deltas.map((d, s) => (
-          <span key={s} className={d > 0 ? 'pos' : d < 0 ? 'neg' : ''}>{names[s]} {windOf(v, s)} {d > 0 ? '+' : ''}{d}</span>
+          <span key={s} className={d > 0 ? 'pos' : d < 0 ? 'neg' : ''}>{names[s]} {windOf(v, s)} {d > 0 ? '+' : ''}{d}{money ? ' 块' : ''}</span>
         ))}
       </div>
+      {totals && (
+        <div className="mj-deltas" data-testid="mj-totals">
+          <span>两手牌合计 <small>liǎng shǒu pái héjì · both hands together</small></span>
+          {totals.map(({ n, d }) => <span key={n} className={d > 0 ? 'pos' : d < 0 ? 'neg' : ''}>{n} {d > 0 ? '+' : ''}{d}{money ? ' 块' : ''}</span>)}
+        </div>
+      )}
       <div className="mj-over-actions">
         <button type="button" className="mj-btn primary" onClick={nextHand} data-testid="mj-next-hand">下一局 <small>xià yì jú · Next hand</small></button>
         <button type="button" className="mj-btn" onClick={onPeek} data-testid="mj-peek">看牌 <small>kàn pái · the table</small></button>
@@ -245,6 +255,7 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   const bubbleKey = useRef(0);
   const [showOver, setShowOver] = useState(v.phase === 'over');
   const [peek, setPeek] = useState(false);
+  const [guide, setGuide] = useState(false);
 
   // The clips the table may say, kept on the device while online (so 🔊 and ▶ work offline later).
   useEffect(() => {
@@ -395,12 +406,14 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   };
 
   return (
+    <>
     <div ref={rootRef} className={`mj mj-seats-${v.seats}`} data-testid="mj-table" data-phase={v.phase} data-active={active} data-v={v.v}>
       <div className="mj-top-bar">
-        <span className="mj-rules" title={PRESET_NAMES[v.rules.preset].en}>🀄 {PRESET_NAMES[v.rules.preset].zh}</span>
+        <span className="mj-rules" title={presetName(v.rules).en}>🀄 {presetName(v.rules).zh}</span>
         <span className="mj-round">{WIND[v.round_wind - 27]}风圈 · 第{v.hand_no}局</span>
         <span className="mj-wall" data-testid="mj-wall">牌墙 {v.wall_count}</span>
         {v.bao_set && <span className="mj-bao" data-testid="mj-bao">{v.bao ? <>宝 <MahjongTile tile={v.bao} size={16} /></> : '宝 ?'}</span>}
+        <button type="button" className="mj-guide-open" onClick={() => setGuide(true)} data-testid="mj-open-guide" aria-label="How to win: the hands and the money">📖 <small>胡牌 hú pái</small></button>
         <button type="button" className={`mj-announce${announce ? ' on' : ''}`} onClick={toggleAnnounce} aria-pressed={announce} data-testid="mj-announce" title="Read every move aloud">
           {announce ? '🔊' : '🔈'} <small>{announce ? 'Moves read aloud' : 'Read moves aloud'}</small>
         </button>
@@ -487,5 +500,7 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
       )}
       {v.phase === 'over' && showOver && !peek && <WinScreen v={v} names={names} nextHand={nextHand} toLobby={toLobby} inCall={inCall} onPeek={() => setPeek(true)} />}
     </div>
+    {guide && <GuideSheet inCall={inCall} from="table" rules={v.rules} tab={v.rules.scoring === 'money' && v.phase === 'over' ? 'money' : 'hands'} myMove={v.to_act.some((s) => me.includes(s))} onClose={() => setGuide(false)} />}
+    </>
   );
 }
