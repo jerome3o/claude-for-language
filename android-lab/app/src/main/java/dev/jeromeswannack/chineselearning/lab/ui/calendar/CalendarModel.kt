@@ -7,14 +7,14 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarLabels
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarPeople
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpan
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpans
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PairCalendarDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ScheduledLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.api.isoMs
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 data class LessonOn(val span: CalendarSpan, val lesson: ScheduledLessonDto)
-data class RequestOn(val span: CalendarSpan, val request: LessonRequestDto)
+data class RequestOn(val span: CalendarSpan, val request: LessonTimeRequestDto)
 data class OtherOn(val span: CalendarSpan, val name: String)
 
 fun firstName(name: String): String = name.trim().split(Regex("\\s+"))[0]

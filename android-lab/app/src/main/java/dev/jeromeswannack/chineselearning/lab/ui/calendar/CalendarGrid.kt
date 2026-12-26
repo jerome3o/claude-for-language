@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,7 +50,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarLabels
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarPeople
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpan
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ScheduledLessonDto
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
@@ -72,7 +73,7 @@ fun CalendarGrid(
     readOnly: Boolean,
     onChoose: (CalendarSpan) -> Unit,
     onLesson: (ScheduledLessonDto) -> Unit,
-    onRequest: (LessonRequestDto) -> Unit,
+    onRequest: (LessonTimeRequestDto) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = 470.dp,
 ) {
@@ -132,7 +133,7 @@ private fun Rulers(model: PairModel, date: String, zone: String, c: CalendarColo
 @Composable
 private fun DayColumn(
     model: PairModel, date: String, zone: String, now: Long, today: CalendarZones.WallTime, chosen: CalendarSpan?, readOnly: Boolean, c: CalendarColors,
-    onChoose: (CalendarSpan) -> Unit, onLesson: (ScheduledLessonDto) -> Unit, onRequest: (LessonRequestDto) -> Unit, modifier: Modifier,
+    onChoose: (CalendarSpan) -> Unit, onLesson: (ScheduledLessonDto) -> Unit, onRequest: (LessonTimeRequestDto) -> Unit, modifier: Modifier,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -218,10 +219,12 @@ private fun BoxScope.Lane(from: Int, to: Int, label: String, bg: Color, fg: Colo
 
 @Composable
 private fun Block(from: Int, to: Int, modifier: Modifier, title: String, detail: String, ink: Color) {
-    Box(Modifier.offset(y = y(from)).fillMaxWidth().height(y(to - from)).padding(horizontal = 3.dp)) {
-        Column(Modifier.fillMaxSize().clip(BLOCK).then(modifier).padding(horizontal = 8.dp, vertical = 2.dp)) {
-            if (title.isNotEmpty()) Text(title, color = ink, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotEmpty() && to - from >= 45) Text(detail, color = ink, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // A week's columns are narrow: the whole time has to fit.
+    BoxWithConstraints(Modifier.offset(y = y(from)).fillMaxWidth().height(y(to - from)).padding(horizontal = 2.dp)) {
+        val narrow = maxWidth < 130.dp
+        Column(Modifier.fillMaxSize().clip(BLOCK).then(modifier).padding(horizontal = if (narrow) 5.dp else 8.dp, vertical = 2.dp)) {
+            if (title.isNotEmpty()) Text(title, color = ink, fontSize = if (narrow) 13.sp else 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty() && to - from >= 45) Text(detail, color = ink, letterSpacing = 0.sp, fontSize = if (narrow) 12.5.sp else 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

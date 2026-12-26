@@ -69,7 +69,7 @@ data class ZoneSpanDto(val start: String, val end: String, val zone: String? = n
 data class CalendarSideDto(val id: String, val name: String, val picture_url: String? = null, val said: Boolean = false, val zones: List<ZoneSpanDto> = emptyList(), val free: List<IsoSpanDto> = emptyList())
 
 @Serializable
-data class LessonRequestDto(
+data class LessonTimeRequestDto(
     val id: String, val relationship_id: String, val kind: String, val lesson_id: String? = null, val lesson_starts_at: String? = null, val lesson_ends_at: String? = null,
     val starts_at: String, val ends_at: String, val duration_minutes: Int = 60, val note: String? = null, val rev: Int = 1, val status: String = "pending",
     val asked_by_me: Boolean = false, val proposed_by_me: Boolean = false, val awaiting_me: Boolean = false,
@@ -83,7 +83,7 @@ data class OtherLessonDto(val starts_at: String, val ends_at: String, val name: 
 @Serializable
 data class PairCalendarDto(
     val relationship_id: String, val my_role: String, val from: String, val to: String, val me: CalendarSideDto, val them: CalendarSideDto,
-    val both: List<IsoSpanDto> = emptyList(), val lessons: List<ScheduledLessonDto> = emptyList(), val my_other_lessons: List<OtherLessonDto> = emptyList(), val requests: List<LessonRequestDto> = emptyList(),
+    val both: List<IsoSpanDto> = emptyList(), val lessons: List<ScheduledLessonDto> = emptyList(), val my_other_lessons: List<OtherLessonDto> = emptyList(), val requests: List<LessonTimeRequestDto> = emptyList(),
 )
 
 @Serializable
@@ -141,7 +141,7 @@ suspend fun Api.arrived(zone: String, hours: HoursMode?, lastDay: String?) {
 }
 
 @Serializable
-private data class RequestDto(val request: LessonRequestDto)
+private data class RequestDto(val request: LessonTimeRequestDto)
 
 private fun time(span: CalendarSpan, note: String?, zone: String?, outsideOk: Boolean) = arrayOf<Pair<String, Any?>>(
     "starts_at" to msIso(span.start), "duration_minutes" to ((span.end - span.start) / 60_000L).toInt(), "note" to note, "time_zone" to (zone ?: ""), "outside_ok" to outsideOk,
@@ -162,10 +162,10 @@ suspend fun Api.askForLesson(relId: String, kind: String, lessonId: String?, spa
 }
 
 /** [answer] accept | decline | withdraw. `rev` = the proposal I am looking at. */
-suspend fun Api.answerLessonRequest(r: LessonRequestDto, answer: String) {
+suspend fun Api.answerLessonRequest(r: LessonTimeRequestDto, answer: String) {
     post<JsonObject, RequestDto>("/api/lesson-requests/${enc(r.id)}/$answer", body("rev" to r.rev))
 }
 
-suspend fun Api.suggestLessonTime(r: LessonRequestDto, span: CalendarSpan, note: String?, zone: String, outsideOk: Boolean) {
+suspend fun Api.suggestLessonTime(r: LessonTimeRequestDto, span: CalendarSpan, note: String?, zone: String, outsideOk: Boolean) {
     post<JsonObject, RequestDto>("/api/lesson-requests/${enc(r.id)}/suggest", body("rev" to r.rev, *time(span, note, zone, outsideOk)))
 }

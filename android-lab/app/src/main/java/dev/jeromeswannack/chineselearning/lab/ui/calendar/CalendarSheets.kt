@@ -49,7 +49,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.HoursMode
 import dev.jeromeswannack.chineselearning.lab.core.calendar.WeeklyHours
 import dev.jeromeswannack.chineselearning.lab.core.calls.ScheduledLessons
 import dev.jeromeswannack.chineselearning.lab.data.api.CalendarPairDto
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ScheduledLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.api.calendarCode
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
@@ -70,7 +70,7 @@ import java.time.ZoneId
 /** What a chosen time is for (web: TimeSheet `TimeIntent`). */
 sealed interface TimeIntent {
     data object Any : TimeIntent
-    data class Suggest(val request: LessonRequestDto) : TimeIntent
+    data class Suggest(val request: LessonTimeRequestDto) : TimeIntent
     data class Move(val lesson: ScheduledLessonDto) : TimeIntent
 }
 
@@ -85,7 +85,7 @@ interface CalendarSaves {
     suspend fun remove(kind: String, ids: List<String>) {}
     suspend fun lesson(intent: TimeIntent, span: CalendarSpan, note: String?, zone: String, repeat: Int, outsideOk: Boolean) {}
     suspend fun cancel(lesson: ScheduledLessonDto) {}
-    suspend fun answer(r: LessonRequestDto, answer: String) {}
+    suspend fun answer(r: LessonTimeRequestDto, answer: String) {}
 }
 
 /** Runs one save at a time and keeps the server's reason when it said no. */
@@ -251,7 +251,7 @@ fun LessonDetailSheet(lesson: ScheduledLessonDto, model: PairModel, zone: String
     }
 }
 
-fun askText(r: LessonRequestDto, name: String): String = when {
+fun askText(r: LessonTimeRequestDto, name: String): String = when {
     r.awaiting_me && r.rev > 1 -> "$name suggests another time"
     r.awaiting_me -> when (r.kind) { "cancel" -> "$name asks to cancel this lesson"; "move" -> "$name asks to move a lesson to"; else -> "$name asks for a lesson" }
     r.rev > 1 -> "You suggested another time"
@@ -375,7 +375,7 @@ fun HomeZoneSheet(own: CalendarPerson, deviceZone: String, now: Long, saves: Cal
     val save = rememberSave(onDone)
     SaveSheet("Home time zone", save, zone != own.homeZone, onDismiss, onRemove = null, onSave = { save.run("Home is ${CalendarZones.zoneCity(zone)}") { saves.home(zone, hours) } }) {
         ZonePicker("Where you live", zone, listOfNotNull(own.homeZone, deviceZone), now) { zone = it }
-        if (own.homeZone != null && zone != own.homeZone) HoursChoice(own, zone, own.homeZone, hours) { hours = it }
+        own.homeZone?.let { old -> if (zone != old) HoursChoice(own, zone, old, hours) { hours = it } }
         Hint("For a visit, plan a trip instead. This is also the time zone on your profile.")
     }
 }

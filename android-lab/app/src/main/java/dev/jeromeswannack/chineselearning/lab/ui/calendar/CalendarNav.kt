@@ -28,7 +28,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarTravel
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones
 import dev.jeromeswannack.chineselearning.lab.core.calendar.HoursMode
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.MyCalendarDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PairCalendarDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ScheduledLessonDto
@@ -113,7 +113,7 @@ class ApiCalendarSaves(private val app: LabApp, private val relId: String?) : Ca
         if (lesson.my_role == "tutor") api.deleteScheduledLesson(lesson.id) else api.askForLesson(lesson.relationship_id, "cancel", lesson.id, null, null, "", false)
     }
 
-    override suspend fun answer(r: LessonRequestDto, answer: String) = then { api.answerLessonRequest(r, answer) }
+    override suspend fun answer(r: LessonTimeRequestDto, answer: String) = then { api.answerLessonRequest(r, answer) }
 }
 
 /** One pair's data around the week on screen; the weeks right ahead come with the copy kept for offline. */

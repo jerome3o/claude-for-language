@@ -92,7 +92,7 @@ fun TutorPageRoute(nav: LabNav, relId: String, section: String? = null) {
         val planned by nav.app.scheduledLessons.lessons.collectAsStateWithLifecycle()
         val nextLesson = dev.jeromeswannack.chineselearning.lab.ui.calls.nextLessonText(planned, System.currentTimeMillis(), relationshipId = relId)
         TutorPageScreen(
-            (if (call == null) ui else ui.copy(liveCallId = call.callId, liveCallTitle = call.title, liveCallIncoming = call.kind == dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts.Kind.INCOMING)).copy(boardPages = boardPages, nextLesson = nextLesson, calendar = { dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarLinkFromStore(nav, relId, ui.relationship.data?.other(ui.myId).displayName()) }),
+            (if (call == null) ui else ui.copy(liveCallId = call.callId, liveCallTitle = call.title, liveCallIncoming = call.kind == dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts.Kind.INCOMING)).copy(boardPages = boardPages, nextLesson = nextLesson, calendar = { dev.jeromeswannack.chineselearning.lab.ui.calendar.CalendarLinkFromStore(nav, relId, ui.relationship.data?.other(ui.myId)?.name ?: "your tutor") }),
             TutorPageActions(
                 onBack = nav::back,
                 onMessage = { vm.message(openChat) },

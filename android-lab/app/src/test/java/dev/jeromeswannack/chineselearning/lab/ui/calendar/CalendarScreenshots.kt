@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpan
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.TripDto
 import dev.jeromeswannack.chineselearning.lab.data.api.WeeklyDto
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
@@ -30,7 +30,7 @@ class CalendarScreenshots : LabScreenshotTest() {
         tutor = tutor.copy(weekly = (1..5).map { WeeklyDto("t$it", it, 960, 1230, "Asia/Shanghai") })
         student = student.copy(weekly = listOf(1, 3, 5).map { WeeklyDto("s$it", it, 480, 780, "Europe/London") } + listOf(2, 4).map { WeeklyDto("s$it", it, 1080, 1260, "Europe/London") }, trips = listOf(TripDto("t", "Asia/Tokyo", "2027-01-18", "2027-01-24")))
         lessons = listOf(span("2027-01-06T09:00:00Z", "2027-01-06T10:00:00Z"))
-        asked = LessonRequestDto("q", "rel", "book", starts_at = "2027-01-08T11:00:00Z", ends_at = "2027-01-08T12:00:00Z", note = "Could we do pronunciation?", awaiting_me = true, proposed_by_me = true)
+        asked = LessonTimeRequestDto("q", "rel", "book", starts_at = "2027-01-08T11:00:00Z", ends_at = "2027-01-08T12:00:00Z", note = "Could we do pronunciation?", awaiting_me = true, proposed_by_me = true)
     }
 
     @OptIn(ExperimentalRoborazziApi::class)

@@ -262,8 +262,9 @@ private fun weekNotes(model: PairModel, span: CalendarSpan, zone: String, now: L
         val thereNow = model.theirZone(now)
         if (theirs != null && thereNow != null && theirs != thereNow) add("${model.name} is in ${CalendarZones.zoneCity(theirs)} ${if (moves.isNotEmpty()) "at first" else "this week"}.")
         for ((i, z) in moves) {
-            val before = model.theirZones[i - 1].zone ?: z.zone!!
-            add("${model.name} is in ${CalendarZones.zoneCity(z.zone!!)} from ${CalendarLabels.dateText(maxOf(CalendarZones.dateAt(z.start, before), CalendarZones.dateAt(z.start, z.zone)))}.")
+            val there = z.zone ?: continue
+            val before = model.theirZones[i - 1].zone ?: there
+            add("${model.name} is in ${CalendarZones.zoneCity(there)} from ${CalendarLabels.dateText(maxOf(CalendarZones.dateAt(z.start, before), CalendarZones.dateAt(z.start, there)))}.")
         }
     }
     if (notes.isEmpty() && elsewhere == null) return null
@@ -314,10 +315,11 @@ private sealed interface OpenMine {
 
 fun dateEntryText(d: DateEntry): String {
     val days = if (d.startDate == d.endDate) CalendarLabels.dateText(d.startDate) else "${CalendarLabels.dateText(d.startDate)} – ${CalendarLabels.dateText(d.endDate)}"
-    if (d.startMin == null || d.endMin == null) return days
-    val end = if (d.endMin == 1440) "24:00" else CalendarZones.clockText(d.endMin)
-    val start = CalendarZones.clockText(d.startMin)
-    return if (d.startDate == d.endDate || (CalendarZones.addDays(d.startDate, 1) == d.endDate && d.endMin <= d.startMin)) "${CalendarLabels.dateText(d.startDate)}, $start–$end"
+    val from = d.startMin ?: return days
+    val to = d.endMin ?: return days
+    val end = if (to == 1440) "24:00" else CalendarZones.clockText(to)
+    val start = CalendarZones.clockText(from)
+    return if (d.startDate == d.endDate || (CalendarZones.addDays(d.startDate, 1) == d.endDate && to <= from)) "${CalendarLabels.dateText(d.startDate)}, $start–$end"
     else "${CalendarLabels.dateText(d.startDate)} $start – ${CalendarLabels.dateText(d.endDate)} $end"
 }
 

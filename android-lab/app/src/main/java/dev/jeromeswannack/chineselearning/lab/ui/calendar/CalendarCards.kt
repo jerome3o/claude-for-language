@@ -29,7 +29,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarSpan
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarTravel
 import dev.jeromeswannack.chineselearning.lab.core.calendar.CalendarZones
 import dev.jeromeswannack.chineselearning.lab.core.calendar.HoursMode
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.isoMs
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ChipRow
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
@@ -110,7 +110,7 @@ private fun Choice(title: String, detail: String, enabled: Boolean, tag: String,
 
 /** A lesson time someone asked for: whose turn it is, and the answers (web: Requests.tsx RequestCard). */
 @Composable
-fun RequestCard(r: LessonRequestDto, model: PairModel, zone: String, now: Long, online: Boolean, saves: CalendarSaves, onSuggest: () -> Unit, onDone: (String) -> Unit, modifier: Modifier = Modifier) {
+fun RequestCard(r: LessonTimeRequestDto, model: PairModel, zone: String, now: Long, online: Boolean, saves: CalendarSaves, onSuggest: () -> Unit, onDone: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = calendarColors
     val save = rememberSave(onDone)
     val check = if (r.kind == "cancel") null else model.check(r.span, now, r.lesson_id)

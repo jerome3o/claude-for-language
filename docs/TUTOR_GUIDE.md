@@ -787,6 +787,22 @@ Tap a student's name on the dashboard to open their page:
    you from their own deck page), **Progress (30-day summary)**, **Assign from lesson
    library** and **Remove connection**.
 
+### The lesson calendar
+
+**Calendar with <student>** on the student's page (or More → Lesson calendar) shows when each of you is free and
+where that meets.
+
+- **Say when you are free**: "＋ Weekly hours" for most weeks, or tap a time on the calendar. It counts for all your
+  students; an entry can also be for one student only. "Single dates" is for a day off or an extra evening.
+- **Book**: tap a time that suits you both, or any time on the calendar. The student is told, and both of you see it on
+  your own clock. Outside the times you two shared it warns you first; a time one of you already has a lesson at can't
+  be booked.
+- **When the student asks**: say yes, suggest another time, or no.
+- **Travelling**: plan a trip ("Tokyo, 3–10 January") and your weekly hours are right for those weeks. If your phone is
+  suddenly somewhere else, the app asks what your hours should do. Booked lessons never move.
+
+Students see when you are free, never why you aren't.
+
 ### Getting a new student set up
 
 <img src="guide-images/getting-set-up.png" width="300">

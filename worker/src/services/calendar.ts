@@ -15,7 +15,7 @@ import {
   type CalendarPerson, type Span,
 } from '@shared/calendar';
 import { getMyRole, getOtherUserId, verifyRelationshipAccess } from './relationships';
-import { bookedLessons, loadPerson, openRequests, type BookedRow, type LessonRequestRow, type PersonRows } from '../db/calendar-queries';
+import { bookedLessons, loadPerson, loadWhereabouts, openRequests, type BookedRow, type LessonRequestRow, type PersonRows } from '../db/calendar-queries';
 import { listRelationshipScheduledLessons } from '../db/scheduled-lessons-queries';
 import { pushToUsers } from './push';
 import { pushToDevices } from './push/devices';
@@ -160,22 +160,22 @@ export async function myPairs(db: D1Database, me: string, now: number): Promise<
     openRequests(db, me, isoOf(now)),
     bookedLessons(db, me, isoOf(now), isoOf(now + 400 * DAY_MS)),
   ]);
-  const since = addDays(dateAt(now, 'UTC'), -2);
-  const out = await Promise.all(
-    (rels.results ?? []).map(async (r): Promise<CalendarPairSummary> => {
-      const other = getOtherUserId(r, me);
-      return {
-        relationship_id: r.id,
-        my_role: getMyRole(r, me) === 'tutor' ? 'tutor' : 'student',
-        other_user_id: other,
-        name: displayName(r.u_name, r.u_email),
-        picture_url: r.u_picture,
-        zone: zoneAt(await loadPerson(db, other, since), now),
-        awaiting_me: open.filter((q) => q.relationship_id === r.id && q.awaiting_id === me).length,
-        next_lesson_at: booked.find((l) => l.relationship_id === r.id)?.starts_at ?? null,
-      };
-    })
-  );
+  const people = rels.results ?? [];
+  const where = await loadWhereabouts(db, people.map((r) => getOtherUserId(r, me)), addDays(dateAt(now, 'UTC'), -2));
+  const out = people.map((r): CalendarPairSummary => {
+    const other = getOtherUserId(r, me);
+    const there = where.get(other);
+    return {
+      relationship_id: r.id,
+      my_role: getMyRole(r, me) === 'tutor' ? 'tutor' : 'student',
+      other_user_id: other,
+      name: displayName(r.u_name, r.u_email),
+      picture_url: r.u_picture,
+      zone: there ? zoneAt(there, now) : null,
+      awaiting_me: open.filter((q) => q.relationship_id === r.id && q.awaiting_id === me).length,
+      next_lesson_at: booked.find((l) => l.relationship_id === r.id)?.starts_at ?? null,
+    };
+  });
   return out.sort((a, b) => b.awaiting_me - a.awaiting_me || (a.next_lesson_at ?? '9').localeCompare(b.next_lesson_at ?? '9') || a.name.localeCompare(b.name));
 }
 

@@ -123,7 +123,7 @@ class CalendarScreenTest {
     }
 
     private fun tapGrid(hour: Int) {
-        compose.onNodeWithTag("calendar-day-$day").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.25f, height * (hour + 0.1f) / 24f)) }
+        compose.onNodeWithTag("calendar-day-$day").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.25f, (hour * 48 + 6) * density)) }
         compose.waitForIdle()
     }
 

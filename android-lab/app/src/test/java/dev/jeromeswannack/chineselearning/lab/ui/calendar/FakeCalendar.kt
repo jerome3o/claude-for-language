@@ -13,7 +13,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.CalendarPairDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CalendarSideDto
 import dev.jeromeswannack.chineselearning.lab.data.api.DateEntryDto
 import dev.jeromeswannack.chineselearning.lab.data.api.IsoSpanDto
-import dev.jeromeswannack.chineselearning.lab.data.api.LessonRequestDto
+import dev.jeromeswannack.chineselearning.lab.data.api.LessonTimeRequestDto
 import dev.jeromeswannack.chineselearning.lab.data.api.MyCalendarDto
 import dev.jeromeswannack.chineselearning.lab.data.api.OwnCalendarDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PairCalendarDto
@@ -31,7 +31,7 @@ class FakeCalendar(val now: Long = Instant.parse("2027-01-04T09:00:00Z").toEpoch
     var student by mutableStateOf(OwnCalendarDto(home_zone = "Europe/London"))
     var lessons by mutableStateOf(listOf<CalendarSpan>())
     /** Ana's question, if one is open. */
-    var asked by mutableStateOf<LessonRequestDto?>(null)
+    var asked by mutableStateOf<LessonTimeRequestDto?>(null)
     var answered by mutableStateOf(listOf<String>())
     val calls = mutableListOf<String>()
     private var ids = 0
@@ -84,7 +84,7 @@ class FakeCalendar(val now: Long = Instant.parse("2027-01-04T09:00:00Z").toEpoch
             calls += "lesson ${intent::class.simpleName} outsideOk=$outsideOk"
             // awaiting_me / proposed_by_me are kept as the tutor's: true = the tutor's turn; proposed by the student.
             when (intent) {
-                is TimeIntent.Any -> if (asTutor) lessons = lessons + span else asked = LessonRequestDto("q", "rel", "book", starts_at = msIso(span.start), ends_at = msIso(span.end), note = note, awaiting_me = true, proposed_by_me = true)
+                is TimeIntent.Any -> if (asTutor) lessons = lessons + span else asked = LessonTimeRequestDto("q", "rel", "book", starts_at = msIso(span.start), ends_at = msIso(span.end), note = note, awaiting_me = true, proposed_by_me = true)
                 is TimeIntent.Suggest -> asked = intent.request.copy(starts_at = msIso(span.start), ends_at = msIso(span.end), rev = intent.request.rev + 1, awaiting_me = !asTutor, proposed_by_me = !asTutor)
                 is TimeIntent.Move -> lessons = lessons.map { if (msIso(it.start) == intent.lesson.starts_at) span else it }
             }
@@ -95,7 +95,7 @@ class FakeCalendar(val now: Long = Instant.parse("2027-01-04T09:00:00Z").toEpoch
             lessons = lessons.filter { it.start != isoMs(lesson.starts_at) }
         }
 
-        override suspend fun answer(r: LessonRequestDto, answer: String) {
+        override suspend fun answer(r: LessonTimeRequestDto, answer: String) {
             calls += "answer $answer rev=${r.rev}"
             if (answer == "accept") lessons = lessons + r.span
             asked = null

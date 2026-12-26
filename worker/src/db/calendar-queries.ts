@@ -3,7 +3,7 @@
  * atomic side of booking: a lesson is only ever written by a statement that itself checks, in the
  * same write, that neither of the two has another lesson then and that they are still connected.
  */
-import type { DateEntry, Trip, WeeklyHours } from '@shared/calendar';
+import { canonicalZone, type DateEntry, type Trip, type WeeklyHours } from '@shared/calendar';
 import type { NewScheduledLesson } from './scheduled-lessons-queries';
 
 type WeeklyRow = Omit<WeeklyHours, 'follows'> & { follows: number };
@@ -11,6 +11,8 @@ const WEEKLY = 'id, weekday, start_min, end_min, time_zone, follows, relationshi
 const DATES = 'id, kind, start_date, end_date, start_min, end_min, time_zone, relationship_id, set_at';
 const TRIPS = 'id, time_zone, start_date, end_date, hours';
 
+/** The profile's zone as the phones can read it (java.time minds the spelling). */
+const homeOf = (zone: string | null | undefined): string | null => (zone ? canonicalZone(zone) ?? zone : null);
 const toWeekly = (r: WeeklyRow): WeeklyHours => ({ ...r, follows: !!r.follows });
 
 export interface PersonRows {
@@ -30,11 +32,24 @@ export async function loadPerson(db: D1Database, userId: string, sinceDate: stri
     db.prepare(`SELECT ${DATES} FROM calendar_dates WHERE user_id = ? AND end_date >= ? AND ${active} ORDER BY start_date, start_min, id`).bind(userId, sinceDate),
   ]);
   return {
-    home_zone: (user.results as { time_zone: string | null }[])[0]?.time_zone || null,
+    home_zone: homeOf((user.results as { time_zone: string | null }[])[0]?.time_zone),
     trips: trips.results as Trip[],
     weekly: (weekly.results as WeeklyRow[]).map(toWeekly),
     dates: dates.results as DateEntry[],
   };
+}
+
+/** Only where several people are (home zone and trips), in two queries however many they are. */
+export async function loadWhereabouts(db: D1Database, userIds: string[], sinceDate: string): Promise<Map<string, Pick<PersonRows, 'home_zone' | 'trips'>>> {
+  const ids = JSON.stringify(userIds);
+  const [users, trips] = await db.batch([
+    db.prepare('SELECT id, time_zone FROM users WHERE id IN (SELECT value FROM json_each(?))').bind(ids),
+    db.prepare(`SELECT user_id, ${TRIPS} FROM calendar_trips WHERE user_id IN (SELECT value FROM json_each(?)) AND (end_date IS NULL OR end_date >= ?)`).bind(ids, sinceDate),
+  ]);
+  const out = new Map<string, { home_zone: string | null; trips: Trip[] }>();
+  for (const u of users.results as { id: string; time_zone: string | null }[]) out.set(u.id, { home_zone: homeOf(u.time_zone), trips: [] });
+  for (const { user_id, ...t } of trips.results as (Trip & { user_id: string })[]) out.get(user_id)?.trips.push(t);
+  return out;
 }
 
 export interface BookedRow {
