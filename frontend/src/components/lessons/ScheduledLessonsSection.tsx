@@ -126,7 +126,7 @@ export function AddLessonSheet({ relId, studentName, onClose, initial }: { relId
   const minute = parseClock(time);
   const at = isDateKey(date) && minute !== null ? instantAt(date, minute, zone) : null;
   const theirs = at !== null && theirZone ? twoTimes(at, at + minutes * 60_000, zone, theirZone, studentName.split(/\s+/)[0], Date.now()) : null;
-  useEffect(() => setOutside(null), [date, time, minutes, repeat]);
+  useEffect(() => { setOutside(null); }, [date, time, minutes, repeat]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
