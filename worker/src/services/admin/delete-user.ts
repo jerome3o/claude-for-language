@@ -163,7 +163,10 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'daily_activities', sql: `DELETE FROM daily_activities WHERE user_id = ?1` },
   { label: 'daily_counts', sql: `DELETE FROM daily_counts WHERE user_id = ?1` },
   { label: 'study_time_days', sql: `DELETE FROM study_time_days WHERE user_id = ?1` },
-  { label: 'rate_limit_counters', sql: `DELETE FROM rate_limit_counters WHERE key IN ('jobs:' || ?1, 'clip_remake:' || ?1, 'you_said_en:' || ?1)` },
+  { label: 'rate_limit_counters', sql: `DELETE FROM rate_limit_counters WHERE key IN ('jobs:' || ?1, 'clip_remake:' || ?1, 'you_said_en:' || ?1)
+      OR key IN (SELECT 'lesson_ask:' || id FROM tutor_relationships WHERE requester_id = ?1 OR recipient_id = ?1)
+      OR key IN (SELECT 'lesson_push:' || id || ':' || requester_id FROM tutor_relationships WHERE requester_id = ?1 OR recipient_id = ?1)
+      OR key IN (SELECT 'lesson_push:' || id || ':' || recipient_id FROM tutor_relationships WHERE requester_id = ?1 OR recipient_id = ?1)` },
   { label: 'usage_events', sql: `DELETE FROM usage_events WHERE user_id = ?1` },
   // The security log's rows about the account (docs/ANALYTICS.md "Security log & weekly report").
   { label: 'security_events', sql: `DELETE FROM security_events WHERE user_id = ?1 OR email IN (SELECT lower(email) FROM users WHERE id = ?1 AND email IS NOT NULL)` },
@@ -268,6 +271,10 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'conversations', sql: `DELETE FROM conversations WHERE id IN ${CONVERSATIONS}` },
   { label: 'shared_decks', sql: `DELETE FROM shared_decks WHERE relationship_id IN ${REL}` },
   { label: 'student_summaries', sql: `DELETE FROM student_summaries WHERE relationship_id IN ${REL}` },
+  { label: 'lesson_time_requests', sql: `DELETE FROM lesson_time_requests WHERE asked_by = ?1 OR proposed_by = ?1 OR awaiting_id = ?1 OR relationship_id IN ${REL}` },
+  { label: 'calendar_weekly', sql: `DELETE FROM calendar_weekly WHERE user_id = ?1 OR relationship_id IN ${REL}` },
+  { label: 'calendar_dates', sql: `DELETE FROM calendar_dates WHERE user_id = ?1 OR relationship_id IN ${REL}` },
+  { label: 'calendar_trips', sql: `DELETE FROM calendar_trips WHERE user_id = ?1` },
   { label: 'scheduled_lessons', sql: `DELETE FROM scheduled_lessons WHERE tutor_id = ?1 OR student_id = ?1 OR created_by = ?1 OR relationship_id IN ${REL}` },
   { label: 'tutor_lesson_log', sql: `DELETE FROM tutor_lesson_log WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'student_profiles', sql: `DELETE FROM student_profiles WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },

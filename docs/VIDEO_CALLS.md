@@ -2408,7 +2408,8 @@ API: `GET /api/push/config` (`public_key`, `call_alerts`, `subscriptions`), `POS
 
 The learner asked: "My tutor can plan lesson times, and when the lesson time is on I get a little banner in
 the web app to join the lesson." There is no seriousness to a slot — it only decides **when a banner shows**.
-No reminders, attendance, billing or calendar sync.
+No reminders, attendance, billing or calendar sync. **When** a lesson can be, both people's free times, time zones,
+asking for a time and the rules for booking are [CALENDAR.md](./CALENDAR.md).
 
 - **A slot** = { relationship, start (UTC ISO), duration (default 60 min), optional note } — table
   `scheduled_lessons` (migration 0183). The tutor plans, moves and cancels; **both** people list them; nobody
@@ -2441,10 +2442,8 @@ No reminders, attendance, billing or calendar sync.
   tutor's student page (under the header) and on the student's tutor page.
 - **Planning**: the tutor's student page has a **Lessons** section — upcoming slots (🗑 to cancel) and
   **＋ Add** (date, time, length 30 / 45 / 60 / 90 min, repeat weekly × N, note; the Save row in
-  `.sheet-footer`, Lab `LabFormSheet`). MCP: `schedule_lesson` (student by name or relationship_id; local
-  date + time + time_zone or ISO), `list_scheduled_lessons`, `update_scheduled_lesson`,
-  `cancel_scheduled_lesson`, and the learner's `list_my_scheduled_lessons` (docs/MCP.md). Scheduling is not
-  sending content, so the create-then-send `confirm` rule does not apply — but the student must be named.
+  `.sheet-footer`, Lab `LabFormSheet`). The sheet shows the student's local time and asks again when the time is outside
+  the free times they shared. MCP: docs/CALENDAR.md, docs/MCP.md (booking notifies the student, so it needs `confirm`).
 - **Analytics**: `lesson_slot.created` (server; count, repeat, duration_minutes) and `lesson_banner.join`
   (phase, role, live = a call was already on, offline).
 
@@ -2453,8 +2452,9 @@ API (both sides read; the tutor writes):
   ended (include_past: also the last 30 days); each row has `my_role`, `other_user_id`, `other_user_name`
 - `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }`
 - `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at (ISO with Z / offset) | date + time + time_zone,
-  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone? }` → 201 `{ lessons }`;
-  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student
+  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone?, outside_ok? }` → 201 `{ lessons }`;
+  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student; 409 `taken` /
+  `outside_free_times` (docs/CALENDAR.md "Booking")
 - `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }`
 - `DELETE /api/scheduled-lessons/:id` → `{ success }`
 
@@ -2633,4 +2633,4 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **🎯 Structures to use** (docs/VIDEO_CALLS.md "Structures to use", `shared/calls/goals.ts`, Lab `CallGoals.kt` parity-tested): 3–5 structures from the student's mini lessons per call (`services/calls/goals.ts` `initCallGoals`, `call_goals` migration 0159), the room's `goals` messages (`welcome.goals`; add / remove / move anyone, tick / untick the tutor, heard / checked only the student), the chip "🎯 1/4" + panel (`CallGoalsPanel.tsx`, Lab `CallGoalsUi.kt`), auto-tick from the student's own mic over Soniox real-time (`goalListener.ts` / `GoalListener.kt`, `POST /api/transcribe/live { purpose: 'call' }`) + one model check `POST /api/calls/:id/goals/check` (cost guard `ai`); review page / report / homework notes get the summary
 - **🔗 Guest links** (docs/VIDEO_CALLS.md "Guest links", `shared/calls/guests.ts`, Lab `CallGuests.kt` parity-tested): someone without an account joins the host's own solo call from `/g#<token>` (`frontend/g.html`, `src/guest/`); `routes/guest-calls.ts` (host: `GET|POST|DELETE /api/calls/:id/guest-link`, `POST /api/calls/:id/guests/:guestId/invite`; public: `/api/guest-calls/peek|join|ticket|ice-servers|me`, `/api/guest-calls/:callId/ws`), `services/calls/guest-links.ts` (hashed token + `gc_` credential, atomic seats), `call_guest_links` / `call_guests` (migration 0194); the CallRoom keeps guests in a lobby until the host admits (`guest_admit|decline|remove`, `guests` / `guest_status` / `guest_invite`), filters what they send and receive, takes them out while the host is away, disconnects them when the link ends; web `components/calls/GuestInviteSheet.tsx`, Lab `ui/calls/GuestLinksUi.kt`
 - **Finding the call** (docs/VIDEO_CALLS.md): `shared/calls/alerts.ts` decides the "📹 <name> is calling — Join" banner (Home card, a bar on every normal page — `components/calls/CallAlerts.tsx` in App.tsx —, the student / tutor page, the chat) and the in-app ring; `POST /api/calls` also sends Web Push (`services/push/`, WebCrypto VAPID + aes128gcm; `public/push-sw.js` in the service worker), "Missed video call" when they never joined. `GET /api/push/config`, `POST|DELETE /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts { call_alerts: ring|silent }` (Settings → Notifications → Video call alerts)
-- **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons`
+- **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons` (the old name for learners)

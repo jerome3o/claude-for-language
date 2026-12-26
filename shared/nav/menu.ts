@@ -79,6 +79,7 @@ export const MENU_ITEMS: readonly MenuItem[] = [
 
   // Lessons & homework
   { id: 'homework', group: 'lessons', icon: '✅', label: 'Homework', to: '/homework', show: 'studies', keywords: 'assignment due stack 作业' },
+  { id: 'calendar', group: 'lessons', icon: '🗓️', label: 'Lesson calendar', desc: 'When you’re both free, and booked lessons', to: '/calendar', keywords: 'schedule book lesson time free availability time zone timezone travel week 日历 约课 时间' },
   { id: 'calls', group: 'lessons', icon: '📹', label: 'Video calls', to: '/calls', keywords: 'lesson live whiteboard board transcript recording zoom 视频 上课' },
   { id: 'lessons', group: 'lessons', icon: '🎓', label: 'Mini lessons', to: '/lessons', show: 'learner', keywords: 'exercise grammar revision 小课' },
   { id: 'readers', group: 'lessons', icon: '📚', label: 'Readers', to: '/readers', show: 'readers', keywords: 'story stories graded reading book 阅读 故事' },

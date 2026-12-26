@@ -307,7 +307,7 @@ export async function allowYouSaidEnglish(env: GuardEnv, userId: string, now = D
 }
 
 /** A fixed-window hourly counter in D1 (`rate_limit_counters`, one row per key). Fails open to memory. */
-async function allowHourlyCounter(env: GuardEnv, key: string, limit: number, now: number): Promise<boolean> {
+export async function allowHourlyCounter(env: GuardEnv, key: string, limit: number, now: number): Promise<boolean> {
   const window = Math.floor(now / 3_600_000);
   try {
     const row = await env.DB.prepare(

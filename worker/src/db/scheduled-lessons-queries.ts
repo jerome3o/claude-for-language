@@ -89,6 +89,7 @@ export async function getScheduledLesson(db: D1Database, id: string, viewerId: s
   return row ? viewFor(row, viewerId) : null;
 }
 
+/** Written by `insertLessonsIfFree` (db/calendar-queries.ts). */
 export interface NewScheduledLesson {
   relationship_id: string;
   tutor_id: string;
@@ -101,32 +102,9 @@ export interface NewScheduledLesson {
   created_by: string;
 }
 
-/** Insert the rows in one batch; returns their ids in order. */
-export async function insertScheduledLessons(db: D1Database, rows: NewScheduledLesson[]): Promise<string[]> {
-  const ids = rows.map(() => crypto.randomUUID());
-  if (!rows.length) return ids;
-  await db.batch(
-    rows.map((r, i) =>
-      db
-        .prepare(
-          `INSERT INTO scheduled_lessons (id, relationship_id, tutor_id, student_id, starts_at, duration_minutes, ends_at, note, series_id, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(ids[i], r.relationship_id, r.tutor_id, r.student_id, r.starts_at, r.duration_minutes, r.ends_at, r.note, r.series_id, r.created_by)
-    )
-  );
-  return ids;
-}
-
-export async function updateScheduledLesson(
-  db: D1Database,
-  id: string,
-  fields: { starts_at: string; duration_minutes: number; ends_at: string; note: string | null }
-): Promise<void> {
-  await db
-    .prepare(`UPDATE scheduled_lessons SET starts_at = ?, duration_minutes = ?, ends_at = ?, note = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(fields.starts_at, fields.duration_minutes, fields.ends_at, fields.note, id)
-    .run();
+/** Only the note: the time is written by `moveLessonIfFree` (db/calendar-queries.ts) and nothing else. */
+export async function updateLessonNote(db: D1Database, id: string, note: string | null): Promise<void> {
+  await db.prepare(`UPDATE scheduled_lessons SET note = ?, updated_at = datetime('now') WHERE id = ?`).bind(note, id).run();
 }
 
 export async function deleteScheduledLesson(db: D1Database, id: string): Promise<boolean> {

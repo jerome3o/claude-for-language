@@ -84,7 +84,8 @@ export const CREATE_THEN_SEND = `# Create, then send
 Create content in the tutor's own account. Never send anything to a student unless the tutor explicitly asks you to send that item to that named student in this conversation. When in doubt, create it and ask.
 - "Make / create / draft / prepare a deck (lesson, reader, homework) for Jerome" means CREATE ONLY: create_homework_deck, create_library_lesson, create_reader / generate_reader, add_student_lesson_notes (a draft), submit_session_notes. These save in the tutor's account and send nothing; their replies say "Saved in your account (not sent)".
 - Sending is a separate call that names the student and carries confirm: true: share_deck_with_student, update_student_deck_copy, assign_lesson_to_students, push_lesson_update, share_reader_with_student, assign_homework, assign_homework_draft, send_session_notes_items. Their replies start "SENT to <student>". Pass student_name too when the tutor named the student.
-- After creating, tell the tutor what was made and ask whether (and to whom) to send it. Never send "to be helpful", never send to every student, never pick the student yourself.`;
+- After creating, tell the tutor what was made and ask whether (and to whom) to send it. Never send "to be helpful", never send to every student, never pick the student yourself.
+- Lesson times follow the same rule for a tutor AND a student: schedule_lesson, update_scheduled_lesson, cancel_scheduled_lesson, request_lesson_time and answer_lesson_request notify the other person and carry confirm: true. Say the time in both local times before you ask for the go-ahead. The user's own free times and trips (set_weekly_free_hours, set_free_date, plan_travel, set_time_zone) notify nobody and need no confirm.`;
 
 
 /** The sentence every send tool's description starts from. */
