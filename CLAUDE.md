@@ -524,6 +524,10 @@ right after opening when possible, otherwise merge when checks pass. If CI
 fails, fix it and land it; don't hand a red PR back to him. Only pause for
 genuinely destructive or ambiguous changes.
 
+`.claude/settings.json` pre-approves exactly this merge command (Jerome asked for it), so auto mode doesn't stop
+to ask. Keep its shape, with the full head sha, and only once the checks are green:
+`gh api -X PUT repos/jerome3o/claude-for-language/pulls/<n>/merge -f merge_method=squash -f sha=<head sha>`
+
 Jerome does not want to be looped in for any of this. Tell him what landed
 when it's done, not what you're about to do.
 

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X PUT repos/jerome3o/claude-for-language/pulls/*/merge -f merge_method=squash -f sha=*)"
+    ]
+  }
+}
