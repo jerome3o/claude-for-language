@@ -89,6 +89,7 @@ export async function getScheduledLesson(db: D1Database, id: string, viewerId: s
   return row ? viewFor(row, viewerId) : null;
 }
 
+/** Written by `insertLessonsIfFree` (db/calendar-queries.ts). */
 export interface NewScheduledLesson {
   relationship_id: string;
   tutor_id: string;
@@ -99,23 +100,6 @@ export interface NewScheduledLesson {
   note: string | null;
   series_id: string | null;
   created_by: string;
-}
-
-/** Insert the rows in one batch; returns their ids in order. */
-export async function insertScheduledLessons(db: D1Database, rows: NewScheduledLesson[]): Promise<string[]> {
-  const ids = rows.map(() => crypto.randomUUID());
-  if (!rows.length) return ids;
-  await db.batch(
-    rows.map((r, i) =>
-      db
-        .prepare(
-          `INSERT INTO scheduled_lessons (id, relationship_id, tutor_id, student_id, starts_at, duration_minutes, ends_at, note, series_id, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(ids[i], r.relationship_id, r.tutor_id, r.student_id, r.starts_at, r.duration_minutes, r.ends_at, r.note, r.series_id, r.created_by)
-    )
-  );
-  return ids;
 }
 
 export async function updateScheduledLesson(

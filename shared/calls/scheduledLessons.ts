@@ -13,6 +13,8 @@
  * only `weeklyLessonStarts` (the server's "repeat weekly × N") deals with wall-clock time.
  */
 
+import { addDays, DAY_MINUTES, instantAt, isDateKey, parseClock, wallAt } from '../calendar/zones';
+
 /** The banner shows from this long before the start. */
 export const LESSON_BANNER_LEAD_MS = 10 * 60_000;
 /** A lesson's length unless the tutor says otherwise. */
@@ -162,43 +164,15 @@ export function isTimeZone(tz: unknown): tz is string {
   }
 }
 
-/** The wall-clock fields of an instant in a time zone. */
-function wallParts(ms: number, tz: string): { y: number; mo: number; d: number; h: number; mi: number; s: number } {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(ms));
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
-  return { y: get('year'), mo: get('month'), d: get('day'), h: get('hour') % 24, mi: get('minute'), s: get('second') };
-}
-
-/** Zone offset (wall − UTC) in ms at an instant. */
-function zoneOffsetMs(ms: number, tz: string): number {
-  const p = wallParts(ms, tz);
-  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(ms / 1000) * 1000;
-}
-
 /**
  * A wall-clock date + time in a time zone as a UTC instant ("2026-12-10", "09:00",
- * "Asia/Shanghai" → 01:00Z). A time skipped by a DST jump lands just after it. Null on bad input.
+ * "Asia/Shanghai" → 01:00Z). A time skipped by a DST jump moves forward by the jump, one that
+ * happens twice is the first (shared/calendar/zones.ts, the one place for this). Null on bad input.
  */
 export function zonedTimeToUtc(date: string, time: string, tz: string): Date | null {
-  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? '');
-  const tm = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
-  if (!dm || !tm || !isTimeZone(tz)) return null;
-  const [y, mo, d, h, mi] = [Number(dm[1]), Number(dm[2]), Number(dm[3]), Number(tm[1]), Number(tm[2])];
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
-  let at = guess - zoneOffsetMs(guess, tz);
-  const second = guess - zoneOffsetMs(at, tz);
-  if (second !== at) at = second;
-  return new Date(at);
+  const minutes = parseClock(time);
+  if (!isDateKey(date) || minutes === null || minutes === DAY_MINUTES || !isTimeZone(tz)) return null;
+  return new Date(instantAt(date, minutes, tz));
 }
 
 /**
@@ -215,13 +189,7 @@ export function weeklyLessonStarts(firstStartIso: string, count: number, timeZon
     for (let i = 1; i < n; i++) out.push(new Date(first + i * 7 * 86_400_000).toISOString());
     return out;
   }
-  const p = wallParts(first, timeZone);
-  const time = `${String(p.h).padStart(2, '0')}:${String(p.mi).padStart(2, '0')}`;
-  for (let i = 1; i < n; i++) {
-    const day = new Date(Date.UTC(p.y, p.mo - 1, p.d + 7 * i));
-    const date = day.toISOString().slice(0, 10);
-    const at = zonedTimeToUtc(date, time, timeZone);
-    out.push((at ?? new Date(first + i * 7 * 86_400_000)).toISOString());
-  }
+  const p = wallAt(first, timeZone);
+  for (let i = 1; i < n; i++) out.push(new Date(instantAt(addDays(p.date, 7 * i), p.minutes, timeZone)).toISOString());
   return out;
 }
