@@ -23,6 +23,7 @@ import { OfflineWarning } from '../components/OfflineWarning';
 import { InviteSheet } from '../components/invites/InviteSheet';
 import { InviteList } from '../components/invites/InviteList';
 import { StudentsDashboard } from '../components/tutor/StudentsDashboard';
+import { CalendarHomeCards } from '../components/calendar/CalendarCard';
 import { ProfileChip } from '../components/profile/ProfileChip';
 import { listInvites, revokeInvite } from '../api/invites';
 import './ConnectionsPage.css';
@@ -213,6 +214,9 @@ export function ConnectionsPage() {
           )}
           </div>
         </div>
+
+        {/* The teacher's app opens here: a lesson time to answer, or "You're in Tokyo now" (docs/CALENDAR.md) */}
+        <CalendarHomeCards />
 
         {showInviteSheet && (
           <InviteSheet

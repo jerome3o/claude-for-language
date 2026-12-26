@@ -154,6 +154,12 @@ describe('shared calendar API', () => {
       const id = w.json.me.weekly[0].id;
       expect((await ana('PATCH', `/calendar/weekly/${id}`, { end: '23:00' })).json.me.weekly[0]).toMatchObject({ start_min: 1320, end_min: 1380 });
       expect((await ana('DELETE', `/calendar/weekly/${id}`)).json.me.weekly).toHaveLength(1);
+      // A new set in place of the old one, all at once; nobody else's can be replaced.
+      const old = (await ana('GET', '/calendar')).json.me.weekly.map((x: { id: string }) => x.id);
+      const theirs = (await tutor('POST', '/calendar/weekly', { weekdays: [1], start: '08:00', end: '09:00', time_zone: SHANGHAI })).json.me.weekly[0].id;
+      const set = await ana('POST', '/calendar/weekly', { weekdays: [1, 2], start: '19:00', end: '20:00', time_zone: LONDON, replace_ids: [...old, theirs] });
+      expect(set.json.me.weekly.map((x: { weekday: number }) => x.weekday)).toEqual([1, 2]);
+      expect((await tutor('GET', '/calendar')).json.me.weekly).toHaveLength(1);
       const bad = async (b: unknown) => (await ana('POST', '/calendar/weekly', b)).status;
       expect(await bad({ weekdays: [], start: '18:00', end: '19:00', time_zone: LONDON })).toBe(400);
       expect(await bad({ weekdays: [8], start: '18:00', end: '19:00', time_zone: LONDON })).toBe(400);
@@ -167,6 +173,11 @@ describe('shared calendar API', () => {
       expect((await ana('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: SHANGHAI })).json.me).toMatchObject({ home_zone: LONDON, weekly: [{ follows: false, time_zone: SHANGHAI }] });
       expect((await ana('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: SHANGHAI, follows: true })).status).toBe(400);
       expect((await ben('POST', '/calendar/weekly', { weekdays: [1], start: '18:00', end: '19:00', time_zone: 'Asia/Kathmandu' })).json.me).toMatchObject({ home_zone: expect.stringMatching(/Kat/), weekly: [{ follows: true }] });
+      // Asking for a lesson says it too, but nothing ever changes a home zone that is there.
+      db.raw.run('UPDATE users SET time_zone = NULL WHERE id = ?', [BEN]);
+      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(6), time: '18:00', time_zone: LONDON, outside_ok: true });
+      await ben('POST', '/relationships/rel-b/lesson-requests', { date: day(7), time: '18:00', time_zone: SHANGHAI, outside_ok: true });
+      expect((await tutor('GET', '/relationships/rel-b/calendar')).json.them.zones[0].zone).toBe(LONDON);
     });
 
     it('dates: whole days, times, instants; read where I will be then', async () => {

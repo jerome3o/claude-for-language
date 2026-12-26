@@ -10,6 +10,14 @@ const WEEKDAYS_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', '
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const weekdayName = (weekday: number, long = false): string => (long ? WEEKDAYS_LONG : WEEKDAYS)[weekday - 1] ?? '';
+/** "Tuesdays", "Mon–Fri", "Tue, Thu", "Every day". */
+export function weekdaysText(days: readonly number[]): string {
+  const d = [...new Set(days)].sort((a, b) => a - b);
+  if (d.length === 7) return 'Every day';
+  if (d.length === 1) return `${weekdayName(d[0], true)}s`;
+  const run = d.length > 2 && d[d.length - 1] - d[0] === d.length - 1;
+  return run ? `${weekdayName(d[0])}–${weekdayName(d[d.length - 1])}` : d.map((x) => weekdayName(x)).join(', ');
+}
 /** "6 Jan". */
 export function dayMonth(date: string): string {
   const d = new Date(dateMs(date));

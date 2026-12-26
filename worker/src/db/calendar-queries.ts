@@ -63,9 +63,11 @@ export async function bookedLessons(db: D1Database, userId: string, from: string
 
 // ---------------------------------------------------------------- own entries
 
-export async function insertWeekly(db: D1Database, userId: string, rows: Omit<WeeklyHours, 'id'>[]): Promise<void> {
-  await db.batch(
-    rows.map((r) =>
+/** `replace`: entries of mine these take the place of, in the same transaction. */
+export async function insertWeekly(db: D1Database, userId: string, rows: Omit<WeeklyHours, 'id'>[], replace: string[] = []): Promise<void> {
+  await db.batch([
+    ...replace.map((id) => db.prepare('DELETE FROM calendar_weekly WHERE id = ? AND user_id = ?').bind(id, userId)),
+    ...rows.map((r) =>
       db
         .prepare(
           `INSERT INTO calendar_weekly (id, user_id, relationship_id, weekday, start_min, end_min, time_zone, follows)
@@ -74,8 +76,8 @@ export async function insertWeekly(db: D1Database, userId: string, rows: Omit<We
                AND follows = ?8 AND (?8 = 1 OR time_zone = ?7))`
         )
         .bind(crypto.randomUUID(), userId, r.relationship_id, r.weekday, r.start_min, r.end_min, r.time_zone, r.follows ? 1 : 0)
-    )
-  );
+    ),
+  ]);
 }
 export async function updateWeekly(db: D1Database, userId: string, r: WeeklyHours): Promise<void> {
   await db
@@ -116,6 +118,13 @@ export async function countEntries(db: D1Database, table: 'calendar_weekly' | 'c
 // ---------------------------------------------------------------- where they are
 
 export const homeStatement = (db: D1Database, userId: string, zone: string): D1PreparedStatement => db.prepare('UPDATE users SET time_zone = ? WHERE id = ?').bind(zone, userId);
+/**
+ * The first time someone gives a time of their own, the zone they give it in says where they are:
+ * saved as home when there is none yet, so the other person sees their local time. Never changes one.
+ */
+export async function firstZone(db: D1Database, userId: string, zone: string | null): Promise<void> {
+  if (zone) await db.prepare('UPDATE users SET time_zone = ? WHERE id = ? AND time_zone IS NULL').bind(zone, userId).run();
+}
 /** Weekly hours that followed the person stay where they were from now on ("same moment as before"). */
 export const pinWeeklyStatement = (db: D1Database, userId: string, zone: string): D1PreparedStatement =>
   db.prepare('UPDATE calendar_weekly SET follows = 0, time_zone = ? WHERE user_id = ? AND follows = 1').bind(zone, userId);

@@ -28,6 +28,7 @@ import { HomePage } from './pages/HomePage';
 import { SplashPage } from './pages/SplashPage';
 
 // Lazy-loaded pages
+const CalendarPage = lazy(() => import('./pages/CalendarPage').then(m => ({ default: m.CalendarPage })));
 const DeckDetailPage = lazy(() => import('./pages/DeckDetailPage').then(m => ({ default: m.DeckDetailPage })));
 const ClipsPage = lazy(() => import('./pages/ClipsPage').then(m => ({ default: m.ClipsPage })));
 const MahjongPage = lazy(() => import('./pages/MahjongPage').then(m => ({ default: m.MahjongPage })));
@@ -453,6 +454,9 @@ function AppRoutes() {
       <Route path="/cards/held" element={<ProtectedRoute><Header /><HeldCardsPage /></ProtectedRoute>} />
       <Route path="/cards/:noteId" element={<ProtectedRoute><Header /><CardHubPage /></ProtectedRoute>} />
       <Route path="/claude-chats" element={<ProtectedRoute><Header /><ClaudeChatsPage /></ProtectedRoute>} />
+      {/* 🗓️ The calendar shared with a tutor / student (docs/CALENDAR.md) */}
+      <Route path="/calendar" element={<ProtectedRoute><Header /><CalendarPage /></ProtectedRoute>} />
+      <Route path="/calendar/:relId" element={<ProtectedRoute><Header /><CalendarPage /></ProtectedRoute>} />
       <Route path="/calls" element={<ProtectedRoute><Header /><CallsListPage /></ProtectedRoute>} />
       <Route path="/materials" element={<ProtectedRoute><Header /><MaterialsPage /></ProtectedRoute>} />
       <Route path="/materials/:id" element={<ProtectedRoute><Header /><MaterialViewerPage /></ProtectedRoute>} />

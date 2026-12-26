@@ -5,7 +5,7 @@
  *   GET    /relationships/:relId/calendar?from&to → the pair's calendar, as I may see it (services/calendar.ts)
  *
  * Mine alone, shown (as free times) in every pair or the one `relationship_id` names:
- *   POST   /calendar/weekly   { weekdays: [1–7], start, end, time_zone, follows?, relationship_id? }
+ *   POST   /calendar/weekly   { weekdays: [1–7], start, end, time_zone, follows?, relationship_id?, replace_ids? }   replace_ids: mine these take the place of
  *   PATCH  /calendar/weekly/:id · DELETE /calendar/weekly/:id
  *   POST   /calendar/dates    { kind: 'free' | 'busy', date, end_date?, start?, end?, time_zone?, relationship_id? } | { kind, starts_at, ends_at, time_zone }
  *   PATCH  /calendar/dates/:id · DELETE /calendar/dates/:id
@@ -142,17 +142,17 @@ calendar.post('/calendar/weekly', run('Could not save your free hours', async (c
   const zone = zoneFrom(b.time_zone);
   if (!zone) throw bad('Say which time zone these hours are in (time_zone)');
   const relationship_id = await narrowTo(db, me, b.relationship_id);
-  await roomFor(db, me, 'weekly', days.length);
+  const replace = Array.isArray(b.replace_ids) ? b.replace_ids.filter((x): x is string => typeof x === 'string').slice(0, MAX.weekly) : [];
+  await roomFor(db, me, 'weekly', Math.max(0, days.length - replace.length));
   const own = await mine(db, me, Date.now());
   // Hours that follow the person are read on their own clock, so they must be given on it.
   const follows = b.follows === undefined ? !own.home_zone || sameClock(own.home_zone, zone, Date.now()) : b.follows === true;
   if (follows && own.home_zone && !sameClock(own.home_zone, zone, Date.now())) {
     throw bad(`Your weekly hours follow your home time zone (${own.home_zone}). Give them in it, or send follows: false to tie them to ${zone}.`);
   }
-  await q.insertWeekly(db, me, days.map((weekday) => ({ weekday, ...times, time_zone: zone, follows, relationship_id })));
-  // The first hours someone declares say where home is; the form names the zone beside them.
-  if (!own.home_zone && follows) await q.homeStatement(db, me, zone).run();
-  void trackServer('calendar.free_times', { kind: 'weekly', action: 'add', count: days.length, one_pair: !!relationship_id }, { env: c.env, userId: me });
+  await q.insertWeekly(db, me, days.map((weekday) => ({ weekday, ...times, time_zone: zone, follows, relationship_id })), replace);
+  await q.firstZone(db, me, zone);
+  void trackServer('calendar.free_times', { kind: 'weekly', action: replace.length ? 'change' : 'add', count: days.length, one_pair: !!relationship_id }, { env: c.env, userId: me });
   return replyMine(c, me, 201);
 }));
 
@@ -227,6 +227,7 @@ calendar.post('/calendar/dates', run('Could not save that', async (c, me) => {
   const e = await dateEntryFrom(c, me, await bodyOf(c), null);
   await roomFor(c.env.DB, me, 'dates', 1);
   const id = await q.insertDate(c.env.DB, me, e);
+  await q.firstZone(c.env.DB, me, e.time_zone);
   void trackServer('calendar.free_times', { kind: e.kind, action: 'add', count: 1, one_pair: !!e.relationship_id }, { env: c.env, userId: me });
   return c.json({ id, me: await mine(c.env.DB, me, Date.now()) }, 201);
 }));
@@ -396,6 +397,7 @@ calendar.post('/relationships/:relId/lesson-requests', run('Could not send your 
     isoOf(now)
   );
   if (!id) throw new CalendarError(409, kind === 'book' ? 'You have already asked about that time' : 'You have already asked about this lesson', { code: 'already_asked' });
+  await q.firstZone(db, me, canonicalZone(b.time_zone));
   track(c, me, kind, 'ask');
   later(c, tellOther(c.env, pair, kind === 'book' ? 'asked' : kind === 'move' ? 'asked_move' : 'asked_cancel', { start: Date.parse(t.starts_at), end: Date.parse(t.ends_at) }, id, kind === 'move' ? { was: { start: Date.parse(lesson!.starts_at), end: Date.parse(lesson!.ends_at) } } : {}));
   return c.json({ request: requestView((await q.getRequest(db, me, id))!, me) }, 201);

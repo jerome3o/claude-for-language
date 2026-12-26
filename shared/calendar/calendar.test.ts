@@ -1,9 +1,9 @@
 /** The shared calendar's rules: zones across clock changes, weekly hours, trips, overlaps, the travel question. */
 import { describe, expect, it } from 'vitest';
 import {
-  addDays, aheadText, canonicalZone, clockChanges, clockText, dateAt, dayBlocks, dayRange, edgeAt, freeSpans, fullTime, HOUR_MS, hasSaidWhen, inNight, instantAt,
-  intersectSpans, isDateKey, lessonSlots, MINUTE_MS, mergeSpans, offsetMs, outsideOf, overlappingTrip, parseClock, pickSpan, pickTime, resolveWall, sameClock, spanAsEntry,
-  subtractSpans, travelQuestion, tripEndsBefore, tripText, twoTimes, wallAt, weekDates, weekdayOf, weeklySpans, weekText, zoneAt, zoneCity, zoneInSpans, zoneOn, zoneSpans,
+  addDays, aheadText, answeredStill, canonicalZone, clockChanges, clockText, dateAt, dayBlocks, dayRange, edgeAt, freeSpans, fullTime, groupWeekly, HOUR_MS, hasSaidWhen, inNight, instantAt,
+  intersectSpans, isDateKey, lessonSlots, MINUTE_MS, mergeSpans, offsetMs, outsideOf, overlappingTrip, parseClock, pickSpan, pickTime, resolveWall, sameClock, spanAsEntry, spanAsWeekly,
+  subtractSpans, travelQuestion, tripEndsBefore, tripText, twoTimes, wallAt, weekDates, weekdayOf, weekdaysText, weeklySpans, weekText, zoneAt, zoneCity, zoneInSpans, zoneOn, zoneSpans,
   type CalendarPerson, type DateEntry, type Trip, type WeeklyHours,
 } from './index';
 
@@ -224,6 +224,14 @@ describe('picking a time', () => {
     expect(spanAsEntry(s, KATHMANDU)).toEqual({ start_date: '2027-01-09', start_min: 1380, end_date: '2027-01-09', end_min: 1440 });
     expect(spanAsEntry(s, 'UTC')).toEqual({ start_date: '2027-01-09', start_min: 1035, end_date: '2027-01-09', end_min: 1095 });
   });
+  it('a stretch as weekly hours is read on the person\'s own clock that day', () => {
+    const s = { start: at('2027-01-05T18:00:00Z'), end: at('2027-01-05T21:00:00Z') };
+    expect(spanAsWeekly(person(), s, LONDON)).toEqual({ weekday: 2, start_min: 1080, end_min: 1260 });
+    // Shown in Tokyo time on a laptop, still London hours; on a trip in Tokyo, Tokyo hours past midnight.
+    expect(spanAsWeekly(person(), s, TOKYO)).toEqual({ weekday: 2, start_min: 1080, end_min: 1260 });
+    expect(spanAsWeekly(person({ trips: [trip()] }), { start: at('2027-01-05T14:00:00Z'), end: at('2027-01-05T16:00:00Z') }, LONDON)).toEqual({ weekday: 2, start_min: 1380, end_min: 1500 });
+    expect(spanAsWeekly(person({ home_zone: null }), s, KATHMANDU)).toEqual({ weekday: 2, start_min: 1425, end_min: 1605 });
+  });
   it('slots start on the half hours of the viewer\'s clock', () => {
     const both = [{ start: at('2027-01-09T10:15:00Z'), end: at('2027-01-09T12:15:00Z') }];
     const s = lessonSlots(both, 60, KATHMANDU, () => LONDON, 0);
@@ -261,6 +269,11 @@ describe('labels', () => {
     expect([weekText(weekDates('2027-01-06')), weekText(weekDates('2027-01-01'))]).toEqual(['4–10 Jan', '28 Dec – 3 Jan']);
     expect([tripText('2027-01-03', '2027-01-10', '2027-01-01'), tripText('2027-01-03', '2027-01-10', '2027-01-05'), tripText('2027-01-03', null, '2027-01-05')]).toEqual(['3 Jan – 10 Jan', 'until Sun 10 Jan', 'since 3 Jan']);
   });
+  it('weekly hours that differ only in the day are one line', () => {
+    const w = [weekly({ id: 'a', weekday: 4 }), weekly({ id: 'b', weekday: 2 }), weekly({ id: 'c', weekday: 2, relationship_id: 'r' }), weekly({ id: 'd', weekday: 3 })];
+    expect(groupWeekly(w).map((g) => [weekdaysText(g.map((x) => x.weekday)), g.map((x) => x.id)])).toEqual([['Tue–Thu', ['b', 'd', 'a']], ['Tuesdays', ['c']]]);
+    expect([weekdaysText([5, 1]), weekdaysText([1, 2]), weekdaysText([1, 2, 3, 4, 5, 6, 7])]).toEqual(['Mon, Fri', 'Mon, Tue', 'Every day']);
+  });
   it('blocks on the grid: midnight, the short day, the hour that happens twice', () => {
     const b = (spansIn: { start: number; end: number }[], date: string, zone: string) => dayBlocks(spansIn, date, zone).map((x) => [x.from_min, x.to_min]);
     const over = [{ start: at('2027-01-05T22:00:00Z'), end: at('2027-01-06T02:00:00Z') }];
@@ -286,6 +299,8 @@ describe('the travel question', () => {
     expect(q.example).toEqual({ before: 'Tue 18:00–21:00 London time', clock: 'Tue 18:00–21:00', moment: 'Wed 03:00–06:00' });
     expect(travelQuestion(p, TOKYO, now, [q.key])).toBeNull();
     expect(travelQuestion(p, SHANGHAI, now, [q.key])?.kind).toBe('moved');
+    // Home again: forgotten, so the next flight to Tokyo is asked about.
+    expect([answeredStill(p, TOKYO, now, [q.key]), answeredStill(p, LONDON, now, [q.key])]).toEqual([[q.key], []]);
   });
   it('a planned trip needs no question, except when they are early or already back', () => {
     const planned = { ...p, trips: [trip()] };

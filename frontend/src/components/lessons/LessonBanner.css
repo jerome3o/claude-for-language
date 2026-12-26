@@ -122,3 +122,5 @@
 }
 .sl-chip[aria-pressed='true'] { background: #1e3a8a; border-color: #1e3a8a; color: #fff; }
 .sl-hint { font-size: 0.875rem; color: var(--color-text-light); margin: 0.25rem 0 0; }
+.sl-theirs { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
+.sl-outside { margin-top: 0.6rem; padding: 0.6rem 0.8rem; border-radius: 12px; background: #fef3c7; border: 1px solid #f0c14b; color: #713f12; font-size: 0.9375rem; line-height: 1.4; }

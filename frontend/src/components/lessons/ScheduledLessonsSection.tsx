@@ -1,20 +1,23 @@
 /**
  * The tutor's "Lessons" section on a student's page: upcoming lesson slots, ＋ Add (date, time,
- * duration, repeat weekly × N) and delete. A slot only decides when the "📞 Lesson with <name>
+ * duration, repeat weekly × N) and delete. The calendar itself is one tap up (CalendarCard). A slot only decides when the "📞 Lesson with <name>
  * now · Join" banner shows (docs/VIDEO_CALLS.md "Scheduled lessons").
  */
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { instantAt, isDateKey, parseClock, twoTimes } from '@shared/calendar';
 import { DEFAULT_LESSON_MINUTES, MAX_WEEKLY_REPEAT, lessonBannerOpen, lessonStartMs, upcomingLessons } from '@shared/calls';
 import {
   deleteScheduledLesson,
   deviceTimeZone,
+  LessonRefusedError,
   listRelationshipScheduledLessons,
   scheduleLessons,
   type ScheduledLesson,
 } from '../../api/scheduledLessons';
 import { SCHEDULED_LESSONS_KEY, useNow, useScheduledLessons } from '../../hooks/useScheduledLessons';
+import { CALENDAR_KEY, useDeviceZone, useMyCalendar } from '../../hooks/useCalendar';
 import { useNetwork } from '../../contexts/NetworkContext';
 import { formatLessonWhen, lessonLength } from './lessonFormat';
 import './LessonBanner.css';
@@ -41,7 +44,10 @@ export function ScheduledLessonsSection({ relId, studentName }: { relId: string;
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteScheduledLesson(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: SCHEDULED_LESSONS_KEY }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: CALENDAR_KEY });
+      return queryClient.invalidateQueries({ queryKey: SCHEDULED_LESSONS_KEY });
+    },
     onError: (err) => setError(err instanceof Error ? err.message : 'Could not cancel the lesson'),
   });
 
@@ -113,6 +119,14 @@ export function AddLessonSheet({ relId, studentName, onClose, initial }: { relId
   const [repeat, setRepeat] = useState(1);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  /** The server's warning: outside the free times the two have shared (docs/CALENDAR.md "Booking"). */
+  const [outside, setOutside] = useState<string | null>(null);
+  const zone = useDeviceZone();
+  const theirZone = useMyCalendar().data?.pairs.find((p) => p.relationship_id === relId)?.zone ?? null;
+  const minute = parseClock(time);
+  const at = isDateKey(date) && minute !== null ? instantAt(date, minute, zone) : null;
+  const theirs = at !== null && theirZone ? twoTimes(at, at + minutes * 60_000, zone, theirZone, studentName.split(/\s+/)[0], Date.now()) : null;
+  useEffect(() => setOutside(null), [date, time, minutes, repeat]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -124,23 +138,22 @@ export function AddLessonSheet({ relId, studentName, onClose, initial }: { relId
 
   const save = useMutation({
     mutationFn: () => {
-      const [y, mo, d] = date.split('-').map(Number);
-      const [h, mi] = time.split(':').map(Number);
-      const at = new Date(y, (mo || 1) - 1, d || 1, h || 0, mi || 0);
-      if (!date || !time || isNaN(at.getTime())) throw new Error('Pick a date and a time.');
+      if (at === null) throw new Error('Pick a date and a time.');
       return scheduleLessons(relId, {
-        starts_at: at.toISOString(),
+        starts_at: new Date(at).toISOString(),
         duration_minutes: minutes,
         repeat_weekly_count: repeat,
         time_zone: deviceTimeZone(),
         note: note.trim() || null,
+        ...(outside ? { outside_ok: true } : {}),
       });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: SCHEDULED_LESSONS_KEY });
+      void queryClient.invalidateQueries({ queryKey: CALENDAR_KEY });
       onClose();
     },
-    onError: (err) => setError(err instanceof Error ? err.message : 'Could not save the lesson'),
+    onError: (err) => (err instanceof LessonRefusedError && err.code === 'outside_free_times' ? setOutside(err.message.replace(/ Send outside_ok.*$/, '')) : setError(err instanceof Error ? err.message : 'Could not save the lesson')),
   });
 
   return (
@@ -185,12 +198,14 @@ export function AddLessonSheet({ relId, studentName, onClose, initial }: { relId
           <label className="form-label" htmlFor="sl-note">Note (optional)</label>
           <input id="sl-note" className="form-input" type="text" maxLength={500} value={note} placeholder="e.g. Chapter 8 + homework check" onChange={(e) => setNote(e.target.value)} />
         </div>
+        {theirs?.theirs && <p className="sl-theirs" data-testid="lesson-their-time">{theirs.theirs}{theirs.their_night ? ' · 🌙 night there' : ''}</p>}
         <p className="sl-hint">In your time ({deviceTimeZone() ?? 'this device'}). {studentName} sees it in theirs. You both get a “Join” banner from 10 minutes before.</p>
         {error && <div className="td-error" role="alert">{error}</div>}
+        {outside && <div className="sl-outside" role="alert" data-testid="lesson-outside">{outside} Book it only if you two agreed on it.</div>}
         <div className="modal-actions sheet-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Cancel</button>
           <button type="button" className="btn btn-primary" onClick={() => { setError(null); save.mutate(); }} disabled={save.isPending} data-testid="save-lesson">
-            {save.isPending ? 'Saving…' : repeat > 1 ? `Add ${repeat} lessons` : 'Add lesson'}
+            {save.isPending ? 'Saving…' : outside ? 'Book it anyway' : repeat > 1 ? `Add ${repeat} lessons` : 'Add lesson'}
           </button>
         </div>
       </div>

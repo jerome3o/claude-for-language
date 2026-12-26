@@ -35,6 +35,7 @@ import { FlaggedCardsSection } from '../components/tutor/FlaggedCardsSection';
 import { ClaudeChatsSection } from '../components/tutor/ClaudeChatsSection';
 import { LessonNotesSection } from '../components/tutor/LessonNotesSection';
 import { NextLessonLine } from '../components/lessons/NextLessonLine';
+import { CalendarCard } from '../components/calendar/CalendarCard';
 import { ScheduledLessonsSection } from '../components/lessons/ScheduledLessonsSection';
 import { StudentProfileSection } from '../components/tutor/StudentProfileSection';
 import { PreparedActivitiesSection } from '../components/tutor/PreparedActivitiesSection';
@@ -488,6 +489,7 @@ export function ConnectionDetailPage() {
             <button type="button" className="btn btn-secondary" onClick={() => void handleVideoCall()} disabled={callBusy} data-testid="start-video-call">📹 Video call <span className="td-beta">beta</span></button>
           </div>
           <CallAlertsNudge name={otherUser.name?.split(' ')[0] || otherName} />
+          <CalendarCard relId={relId!} name={otherName} />
           <LessonBoardLink relId={relId!} />
           {pageError && <div className="td-error">{pageError}</div>}
 
@@ -748,6 +750,7 @@ export function ConnectionDetailPage() {
           )}
         </div>
         {!isClaudeRelationship && <CallAlertsNudge name={otherUser.name?.split(' ')[0] || otherName} />}
+        {!isClaudeRelationship && <CalendarCard relId={relId!} name={otherName} />}
         {!isClaudeRelationship && <LessonBoardLink relId={relId!} />}
         {pageError && <div className="td-error">{pageError}</div>}
 

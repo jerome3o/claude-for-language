@@ -4,7 +4,8 @@
  *
  * The device only ever ASKS. What is shown follows the device in hand; where the person lives and
  * where they are changes when they say so. The question is asked once per (where we thought they
- * were → where this device is): `key` is remembered on the device whatever the answer.
+ * were → where this device is): `key` is remembered on the device whatever the answer, until the
+ * two agree again (`answeredStill`), so the next journey is a new question.
  */
 import { addDays, dateAt, sameClock, weekdayOf } from './zones';
 import { tripAt, weeklyOn, weeklyZoneOn, zoneAt, type CalendarPerson } from './person';
@@ -45,6 +46,12 @@ export function travelQuestion(p: CalendarPerson, deviceZone: string, now: numbe
   const planned = p.trips.filter((t) => t.start_date > today && t.start_date <= addDays(today, 7) && sameClock(t.time_zone, deviceZone, now)).sort((a, b) => (a.start_date < b.start_date ? -1 : 1))[0];
   if (planned) return { ...q, kind: 'early', trip_id: planned.id, example: null };
   return { ...q, kind: 'moved', trip_id: trip?.id ?? null, example: travelExample(p, expected, deviceZone, now) };
+}
+
+/** The answered questions worth remembering: none once the device is where the calendar says they are. */
+export function answeredStill(p: CalendarPerson, deviceZone: string, now: number, answered: readonly string[]): readonly string[] {
+  const expected = zoneAt(p, now);
+  return answered.length && expected && sameClock(expected, deviceZone, now) ? [] : answered;
 }
 
 /** The next weekly hours that follow the person: as they are, and what each answer makes of them. */

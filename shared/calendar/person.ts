@@ -173,6 +173,16 @@ export const hasSaidWhen = (p: CalendarPerson, relationshipId: string | null): b
 /** "18:00–21:00", "22:00–02:00". */
 export const weeklyText = (w: Pick<WeeklyHours, 'start_min' | 'end_min'>): string => `${clockText(w.start_min)}–${w.end_min === DAY_MINUTES ? '24:00' : clockText(w.end_min)}`;
 
+/** Weekly entries that differ only in their day, as one line: "Mon–Fri 16:00–20:30". In order of their first day. */
+export function groupWeekly<T extends WeeklyHours>(weekly: readonly T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const w of [...weekly].sort((a, b) => a.weekday - b.weekday || a.start_min - b.start_min)) {
+    const key = [w.start_min, w.end_min, w.follows, w.follows ? '' : w.time_zone, w.relationship_id ?? ''].join('|');
+    groups.set(key, [...(groups.get(key) ?? []), w]);
+  }
+  return [...groups.values()];
+}
+
 // ---------------------------------------------------------------- a stretch someone picked
 
 export interface PickedTime {
@@ -193,6 +203,15 @@ export function pickSpan(date: string, startMin: number, endMin: number, zone: s
   const start = edgeAt(date, startMin, zone);
   const end = edgeAt(date, endMin, zone);
   return end > start ? { start, end } : null;
+}
+/** A stretch picked on the calendar as weekly hours: the weekday and clock times it has on the person's own clock that day. */
+export function spanAsWeekly(p: Pick<CalendarPerson, 'home_zone' | 'trips'>, span: Span, deviceZone: string): Pick<WeeklyHours, 'weekday' | 'start_min' | 'end_min'> {
+  const own = { follows: true, time_zone: deviceZone };
+  const zone = weeklyZoneOn(p, own, dateAt(span.start, weeklyZoneOn(p, own, dateAt(span.start, deviceZone))));
+  const s = wallAt(span.start, zone);
+  const e = wallAt(span.end, zone);
+  const end = e.minutes + (e.date > s.date ? DAY_MINUTES : 0);
+  return { weekday: weekdayOf(s.date), start_min: s.minutes, end_min: end > s.minutes ? end : s.minutes + Math.round((span.end - span.start) / 60_000) };
 }
 /** Instants as a dated entry in a zone (what a drag on the grid saves). */
 export function spanAsEntry(span: Span, zone: string): { start_date: string; start_min: number; end_date: string; end_min: number } {

@@ -28,7 +28,7 @@ import { canonicalZone } from '@shared/calendar';
 import { MAX_WEEKLY_REPEAT, weeklyLessonStarts } from '@shared/calls/scheduledLessons';
 import { CalendarError, checkOutside, later, pairFor, refusedBooking, tellOther } from '../services/calendar';
 import { resolveLessonMinutes, resolveLessonNote, resolveLessonStart, type LessonTimeInput } from '../services/lesson-times';
-import { closeRequestsFor, insertLessonsIfFree, moveLessonIfFree } from '../db/calendar-queries';
+import { closeRequestsFor, firstZone, insertLessonsIfFree, moveLessonIfFree } from '../db/calendar-queries';
 import { calendarFail } from './calendar';
 import * as q from '../db/scheduled-lessons-queries';
 
@@ -104,6 +104,7 @@ scheduledLessons.post('/relationships/:relId/scheduled-lessons', async (c) => {
     await checkOutside(c.env.DB, pair, rows.map(spanOf), b.outside_ok);
     const ids = await insertLessonsIfFree(c.env.DB, rows);
     if (!ids) throw await refusedBooking(c.env.DB, pair, rows.map(spanOf));
+    await firstZone(c.env.DB, me, canonicalZone(b.time_zone));
     const now = new Date().toISOString();
     for (const r of rows) await closeRequestsFor(c.env.DB, relId, r, now);
     const lessons = (await Promise.all(ids.map((id) => q.getScheduledLesson(c.env.DB, id, me)))).filter((l): l is q.ScheduledLessonView => !!l);
