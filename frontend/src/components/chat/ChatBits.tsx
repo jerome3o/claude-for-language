@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ReceiptKind } from '../../services/chatThread';
 import { SpinnerButton } from './SpinnerButton';
+import { ChatIcon } from './icons';
 
 /** "Minghui is typing…" with the three bouncing dots. */
 export function TypingIndicator({ name }: { name: string }) {
@@ -13,15 +13,6 @@ export function TypingIndicator({ name }: { name: string }) {
       </div>
       <span className="chat-typing-label">{name} is typing…</span>
     </div>
-  );
-}
-
-/** Under my newest message: "Seen" or "Sent ✓". */
-export function ReceiptLine({ kind }: { kind: ReceiptKind }) {
-  return (
-    <span className={`chat-receipt ${kind}`} data-testid="chat-receipt">
-      {kind === 'seen' ? 'Seen' : 'Sent ✓'}
-    </span>
   );
 }
 
@@ -54,18 +45,18 @@ export function OutboxState({
   );
 }
 
-/** The round ↓ "jump to latest" button, with a badge when new messages arrived while scrolled up. */
+/** The round ↓ "jump to latest" button; "↓ 3 new" once messages arrived while reading above. */
 export function NewMessagesPill({ count, onClick }: { count: number; onClick: () => void }) {
   return (
     <button
       type="button"
-      className="chat-new-pill"
+      className={`chat-new-pill${count > 0 ? ' has-new' : ''}`}
       onClick={onClick}
       data-testid="chat-new-pill"
       aria-label={count > 0 ? `${count} new message${count === 1 ? '' : 's'} — jump to latest` : 'Jump to latest'}
     >
-      <span aria-hidden="true">↓</span>
-      {count > 0 && <span className="chat-new-pill-badge">{count > 99 ? '99+' : count}</span>}
+      <ChatIcon name="down" size={20} />
+      {count > 0 && <span className="chat-new-pill-badge">{count > 99 ? '99+' : count} new</span>}
     </button>
   );
 }

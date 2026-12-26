@@ -293,12 +293,22 @@ Jerome: "Make it look like a normal chat app like Signal, but when you long-pres
 The bubbles carry **no buttons**; every tool is in the message menu. Same rules in both apps.
 
 ## Look (Signal-like)
-- **Bubbles**: mine on the right in the accent blue (`#2c6bed` light / `#3b7bf0` dark) with white text; theirs on the left
-  in a neutral grey (`#e9e9eb` light / `#2b2b2e` dark), no border. 18 dp radius; inside a group the corners facing the
-  neighbouring bubbles are 4 dp (Signal's stacked look); max width ~78 % (480 dp / px unfolded).
+Web since the makeover of Dec 2026 (Jerome: "the look of the chat in the web app is pretty janky … I'd love it to run
+smoother and feel more new/modern"): **one visual language for the chats with people, the chats with Claude and the
+list**, in `components/chat/chat-tokens.css` (colours, corners, shadows, motion; light, and a dark set under
+`data-theme="dark"`). The files that read it: `chat-signal.css` (bubbles, composer), `chat-rich.css` (media, typing, pinned
+bar, search), `chat-learning.css` (words, corrections, cards), `chat-sheets.css` + `message-sheet.css` (what the menu opens),
+`pages/ChatPage.css` (the page), `chats/chat-list.css`, `claudeChat/claude-chat.css`. **A selector is styled in ONE of
+them**: Vite loads them in import order, so two files styling `.chat-bubble` fight and luck decides (the grouped bubbles
+had been lost that way). Icons are the line icons of `components/chat/icons.tsx`, not emoji. In a chat "do it" is the
+chat's blue, never the app's red.
+- **Bubbles**: mine on the right in the accent blue (`#2c6bed`) with white text; theirs on the left
+  in a neutral grey (`#f0f2f5` web, `#e9e9eb` / `#2b2b2e` Lab), no border. 18 dp radius; inside a group the corners facing the
+  neighbouring bubbles are tight (6 px web, 4 dp Lab); max width 84 % on a phone, 560 px on a wide window. With a mouse the
+  dotted lines under the words show only on the message the pointer is on.
 - **Groups** (`layoutBubbles`, `shared/chats/bubbles.ts`, Lab `ChatBubbles.kt` parity-tested): consecutive messages
-  from one person within 3 min on the same local day. 2 dp between bubbles in a group, 10 dp between groups.
-- **Time + ticks** sit INSIDE the last bubble of a group, bottom-right, small and translucent (`9:41 ✓✓`); a tap on any
+  from one person within 3 min on the same local day. 2 dp between bubbles in a group, 12 px (web) / 10 dp between groups.
+- **Time + ticks** sit INSIDE the last bubble of a group, bottom-right, small (`09:41 ✓✓`; web: 24 h, as the list writes it); a tap on any
   other bubble shows its time the same way (toggle). Ticks only on my messages: 🕓 pending, ✓ sent, ✓✓ read
   (`read_state.other >= created_at`), a red "!" + "Not sent · Tap to retry" under a failed one. "edited", 📌 sit with the time.
 - **Day separators**: a centred pill "Today" / "Yesterday" / "Mon 28 Sep" (not sticky).
@@ -325,12 +335,49 @@ The bubbles carry **no buttons**; every tool is in the message menu. Same rules 
   Each message's row (`.chat-msg-row`) is a flex column, so mine sit at the column's right edge.
 - **Header**: ← · name (+ "typing…") · 📹 call · ⋯ (make flashcards, pinyin for all, translations for all; a Claude
   practice chat adds voice settings and "All practice chats"). No rename / new conversation: one chat per pair. No "+ Cards" button any more (it is in ⋯ and in the message menu).
-- **Jump to latest**: the round ↓ button bottom-right while scrolled up, with the "N new" badge.
+- **Jump to latest**: the round ↓ button bottom-right while scrolled up; with new messages, "↓ N new" (web: in the middle).
+
+## Scrolling (web `hooks/useChatScroll.ts`)
+- **At the end it stays at the end**, whatever grows: a new message (the thread slides up, 0.2 s), a picture or link card
+  that arrives, "… is typing", the keyboard, the box he types in. One ResizeObserver on the list and its frame, before the paint.
+- **Reading above, nothing moves the view**: new messages only count on the pill; my own send goes down. Older pages go on top
+  with the same message under his eyes.
+- Pictures, albums, videos and link cards take their final size before they load.
+- **A long chat costs what is on screen.** Every loaded message stays in the page (search, jumps, the browser's own find), so:
+  - rows are memoised (`components/chat/MessageRow.tsx`): plain props, objects that stay the same while nothing about the row
+    changed (`MessageList.tsx`), and one never-changing object of handlers (`useStableActions`). Typing reaches no row. **A new
+    row prop must keep that**: never an inline object or function.
+  - rows sit in runs of ~24 (`.chat-chunk`, `content-visibility: auto`): the browser neither lays out nor paints a run that is
+    off screen. Paint is clipped at a run's edge, so nothing on a row may stick out of it. Which rows end a run depends on their
+    ids alone, so a page on top or a message below leaves the others as they are.
+  - nothing observes each message (`useLazyMessageWords` looks once the scrolling rests), and page-wide rules hang on a class on
+    `<html>` (`useRootClass`), not on `body:has(.chat-page)`.
+- Animations are ≤ 0.2 s and off with `prefers-reduced-motion`.
+
+## Desktop (web, from 900 px; `components/chats/ChatsShell.tsx`)
+`/chats`, `/connections/:relId/chat…` and `/chats/claude/:id` are children of ONE layout route. On a wide window it is a desktop
+messenger: the app's tabs as a rail on the left (`<Header rail />`: the same header and tab bar, styled standing up; the bell
+and More at its foot), the list (`ChatList`, 300–340 px), the chat (`<Outlet />`) with bubbles in a column of at most 780 px.
+- **Every chat still is its own URL**: a click, the back button, a notification or a pasted link all just change the URL, only the
+  right pane changes, and the list stays mounted, scrolled and live. The open chat's row is marked (`aria-current`) and never
+  shows a badge. ChatPage and the Claude thread are keyed by id: nothing of one chat (a reply, a half-made take) leaks into the
+  next; drafts are per chat as before. ← shows only when it leads somewhere the list doesn't (a student's page, a card).
+- `/chats` alone: the Claude box (`ChatsHome desk`) in the right pane. Under 900 px the shell adds nothing; crossing the width
+  keeps the open chat and what is typed in it.
+- **The composer opens on typing** there, focused, with **🎤 Say it** as a labelled button in the field (`useDeskTyping`); a phone
+  keeps speaking as the default ("Voice-first composer").
+- **Mouse**: 😊 react · ↩ reply · ⋯ beside the message under the pointer (over nothing, moving
+  nothing), right-click = the menu there, sheets are dialogs in the middle, pictures / a video / a file **dropped** on the chat
+  or **pasted** go the way of the [+] menu (`takeFiles`).
+- **Keyboard**: Enter sends, Shift+Enter a new line; Escape closes the topmost thing only (menu, dialog, [+], emoji, selection,
+  check, reply, search); Ctrl / ⌘ K = the list's search, ↑ / ↓ its rows. The messages are ONE tab stop (`useMessageKeys`): ↑ / ↓
+  message to message, ← / → word to word, Enter = the menu (on a word: look it up), Escape = back to the box.
+- Tests: `e2e/tests/chat-desktop.spec.ts`, `chat-scroll.spec.ts`.
 
 ## Message menu (`messageMenu`, `shared/chats/messageMenu.ts`; Lab `MessageMenu.kt` parity-tested)
 - Phone: **long-press** (450 ms, haptic) → the bubble lifts (the rest dims) with the **reaction bar** (👍 ❤️ 😂 😮 😢 🙏 +)
   above it and the action list below (a bottom sheet on narrow screens). Web desktop: **right-click** opens it as a popover
-  at the pointer; **hovering** a bubble shows a small 😊 (react) and ⋯ (menu) beside it.
+  at the pointer; **hovering** a bubble shows react, reply and ⋯ (menu) beside it.
 - Items, in order (the function decides which apply): **Reply · Copy · Translate / Hide translation · Pinyin / Hide pinyin ·
   Explain · Save as flashcard · Make flashcards from selection · Check my Chinese (my own, learner) · Correct / Edit
   correction · Remove correction (tutor, on the student's text) · Make a card from the correction · Read aloud ·
@@ -566,7 +613,7 @@ there's more than one) → `/connections/:relId/chat` → THE chat with them. A 
 ## Chats tab — one list for people and Claude
 
 Jerome: "Unify the coach page and the chats page. Really easy to get to the coach, but also easy to
-message your tutor(s)." The Chats tab (`/chats`, web `pages/ChatsPage.tsx`) is ONE list of the chats
+message your tutor(s)." The Chats tab (`/chats`, web `pages/ChatsPage.tsx` = `components/chats/ChatList.tsx` + the box `ChatsHome.tsx`; wide windows: "Desktop" above) is ONE list of the chats
 with people (`GET /api/me/chats`, above) and the chats with Claude (`GET /api/claude/threads`, "Claude
 threads" below), merged by ONE pure rule — `mergeInbox` in `shared/claude/inbox.ts` (Lab core
 `claude/ClaudeInbox.kt`, parity-tested by `parity/fixtures/claude-chats.ts`):

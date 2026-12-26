@@ -1,0 +1,244 @@
+/* The chats on a wide window (ChatsShell.tsx): rail · list · chat. On a phone the wrappers are not there. */
+.chats-plain,
+.chats-plain > .chats-desk-chat {
+  display: contents;
+}
+
+html.chats-desk-open body,
+html.chats-desk-open #root {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+html.chats-desk-open body {
+  background: var(--chat-bg);
+}
+/* The chat tells itself what waits to be sent; the app-wide badge would sit on the composer. */
+html.chats-desk-open .sync-badge {
+  display: none;
+}
+
+.chats-desk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 76px minmax(260px, 300px) minmax(0, 1fr);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+}
+@media (min-width: 1200px) {
+  .chats-desk {
+    grid-template-columns: 80px 340px minmax(0, 1fr);
+  }
+}
+
+/* ---- The rail: the app's own header and tabs (components/Header.tsx `rail`), standing up ---- */
+.chats-desk-rail {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: 0.75rem 0 0.9rem;
+  background: var(--chat-side);
+  border-right: 1px solid var(--chat-line);
+}
+.chats-desk-rail .header,
+.chats-desk-rail .header-content {
+  display: contents;
+}
+.chats-desk-rail .header-title {
+  order: 1;
+  display: block; /* ::first-letter needs a block */
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  text-align: center;
+  margin-bottom: 0.75rem;
+  border-radius: 14px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 0; /* 汉语学习, as its first character */
+}
+.chats-desk-rail .header-title::first-letter {
+  font-size: 1.25rem;
+}
+.chats-desk-rail .tab-bar {
+  order: 2;
+  position: static;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.chats-desk-rail .tab-bar-inner {
+  flex-direction: column;
+  height: auto;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+}
+.chats-desk-rail .tab-bar-item {
+  flex: none;
+  height: 56px;
+  gap: 4px;
+  border-radius: var(--chat-r-card);
+  color: var(--chat-text-2);
+  font-size: 0.6875rem;
+}
+.chats-desk-rail .tab-bar-item:hover {
+  background: var(--chat-fill-strong);
+  color: var(--chat-text);
+}
+.chats-desk-rail .tab-bar-item-active,
+.chats-desk-rail .tab-bar-item-active:hover {
+  background: var(--chat-accent-soft);
+  color: var(--chat-accent);
+}
+.chats-desk-rail .tab-bar-badge {
+  background: var(--chat-accent);
+}
+.chats-desk-rail .header-right {
+  order: 3;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+.chats-desk-rail .notification-bell {
+  width: 44px;
+  height: 44px;
+  color: var(--chat-text-2);
+}
+.chats-desk-rail .notification-bell:hover {
+  background: var(--chat-fill-strong);
+  color: var(--chat-text);
+}
+.chats-desk-rail .notification-badge {
+  top: 5px;
+  right: 4px;
+}
+.chats-desk-rail .notification-dropdown {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: calc(100% + 14px);
+  border: 0;
+  border-radius: var(--chat-r-card);
+  box-shadow: var(--chat-pop);
+}
+.chats-desk-rail .user-button {
+  border-color: transparent;
+}
+.chats-desk-rail .user-avatar-placeholder {
+  background: #5f6368;
+}
+
+/* ---- The list ---- */
+.chats-desk-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--chat-line);
+}
+.chats-desk-list .chats-top {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem 0.5rem 1rem;
+}
+.chats-desk-list .chats-header {
+  padding: 0 0.1rem 0 0.6rem;
+}
+.chats-desk-list .chats-header h1 {
+  font-size: 1.25rem;
+}
+.chats-desk-list .chats-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 40px;
+  font-size: 0.9375rem;
+}
+.chats-desk-list .chats-row {
+  min-height: 56px;
+}
+.chats-desk-list .chats-row-name {
+  font-size: 0.9375rem;
+}
+.chats-desk-list .chats-muted {
+  padding: 0.5rem 0.6rem;
+}
+
+/* ---- The chat ---- */
+.chats-desk-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.chats-desk-chat > .chat-page,
+.chats-desk-chat > .claude-chat-page {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+/* ← only when it goes somewhere the list doesn't: a student's page, a card. */
+.chats-desk .chat-back[data-to='/chats'],
+.chats-desk .claude-chat-back[data-to='/chats'] {
+  display: none;
+}
+.chats-desk .chat-header,
+.chats-desk .claude-chat-header {
+  min-height: 64px;
+  padding: 0.5rem 0.75rem 0.5rem 1.25rem;
+}
+.chats-desk .chat-back,
+.chats-desk .claude-chat-back {
+  margin-left: -0.65rem;
+}
+/* A chat with Claude scrolls inside its pane, like one with a person. */
+.chats-desk .claude-chat-page > .claude-chat-body {
+  max-width: none;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-left: max(1rem, calc((100% - var(--chat-column)) / 2 + 1rem));
+  padding-right: max(1rem, calc((100% - var(--chat-column)) / 2 + 1rem));
+}
+
+/* No chat open: the Claude box in the middle. */
+.chats-home {
+  margin: auto;
+  width: 100%;
+  max-width: 640px;
+  padding: 1.5rem;
+  text-align: center;
+}
+.chats-home > .chats-avatar {
+  margin: 0 auto 0.9rem;
+}
+.chats-home > h2 {
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.35rem;
+}
+.chats-home > p {
+  margin: 0 0 1.5rem;
+  color: var(--chat-text-2);
+}
+.chats-home .chats-compose {
+  position: static;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.chats-home .chats-composer-chips {
+  justify-content: center;
+}

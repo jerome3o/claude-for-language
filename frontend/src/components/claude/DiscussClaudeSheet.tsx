@@ -12,6 +12,7 @@
  * - Replaces the old discussion sheet (MessageDiscussionModal, `PUT /api/messages/:id/discussion`, kept
  *   on the server for older apps).
  */
+import { useRootClass } from '../../hooks/useRootClass';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { resumeThreadFor } from '@shared/claude/contexts';
 import type { ClaudeContextSnapshot, ClaudeThreadContext } from '@shared/claude/context';
@@ -110,6 +111,7 @@ function ProposedCards({ cards, context, replyId }: { cards: GeneratedNote[]; co
 }
 
 export function DiscussClaudeSheet({ message, conversationId, onClose }: DiscussClaudeSheetProps) {
+  useRootClass('claude-sheet-open');
   const { isOnline } = useNetwork();
   const threads = useMessageThreads(message.id);
   const openedAt = useRef(Date.now());

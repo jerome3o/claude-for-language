@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChatPersonLink } from '@shared/chats/personLinks';
+import { ChatIcon, type ChatIconName } from './icons';
 import { track } from '../../services/analytics';
 
 /**
@@ -23,6 +24,8 @@ export function ChatHeaderPerson({ path, name, children }: { path: string | null
   );
 }
 
+const ICONS: Partial<Record<string, ChatIconName>> = { person: 'person', lesson_board: 'edit', homework: 'book', flags: 'flag', tutor_notes: 'note' };
+
 /** The ⋯ menu's rows for the person's page and its parts (`chatPersonLinks`), after a divider. */
 export function ChatPersonMenuLinks({ links, onPick }: { links: ChatPersonLink[]; onPick: () => void }) {
   if (links.length === 0) return null;
@@ -41,7 +44,7 @@ export function ChatPersonMenuLinks({ links, onPick }: { links: ChatPersonLink[]
             track('chat.person_link', { link: link.id });
           }}
         >
-          <span aria-hidden="true">{link.icon}</span>
+          {ICONS[link.id] ? <ChatIcon name={ICONS[link.id]!} /> : <span aria-hidden="true">{link.icon}</span>}
           <span>
             {link.label}
             <span className="chat-menu-desc">{link.desc}</span>

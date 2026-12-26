@@ -21,5 +21,7 @@ export function ChatRoute() {
   });
   const practice = practiceChatRedirect(convId, conversations.data);
   if (practice) return <Navigate to={practice} replace />;
-  return <ChatPage />;
+  // Its own page per chat: beside the list (docs/CHAT.md "Desktop") switching must not carry one chat's reply,
+  // scroll or half-made recording into the next.
+  return <ChatPage key={convId ?? 'new'} />;
 }

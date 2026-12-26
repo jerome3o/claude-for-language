@@ -1,0 +1,382 @@
+/* The list of chats (ChatList.tsx): on a phone the Chats page, on a wide window the pane beside the chat.
+   Colours, corners: components/chat/chat-tokens.css. */
+.chats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+.chats-header h1 {
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--chat-text);
+}
+.chats-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--chat-accent);
+  cursor: pointer;
+}
+.chats-new:hover {
+  background: var(--chat-accent-soft);
+}
+.chats-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chat-fill);
+  box-shadow: inset 0 0 0 1px transparent;
+  font: inherit;
+  font-size: 1rem; /* 16px: no zoom on iOS */
+  color: var(--chat-text);
+  outline: none;
+}
+.chats-search::placeholder {
+  color: var(--chat-text-2);
+}
+.chats-search:focus {
+  background: var(--chat-bg);
+  box-shadow: inset 0 0 0 1.5px var(--chat-accent);
+}
+
+/* Compact rows (~60px): no outlines, no previews, no kind labels — the sections (people · a thin
+   divider · Claude) and the avatars (a photo / ✦) carry the kind. */
+.chats-list {
+  display: flex;
+  flex-direction: column;
+}
+.chats-row-wrap {
+  position: relative;
+}
+.chats-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 60px;
+  padding: 0.35rem 0.6rem;
+  color: var(--chat-text);
+  text-decoration: none;
+  border-radius: var(--chat-r-card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.1s ease;
+}
+.chats-row:hover {
+  text-decoration: none;
+  background: var(--chat-fill);
+}
+.chats-row:active {
+  background: var(--chat-fill-strong);
+}
+.chats-row:focus-visible {
+  outline: 2px solid var(--chat-accent);
+  outline-offset: -2px;
+}
+.chats-row.chats-row-active,
+.chats-row.chats-row-active:hover {
+  background: var(--chat-accent-soft);
+}
+.chats-row-active .chats-row-name {
+  font-weight: 600;
+}
+.chats-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.chats-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chats-row-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.chats-row-time,
+.chats-row-status {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--chat-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chats-row-status-failed {
+  font-weight: 600;
+  color: var(--chat-danger);
+}
+.chats-row-unread .chats-row-name {
+  font-weight: 700;
+}
+.chats-row-unread .chats-row-time {
+  color: var(--chat-accent);
+  font-weight: 600;
+}
+.chats-unread {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--chat-accent);
+  color: var(--chat-on-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* A Claude row's ONE context emoji: tap → the popover. */
+.chats-context-emoji {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: -4px 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.chats-context-emoji::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.chats-context-emoji:hover,
+.chats-context-emoji[aria-expanded='true'] {
+  background: var(--chat-fill-strong);
+}
+.chats-context-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% - 8px);
+  left: 52px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+  border-radius: var(--chat-r-card);
+  background: var(--chat-bg);
+  box-shadow: var(--chat-pop);
+  font-size: 0.875rem;
+  transform-origin: top left;
+  animation: chat-pop-in 0.12s var(--chat-ease);
+}
+.chats-context-pop-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chats-context-pop-open {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--chat-accent-soft);
+  color: var(--chat-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* People above, Claude below: one thin line. */
+.chats-divider {
+  margin: 0.4rem 0.6rem;
+  border: none;
+  border-top: 1px solid var(--chat-line);
+}
+
+/* A student's row (the tutor's view): "✦ Asked Claude 3× today" → the shared Claude chats. */
+.chats-row-claude-today {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin: -0.6rem 0 0.15rem 3.9rem;
+  font-size: 0.8125rem;
+  color: #a8482a;
+  text-decoration: none;
+}
+:root[data-theme='dark'] .chats-row-claude-today {
+  color: #f0b08f;
+}
+
+.chats-muted {
+  color: var(--chat-text-2);
+  font-size: 0.9375rem;
+}
+.chats-empty {
+  text-align: center;
+  padding: 3rem 1rem;
+}
+.chats-empty-icon {
+  font-size: 2.5rem;
+  margin-bottom: 0.5rem;
+  color: #c0562f;
+}
+.chats-empty p {
+  color: var(--chat-text-2);
+  margin-bottom: 1rem;
+}
+.chats-row-title .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* "New chat with…": a sheet on a phone, a dialog on a wide window. */
+.chats-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200; /* above the tab bar and the feedback button */
+  background: rgba(15, 20, 30, 0.4);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: chat-fade-in 0.14s ease-out;
+}
+.chats-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  border-radius: 20px 20px 0 0;
+  padding: 1rem 0.75rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  animation: chat-rise-in 0.18s var(--chat-ease);
+}
+.chats-sheet h2 {
+  font-size: 1.0625rem;
+  margin: 0 0.5rem 0.5rem;
+}
+.chats-sheet-person {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 56px;
+  padding: 0.25rem 0.5rem;
+  border: none;
+  background: transparent;
+  border-radius: var(--chat-r-card);
+  text-align: left;
+  font-size: 1rem;
+  color: inherit;
+  cursor: pointer;
+}
+.chats-sheet-person:hover,
+.chats-sheet-person:focus-visible {
+  background: var(--chat-fill);
+}
+.chats-sheet-link {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+}
+.chats-sheet-cancel {
+  margin: 0.5rem 0.5rem 0;
+  min-height: 44px;
+}
+@media (min-width: 640px) {
+  .chats-sheet-backdrop {
+    align-items: center;
+    padding: 1.5rem;
+  }
+  .chats-sheet {
+    max-width: 420px;
+    border-radius: 18px;
+    padding: 1.25rem 0.75rem 1rem;
+    box-shadow: var(--chat-pop);
+    animation-name: chat-dialog-in;
+  }
+}
+
+/* ---- The Claude box (ChatsHome.tsx) ---- */
+.chats-compose .claude-chat-composer {
+  position: static;
+  padding: 0;
+  border-top: none;
+  background: transparent;
+}
+.chats-composer {
+  background: transparent;
+}
+/* Smaller than the study box: one 44px row idle (✏️ Type · 🎤 Say it). */
+.chats-compose .voice-input {
+  gap: 0.4rem;
+}
+.chats-compose .voice-input-mic {
+  width: 44px;
+  height: 44px;
+}
+.chats-compose .voice-input-box--multi {
+  field-sizing: content; /* one line that grows with the text (rows=3 otherwise) */
+  height: auto;
+  min-height: 2.75rem;
+  max-height: 140px;
+  resize: none;
+}
+.chats-compose .claude-composer-hint {
+  font-size: 0.8125rem;
+  margin-top: 0.25rem;
+}
+.chats-compose .voice-input-live,
+.chats-compose .voice-input-review {
+  min-height: 44px;
+}
+/* ✏️ Check · 🔍 Explain in Ask's row while typing (only once there is text). */
+.claude-composer-intents-inline {
+  display: contents;
+}
+.chats-compose .claude-composer-intents button {
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border-color: var(--btn-outline);
+  color: var(--chat-text);
+  white-space: nowrap;
+}
+.chats-compose-error {
+  margin: 0.4rem 0 0;
+  color: var(--chat-danger);
+  font-size: 0.875rem;
+}
+.chats-compose-note {
+  margin: 0.4rem 0 0;
+  color: var(--chat-text-2);
+  font-size: 0.8125rem;
+}

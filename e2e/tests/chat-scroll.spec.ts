@@ -1,0 +1,101 @@
+import { test, expect, Page } from '@playwright/test';
+import { chatApi, chatBubble, chatPage, chatPair, chatSay, chatUser } from './fixtures/chat';
+
+/**
+ * Scrolling in a chat (docs/CHAT.md "Scrolling"): at the bottom it stays there whatever grows; reading above,
+ * nothing moves the view and the pill counts what is new; older messages go on top without a jump.
+ */
+
+const PHONE = { width: 412, height: 915 };
+
+/** How far from the very end the list is. */
+const fromEnd = (page: Page) => page.locator('.chat-messages').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+
+/** Where a message's bubble is on screen. */
+const topOf = async (page: Page, text: string) => Math.round((await chatBubble(page, text).first().boundingBox())!.y);
+
+test('stays at the end when it is there, and never moves someone reading above', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const sam = await chatUser(request, 'Sam');
+  const lin = await chatUser(request, '林老师');
+  const a = await chatPair(request, lin, sam);
+  for (let i = 1; i <= 40; i++) await chatSay(request, i % 3 ? lin : sam, a.convId, `第${i}句话，我们慢慢说。`);
+  // All read: it opens at the end.
+  const page = await chatPage(browser, sam, PHONE);
+  await page.goto(a.path);
+  await expect(chatBubble(page, '第40句话')).toBeInViewport({ timeout: 20000 });
+  await expect.poll(() => fromEnd(page)).toBeLessThan(3);
+  await page.waitForTimeout(1500); // the live socket
+
+  // A new message, then a smaller screen (the keyboard): still at the end.
+  await chatSay(request, lin, a.convId, '新的一句');
+  await expect(chatBubble(page, '新的一句')).toBeInViewport({ timeout: 15000 });
+  await expect.poll(() => fromEnd(page)).toBeLessThan(3);
+  await page.setViewportSize({ width: 412, height: 560 });
+  await expect(chatBubble(page, '新的一句')).toBeInViewport();
+  expect(await fromEnd(page)).toBeLessThan(3);
+  await page.setViewportSize(PHONE);
+  await expect.poll(() => fromEnd(page)).toBeLessThan(3);
+
+  // A box that grows takes its room from above, not from under the last message.
+  await page.getByRole('button', { name: 'Type a message' }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('一\n二\n三\n四');
+  await expect(chatBubble(page, '新的一句')).toBeInViewport();
+  await expect.poll(() => fromEnd(page)).toBeLessThan(3);
+  await page.getByRole('textbox', { name: 'Message' }).fill('');
+
+  // Reading above: two more arrive. Not a pixel moves; the pill says 2.
+  await chatBubble(page, '第20句话').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  const y = await topOf(page, '第20句话');
+  await chatSay(request, lin, a.convId, '你在吗？');
+  await chatSay(request, lin, a.convId, '看完了告诉我');
+  await expect(page.getByTestId('chat-new-pill')).toContainText('2', { timeout: 15000 });
+  expect(Math.abs((await topOf(page, '第20句话')) - y)).toBeLessThanOrEqual(1);
+  await page.getByTestId('chat-new-pill').click();
+  await expect(chatBubble(page, '看完了告诉我')).toBeInViewport({ timeout: 5000 });
+  await expect(page.getByTestId('chat-new-pill')).toHaveCount(0);
+
+  // My own message from up there goes down to it.
+  await chatBubble(page, '第20句话').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.getByRole('textbox', { name: 'Message' }).fill('看完了！');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(chatBubble(page, '看完了！')).toBeInViewport({ timeout: 5000 });
+  await page.context().close();
+});
+
+test('older messages come in above the one being read', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const sam = await chatUser(request, 'Sam');
+  const lin = await chatUser(request, '林老师');
+  const a = await chatPair(request, lin, sam);
+  // More than a chat fetches by itself (a page, then up to 300 quietly).
+  for (let i = 1; i <= 360; i += 8) await Promise.all(Array.from({ length: 8 }, (_, k) => chatSay(request, (i + k) % 5 ? lin : sam, a.convId, `消息${String(i + k).padStart(3, '0')}`)));
+  const all = await chatApi<{ messages: Array<{ content: string }> }>(request, `/api/conversations/${a.convId}/messages?limit=500`, { token: sam.token });
+  const order = all.body.messages.map((m) => m.content);
+  expect(order.length).toBe(360);
+
+  const page = await chatPage(browser, sam, PHONE);
+  await page.goto(a.path);
+  await expect(chatBubble(page, order[359])).toBeInViewport({ timeout: 20000 });
+  await expect(page.getByTestId('chat-message')).toHaveCount(300, { timeout: 20000 });
+  expect(await fromEnd(page)).toBeLessThan(3); // the quiet fill moved nothing
+
+  // Hold the older page, read near the top, let it in: the same message is still where it was.
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(/\/messages\?.*before=/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await chatBubble(page, order[70]).scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('chat-loading-older')).toBeVisible();
+  await page.waitForTimeout(500);
+  const y = await topOf(page, order[70]);
+  release();
+  await expect(page.getByTestId('chat-message')).toHaveCount(360, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  expect(Math.abs((await topOf(page, order[70])) - y)).toBeLessThanOrEqual(2);
+  await page.context().close();
+});

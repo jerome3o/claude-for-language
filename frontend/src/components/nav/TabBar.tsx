@@ -131,18 +131,20 @@ function TabIcon({ id }: { id: TabId }) {
  * that have chrome, and returns null on immersive routes (/study, quests,
  * readers, editors, chat) — see isImmersiveRoute.
  */
-export function TabBar() {
+export function TabBar({ rail = false }: { rail?: boolean } = {}) {
   const { pathname } = useLocation();
   const role = useNavRole();
-  const visible = !isImmersiveRoute(pathname);
-  useTabBarLayout(visible);
+  // The rail beside the desktop chats is there with a chat open too, and takes nothing from the bottom.
+  const visible = rail || !isImmersiveRoute(pathname);
+  useTabBarLayout(visible && !rail);
   // The Chats tab's badge: conversations with unread messages (cached list, refreshed every minute).
   const { rows: chatRows } = useChatList();
   const unreadChats = chatRows ? unreadConversationCount(chatRows) : 0;
   if (!visible) return null;
 
   const tabs = tabsFor(role);
-  const active = activeTab(tabs, pathname);
+  // (A chat's own path is under /connections: beside the list it still is Chats.)
+  const active = rail ? 'chats' : activeTab(tabs, pathname);
 
   return (
     <nav className="tab-bar" aria-label="Main" data-testid="tab-bar">

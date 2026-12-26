@@ -7,12 +7,13 @@
  * `intentsOnlyWithText` (the Chats tab's box): the other intents appear only once there is text —
  * typed (then beside the main button, one row) or a finished take (under the review).
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { AskLanguage } from '@shared/study/askClaude';
 import type { ClaudeIntent } from '@shared/claude/context';
 import { CLAUDE_INTENT_LABELS, type ClaudeComposer } from '@shared/claude/contexts';
 import { COACH_ASK_PLACEHOLDER_EN, COACH_ASK_PLACEHOLDER_ZH } from '@shared/coach/askChat';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
+import { useDeskTyping, useInChatsDesk } from '../chats/desk';
 import { VoiceTextInputView } from '../voice/VoiceTextInput';
 import { enterToSubmit } from '../voice/enterToSubmit';
 
@@ -51,17 +52,26 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
   online: boolean;
   surface?: string;
 }) {
+  const desk = useInChatsDesk();
   const voice = useVoiceDictation({
     surface,
     value,
     onChange,
     lang: language === 'en' ? 'en' : 'zh',
     online,
+    defaultMode: desk ? 'type' : undefined,
     onSubmit: (answer) => {
       onChange(answer.text);
       onSend(answer.text, answer.source === 'spoken');
     },
   });
+  useDeskTyping(desk, voice);
+  // Beside the list of chats the cursor is in the box as soon as the chat is open.
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (desk && (!at || at === document.body || at.closest('.chats-list'))) boxRef.current?.querySelector('textarea')?.focus({ preventScroll: true });
+  }, [desk]);
   const voiceIdle = voice.state.mode === 'voice' && voice.state.phase === 'idle';
   // What a Check / Explain / Translate button would send: the take under review, else the box.
   const current = (voice.state.mode === 'voice' ? voice.finalText || value : value).trim();
@@ -99,7 +109,7 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
     </div>
   );
   return (
-    <div className="claude-chat-composer" data-testid="claude-chat-composer" onKeyDown={enterToSubmit(voice.submit)}>
+    <div ref={boxRef} className="claude-chat-composer" data-testid="claude-chat-composer" onKeyDown={enterToSubmit(voice.submit)}>
       <VoiceTextInputView
         value={value}
         onChange={onChange}
@@ -112,6 +122,7 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
         disabled={busy}
         testId="claude-chat-voice"
         className="ask-voice"
+        lineIcons
         state={voice.state}
         finalText={voice.finalText}
         partialText={voice.partialText}

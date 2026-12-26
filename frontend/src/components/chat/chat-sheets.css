@@ -1,0 +1,255 @@
+/* What the message menu opens: Explain, Message info, Forward, Photos to send, How to say it better.
+   (The sheet / dialog itself: message-sheet.css.) */
+
+/* Explain sheet */
+.chat-explain-sheet {
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding-bottom: 1rem;
+}
+.chat-explain-head {
+  padding: 0.5rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--chat-line);
+}
+.chat-explain-text {
+  font-size: 1.35rem;
+  line-height: 1.4;
+}
+.chat-explain-pinyin {
+  color: var(--chat-text-2);
+  margin-top: 0.15rem;
+}
+.chat-explain-translation {
+  margin-top: 0.35rem;
+  font-weight: 500;
+}
+.chat-explain-loading,
+.chat-explain-error,
+.chat-explain-tip {
+  padding: 0.75rem 1rem 0.25rem;
+  color: var(--chat-text-2);
+  font-size: 0.875rem;
+}
+.chat-explain-sheet .sentence-set-explanation {
+  padding: 0 1rem;
+}
+.chat-explain-save {
+  display: block;
+  width: calc(100% - 2rem);
+  margin: 0.75rem 1rem 0;
+  min-height: 48px;
+}
+
+.chat-forward-sub {
+  color: var(--chat-text-2);
+  font-size: 0.875rem;
+}
+.chat-info-rows {
+  margin: 0;
+  padding: 0.5rem 1rem 1rem;
+}
+.chat-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--chat-line);
+}
+.chat-info-row dt {
+  color: var(--chat-text-2);
+}
+.chat-info-row dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+}
+.chat-photo-compose-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+  max-height: 55vh;
+  overflow-y: auto;
+  margin-bottom: 0.75rem;
+}
+.chat-photo-compose-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.chat-photo-compose-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.chat-photo-compose-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* ---- "How to say it better" (docs/CHAT.md "Auto-check") ---- */
+.chat-saybetter-sheet {
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding: 0 1rem 1rem;
+}
+.chat-saybetter-title {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.1rem;
+}
+.chat-saybetter-by {
+  font-size: 0.85rem;
+  color: var(--chat-warn);
+  margin-bottom: 0.25rem;
+}
+.chat-saybetter-label {
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--chat-text-2);
+}
+.chat-saybetter-original {
+  font-size: 1.15rem;
+  margin-top: 0.2rem;
+}
+.chat-saybetter-better {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.3rem;
+  padding: 0.75rem;
+  border-radius: 14px;
+  background: var(--chat-ok-soft);
+}
+.chat-saybetter-better-text {
+  flex: 1;
+  min-width: 0;
+}
+.chat-saybetter-hanzi {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+.chat-saybetter-pinyin {
+  color: var(--chat-text-2);
+  font-size: 0.95rem;
+}
+.chat-saybetter-english {
+  color: var(--chat-text);
+  font-size: 0.95rem;
+}
+.chat-saybetter-play {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: #16a34a;
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.chat-saybetter-play.playing {
+  background: #15803d;
+}
+.chat-saybetter-note {
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--chat-text);
+}
+.chat-saybetter-mistakes {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.chat-saybetter-mistake {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--chat-line);
+}
+.chat-saybetter-mistake-main {
+  flex: 1;
+  min-width: 0;
+}
+.chat-saybetter-fix {
+  font-size: 1.05rem;
+}
+.chat-saybetter-fix del,
+.chat-saybetter-original .chat-diff-del {
+  /* A highlight, not a strike-through: a line through 了 reads as 子. */
+  text-decoration: none;
+  color: #9f1239;
+  background: #ffe4e6;
+  border-radius: 4px;
+  padding: 0 2px;
+  opacity: 1;
+}
+.chat-saybetter-original .chat-diff-ins {
+  text-decoration: none;
+  color: #15803d;
+  background: #dcfce7;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+.chat-saybetter-fix ins {
+  text-decoration: none;
+  color: #15803d;
+  font-weight: 600;
+}
+.chat-saybetter-why {
+  font-size: 0.875rem;
+  color: var(--chat-text-2);
+}
+.chat-saybetter-card-btn {
+  flex: none;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--chat-fill-strong);
+  background: var(--chat-bg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.chat-saybetter-alt {
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--chat-line);
+}
+.chat-saybetter-alt-hanzi {
+  font-size: 1.15rem;
+}
+.chat-saybetter-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.chat-saybetter-add,
+.chat-saybetter-ask {
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.chat-saybetter-add {
+  border: none;
+  background: var(--chat-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.chat-saybetter-ask {
+  border: 1px solid var(--chat-fill-strong);
+  background: var(--chat-bg);
+  color: var(--chat-text);
+}

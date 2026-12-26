@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { LiveCallBanner } from '../components/calls/CallBanner';
 import { useParams, Link, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { practiceChatRedirect } from '@shared/claude/practice';
@@ -29,17 +29,13 @@ import {
   CheckMessageResponse,
   isClaudeUser,
 } from '../types';
-import { Loading, ErrorMessage } from '../components/Loading';
+import { ErrorMessage } from '../components/Loading';
 import { DiscussClaudeSheet } from '../components/claude/DiscussClaudeSheet';
 import { readClaudeReturn, withoutClaudeReturn } from '../components/claude/ResultLink';
 import { MessageMenu, type MenuAnchor } from '../components/chat/MessageMenu';
 import { looksLikeChinese } from '../components/chat/messageTools';
 import { albumMenu, messageMenu, menuText, type MenuActionId } from '@shared/chats/messageMenu';
-import { firstLink, layoutBubbles, type BubbleLayout } from '@shared/chats/bubbles';
 import { ExplainSheet } from '../components/chat/ExplainSheet';
-import { LinkPreviewCard } from '../components/chat/LinkPreviewCard';
-import { FileBubble } from '../components/chat/FileBubble';
-import { VideoBubble } from '../components/chat/VideoBubble';
 import { ForwardSheet, type ForwardTarget } from '../components/chat/ForwardSheet';
 import { MessageInfoSheet } from '../components/chat/MessageInfoSheet';
 import { newClientId } from '../services/chatOutbox';
@@ -68,23 +64,30 @@ import { chatMediaUrl, compressPhoto, fileProblem, videoInfo, VIDEO_MAX_BYTES } 
 import { searchMessages } from '@shared/chats/search';
 import { chatPersonLinks, chatPersonPath } from '@shared/chats/personLinks';
 import { ChatHeaderPerson, ChatPersonMenuLinks } from '../components/chat/ChatPersonLinks';
-import { HIDE_ALL_SINCE, shouldHideMessage, sinceWhenTurnedOn } from '@shared/chats/listening';
+import { HIDE_ALL_SINCE, sinceWhenTurnedOn } from '@shared/chats/listening';
 import {
   prefetchMessageClips,
   refreshChatListening,
   revealMessage,
   setConversationListening,
-  toListeningMessage,
   useChatListening,
   useRevealed,
 } from '../services/chatListening';
-import { ListeningBubble, useListeningPlayer } from '../components/chat/ListeningBubble';
+import { useListeningPlayer } from '../components/chat/ListeningBubble';
 import { editChatMessage, deleteChatMessage, pinChatMessage, setMessageCorrection, clearMessageCorrection, forwardChatMessage } from '../api/chat';
-import { ChatWordsText, type TappedWord } from '../components/chat/ChatWords';
-import { ChatTranslation, CoachChip, SayBetterMark } from '../components/chat/ChatBubbleParts';
-import { CorrectionBlock, CorrectMessageSheet } from '../components/chat/ChatCorrection';
+import type { TappedWord } from '../components/chat/ChatWords';
+import { MessageList, translationFor, withCheckStatus } from '../components/chat/MessageList';
+import { systemTextOf, type AlbumView, type RowActions } from '../components/chat/MessageRow';
+import { localDayKey } from '../components/chat/chatTime';
+import { ChatIcon } from '../components/chat/icons';
+import { ChatAvatar } from '../components/chats/ChatAvatar';
+import { useDeskTyping, useInChatsDesk } from '../components/chats/desk';
+import { useRootClass } from '../hooks/useRootClass';
+import { useStableActions } from '../hooks/useStableActions';
+import { useMessageKeys } from '../hooks/useMessageKeys';
+import { CorrectMessageSheet } from '../components/chat/ChatCorrection';
 import { SayBetterSheet } from '../components/chat/SayBetterSheet';
-import { coachDeepLink, openInCoachRequest, sayBetterLabel, sayBetterState, showCoachChip, type OpenInCoachSource } from '@shared/chats/autoCheck';
+import { coachDeepLink, openInCoachRequest, type OpenInCoachSource } from '@shared/chats/autoCheck';
 import { MakeFlashcardsSheet } from '../components/chat/MakeFlashcardsSheet';
 import { CheckDraftPanel, type DraftCheck } from '../components/chat/CheckDraftPanel';
 import { useExplorer } from '../components/explorer/ExplorerContext';
@@ -97,19 +100,15 @@ import {
   saveDisplayPrefs,
   setShownForAll,
   toggleShown,
-  usableWords,
   wordsTextOf,
   type ChatDisplayPrefs,
   type DisplayKind,
   type FlashcardScope,
 } from '../services/chatLearning';
-import { PhotoBubble, PhotoViewer } from '../components/chat/PhotoBubble';
-import { AlbumBubble, AlbumViewer, type AlbumPhoto } from '../components/chat/AlbumBubble';
-import { SystemMessageRow } from '../components/chat/SystemMessageRow';
-import { systemMessageView, systemViewText } from '@shared/chats/system';
+import { PhotoViewer } from '../components/chat/PhotoBubble';
+import { AlbumViewer, type AlbumPhoto } from '../components/chat/AlbumBubble';
 import { useBackLevels } from '../hooks/useBackLevels';
 import { takeTap } from '../services/takeLock';
-import { VoiceBubble } from '../components/chat/VoiceBubble';
 import { VoiceComposer, type VoiceCommand } from '../components/chat/VoiceComposer';
 import { DictationComposer, WaveformIcon } from '../components/chat/DictationComposer';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
@@ -122,7 +121,6 @@ import {
   ConfirmDeleteSheet,
   EditMessageSheet,
   NewMessagesPill,
-  OutboxState,
   TypingIndicator,
 } from '../components/chat/ChatBits';
 import './ChatPage.css';
@@ -130,15 +128,47 @@ import '../components/chat/chat-rich.css';
 import '../components/chat/chat-learning.css';
 import '../components/chat/chat-signal.css';
 import '../components/chat/chat-listening.css';
+import '../components/chat/chat-sheets.css';
+import '../components/chats/chat-avatar.css';
 
-const LONG_PRESS_MS = 500;
+/** What a pending send looks like in the album viewer. */
+function toAlbumPhoto(m: ChatMessage): AlbumPhoto {
+  return {
+    id: m.id,
+    mediaUrl: m.media_url,
+    width: m.attachment?.kind === 'image' ? m.attachment.width : 0,
+    height: m.attachment?.kind === 'image' ? m.attachment.height : 0,
+    localBlob: m.outbox?.blob,
+    pending: !!m.outbox,
+  };
+}
 
-/** A photo album as the page draws it (docs/CHAT.md "Photo albums"): its photos, the one with the caption, the one that stands for it in the menu (caption ?? last) and its last (reactions). */
-interface AlbumView {
-  photos: ChatMessage[];
-  captionMsg: ChatMessage | null;
-  head: ChatMessage;
-  last: ChatMessage;
+/** The chat before its first message is here: its header (as this device knows it) over grey bubbles. */
+function ChatOpening({ backTo, name, children }: { backTo: string; name?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="chat-page">
+      <div className="chat-header">
+        <Link to={backTo} className="chat-back" data-to={backTo} aria-label="Back" onClick={(e) => { if (takeTap() !== 'run') e.preventDefault(); }}>
+          <ChatIcon name="back" />
+        </Link>
+        {name ?? <span className="chat-header-name">Chat</span>}
+      </div>
+      <div className="chat-messages-wrap">
+        <div className="chat-messages">
+          <div className="chat-messages-inner">
+            {children ?? (
+              <div className="chat-skeleton" role="status" aria-label="Opening the chat" data-testid="chat-opening">
+                {[58, 34, 46, 62, 28].map((w, i) => (
+                  <span key={w} className={i % 2 ? 'mine' : ''} style={{ width: `${w}%` }} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="chat-composer"><div className="chat-input-form"><div className="chat-input-pill" /></div></div>
+    </div>
+  );
 }
 
 export function ChatPage() {
@@ -174,6 +204,9 @@ export function ChatPage() {
     if (draftConv.current === convId) saveDraft(convId, newMessage);
   }, [convId, newMessage]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Beside the list on a wide window (docs/CHAT.md "Desktop"): the box is for typing, 🎤 Say it in it.
+  const desk = useInChatsDesk();
+  useRootClass('chat-open');
   // Voice first (docs/CHAT.md "Voice-first composer", shared/voice/dictation.ts): 🎤 Say it dictates the
   // message as TEXT (live words, then the review: 🔁 · ✏️ · ✓ · ➤); ⌨️ types. A saved draft opens typing.
   // Typing sends go through it too (`voice.submit()` → `onSubmit`), so `voice_input.used` sees every send.
@@ -181,9 +214,10 @@ export function ChatPage() {
     surface: 'chat',
     value: newMessage,
     onChange: setNewMessage,
-    defaultMode: loadDraft(convId).trim() ? 'type' : 'voice',
+    defaultMode: desk || loadDraft(convId).trim() ? 'type' : 'voice',
     onSubmit: (answer) => sendText(answer.text),
   });
+  useDeskTyping(desk, voice);
   const voiceReview = voice.state.mode === 'voice' && voice.state.phase === 'review';
 
   // Rich messages (docs/CHAT.md PR 2)
@@ -214,9 +248,6 @@ export function ChatPage() {
   const [explain, setExplain] = useState<{ text: string; mode: 'explain' | 'save' } | null>(null);
   // Bubbles whose time was tapped open (the last of a group always shows it).
   const [shownTimes, setShownTimes] = useState<Set<string>>(new Set());
-  // Swipe right to reply (touch).
-  const swipe = useRef<{ id: string; x: number; y: number; dx: number; locked: 'h' | 'v' | null; buzzed: boolean } | null>(null);
-  const [swipeState, setSwipeState] = useState<{ id: string; dx: number } | null>(null);
   const [callBusy, setCallBusy] = useState(false);
   const [viewer, setViewer] = useState<{ url: string; caption: string | null } | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -315,9 +346,6 @@ export function ChatPage() {
 
   // Per-message action sheet (⋯ / long-press)
   const [sheet, setSheet] = useState<{ message: ChatMessage; anchor: MenuAnchor; emojiFirst?: boolean; album?: AlbumView | null } | null>(null);
-  const pressTimer = useRef<number | null>(null);
-  const pressStart = useRef<{ x: number; y: number } | null>(null);
-  const pressFiredAt = useRef(0);
 
   // Reset state when conversation changes
   useEffect(() => {
@@ -382,15 +410,43 @@ export function ChatPage() {
       });
   }, [wantsNew, startPractice, relId, navigate, queryClient]);
 
-  // Escape closes the header menu
+  // Escape closes the topmost thing the page itself has open (a menu, a sheet or a dialog closes itself first).
+  const closeTopmost = useRef<() => boolean>(() => false);
+  closeTopmost.current = () => {
+    if (showIdkDialog) setShowIdkDialog(false);
+    else if (showResponseOptionsModal) { setShowResponseOptionsModal(false); setModalNotice(null); }
+    else if (showCheckResultModal) { setShowCheckResultModal(false); setModalNotice(null); }
+    else if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false;
+    else if (showHeaderMenu) setShowHeaderMenu(false);
+    else if (attachOpen) setAttachOpen(false);
+    else if (emojiOpen) setEmojiOpen(false);
+    else if (selecting) stopSelecting();
+    else if (draftCheck) setDraftCheck(null);
+    else if (replyingTo) setReplyingTo(null);
+    else if (searchOpen) setSearchOpen(false);
+    else return false;
+    return true;
+  };
   useEffect(() => {
-    if (!showHeaderMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowHeaderMenu(false);
+      if (e.key !== 'Escape' || e.isComposing || (e.target as HTMLElement | null)?.closest?.('.chat-search-bar')) return;
+      if (closeTopmost.current()) e.preventDefault();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showHeaderMenu]);
+    // (Capture: before a dialog's own listener has taken it off the screen.)
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  // A click anywhere else closes the [+] menu and the emoji panel.
+  useEffect(() => {
+    if (!attachOpen && !emojiOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('.chat-attach-menu, .chat-emoji-panel, .chat-attach-btn, [data-testid="chat-emoji-btn"], .chat-input')) return;
+      setAttachOpen(false);
+      setEmojiOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [attachOpen, emojiOpen]);
 
   const relationshipQuery = useQuery({
     queryKey: ['relationship', relId],
@@ -490,9 +546,9 @@ export function ChatPage() {
   const [revealingId, setRevealingId] = useState<string | null>(null);
   // While undecided (the Settings default, never opened since): what was unread when the chat opened hides.
   const listeningMarker = thread.readMarkerAtOpen;
-  const isHidden = (msg: ChatMessage): boolean =>
-    !msg.outbox &&
-    shouldHideMessage(toListeningMessage(msg), { viewerId: myId, setting: listening.setting, readMarkerAtOpen: listeningMarker, revealed });
+  // (The same object while it says the same, for the memoised list.)
+  const { on: listeningOn, since: listeningSince } = listening.setting;
+  const listeningSetting = useMemo(() => ({ on: listeningOn, since: listeningSince }), [listeningOn, listeningSince]);
   useEffect(() => {
     void refreshChatListening();
   }, [convId]);
@@ -557,10 +613,9 @@ export function ChatPage() {
     messages,
     myId,
     // This device's copy is on screen before the server answers; its divider may still move then.
-    ready: thread.openedAt !== null || messages.length > 0,
+    ready: (thread.openedAt !== null || messages.length > 0) && !!relationshipQuery.data,
     dividerId,
     resetKey: convId,
-    followKey: `${showTyping}`,
     onNearTop: thread.hasOlder ? thread.loadOlder : undefined,
   });
 
@@ -607,7 +662,7 @@ export function ChatPage() {
   const pinned = thread.pinned;
 
   // Word chips for older messages: asked for once they scroll into view (docs/CHAT.md PR 3).
-  useLazyMessageWords(scroll.containerRef, serverMessages, isOnline && thread.openedAt !== null, thread.applyWords);
+  useLazyMessageWords(scroll.containerRef, serverMessages, isOnline && thread.openedAt !== null && !!relationshipQuery.data, thread.applyWords);
 
   // Pinyin / translation toggles, remembered per conversation on this device.
   const updateDisplay = (fn: (p: ChatDisplayPrefs) => ChatDisplayPrefs) => {
@@ -616,11 +671,6 @@ export function ChatPage() {
       if (convId) saveDisplayPrefs(convId, next);
       return next;
     });
-  };
-
-  const translationOf = (msg: MessageWithSender): string | null => {
-    if (msg.attachment?.kind === 'voice') return msg.attachment.translation || null;
-    return msg.translation || fetchedTranslations.get(msg.id) || null;
   };
 
   // A text message without a stored translation gets one on demand (the server caches it).
@@ -682,8 +732,6 @@ export function ChatPage() {
     if (composerTyping && !wasComposerTyping.current && el && !voice.state.blocked) {
       el.focus();
       el.selectionStart = el.selectionEnd = el.value.length;
-      el.style.height = 'auto';
-      el.style.height = Math.min(el.scrollHeight, 140) + 'px';
     }
     wasComposerTyping.current = composerTyping;
   }, [composerTyping, voice.state.blocked]);
@@ -700,9 +748,13 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceReview, voice.finalText]);
 
-  const resetInputHeight = () => {
-    if (inputRef.current) inputRef.current.style.height = 'auto';
-  };
+  // The box grows with its text (a draft that came back too), up to six lines.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [newMessage, composerTyping, recording]);
 
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -721,11 +773,10 @@ export function ChatPage() {
     setNewMessage('');
     setReplyingTo(null);
     lastTypingSent.current = 0;
-    resetInputHeight();
   };
 
   // Photos: pick one or several → compress on the device → caption sheet → outbox (one message each).
-  const handlePhotoPicked = async (files: FileList | null | undefined) => {
+  const handlePhotoPicked = async (files: ArrayLike<File> | null | undefined) => {
     const list = files ? Array.from(files).slice(0, 10) : [];
     if (!list.length) return;
     setNotice(null);
@@ -801,6 +852,45 @@ export function ChatPage() {
       .sendMedia({ kind: 'video', blob: file, width: info.width ?? undefined, height: info.height ?? undefined, duration_ms: info.duration_ms ?? undefined, replyTo: replyingTo })
       .catch((error) => showError("Couldn't queue the video.", error));
     setReplyingTo(null);
+  };
+
+  // Pictures and files pasted into the chat or dropped on it: the same ways in as the [+] menu.
+  const takeFiles = (files: File[]): boolean => {
+    if (files.length === 0) return false;
+    const photos = files.filter((f) => f.type.startsWith('image/') && f.type !== 'image/svg+xml');
+    if (photos.length > 0) {
+      void handlePhotoPicked(photos);
+      if (photos.length < files.length) setNotice({ kind: 'info', text: 'Pictures first — send the other files on their own.' });
+    } else if (files[0].type.startsWith('video/')) void handleVideoPicked(files[0]);
+    else handleDocPicked(files[0]);
+    return true;
+  };
+  const [dropping, setDropping] = useState(false);
+  const dragDepth = useRef(0);
+  const canTakeFiles = !selecting && !recording && !pendingPhotos;
+  const dragHandlers = {
+    onDragEnter: (e: React.DragEvent) => {
+      if (!canTakeFiles || !e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      dragDepth.current++;
+      setDropping(true);
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault(); // else the browser opens the file instead of the chat
+      e.dataTransfer.dropEffect = canTakeFiles ? 'copy' : 'none';
+    },
+    onDragLeave: () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDropping(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      dragDepth.current = 0;
+      setDropping(false);
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      if (canTakeFiles) takeFiles(Array.from(e.dataTransfer.files));
+    },
   };
 
   // Forward: each message as a forwarded copy into the chosen conversation, in order.
@@ -1199,83 +1289,16 @@ export function ChatPage() {
     }
   };
 
-  /** A system message as this viewer reads it (docs/CHAT.md "System messages"), else null. */
-  const systemViewFor = (msg: MessageWithSender) =>
-    msg.deleted_at || !relationshipQuery.data
-      ? null
-      : systemMessageView(msg, {
-          viewerIsSender: msg.sender_id === user?.id,
-          otherName: getOtherUserInRelationship(relationshipQuery.data, user!.id).name,
-          relationshipId: relId ?? null,
-        });
-  const systemTextFor = (msg: MessageWithSender): string => {
-    const view = systemViewFor(msg);
-    return view ? systemViewText(view) : '';
+  /** A system message as this viewer reads it (docs/CHAT.md "System messages"), else ''. */
+  const systemTextFor = (msg: ChatMessage): string => {
+    const rel = relationshipQuery.data;
+    return rel && user ? systemTextOf(msg, user.id, getOtherUserInRelationship(rel, user.id).name, relId ?? null) : '';
   };
 
   // ----- The message menu (docs/CHAT.md "Round 2") -----
   const openSheet = (message: ChatMessage, anchor: MenuAnchor, emojiFirst = false, album: AlbumView | null = null) => {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator && !anchor) navigator.vibrate?.(12);
     setSheet({ message, anchor, emojiFirst, album });
-  };
-
-  const clearPress = () => {
-    if (pressTimer.current) {
-      window.clearTimeout(pressTimer.current);
-      pressTimer.current = null;
-    }
-    pressStart.current = null;
-  };
-
-  const startPress = (msg: ChatMessage, hidden = false, album: AlbumView | null = null) => (e: React.PointerEvent<HTMLElement>) => {
-    // Long-press is for touch / pen; a mouse right-clicks (or uses the hover ⋯).
-    if (e.pointerType === 'mouse') return;
-    clearPress();
-    pressStart.current = { x: e.clientX, y: e.clientY };
-    if (!selecting) {
-      swipe.current = { id: msg.id, x: e.clientX, y: e.clientY, dx: 0, locked: null, buzzed: false };
-    }
-    pressTimer.current = window.setTimeout(() => {
-      pressTimer.current = null;
-      pressFiredAt.current = Date.now();
-      swipe.current = null;
-      setSwipeState(null);
-      // Listening mode: a long press on a hidden message reveals it (no menu until then).
-      if (hidden) reveal(msg);
-      else openSheet(msg, null, false, album);
-    }, LONG_PRESS_MS);
-  };
-
-  const SWIPE_MAX = 72;
-  const SWIPE_REPLY = 56;
-
-  const movePress = (e: React.PointerEvent<HTMLElement>) => {
-    if (pressStart.current && (Math.abs(e.clientX - pressStart.current.x) > 10 || Math.abs(e.clientY - pressStart.current.y) > 10)) {
-      clearPress();
-    }
-    const sw = swipe.current;
-    if (!sw) return;
-    const dx = e.clientX - sw.x;
-    const dy = e.clientY - sw.y;
-    if (!sw.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sw.locked = Math.abs(dx) > Math.abs(dy) && dx > 0 ? 'h' : 'v';
-    if (sw.locked !== 'h') return;
-    sw.dx = Math.max(0, Math.min(SWIPE_MAX, dx));
-    if (sw.dx >= SWIPE_REPLY && !sw.buzzed) {
-      sw.buzzed = true;
-      navigator.vibrate?.(10);
-    }
-    setSwipeState({ id: sw.id, dx: sw.dx });
-  };
-
-  const endPress = (msg: ChatMessage) => () => {
-    clearPress();
-    const sw = swipe.current;
-    swipe.current = null;
-    if (sw && sw.locked === 'h' && sw.dx >= SWIPE_REPLY) {
-      setReplyingTo(msg);
-      inputRef.current?.focus();
-    }
-    setSwipeState(null);
   };
 
   const toggleTime = (id: string) =>
@@ -1307,8 +1330,7 @@ export function ChatPage() {
         openInCoach(msg, 'menu');
         break;
       case 'reply':
-        setReplyingTo(msg);
-        inputRef.current?.focus();
+        startReply(msg);
         break;
       case 'copy':
         void handleCopy(msg);
@@ -1470,23 +1492,65 @@ export function ChatPage() {
     });
   };
 
+  const startReply = (msg: MessageWithSender) => {
+    setReplyingTo(msg);
+    inputRef.current?.focus();
+  };
+  const rowActions = useStableActions<RowActions>({
+    openMenu: openSheet,
+    reply: startReply,
+    listen: (msg) => listenPlayer.play(msg, readAloudParams(msg)),
+    toggleSlow: () => listenPlayer.toggleSlow(),
+    reveal,
+    toggleTime,
+    toggleSelected,
+    jumpTo,
+    react: (id, emoji) => void handleReaction(id, emoji),
+    openCoach: (msg) => openInCoach(msg, 'chip'),
+    editCorrection: (msg) => {
+      setCorrectError(null);
+      setCorrecting(msg);
+    },
+    removeCorrection: (msg) => void removeCorrection(msg),
+    correctionCard: (msg) => openCards({ kind: 'correction', id: msg.id }),
+    retry: (clientId) => thread.retry(clientId),
+    discard: (clientId) => thread.discard(clientId),
+    stopAudio: (msg) => void handlePlayMessageAudio(msg),
+    openPhoto: (url, caption) => setViewer({ url, caption }),
+    openAlbum: (album, index) => {
+      track('chat.album_viewer_open', { count: album.photos.length, index });
+      setAlbumViewer({ ids: album.photos.map((p) => p.id), index });
+    },
+    openCheckResult,
+    tapWord: setTappedWord,
+    systemAction: (kind, path) => {
+      track('chat.system_action', { kind });
+      navigate(path);
+    },
+  });
+  const toComposer = useCallback(() => inputRef.current?.focus(), []);
+  const onListKey = useMessageKeys(scroll.containerRef, toComposer);
+
+  // Beside the list the cursor is in the box as soon as the chat is open (not while he is in the list's search).
+  const composerReady = !wantsNew && !thread.isLoading && !!relationshipQuery.data;
+  useEffect(() => {
+    if (!desk || !composerReady || discussReturnId) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest('.chats-list')) inputRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desk, composerReady, convId]);
+
   if (wantsNew) {
     if (createError) {
       return (
-        <div className="chat-page">
-          <div className="chat-header">
-            <Link to={backTo} className="chat-back" aria-label="Back" onClick={(e) => { if (takeTap() !== 'run') e.preventDefault(); }}>←</Link>
-            <span className="chat-header-name">Chat</span>
+        <ChatOpening backTo={backTo}>
+          <div className="chat-notice chat-notice-error" role="alert">
+            <span className="chat-notice-text">{createError}</span>
           </div>
-          <div className="chat-messages">
-            <div className="chat-notice chat-notice-error" role="alert">
-              <span className="chat-notice-text">{createError}</span>
-            </div>
-          </div>
-        </div>
+        </ChatOpening>
       );
     }
-    return <Loading message="Opening the chat..." />;
+    return <ChatOpening backTo={backTo} />;
   }
 
   if (thread.movedToClaude && convId) {
@@ -1496,7 +1560,18 @@ export function ChatPage() {
 
   const relationship = relationshipQuery.data;
   if (thread.isLoading || thread.mergedInto || (!relationship && relationshipQuery.isLoading)) {
-    return <Loading />;
+    const other = relationship && user ? getOtherUserInRelationship(relationship, user.id) : null;
+    return (
+      <ChatOpening
+        backTo={backTo}
+        name={other && (
+          <div className="chat-header-user">
+            <ChatAvatar person={other} size={38} />
+            <span className="chat-header-name">{other.name || 'Unknown'}</span>
+          </div>
+        )}
+      />
+    );
   }
 
   // What this device has of the chat is shown whatever the network does — unless the server says it isn't mine to read.
@@ -1511,66 +1586,7 @@ export function ChatPage() {
   const personLinks = chatPersonLinks({ relationshipId: relId, otherName: otherUser.name, viewerRole, isAi: personIsAi });
   const otherFirstName = (otherUserForTyping?.name || 'They').split(' ')[0];
 
-  const formatTime = (dateStr: string) => {
-    const date = new Date(dateStr);
-    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  };
-
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    if (date.toDateString() === today.toDateString()) {
-      return 'Today';
-    } else if (date.toDateString() === yesterday.toDateString()) {
-      return 'Yesterday';
-    }
-    return date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-  };
-
-  // Signal-like groups, day separators and ticks (shared/chats/bubbles.ts).
-  const offsetMinutes = -new Date().getTimezoneOffset();
-  const layouts = layoutBubbles(
-    messages.map((m) => ({
-      id: m.id,
-      sender_id: m.sender_id,
-      created_at: m.created_at,
-      deleted_at: m.deleted_at,
-      pending: m.outbox ? (m.outbox.status === 'failed' ? ('failed' as const) : ('sending' as const)) : null,
-      // Photos picked together are one album bubble (docs/CHAT.md "Photo albums").
-      attachment_kind: m.attachment?.kind ?? null,
-      content: m.content,
-      album_id: m.album_id ?? null,
-      // A line the app posted on someone's behalf: its own centred row (docs/CHAT.md "System messages").
-      system_kind: m.system_kind ?? null,
-    })),
-    myId,
-    thread.readState.other,
-    offsetMinutes,
-  );
-  const messageById = new Map(messages.map((m) => [m.id, m] as const));
-  /** An album's photos, its caption's photo and the photo that stands for it in the menu (caption ?? last). */
-  const albumOf = (layout: BubbleLayout): AlbumView | null => {
-    if (layout.kind !== 'album') return null;
-    const photos = layout.messageIds.map((id) => messageById.get(id)).filter((m): m is ChatMessage => !!m);
-    if (photos.length < 2) return null;
-    const captionMsg = layout.captionId ? messageById.get(layout.captionId) ?? null : null;
-    return { photos, captionMsg, head: captionMsg ?? photos[photos.length - 1], last: photos[photos.length - 1] };
-  };
-  const toAlbumPhoto = (m: ChatMessage): AlbumPhoto => ({
-    id: m.id,
-    mediaUrl: m.media_url,
-    width: m.attachment?.kind === 'image' ? m.attachment.width : 0,
-    height: m.attachment?.kind === 'image' ? m.attachment.height : 0,
-    localBlob: m.outbox?.blob,
-    pending: !!m.outbox,
-  });
-  const openAlbumViewer = (album: AlbumView, index: number) => {
-    track('chat.album_viewer_open', { count: album.photos.length, index });
-    setAlbumViewer({ ids: album.photos.map((p) => p.id), index });
-  };
+  const messageById = (id: string) => messages.find((m) => m.id === id);
   /** The viewer's per-photo actions: Save, Forward (this photo), Delete (this photo). */
   const albumPhotoAction = async (id: string, photo: AlbumPhoto, shown: ChatMessage[]) => {
     const msg = shown.find((m) => m.id === photo.id);
@@ -1600,14 +1616,8 @@ export function ChatPage() {
     else if (id === 'delete' && msg.sender_id === myId) setDeleting([msg]);
   };
 
-  // A message's check status is whatever we learnt locally, else what the server stored.
-  const withCheckStatus = <T extends MessageWithSender>(msg: T): T => {
-    const local = checkResults.get(msg.id);
-    return local ? { ...msg, check_status: local.status } : msg;
-  };
-
   const menuFor = (raw: ChatMessage) => {
-    const msg = withCheckStatus(raw);
+    const msg = withCheckStatus(raw, checkResults);
     return messageMenu(
       {
         sender_id: msg.sender_id,
@@ -1621,7 +1631,7 @@ export function ChatPage() {
               translation: msg.attachment.kind === 'voice' ? msg.attachment.translation : null,
             }
           : null,
-        translation: translationOf(msg),
+        translation: translationFor(msg, fetchedTranslations),
         correction: msg.correction,
         check_status: msg.check_status,
         auto_check: msg.auto_check ? { status: msg.auto_check.status, text: msg.auto_check.text } : null,
@@ -1637,11 +1647,9 @@ export function ChatPage() {
 
   const isLearner = viewerRole === 'student';
   const otherFirst = (otherUser.name || 'Your tutor').split(' ')[0];
-  const suppressWordTap = () => selecting || Date.now() - pressFiredAt.current < 800 || !!swipe.current?.locked;
 
   const chatToolsBlocked = !isOnline;
   const queueText = queueLabel(messages.filter((m) => m.outbox && m.outbox.status !== 'failed').length, isOnline);
-  const hitSet = new Set(searchHits);
   const composerEmpty = !newMessage.trim();
   // The composer's voice side (DictationComposer) unless typing / recording a voice message.
   const dictating = voice.state.mode === 'voice' && !recording;
@@ -1660,426 +1668,11 @@ export function ChatPage() {
       title="Photo, camera, help me say it"
       data-testid="chat-attach-btn"
     >
-      {preparingPhoto ? <span className="chat-spinner" aria-hidden="true" /> : '+'}
+      {preparingPhoto ? <span className="chat-spinner" aria-hidden="true" /> : <ChatIcon name="plus" />}
     </button>
   );
   // ✓ "Check my Chinese" on the compose box: the learner, a draft with Chinese (same rule as the menu).
   const canCheckDraft = isLearner && !composerEmpty && looksLikeChinese(newMessage);
-
-  const replyLine = (m: MessageWithSender['reply_to']) => {
-    if (!m) return '';
-    if (m.deleted_at) return 'Message deleted';
-    if (!m.content) return '📎 Attachment';
-    return m.content.length > 80 ? m.content.slice(0, 80) + '…' : m.content;
-  };
-
-  const renderBody = (msg: ChatMessage, isMe: boolean, pinyinOn: boolean, translateOn: boolean) => {
-    if (msg.deleted_at) {
-      return <span className="chat-deleted-text">🚫 Message deleted</span>;
-    }
-    const att = msg.attachment;
-    if (att?.kind === 'image') {
-      return (
-        <>
-          <PhotoBubble
-            messageId={msg.id}
-            mediaUrl={msg.media_url}
-            width={att.width}
-            height={att.height}
-            localBlob={msg.outbox?.blob}
-            onOpen={(url) => setViewer({ url, caption: msg.content || null })}
-          />
-          {msg.content && (
-            <div className="chat-photo-caption">
-              <ChatWordsText text={msg.content} words={usableWords(msg)} showPinyin={pinyinOn} known={known} onTapWord={setTappedWord} suppressTap={suppressWordTap} />
-            </div>
-          )}
-        </>
-      );
-    }
-    if (att?.kind === 'file') {
-      return (
-        <>
-          <FileBubble messageId={msg.id} mediaUrl={msg.media_url} name={att.name} bytes={att.bytes} mime={att.mime} localBlob={msg.outbox?.blob} />
-          {msg.content && <div className="chat-photo-caption">{msg.content}</div>}
-        </>
-      );
-    }
-    if (att?.kind === 'video') {
-      return (
-        <>
-          <VideoBubble messageId={msg.id} mediaUrl={msg.media_url} width={att.width} height={att.height} durationMs={att.duration_ms} localBlob={msg.outbox?.blob} />
-          {msg.content && <div className="chat-photo-caption">{msg.content}</div>}
-        </>
-      );
-    }
-    if (att?.kind === 'voice') {
-      return (
-        <VoiceBubble
-          messageId={msg.id}
-          mediaUrl={msg.media_url}
-          durationMs={att.duration_ms}
-          localBlob={msg.outbox?.blob}
-          transcriptStatus={msg.outbox ? undefined : att.transcript_status}
-          transcript={att.transcript}
-          translation={att.translation}
-          words={usableWords(msg)}
-          showPinyin={pinyinOn}
-          showTranslation={translateOn}
-          known={known}
-          onTapWord={setTappedWord}
-          suppressTap={suppressWordTap}
-        />
-      );
-    }
-
-    const checkStatus = msg.check_status;
-    // A video-call invite ("join here: …/calls/<id>") shows a Join button instead of the raw link.
-    const callId = /https?:\/\/\S+\/calls\/([A-Za-z0-9_-]{8,})/.exec(msg.content)?.[1];
-    const link = callId ? null : firstLink(msg.content);
-    return (
-      <>
-        {callId ? (
-          <>
-            {msg.content.replace(/\s*(—\s*join here:)?\s*https?:\/\/\S+\/calls\/\S+/, '')}
-            <Link to={`/calls/${callId}`} className="chat-call-link" onClick={(e) => e.stopPropagation()}>📹 Join the call</Link>
-          </>
-        ) : (
-          <ChatWordsText
-            text={msg.content}
-            words={usableWords(msg)}
-            showPinyin={pinyinOn}
-            known={known}
-            onTapWord={setTappedWord}
-            suppressTap={suppressWordTap}
-          />
-        )}
-        {link && <LinkPreviewCard url={link} isOnline={isOnline} />}
-        {translateOn && <ChatTranslation text={translationOf(msg)} />}
-        {isMe && checkStatus && !msg.auto_check && (
-          <button
-            type="button"
-            className={`check-status ${checkStatus}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              openCheckResult(msg);
-            }}
-            title={checkStatus === 'correct' ? 'Checked — looks good' : 'View corrections'}
-            aria-label={checkStatus === 'correct' ? 'Checked — looks good' : 'View corrections'}
-          >
-            {checkStatus === 'correct' ? '✓' : '⚠'}
-          </button>
-        )}
-      </>
-    );
-  };
-
-  /** A photo album's bubble body: the collage, then the album's caption (docs/CHAT.md "Photo albums"). */
-  const renderAlbumBody = (album: AlbumView, pinyinOn: boolean) => {
-    const cap = album.captionMsg;
-    return (
-      <>
-        <AlbumBubble photos={album.photos.map(toAlbumPhoto)} onOpen={(i) => openAlbumViewer(album, i)} />
-        {cap?.content && (
-          <div className="chat-photo-caption">
-            <ChatWordsText text={cap.content} words={usableWords(cap)} showPinyin={pinyinOn} known={known} onTapWord={setTappedWord} suppressTap={suppressWordTap} />
-          </div>
-        )}
-      </>
-    );
-  };
-
-  const TICK_LABEL: Record<string, string> = { pending: 'Sending', sent: 'Sent', read: 'Seen', failed: 'Not sent' };
-  const tickGlyph = (tick: string) => (tick === 'pending' ? '🕓' : tick === 'read' ? '✓✓' : tick === 'sent' ? '✓' : '!');
-
-  /** A system message: a centred row, not a bubble (docs/CHAT.md "System messages"). */
-  const renderSystemMessage = (msg: ChatMessage, layout: BubbleLayout) => {
-    const view = systemViewFor(msg);
-    if (!view) return null;
-    return (
-      <div key={msg.id} data-msg-id={msg.id}>
-        {layout.newDay && (
-          <div className="chat-date-divider">
-            <span>{formatDate(msg.created_at)}</span>
-          </div>
-        )}
-        {dividerId === msg.id && (
-          <div className="chat-unread-divider" data-unread-divider data-testid="chat-unread-divider">
-            <span>New messages</span>
-          </div>
-        )}
-        <SystemMessageRow
-          view={view}
-          time={formatTime(msg.created_at)}
-          onAction={(path) => {
-            track('chat.system_action', { kind: view.kind });
-            navigate(path);
-          }}
-          onMenu={(anchor) => openSheet(msg, anchor)}
-        />
-      </div>
-    );
-  };
-
-  const renderMessage = (rawMsg: ChatMessage, layout: BubbleLayout, album: AlbumView | null = null) => {
-    const msg = withCheckStatus(rawMsg);
-    const isMe = layout.mine;
-    const isPlaying = playingAudioMessageId === msg.id;
-    const isChecking = checkingMessageId === msg.id;
-    const isDeleted = !!msg.deleted_at;
-    // An album is pending while any of its photos is (its 🕓 / Not sent show on the album).
-    const pending = album ? album.photos.find((p) => p.outbox?.status === 'failed')?.outbox ?? album.photos.find((p) => p.outbox)?.outbox : msg.outbox;
-    const kind = msg.attachment?.kind ?? null;
-    const interactive = !pending && !isDeleted;
-    const wordsText = isDeleted ? null : wordsTextOf(msg);
-    const hasZh = !!wordsText && looksLikeChinese(wordsText.text);
-    const pinyinOn = hasZh && isShown(displayPrefs, 'pinyin', msg.id);
-    const canTranslate = hasZh && !pending && (kind === 'voice' ? !!translationOf(msg) : kind !== 'image');
-    const translateOn = canTranslate && isShown(displayPrefs, 'translate', msg.id);
-    const selectable = selecting && interactive && !!wordsText && !album;
-    const selected = selectable && selectedIds.has(msg.id);
-    const showTime = layout.lastInGroup || shownTimes.has(msg.id) || !!pending;
-    // My message could be better (auto-check) or was corrected by the tutor: a calm ✎ next to the time.
-    const better = pending || album ? null : sayBetterState(msg, myId);
-    // An album's reactions are its last photo's; it shows 📌 when any photo is pinned.
-    const reactionsOf = album ? album.last : msg;
-    const pinned = album ? album.photos.some((p) => p.pinned_at) : !!msg.pinned_at;
-    const albumIds = album ? album.photos.map((p) => p.id) : null;
-    const showMeta = showTime || !!better;
-    const swipeDx = swipeState?.id === msg.id ? swipeState.dx : 0;
-    const hidden = interactive && !selecting && isHidden(rawMsg);
-    const classes = [
-      'chat-message',
-      isMe ? 'sent' : 'received',
-      layout.firstInGroup ? 'group-first' : '',
-      layout.lastInGroup ? 'group-last' : '',
-      selecting ? 'selecting' : '',
-      selectable ? 'selectable' : '',
-      selected ? 'selected' : '',
-      hitSet.has(msg.id) ? 'search-hit' : '',
-      currentHit === msg.id ? 'search-current' : '',
-      scroll.flashId === msg.id ? 'flash' : '',
-      pending ? `outbox-${pending.status}` : '',
-      sheet?.message.id === msg.id ? 'menu-open' : '',
-      hidden ? 'listening-hidden' : '',
-      revealingId === msg.id ? 'listening-revealing' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-
-    return (
-      <div className="chat-msg-row" key={album ? `album-${layout.id}` : msg.id}>
-        {layout.newDay && (
-          <div className="chat-date-divider">
-            <span>{formatDate(album ? album.photos[0].created_at : msg.created_at)}</span>
-          </div>
-        )}
-        {(dividerId === msg.id || (!!dividerId && !!albumIds?.includes(dividerId))) && (
-          <div className="chat-unread-divider" data-unread-divider data-testid="chat-unread-divider">
-            <span>New messages</span>
-          </div>
-        )}
-        <div
-          className={classes}
-          data-msg-id={msg.id}
-          data-testid="chat-message"
-          onClick={selectable ? () => toggleSelected(msg.id) : undefined}
-        >
-          {selecting && (
-            <span className={`chat-select-box${selected ? ' on' : ''}${selectable ? '' : ' hidden'}`} aria-hidden="true">
-              {selected ? '✓' : ''}
-            </span>
-          )}
-          {swipeDx > 0 && (
-            <span className={`chat-swipe-reply${swipeDx >= SWIPE_REPLY ? ' ready' : ''}`} style={{ opacity: Math.min(1, swipeDx / SWIPE_REPLY) }} aria-hidden="true">
-              ↩
-            </span>
-          )}
-          <div className="chat-message-content" style={swipeDx ? { transform: `translateX(${swipeDx}px)` } : undefined}>
-            <div className="chat-bubble-row">
-              <div
-                className={`chat-bubble${isDeleted ? ' deleted' : ''}${kind ? ` has-${kind}` : ''}${album ? ' has-album' : ''}${kind === 'image' && !msg.content ? ' photo-only' : ''}${hidden ? ' listening' : ''}`}
-                data-album-count={album ? album.photos.length : undefined}
-                onPointerDown={interactive || pending ? startPress(msg, hidden, album) : undefined}
-                onPointerMove={movePress}
-                onPointerUp={endPress(msg)}
-                onPointerCancel={endPress(msg)}
-                onPointerLeave={() => clearPress()}
-                onClick={() => {
-                  if (selecting || Date.now() - pressFiredAt.current < 800) return;
-                  if (pending?.status === 'failed') return;
-                  // Listening mode: a tap plays the hidden message (again, from the start).
-                  if (hidden) return listenPlayer.play(msg, readAloudParams(msg));
-                  toggleTime(msg.id);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  // A touch long-press also fires contextmenu; it already opened the sheet.
-                  if (pressTimer.current || Date.now() - pressFiredAt.current < 1000 || selecting) return;
-                  if (hidden) return reveal(msg);
-                  if (interactive || pending) openSheet(msg, { x: e.clientX, y: e.clientY }, false, album);
-                }}
-                role={hidden ? 'button' : undefined}
-                tabIndex={hidden ? 0 : undefined}
-                aria-label={hidden ? 'Hidden message. Tap to listen, hold to reveal' : undefined}
-                onKeyDown={
-                  hidden
-                    ? (e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          listenPlayer.play(msg, readAloudParams(msg));
-                        }
-                      }
-                    : undefined
-                }
-              >
-                {msg.reply_to && !isDeleted && (
-                  <button
-                    type="button"
-                    className="reply-preview"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      jumpTo(msg.reply_to!.id);
-                    }}
-                  >
-                    <span className="reply-preview-name">{msg.reply_to.sender.id === myId ? 'You' : msg.reply_to.sender.name || 'Unknown'}</span>
-                    <span className="reply-preview-text">{replyLine(msg.reply_to)}</span>
-                  </button>
-                )}
-                {msg.forwarded_from && !isDeleted && <span className="chat-forwarded">↪ Forwarded</span>}
-                {hidden ? (
-                  <ListeningBubble
-                    messageId={msg.id}
-                    text={msg.content}
-                    playing={listenPlayer.playingId === msg.id}
-                    loading={listenPlayer.loadingId === msg.id}
-                    progress={listenPlayer.playingId === msg.id ? listenPlayer.progress : 0}
-                    durationSec={listenPlayer.durations[msg.id] ?? null}
-                    slow={listenPlayer.slow}
-                    onToggleSlow={listenPlayer.toggleSlow}
-                  />
-                ) : (
-                  album ? renderAlbumBody(album, pinyinOn) : renderBody(msg, isMe, pinyinOn, translateOn)
-                )}
-                {showMeta && (
-                  <span className="chat-bubble-meta" data-testid="chat-bubble-meta">
-                    {pinned && !isDeleted && <span className="chat-pinned-mark" title="Pinned">📌</span>}
-                    {better && <SayBetterMark state={better} label={sayBetterLabel(better, otherUser.name)} />}
-                    {showTime && msg.edited_at && !isDeleted && <span className="chat-edited">edited</span>}
-                    {showTime && <span className="chat-time">{formatTime(album ? album.last.created_at : msg.created_at)}</span>}
-                    {!showTime ? null : layout.tick === 'pending' ? (
-                      <span className="chat-tick pending" data-testid="chat-send-pending" aria-label="Sending" title="Sending…">
-                        {tickGlyph('pending')}
-                      </span>
-                    ) : (
-                      layout.tick !== 'none' && (
-                        <span className={`chat-tick ${layout.tick}`} data-testid="chat-receipt" data-kind={layout.tick} aria-label={TICK_LABEL[layout.tick]} title={TICK_LABEL[layout.tick]}>
-                          {tickGlyph(layout.tick)}
-                        </span>
-                      )
-                    )}
-                  </span>
-                )}
-              </div>
-              {hidden && (
-                <button
-                  type="button"
-                  className="chat-listening-reveal"
-                  onClick={() => reveal(msg)}
-                  aria-label="Reveal the message"
-                  title="Reveal"
-                  data-testid="chat-listening-reveal"
-                >
-                  👁
-                </button>
-              )}
-              {interactive && !selecting && !hidden && (
-                <div className="chat-hover-tools" aria-hidden="false">
-                  <button
-                    type="button"
-                    className="chat-hover-btn"
-                    onClick={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      openSheet(msg, { x: r.left, y: r.bottom + 4 }, true, album);
-                    }}
-                    aria-label="React"
-                    title="React"
-                  >
-                    😊
-                  </button>
-                  <button
-                    type="button"
-                    className="chat-hover-btn"
-                    onClick={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      openSheet(msg, { x: r.left, y: r.bottom + 4 }, false, album);
-                    }}
-                    aria-label="More actions"
-                    title="More"
-                    aria-haspopup="dialog"
-                    data-testid="chat-more-btn"
-                  >
-                    ⋯
-                  </button>
-                </div>
-              )}
-            </div>
-            {!isDeleted && reactionsOf.reactions && reactionsOf.reactions.length > 0 && (
-              <div className="message-reactions">
-                {reactionsOf.reactions.map((r) => (
-                  <button
-                    key={r.emoji}
-                    className={`reaction-badge ${r.users.some((u) => u.id === user!.id) ? 'mine' : ''}`}
-                    onClick={() => handleReaction(reactionsOf.id, r.emoji)}
-                    title={r.users.map((u) => u.name || 'Unknown').join(', ')}
-                  >
-                    {r.emoji}
-                    {r.count > 1 ? ` ${r.count}` : ''}
-                  </button>
-                ))}
-              </div>
-            )}
-            {!pending && !album && !selecting && !hidden && showCoachChip(msg, myId) && <CoachChip onClick={() => openInCoach(msg, 'chip')} />}
-            {msg.correction && !isDeleted && (
-              <CorrectionBlock
-                original={msg.content}
-                correction={msg.correction}
-                tutorName={isMe ? otherFirst : 'Your correction'}
-                canEdit={viewerRole === 'tutor' && !isMe && !selecting}
-                canMakeCard={isMe && !selecting}
-                onEdit={() => {
-                  setCorrectError(null);
-                  setCorrecting(msg);
-                }}
-                onRemove={() => void removeCorrection(msg)}
-                onMakeCard={() => openCards({ kind: 'correction', id: msg.id })}
-              />
-            )}
-            {pending?.status === 'failed' && (
-              <OutboxState
-                status="failed"
-                onRetry={() => (album ? album.photos.forEach((p) => p.outbox?.status === 'failed' && thread.retry(p.outbox.client_id)) : thread.retry(pending.client_id))}
-                onDiscard={() => (album ? album.photos.forEach((p) => p.outbox?.status === 'failed' && thread.discard(p.outbox.client_id)) : thread.discard(pending.client_id))}
-              />
-            )}
-            {(isChecking || isPlaying) && (
-              <span className="msg-status" role="status">
-                {isPlaying ? (
-                  <button type="button" className="chat-stop-audio" onClick={() => void handlePlayMessageAudio(msg)}>
-                    ⏹ Stop
-                  </button>
-                ) : (
-                  <>
-                    <span className="chat-spinner" aria-hidden="true" /> Checking…
-                  </>
-                )}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   const headerText = (
     <div className="chat-header-text">
@@ -2099,18 +1692,23 @@ export function ChatPage() {
   );
 
   return (
-    <div className="chat-page">
+    <div
+      className="chat-page"
+      {...dragHandlers}
+      onPaste={(e) => {
+        // A picture (a screenshot) from the clipboard; pasted text goes its normal way. Another text box keeps its paste.
+        const at = e.target as HTMLElement;
+        if (!canTakeFiles || (at !== inputRef.current && at.closest('input, textarea, [role="dialog"]'))) return;
+        if (takeFiles(Array.from(e.clipboardData.files))) e.preventDefault();
+      }}
+    >
       {/* Header */}
       <div className="chat-header">
-        <Link to={backTo} className="chat-back" aria-label="Back" onClick={(e) => { if (takeTap() !== 'run') e.preventDefault(); }}>←</Link>
+        <Link to={backTo} className="chat-back" data-to={backTo} aria-label="Back" onClick={(e) => { if (takeTap() !== 'run') e.preventDefault(); }}>
+          <ChatIcon name="back" />
+        </Link>
         <ChatHeaderPerson path={personPath} name={otherUser.name}>
-          {otherUser.picture_url ? (
-            <img src={otherUser.picture_url} alt="" className="chat-avatar" />
-          ) : (
-            <div className="chat-avatar placeholder">
-              {(otherUser.name || otherUser.email || '?')[0].toUpperCase()}
-            </div>
-          )}
+          <ChatAvatar person={otherUser} size={38} />
           {headerText}
         </ChatHeaderPerson>
         <div className="chat-header-actions">
@@ -2126,7 +1724,7 @@ export function ChatPage() {
             aria-pressed={searchOpen}
             title="Search this chat"
           >
-            🔍
+            <ChatIcon name="search" />
           </button>
           <button
             type="button"
@@ -2136,7 +1734,7 @@ export function ChatPage() {
             aria-label="Video call"
             title={isOnline ? 'Video call' : 'Calls need internet'}
           >
-            📹
+            <ChatIcon name="video" size={24} />
           </button>
           <button
             type="button"
@@ -2146,8 +1744,83 @@ export function ChatPage() {
             aria-haspopup="menu"
             aria-expanded={showHeaderMenu}
           >
-            ⋯
+            <ChatIcon name="more" />
           </button>
+          {showHeaderMenu && (
+        <>
+          <div className="chat-header-menu-overlay" onClick={() => setShowHeaderMenu(false)} />
+          <div className="chat-header-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              className="chat-header-menu-item"
+              disabled={!isOnline || serverMessages.length === 0}
+              onClick={() => startSelecting()}
+            >
+              <ChatIcon name="cards" /> Make flashcards
+              {!isOnline && <span className="msg-sheet-action-hint">Needs internet</span>}
+            </button>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={listening.setting.on}
+              className="chat-header-menu-item"
+              data-testid="chat-listening-toggle"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                toggleListening();
+              }}
+            >
+              <ChatIcon name="headphones" /> Listening mode
+              <span className={`chat-menu-switch${listening.setting.on ? ' on' : ''}`} aria-hidden="true" />
+            </button>
+            {listening.setting.on && (
+              <button
+                type="button"
+                role="menuitem"
+                className="chat-header-menu-item"
+                data-testid="chat-listening-hide-all"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  hideAll();
+                }}
+              >
+                <ChatIcon name="eyeOff" /> Hide all messages
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={displayPrefs.pinyinAll}
+              className="chat-header-menu-item"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                track('chat.pinyin_toggle', { aid: 'pinyin', on: !displayPrefs.pinyinAll });
+                setDisplayForAll('pinyin', !displayPrefs.pinyinAll);
+              }}
+            >
+              <span aria-hidden="true">拼</span> {displayPrefs.pinyinAll ? 'Hide pinyin for all' : 'Show pinyin for all'}
+            </button>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={displayPrefs.translateAll}
+              className="chat-header-menu-item"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                track('chat.pinyin_toggle', { aid: 'translate', on: !displayPrefs.translateAll });
+                setDisplayForAll('translate', !displayPrefs.translateAll);
+              }}
+            >
+              <span aria-hidden="true">EN</span> {displayPrefs.translateAll ? 'Hide translations for all' : 'Show translations for all'}
+            </button>
+
+            {/* The person's page and its parts (shared/chats/personLinks.ts) — what the learner's
+                Tutor tab offered, from the chat with them. */}
+            <ChatPersonMenuLinks links={personLinks} onPick={() => setShowHeaderMenu(false)} />
+          </div>
+        </>
+      )}
         </div>
       </div>
 
@@ -2187,82 +1860,6 @@ export function ChatPage() {
         </div>
       )}
 
-      {showHeaderMenu && (
-        <div className="chat-header-menu-overlay" onClick={() => setShowHeaderMenu(false)}>
-          <div className="chat-header-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              role="menuitem"
-              className="chat-header-menu-item"
-              disabled={!isOnline || serverMessages.length === 0}
-              onClick={() => startSelecting()}
-            >
-              <span aria-hidden="true">🃏</span> Make flashcards
-              {!isOnline && <span className="msg-sheet-action-hint">Needs internet</span>}
-            </button>
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={listening.setting.on}
-              className="chat-header-menu-item"
-              data-testid="chat-listening-toggle"
-              onClick={() => {
-                setShowHeaderMenu(false);
-                toggleListening();
-              }}
-            >
-              <span aria-hidden="true">🎧</span> Listening mode
-              <span className={`chat-menu-switch${listening.setting.on ? ' on' : ''}`} aria-hidden="true" />
-            </button>
-            {listening.setting.on && (
-              <button
-                type="button"
-                role="menuitem"
-                className="chat-header-menu-item"
-                data-testid="chat-listening-hide-all"
-                onClick={() => {
-                  setShowHeaderMenu(false);
-                  hideAll();
-                }}
-              >
-                <span aria-hidden="true">🙈</span> Hide all messages
-              </button>
-            )}
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={displayPrefs.pinyinAll}
-              className="chat-header-menu-item"
-              onClick={() => {
-                setShowHeaderMenu(false);
-                track('chat.pinyin_toggle', { aid: 'pinyin', on: !displayPrefs.pinyinAll });
-                setDisplayForAll('pinyin', !displayPrefs.pinyinAll);
-              }}
-            >
-              <span aria-hidden="true">拼</span> {displayPrefs.pinyinAll ? 'Hide pinyin for all' : 'Show pinyin for all'}
-            </button>
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={displayPrefs.translateAll}
-              className="chat-header-menu-item"
-              onClick={() => {
-                setShowHeaderMenu(false);
-                track('chat.pinyin_toggle', { aid: 'translate', on: !displayPrefs.translateAll });
-                setDisplayForAll('translate', !displayPrefs.translateAll);
-              }}
-            >
-              <span aria-hidden="true">EN</span> {displayPrefs.translateAll ? 'Hide translations for all' : 'Show translations for all'}
-            </button>
-
-            {/* The person's page and its parts (shared/chats/personLinks.ts) — what the learner's
-                Tutor tab offered, from the chat with them. */}
-            <ChatPersonMenuLinks links={personLinks} onPick={() => setShowHeaderMenu(false)} />
-          </div>
-        </div>
-      )}
-
-
       {/* Messages */}
       <div className="chat-messages-wrap">
         {thread.loadingOlder && (
@@ -2275,24 +1872,53 @@ export function ChatPage() {
             Not up to date yet
           </div>
         )}
-        <div className="chat-messages" ref={scroll.containerRef} onScroll={scroll.onScroll}>
-          {messages.length === 0 ? (
-            <div className="chat-empty">
-              <p>Start the conversation!</p>
-
-            </div>
-          ) : (
-            layouts.map((l) => {
-              if (l.kind === 'system') {
-                const m = messageById.get(l.id);
-                return m ? renderSystemMessage(m, l) : null;
-              }
-              const album = albumOf(l);
-              const m = album ? album.head : messageById.get(l.id);
-              return m ? renderMessage(m, l, album) : null;
-            })
-          )}
-          {showTyping && <TypingIndicator name={otherFirstName} />}
+        {/* One tab stop with its own keys (useMessageKeys); it scrolls, the list inside it grows. */}
+        <div className="chat-messages" ref={scroll.containerRef} onScroll={scroll.onScroll} onKeyDown={onListKey} tabIndex={0} role="log" aria-label={`Messages with ${otherUser.name || 'this person'}`} aria-live="off">
+          <div className="chat-messages-inner" ref={scroll.contentRef}>
+            {messages.length === 0 ? (
+              <div className="chat-empty" data-testid="chat-empty">
+                <ChatAvatar person={otherUser} size={64} />
+                <h2>{otherUser.name || 'New chat'}</h2>
+                <p>Nothing here yet. Say hello — in Chinese, if you like.</p>
+              </div>
+            ) : (
+              <MessageList
+                messages={messages}
+                myId={myId}
+                otherReadAt={thread.readState.other}
+                viewerRole={viewerRole}
+                otherName={otherUser.name ?? null}
+                relationshipId={relId ?? null}
+                dividerId={dividerId}
+                today={localDayKey(new Date())}
+                display={displayPrefs}
+                fetchedTranslations={fetchedTranslations}
+                checkResults={checkResults}
+                known={known}
+                isOnline={isOnline}
+                selecting={selecting}
+                selectedIds={selectedIds}
+                shownTimes={shownTimes}
+                searchHits={searchHits}
+                currentHit={currentHit}
+                flashId={scroll.flashId}
+                menuId={sheet?.message.id ?? null}
+                playingId={playingAudioMessageId}
+                checkingId={checkingMessageId}
+                listening={listeningSetting}
+                revealed={revealed}
+                readMarkerAtOpen={listeningMarker}
+                revealingId={revealingId}
+                listenPlayingId={listenPlayer.playingId}
+                listenLoadingId={listenPlayer.loadingId}
+                listenProgress={listenPlayer.progress}
+                listenDurations={listenPlayer.durations}
+                listenSlow={listenPlayer.slow}
+                actions={rowActions}
+              />
+            )}
+            {showTyping && <TypingIndicator name={otherFirstName} />}
+          </div>
         </div>
         {(scroll.pillCount > 0 || !scroll.atBottom) && <NewMessagesPill count={scroll.pillCount} onClick={() => scroll.scrollToBottom(true)} />}
       </div>
@@ -2312,7 +1938,7 @@ export function ChatPage() {
                   : '📷 Photo'}
             </span>
           </div>
-          <button className="reply-bar-close" onClick={() => setReplyingTo(null)} aria-label="Cancel reply">×</button>
+          <button className="reply-bar-close" onClick={() => setReplyingTo(null)} aria-label="Cancel reply"><ChatIcon name="close" size={18} /></button>
         </div>
       )}
 
@@ -2482,7 +2108,7 @@ export function ChatPage() {
                   aria-expanded={emojiOpen}
                   data-testid="chat-emoji-btn"
                 >
-                  😊
+                  <ChatIcon name="smile" />
                 </button>
                 <textarea
                   ref={inputRef}
@@ -2491,8 +2117,6 @@ export function ChatPage() {
                     setNewMessage(e.target.value);
                     if (draftCheck && e.target.value.trim() !== draftCheck.draft) setDraftCheck(null);
                     noteTyping(e.target.value);
-                    e.target.style.height = 'auto';
-                    e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px';
                   }}
                   onFocus={() => setAttachOpen(false)}
                   onKeyDown={(e) => {
@@ -2518,7 +2142,8 @@ export function ChatPage() {
                     title="Say it — dictate instead of typing"
                     data-testid="chat-dictate-mic"
                   >
-                    🎤
+                    <ChatIcon name="mic" size={20} />
+                    <span className="chat-pill-dictate-label">{DICTATION_COPY.say}</span>
                   </button>
                 )}
                 {canCheckDraft && (
@@ -2530,7 +2155,7 @@ export function ChatPage() {
                     aria-label="Check my Chinese"
                     title={isOnline ? 'Check my Chinese before sending' : 'Checking needs internet'}
                   >
-                    ✓
+                    <ChatIcon name="check" size={20} />
                   </button>
                 )}
               </div>
@@ -2567,8 +2192,10 @@ export function ChatPage() {
               busy={false}
               disabled={composerEmpty}
               aria-label="Send"
+              // The box keeps the focus, so a phone's keyboard stays up between messages.
+              onMouseDown={(e) => e.preventDefault()}
             >
-              ➤
+              <ChatIcon name="send" />
             </SpinnerButton>
           )}
         </form>
@@ -2578,16 +2205,16 @@ export function ChatPage() {
         {attachOpen && !recording && (
           <div className="chat-attach-menu" role="menu" data-testid="chat-attach-menu">
             <button type="button" role="menuitem" className="chat-attach-item" onClick={() => { setAttachOpen(false); cameraInputRef.current?.click(); }}>
-              <span className="chat-attach-icon" aria-hidden="true">📷</span> Camera
+              <span className="chat-attach-icon" aria-hidden="true"><ChatIcon name="camera" size={19} /></span> Camera
             </button>
             <button type="button" role="menuitem" className="chat-attach-item" onClick={() => { setAttachOpen(false); fileInputRef.current?.click(); }}>
-              <span className="chat-attach-icon" aria-hidden="true">🖼️</span> Photos
+              <span className="chat-attach-icon" aria-hidden="true"><ChatIcon name="image" size={19} /></span> Photos
             </button>
             <button type="button" role="menuitem" className="chat-attach-item" onClick={() => { setAttachOpen(false); videoInputRef.current?.click(); }}>
-              <span className="chat-attach-icon" aria-hidden="true">🎬</span> Video
+              <span className="chat-attach-icon" aria-hidden="true"><ChatIcon name="film" size={19} /></span> Video
             </button>
             <button type="button" role="menuitem" className="chat-attach-item" onClick={() => { setAttachOpen(false); docInputRef.current?.click(); }}>
-              <span className="chat-attach-icon" aria-hidden="true">📄</span> File
+              <span className="chat-attach-icon" aria-hidden="true"><ChatIcon name="file" size={19} /></span> File
             </button>
             <button
               type="button"
@@ -2599,12 +2226,22 @@ export function ChatPage() {
                 handleHelpMeSayIt();
               }}
             >
-              <span className="chat-attach-icon" aria-hidden="true">💡</span> Help me say it
+              <span className="chat-attach-icon" aria-hidden="true"><ChatIcon name="bulb" size={19} /></span> Help me say it
               {chatToolsBlocked && <span className="msg-sheet-action-hint">Needs internet</span>}
             </button>
           </div>
         )}
       </div>
+
+      {dropping && (
+        <div className="chat-drop" data-testid="chat-drop">
+          <div className="chat-drop-card">
+            <ChatIcon name="image" size={34} />
+            Drop to send to {otherFirst}
+            <span className="chat-drop-sub">Pictures, a video or a file</span>
+          </div>
+        </div>
+      )}
 
       {pendingPhotos && pendingPhotos.length > 0 && (
         <PhotoComposeSheet
@@ -2634,7 +2271,7 @@ export function ChatPage() {
         (() => {
           // The album's photos as they are now (a photo deleted meanwhile drops out).
           const shown = albumViewer.ids
-            .map((id) => messageById.get(id))
+            .map((id) => messageById(id))
             .filter((m): m is ChatMessage => !!m && !m.deleted_at && m.attachment?.kind === 'image');
           if (shown.length === 0) return null;
           const captionMsg = shown.find((m) => m.content.trim()) ?? null;

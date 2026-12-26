@@ -17,6 +17,7 @@
  * - Offline: the question is queued with the thread's client ids ("🕓 Will send when you're online").
  * - Stays mounted (hidden) while closed, so a reply still being written lands and its tools apply.
  */
+import { useRootClass } from '../../hooks/useRootClass';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { resumeThreadFor } from '@shared/claude/contexts';
 import { AddedCardChips } from './AddedCardChips';
@@ -60,6 +61,7 @@ type UndoState = { state: 'busy' | 'done' } | { state: 'error'; message: string 
 
 export function CardClaudeSheet(props: CardClaudeSheetProps) {
   const { open, noteId, hanzi } = props;
+  useRootClass('claude-sheet-open', open);
   const { isOnline } = useNetwork();
   const threads = useCardThreads(noteId);
   const openedAt = useRef(Date.now());
