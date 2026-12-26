@@ -2408,7 +2408,8 @@ API: `GET /api/push/config` (`public_key`, `call_alerts`, `subscriptions`), `POS
 
 The learner asked: "My tutor can plan lesson times, and when the lesson time is on I get a little banner in
 the web app to join the lesson." There is no seriousness to a slot — it only decides **when a banner shows**.
-No reminders, attendance, billing or calendar sync.
+No reminders, attendance, billing or calendar sync. **When** a lesson can be, both people's free times, time zones,
+asking for a time and the rules for booking are [CALENDAR.md](./CALENDAR.md).
 
 - **A slot** = { relationship, start (UTC ISO), duration (default 60 min), optional note } — table
   `scheduled_lessons` (migration 0183). The tutor plans, moves and cancels; **both** people list them; nobody
@@ -2441,10 +2442,8 @@ No reminders, attendance, billing or calendar sync.
   tutor's student page (under the header) and on the student's tutor page.
 - **Planning**: the tutor's student page has a **Lessons** section — upcoming slots (🗑 to cancel) and
   **＋ Add** (date, time, length 30 / 45 / 60 / 90 min, repeat weekly × N, note; the Save row in
-  `.sheet-footer`, Lab `LabFormSheet`). MCP: `schedule_lesson` (student by name or relationship_id; local
-  date + time + time_zone or ISO), `list_scheduled_lessons`, `update_scheduled_lesson`,
-  `cancel_scheduled_lesson`, and the learner's `list_my_scheduled_lessons` (docs/MCP.md). Scheduling is not
-  sending content, so the create-then-send `confirm` rule does not apply — but the student must be named.
+  `.sheet-footer`, Lab `LabFormSheet`). The sheet shows the student's local time and asks again when the time is outside
+  the free times they shared. MCP: docs/CALENDAR.md, docs/MCP.md (booking notifies the student, so it needs `confirm`).
 - **Analytics**: `lesson_slot.created` (server; count, repeat, duration_minutes) and `lesson_banner.join`
   (phase, role, live = a call was already on, offline).
 
@@ -2453,8 +2452,9 @@ API (both sides read; the tutor writes):
   ended (include_past: also the last 30 days); each row has `my_role`, `other_user_id`, `other_user_name`
 - `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }`
 - `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at (ISO with Z / offset) | date + time + time_zone,
-  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone? }` → 201 `{ lessons }`;
-  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student
+  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone?, outside_ok? }` → 201 `{ lessons }`;
+  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student; 409 `taken` /
+  `outside_free_times` (docs/CALENDAR.md "Booking")
 - `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }`
 - `DELETE /api/scheduled-lessons/:id` → `{ success }`
 

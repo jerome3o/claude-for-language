@@ -1,4 +1,4 @@
-/** Lesson times out of the time both are free. Pure; ported to core/…/calendar/CalendarSlots.kt. */
+/** Lesson times out of the time both are free. Pure; ported to core/…/calendar/CalendarLabels.kt. */
 import { MINUTE_MS, wallAt } from './zones';
 import { coversSpan, type Span } from './intervals';
 import { inNight } from './labels';

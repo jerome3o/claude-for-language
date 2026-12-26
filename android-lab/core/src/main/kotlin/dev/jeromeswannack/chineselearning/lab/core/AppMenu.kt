@@ -57,6 +57,7 @@ object AppMenu {
         Item("my-students", "top", "👥", "My students", "/connections", show = Rule.MY_STUDENTS, keywords = "student teach dashboard invite 学生"),
 
         Item("homework", "lessons", "✅", "Homework", "/homework", show = Rule.STUDIES, keywords = "assignment due stack 作业"),
+        Item("calendar", "lessons", "🗓️", "Lesson calendar", "/calendar", desc = "When you’re both free, and booked lessons", keywords = "schedule book lesson time free availability time zone timezone travel week 日历 约课 时间"),
         Item("calls", "lessons", "📹", "Video calls", "/calls", keywords = "lesson live whiteboard board transcript recording zoom 视频 上课"),
         Item("lessons", "lessons", "🎓", "Mini lessons", "/lessons", show = Rule.LEARNER, keywords = "exercise grammar revision 小课"),
         Item("readers", "lessons", "📚", "Readers", "/readers", show = Rule.READERS, keywords = "story stories graded reading book 阅读 故事"),

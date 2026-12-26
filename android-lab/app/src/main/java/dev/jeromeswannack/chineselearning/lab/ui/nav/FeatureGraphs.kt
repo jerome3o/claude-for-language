@@ -38,6 +38,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.quests.questsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.coach.coachGraph
 import dev.jeromeswannack.chineselearning.lab.ui.claude.claudeThreadGraph
 import dev.jeromeswannack.chineselearning.lab.ui.analyze.analyzeGraph
+import dev.jeromeswannack.chineselearning.lab.ui.calendar.calendarGraph
 import dev.jeromeswannack.chineselearning.lab.ui.calls.callsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.materials.materialsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.profile.profileGraph
@@ -110,6 +111,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     watchGraph(nav)         // "/watch", "/watch/share?text=", "/watch/:id" — 📺 Watch (YouTube + a timed transcript)
     myAudioGraph(nav)       // "/my-audio", "/real-voices/source" — 🎧 My audio + Real voices' source page
     adminGraph(nav)         // "/admin" hub + sub-screens, "/admin/audio" — admins only (docs/AUTH.md "Admin")
+    calendarGraph(nav)      // "/calendar", "/calendar/:relId" — 🗓️ the lesson calendar with a tutor / student (docs/CALENDAR.md)
     // Add yours above this line, one line each.
     placeholderGraph(nav)   // everything else → main app (keep last)
 }

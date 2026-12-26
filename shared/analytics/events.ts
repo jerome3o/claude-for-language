@@ -290,7 +290,7 @@ export const ANALYTICS_EVENTS = {
   'calendar.travel': e('calls', 'Shared calendar: home zone or a trip saved (action = home | plan | change | remove | arrived | back; hours = clock | moment). Never which zone.', ['action', 'hours'], { server: true }),
   'calendar.request': e('calls', 'Shared calendar: a lesson time was asked for or answered (kind = book | move | cancel; action = ask | accept | decline | suggest | withdraw).', ['kind', 'action'], { server: true }),
   'calendar.open': e('calls', 'Opened a pair’s shared calendar (role = tutor | student; layout = week | day; offline).', ['role', 'layout', 'offline']),
-  'calendar.travel_answer': e('calls', 'Answered “You’re in <city> now” (kind = home | moved | back | early; answer = clock | moment | yes | not_now; dated = with a last day).', ['kind', 'answer', 'dated']),
+  'calendar.travel_answer': e('calls', 'Answered “You’re in <city> now” (kind = home | moved | back | early; choice = clock | moment | yes | not_now; dated = with a last day).', ['kind', 'choice', 'dated']),
   'lesson_banner.join': e('calls', 'Tapped Join on the "📞 Lesson with <name> now" banner (live = a call was already on and was joined; phase = soon | now; role = tutor | student; offline = no network, nothing opened).', ['live', 'phase', 'role', 'offline']),
   'call.view_mode': e('calls', 'Switched between "Same view" and "My own view" in a call.', ['mode']),
   'call.view_bring': e('calls', '"Bring <name> to my view": made my view the shared one and invited the other person.', ['mode']),

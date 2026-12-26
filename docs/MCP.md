@@ -170,7 +170,10 @@ https://mcp.jeromelanguage.com/callback
 | `apply_note_fixes` | Apply ONLY the fixes the user approved: `job_id` + `proposal_ids` (+ `also_source`), or `fixes: [{ note_id, issue_id }]` from a create tool's `check_warnings` |
 | `create_custom_lesson` | Author a custom mini lesson (sections of exercises) in the user's own account (Mini Lessons page); `as_homework: true` (+ `due_date`, default today) also puts it on their Home homework card |
 | `add_to_my_homework` | `{ lesson_ids?, reader_ids?, deck_ids?, due_date?, mode? }` — the user's OWN lessons / readers / decks on their own homework (Home's card, "Set by you"; `POST /api/me/homework`, `tools/self-homework.ts`, docs/HOMEWORK.md §3f). Not a send tool: sends nothing to anyone |
-| `list_my_scheduled_lessons` | `{ time_zone?, include_past? }` — the learner's upcoming lesson times their tutor planned (`GET /api/scheduled-lessons`, `my_role = student`). Read-only. Not `list_my_lessons` (past video-call lessons) |
+| `get_lesson_calendar` / `find_lesson_times` / `list_scheduled_lessons` | 🗓️ The calendar with a tutor or student (`tools/lesson-calendar.ts`, docs/CALENDAR.md), for either side: free times, where both are free, lessons, requests, trips and the ids the tools below need; lesson-length slots free for both; booked lessons with everyone (replaces `list_my_scheduled_lessons`). `{ relationship_id? \| with_name?, from_date?, days?, … }`. Every time in both local times |
+| `set_weekly_free_hours` / `set_free_date` / `remove_free_time` / `plan_travel` / `remove_travel` / `set_time_zone` | The user's own free times and whereabouts (`/api/calendar/…`): add or, with `entry_id` / `trip_id`, change. Nobody is notified, so no `confirm` |
+| `request_lesson_time` | The STUDENT asks for a lesson (`what: new`), or to `move` / `cancel` one (`POST /api/relationships/:id/lesson-requests`). **`confirm: true`** |
+| `answer_lesson_request` | Whose turn it is: `accept` (with the `rev` that was shown) / `decline` / `suggest`; or `withdraw` one's own (`POST /api/lesson-requests/:id/…`). **`confirm: true`** |
 | `list_custom_lessons` | List custom mini lessons (pending and completed) |
 | `get_custom_lesson` | Get one lesson with its full spec (fetch before editing) |
 | `update_custom_lesson` | Replace a lesson's content in place (same id — completion history + revisit schedule kept) |
@@ -217,6 +220,10 @@ in this conversation; when in doubt, create it and ask.**
   reply `sent: true`, `sent_to` and "SENT to <student>: …". All in `mcp-server/src/tools/homework-send.ts`;
   `tools/create-then-send.test.ts` proves no create tool calls a sending endpoint and every send tool needs
   the student + confirm. The MCP Apps' Send buttons (an explicit click) are unchanged.
+- **Lesson times** follow the same rule for a tutor and a student: `schedule_lesson`, `update_scheduled_lesson`,
+  `cancel_scheduled_lesson`, `request_lesson_time` and `answer_lesson_request` notify the other person, so they
+  need `confirm: true` (`CONFIRM_REACHES` in `tools/lesson-calendar.ts`; the handler refuses without it, tested for
+  each in `lesson-calendar.test.ts`).
 - Deprecated: `create_deck_for_student` = `create_homework_deck` (its `relationship_id` is only a label now;
   sends only with `send_now` + `confirm`).
 
@@ -243,7 +250,7 @@ shaping helpers are in `tools/students/shape.ts` and unit-tested in `tools/stude
 | `list_student_recordings` | Pronunciation recordings in a range with `audio_url` and tutor marks; `queue: true` = the "Needs your ear" queue with `why` labels, `heard`, `pronunciation_score`, `sounded_off`; `only_unmarked` = everything not yet heard |
 | `mark_recording` / `clear_recording_mark` | `listened` or `needs_work` + comment (shown to the student once on the back of that card) / remove the mark |
 | `log_lesson` / `list_lesson_log` / `delete_lesson_log_entry` | Lesson log; the newest entry anchors "since last lesson"; notes are copied into the student's lesson notes |
-| `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` | Lesson TIMES (docs/VIDEO_CALLS.md "Scheduled lessons", `tools/scheduled-lessons.ts`): a slot only decides when both people see the "📞 Lesson with <name> now · Join" banner (10 min before → end) and "Next lesson". `schedule_lesson { relationship_id? \| student_name?, date + time + time_zone \| starts_at, duration_minutes?, repeat_weekly_count?, note? }` — the student must be named (by relationship_id or a name matching exactly one of the tutor's students); scheduling is not sending content, so no `confirm`. List / update / cancel by `lesson_id`; times come back in UTC and in the `time_zone` asked for. `POST/GET /api/relationships/:id/scheduled-lessons`, `PATCH/DELETE /api/scheduled-lessons/:id` (tutor only) |
+| `schedule_lesson` / `update_scheduled_lesson` / `cancel_scheduled_lesson` | The TUTOR books, moves, cancels (`tools/lesson-calendar.ts`, docs/CALENDAR.md). `schedule_lesson { relationship_id? \| student_name?, date + time + time_zone \| starts_at, duration_minutes?, repeat_weekly_count?, note?, outside_ok?, confirm }`: the student must be named. The student is notified, so all three need **`confirm: true`** (create, then send). Outside the shared free times nothing is booked and the reply says both local times; `outside_ok: true` once the tutor has said to go ahead. A time either has a lesson at is refused |
 | `send_message_to_student` | Posts a chat message as the tutor into THE chat with the student (one per pair, created on first use) |
 | `list_conversations` / `get_conversation_messages` | Read the chat — `get_conversation_messages` takes the `relationship_id` (or a conversation id; old merged ids work); last N messages, `from: "me"` for the caller. Both pass `?exclude_ai=1`: practice chats with Claude already copied into the Claude threads are left out (404 with `moved_to_thread`, whose message names get_my_claude_thread / list_my_claude_chats) |
 | `send_install_howto` | Posts the install instructions (Obtainium / Add to Home screen) into the chat |

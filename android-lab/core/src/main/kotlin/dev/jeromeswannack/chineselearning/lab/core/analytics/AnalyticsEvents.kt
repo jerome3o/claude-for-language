@@ -237,7 +237,7 @@ object AnalyticsEvents {
         ev("calendar.travel", "calls", listOf("action", "hours"), server = true),
         ev("calendar.request", "calls", listOf("kind", "action"), server = true),
         ev("calendar.open", "calls", listOf("role", "layout", "offline")),
-        ev("calendar.travel_answer", "calls", listOf("kind", "answer", "dated")),
+        ev("calendar.travel_answer", "calls", listOf("kind", "choice", "dated")),
         ev("lesson_banner.join", "calls", listOf("live", "phase", "role", "offline")),
         ev("call.view_mode", "calls", listOf("mode")),
         ev("call.view_bring", "calls", listOf("mode")),

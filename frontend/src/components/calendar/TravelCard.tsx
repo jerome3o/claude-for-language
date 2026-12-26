@@ -20,7 +20,7 @@ function Question({ q, own, close, onDone, disabled }: { q: TravelQuestion; own:
   });
   const here = zoneCity(q.zone);
   const off = busy || disabled;
-  const said = (answer: string) => track('calendar.travel_answer', { kind: q.kind, answer, dated: !!until });
+  const said = (answer: string) => track('calendar.travel_answer', { kind: q.kind, choice: answer, dated: !!until });
   const go = (hours?: HoursMode) => {
     said(hours ?? 'yes');
     void save(() => arrived({ time_zone: q.zone, hours, end_date: until || null }), q.kind === 'back' ? 'Welcome back' : `Your calendar is in ${here} now`);

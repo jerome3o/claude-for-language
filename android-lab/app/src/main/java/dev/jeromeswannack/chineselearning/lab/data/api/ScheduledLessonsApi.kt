@@ -37,6 +37,8 @@ data class NewScheduledLessonBody(
     val repeat_weekly_count: Int,
     val time_zone: String? = null,
     val note: String? = null,
+    /** The tutor has seen that it is outside the free times the two shared (docs/CALENDAR.md "Booking"). */
+    val outside_ok: Boolean = false,
 )
 
 suspend fun Api.myScheduledLessons(): List<ScheduledLessonDto> = get<ScheduledLessonsDto>("/api/scheduled-lessons").lessons

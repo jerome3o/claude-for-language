@@ -253,6 +253,21 @@ Planned lesson times of a tutor relationship — they only decide when the "📞
 - `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — either side of that relationship
 - `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at | date + time + time_zone, duration_minutes?, note?, repeat_weekly_count?, time_zone? }` → 201 `{ lessons }` (tutor only)
 - `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }` · `DELETE /api/scheduled-lessons/:id` (tutor only)
+- `POST` / `PATCH` also take `outside_ok`. 409 `{ code: "outside_free_times", outside: ["me" | "them"] }` = outside the free times someone shared (send again with `outside_ok: true`); 409 `{ code: "taken" }` = one of the two already has a lesson then
+
+### Lesson calendar (`worker/src/routes/calendar.ts`; docs/CALENDAR.md)
+
+A pair's endpoints are for its two people while it is active (else 404). `<start>` = `starts_at` (ISO with Z / offset) or `date` + `time` + `time_zone`. Zones are IANA names.
+
+- `GET /api/calendar` → `{ me: { home_zone, trips, weekly, dates }, pairs: [{ relationship_id, my_role, name, picture_url, zone, awaiting_me, next_lesson_at }], now }`: my own entries, my pairs
+- `GET /api/relationships/:relId/calendar?from&to` → `{ my_role, me, them: { name, said, zones, free }, both, lessons, my_other_lessons, requests, … }` (ISO instants; at most 100 days)
+- `POST /api/calendar/weekly` `{ weekdays: [1–7], start, end, time_zone, follows?, relationship_id?, replace_ids? }` · `PATCH /api/calendar/weekly/:id` `{ weekday?, start?, end?, time_zone?, follows?, relationship_id? }` · `DELETE …/:id`
+- `POST /api/calendar/dates` `{ kind: "free" | "busy", date, end_date?, start?, end?, time_zone?, relationship_id? }` or `{ kind, starts_at, ends_at, time_zone? }` · `PATCH …/:id` · `DELETE …/:id`
+- `PUT /api/calendar/home` `{ time_zone, hours?: "clock" | "moment" }`
+- `POST /api/calendar/trips` `{ time_zone, start_date, end_date?, hours? }` · `PATCH …/:id` · `DELETE …/:id` (409 `trip_overlap`)
+- `POST /api/calendar/arrived` `{ time_zone, hours?, end_date? }`: "I'm here now"
+- `POST /api/relationships/:relId/lesson-requests` (student) `{ kind: "book", <start>, duration_minutes?, note?, outside_ok? }` | `{ kind: "move", lesson_id, <start>, … }` | `{ kind: "cancel", lesson_id, note? }` → 201 `{ request }`
+- `POST /api/lesson-requests/:id/accept` `{ rev }` · `/decline` · `/suggest` `{ rev, <start>, duration_minutes?, note?, outside_ok? }` (whose turn it is) · `/withdraw` (who asked or proposed last) → `{ request }`
 
 ### Debug reports: web app vs Lab app (`worker/src/routes/debug-reports.ts`, `services/debug-reports.ts`, `shared/debug/`)
 When the two apps disagree about what is due, each uploads a **study-state report** built from its
