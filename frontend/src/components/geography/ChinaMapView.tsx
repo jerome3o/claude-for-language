@@ -41,7 +41,7 @@ export interface ChinaMapViewProps {
   className?: string;
   ariaLabel?: string;
   testId?: string;
-  /** Places can be tapped (the end screens: → the explorer). A drag / pinch never counts as a tap. */
+  /** Places can be tapped (in a call: the guide's pick, the reveal's look-up). A drag / pinch never counts as a tap. */
   onPlaceTap?: (id: string) => void;
   /**
    * 🗺️ In a call, the namer's hint: where the hinted place is, without its id (an outline, or a point) — highlighted and
@@ -57,6 +57,8 @@ export interface ChinaMapViewProps {
    * looked up in DevTools. Named places keep theirs. The guide's map and the solo game don't set it.
    */
   anonymous?: boolean;
+  /** A practice round: only these places are asked for — the others are drawn faint. */
+  only?: readonly string[];
 }
 
 type View = { x: number; y: number; w: number; h: number };
@@ -148,7 +150,7 @@ export function placeDotLabels(
   return out;
 }
 
-export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap, spot, near, nearSpots, anonymous = false }: ChinaMapViewProps) {
+export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeKey = 0, className = '', ariaLabel, testId = 'china-map', onPlaceTap, spot, near, nearSpots, anonymous = false, only }: ChinaMapViewProps) {
   const dotMode = !!dots;
   /** A place's id for the DOM, or nothing (the namer's map: only named places carry one). */
   const domId = (id: string): string | undefined => (anonymous && !marks[id] ? undefined : id);
@@ -269,6 +271,7 @@ export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeK
     const cls = ['geo-region'];
     if (focus && r.id !== focus) cls.push('is-faded');
     if (focus && r.id === focus) cls.push('is-focus');
+    if (!focus && !dotMode && only && !only.includes(r.id)) cls.push('is-faded');
     if (m) cls.push(`is-${m}`);
     if (!dotMode && hintId === r.id) cls.push('is-hint');
     if (near?.includes(r.id)) cls.push('is-near');
@@ -278,7 +281,8 @@ export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeK
   // Drawn last = on top: the focused province, then the hinted place (its blue outline over the neighbours').
   const regions = [...CHINA_MAP.regions].sort((a, b) => (a.id === hintId ? 2 : a.id === focus ? 1 : 0) - (b.id === hintId ? 2 : b.id === focus ? 1 : 0));
   // A province's cities, or a national stage's dots (the named on top, the hinted last).
-  const rank = (id: string) => (id === hintId ? 2 : marks[id] ? 1 : 0);
+  const other = (id: string) => !!only && !only.includes(id);
+  const rank = (id: string) => (id === hintId ? 3 : marks[id] ? 2 : other(id) ? 0 : 1);
   const cities: ReadonlyArray<{ id: string; x: number; y: number; bonus?: boolean }> = dots
     ? [...dots].sort((a, b) => rank(a.id) - rank(b.id))
     : region ? region.cities : [];
@@ -317,7 +321,7 @@ export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeK
           ))}
         </g>
         {/* Tiny places (香港, 澳门) get a ring so they can be seen and highlighted. */}
-        {!focus && !dotMode && regions.filter((r) => r.dot).map((r) => (
+        {!focus && !dotMode && regions.filter((r) => r.dot && (!only || only.includes(r.id))).map((r) => (
           <circle
             key={`dot-${r.id}-${hintId === r.id ? shakeKey : 0}`}
             cx={r.label[0]}
@@ -375,9 +379,9 @@ export function ChinaMapView({ focus, dots, frame, marks, labels, hintId, shakeK
               key={hint ? `${c.id}-${shakeKey}` : c.id}
               cx={c.x}
               cy={c.y}
-              r={(hint ? 7 : dotMode ? (m ? 4.5 : 3.6) : m ? 5.5 : 4.5) * unit}
+              r={(hint ? 7 : other(c.id) ? 2 : dotMode ? (m ? 4.5 : only ? 5 : 3.6) : m ? 5.5 : 4.5) * unit}
               strokeWidth={1.4 * unit}
-              className={`geo-city ${m ? `is-${m}` : ''} ${hint ? 'is-hint' : ''} ${c.bonus ? 'is-bonus' : ''} ${dotMode ? 'is-stage' : ''}`}
+              className={`geo-city ${m ? `is-${m}` : ''} ${hint ? 'is-hint' : ''} ${c.bonus ? 'is-bonus' : ''} ${dotMode ? 'is-stage' : ''} ${other(c.id) ? 'is-other' : ''}`}
               data-city={domId(c.id)}
               data-mark={m ?? 'none'}
               onClick={onPlaceTap ? tap(c.id) : undefined}

@@ -1,8 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.ui.geography
 
+import androidx.compose.ui.graphics.asImageBitmap
 import dev.jeromeswannack.chineselearning.lab.core.geography.Geography
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** 🗺️ China map — `./gradlew :app:recordRoborazziDebug` → app/screenshots/geography-*.png (the PR's Lab shots). */
 class GeographyScreenshots : LabScreenshotTest() {
@@ -126,5 +128,58 @@ class GeographyScreenshots : LabScreenshotTest() {
 
     @Test fun hubRound3() = shoot("geography-facts-04-hub") {
         GeographyScreen(GeographyUi(today = today), GeographyActions())
+    }
+
+    // ---------------------------------------------------------------- the explorable map
+
+    /** The pictures from the web app's own folder (the phone fetches them from there); none where the checkout has no frontend/ (CI). */
+    private val photo: suspend (String) -> androidx.compose.ui.graphics.ImageBitmap? = { f ->
+        android.graphics.BitmapFactory.decodeFile("../../frontend/public/geography/photos/$f")?.asImageBitmap()
+    }
+
+    /** Jerome's round: 8 on his own, the rest with a hint — two of them shown in full. */
+    private fun hintedMajor(): dev.jeromeswannack.chineselearning.lab.core.geography.GeoRound {
+        var r = national("major", "上海 北京 成都 杭州 重庆 武汉 西安 天津", hint = false)
+        while (r.endedAt == null) {
+            r = Geography.hint(r)
+            if (r.hint!!.id in listOf("hunan.changsha", "henan.zhengzhou", "guangdong.dongguan")) r = Geography.hint(r)
+            r = Geography.answer(r, Geography.place(r.hint!!.id)!!.hanzi, 1_766_000_020_000L).round
+        }
+        return r
+    }
+
+    private fun endUi(place: String? = null, full: Boolean = false): GeographyUi {
+        val r = hintedMajor()
+        return GeographyUi(
+            screen = GeoScreen.END, round = r, results = listOf(Geography.result(r, "x-explore-1", today)), today = today,
+            before = Geography.stageStatus(emptyList(), "national", "major", today), place = place, placeFull = full, photo = photo,
+        )
+    }
+
+    @Test fun exploreEnd() = shoot("geography-14-explore-end") { GeographyScreen(endUi(), GeographyActions()) }
+    @Test fun exploreEndDark() = shoot("geography-15-explore-end-dark", dark = true) { GeographyScreen(endUi(), GeographyActions()) }
+    @Test fun exploreCard() = shoot("geography-16-explore-card") { GeographyScreen(endUi("hubei.wuhan"), GeographyActions()) }
+    @Test fun exploreCardDark() = shoot("geography-17-explore-card-dark", dark = true) { GeographyScreen(endUi("guangdong.foshan"), GeographyActions()) }
+    @Test fun exploreFullDark() = shoot("geography-18-explore-full-dark", dark = true) { GeographyScreen(endUi("hunan.changsha", full = true), GeographyActions()) }
+
+    @Config(qualifiers = LabScreenshotTest.UNFOLDED)
+    @Test fun exploreWide() = shoot("geography-19-explore-unfolded") { GeographyScreen(endUi("jiangsu.nanjing"), GeographyActions()) }
+
+    @Test fun exploreHubProvinces() = shoot("geography-20-explore-provinces") {
+        GeographyScreen(GeographyUi(screen = GeoScreen.EXPLORE, explore = "provinces" to "china", today = today, photo = photo), GeographyActions())
+    }
+
+    @Test fun exploreSichuan() = shoot("geography-21-explore-sichuan") {
+        GeographyScreen(GeographyUi(screen = GeoScreen.EXPLORE, explore = "cities" to "sichuan", place = "sichuan.leshan", today = today, photo = photo), GeographyActions())
+    }
+
+    @Test fun reveal() = shoot("geography-22-reveal") {
+        val r = Geography.hint(Geography.hint(national("major", "上海 北京 深圳 广州 成都 杭州 重庆 武汉", hint = false)))
+        GeographyScreen(GeographyUi(screen = GeoScreen.PLAY, round = r, today = today), GeographyActions())
+    }
+
+    @Test fun practice() = shoot("geography-23-practice") {
+        val r = Geography.practise("national", "major", listOf("jiangsu.suzhou", "guangdong.foshan", "guangdong.dongguan", "jiangsu.nanjing", "hunan.changsha"), 1_766_000_000_000L)
+        GeographyScreen(GeographyUi(screen = GeoScreen.PLAY, round = r, today = today), GeographyActions())
     }
 }

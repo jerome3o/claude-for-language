@@ -271,17 +271,51 @@
   flex: none;
 }
 
-.geo-stage-play {
-  flex: none;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  display: inline-flex;
+/* 🔎 Beside each stage: the same map to look around, without playing. */
+.geo-stage {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  color: #fff;
-  background: var(--result-pending);
+  gap: 0.35rem;
+}
+
+.geo-stage-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.geo-stage-explore {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.geo-toggle {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.geo-toggle button {
+  min-height: 40px;
+  padding: 0 0.7rem;
+  border: none;
+  background: var(--color-surface);
+  color: var(--color-text-light);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.geo-toggle button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--result-pending) 16%, var(--color-surface));
+  color: var(--result-pending-ink);
+  font-weight: 600;
 }
 
 .geo-province-grid {
@@ -348,8 +382,7 @@
 
 /* ------------------------------------------------------------------ play */
 
-.geo-play,
-.geo-end {
+.geo-play {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -376,6 +409,17 @@
 .geo-count strong {
   font-size: 1.35rem;
   color: var(--color-text);
+}
+
+.geo-count-missed {
+  font-size: 0.85rem;
+  color: var(--result-wrong-ink);
+}
+
+.geo-hint-chip.is-revealed {
+  color: var(--result-wrong-ink);
+  border-color: color-mix(in srgb, var(--result-wrong) 40%, transparent);
+  background: color-mix(in srgb, var(--result-wrong) 8%, var(--color-surface));
 }
 
 .geo-feedback {
@@ -437,8 +481,7 @@
   letter-spacing: 0.08em;
 }
 
-.geo-actions,
-.geo-end-actions {
+.geo-actions {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
@@ -515,60 +558,6 @@
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--result-right) 8%, var(--color-surface));
   border: 1px solid color-mix(in srgb, var(--result-right) 25%, transparent);
-}
-
-.geo-missed-title {
-  font-size: 1rem;
-  margin: 0 0 0.3rem;
-}
-
-.geo-missed-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.3rem 0.8rem;
-}
-
-.geo-tap-note {
-  margin: -0.2rem 0 0;
-  font-size: 0.85rem;
-  color: var(--color-text-light);
-}
-
-.geo-missed-item {
-  width: 100%;
-  min-height: 44px;
-  background: none;
-  border: none;
-  border-bottom: 1px dashed var(--color-border);
-  color: var(--color-text);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.4rem;
-  padding: 0.25rem 0;
-}
-
-.geo-missed-hanzi {
-  font-size: 1.15rem;
-  font-weight: 600;
-  color: var(--result-wrong-ink);
-}
-
-.geo-missed-en {
-  width: 100%;
-  font-size: 0.85rem;
-  color: var(--color-text-light);
-}
-
-.geo-end-actions {
-  margin-top: auto;
-  padding-top: 0.4rem;
 }
 
 @media (min-width: 640px) {

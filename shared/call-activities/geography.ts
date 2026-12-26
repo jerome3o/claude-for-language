@@ -307,7 +307,7 @@ export function geoCallViewFor(s: ActivitySession, userId: string, map: ChinaMap
   });
   const view: GeoCallData = {
     ...geo,
-    round: { ...round, hint: null, hinted: round.hinted.filter((id) => named.has(id)) },
+    round: { ...round, hint: null, hinted: round.hinted.filter((id) => named.has(id)), revealed: (round.revealed ?? []).filter((id) => named.has(id)) },
     clues,
     spot: round.hint ? geoSpotOf(round.hint.id, map, round.kind) : null,
   };

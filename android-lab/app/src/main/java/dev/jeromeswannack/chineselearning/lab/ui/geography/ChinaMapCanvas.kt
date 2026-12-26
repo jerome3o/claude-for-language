@@ -90,7 +90,7 @@ fun geoFocusView(map: ChinaMap, focus: String?, frame: List<Double>? = null): Re
     return Rect(cx - vw / 2, cy - vh / 2, cx + vw / 2, cy + vh / 2)
 }
 
-private object GeoPaths {
+internal object GeoPaths {
     /** Parsed once per process (34 paths). */
     val byId: Map<String, Path> by lazy {
         ChinaMapData.map.regions.associate { r -> r.id to runCatching { PathParser().parsePathString(r.path).toPath() }.getOrElse { Path() } }
@@ -108,7 +108,7 @@ fun ChinaMapCanvas(
     shakeKey: Int = 0,
     zoomable: Boolean = true,
     testTag: String = "geo-map",
-    /** Places can be tapped (the end screens: → the explorer); [geoPlaceAt] finds which. */
+    /** Places can be tapped (in a call: the guide's pick, the reveal's look-up); [geoPlaceAt] finds which. */
     onPlaceTap: ((String) -> Unit)? = null,
     /**
      * 🗺️ In a call, the namer's hint: where the hinted place is, without its id (an outline or a point — the room never
@@ -125,8 +125,11 @@ fun ChinaMapCanvas(
     dots: List<GeoDot>? = null,
     /** Where the map opens (a stage's box: [minX, minY, maxX, maxY]). */
     frame: List<Double>? = null,
+    /** A practice round: only these places are asked for — the others are drawn faint. */
+    only: List<String>? = null,
 ) {
     val map = ChinaMapData.map
+    fun other(id: String) = only != null && id !in only
     val dotMode = dots != null
     val base = remember(focus, frame) { geoFocusView(map, focus, frame) }
     var view by remember(focus, frame) { mutableStateOf(base) }
@@ -243,7 +246,7 @@ fun ChinaMapCanvas(
                 for (r in regions) {
                     val path = GeoPaths.byId[r.id] ?: continue
                     val isHint = !dotMode && r.id == hintId
-                    val isFaded = focus != null && r.id != focus
+                    val isFaded = (focus != null && r.id != focus) || (focus == null && !dotMode && other(r.id))
                     val fill = when {
                         isHint -> lerp(card, blue, 0.4f)
                         dotMode -> land
@@ -293,7 +296,7 @@ fun ChinaMapCanvas(
                         val bw = (r.bbox[2] - r.bbox[0]).toFloat()
                         val bh = (r.bbox[3] - r.bbox[1]).toFloat()
                         val small = hypot(bw, bh) * s < 48f * density
-                        if (!(r.dot || (isHint && small))) continue
+                        if (other(r.id) || !(r.dot || (isHint && small))) continue
                         val c = if (r.dot) Offset(r.label[0].toFloat(), r.label[1].toFloat()) else Offset((r.bbox[0] + r.bbox[2]).toFloat() / 2, (r.bbox[1] + r.bbox[3]).toFloat() / 2)
                         val color = when {
                             isHint -> blue.copy(alpha = pulse)
@@ -307,6 +310,10 @@ fun ChinaMapCanvas(
                     }
                 }
                 for (c in cities) {
+                    if (other(c.id)) {
+                        drawCircle(lerp(card, ink, 0.25f), 2f * density * unit, Offset(c.x.toFloat(), c.y.toFloat()))
+                        continue
+                    }
                     val m = marks[c.id]
                     val isHint = c.id == hintId
                     val r = (if (isHint) 7f else if (dotMode) (if (m != null) 4.5f else 3.6f) else if (m != null) 5.5f else 4.5f) * density * unit
@@ -396,7 +403,7 @@ fun ChinaMapCanvas(
 private data class MapDot(val id: String, val x: Double, val y: Double, val bonus: Boolean)
 
 /** A soft halo behind a label (the web's paint-order stroke), so names read over any fill. */
-private fun DrawScope.haloText(layout: androidx.compose.ui.text.TextLayoutResult, topLeft: Offset, halo: Color) {
+internal fun DrawScope.haloText(layout: androidx.compose.ui.text.TextLayoutResult, topLeft: Offset, halo: Color) {
     val d = 1.2f * density
     for ((ox, oy) in listOf(-d to 0f, d to 0f, 0f to -d, 0f to d, -d to -d, d to d, -d to d, d to -d)) {
         drawText(layout, color = halo, topLeft = topLeft + Offset(ox, oy))

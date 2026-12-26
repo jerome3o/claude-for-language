@@ -1,0 +1,498 @@
+/* 🗺️ The explorable map (ExploreView / ExploreMap / PlaceCard, docs/GEOGRAPHY.md "Explore"): the map fills the screen
+   between the top bar and the fixed buttons; the sheet over its lower part is the round's summary, then a place's card.
+   From 760px the sheet stands beside the map. */
+
+.gx {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background);
+}
+
+.gx-top {
+  padding: calc(0.6rem + env(safe-area-inset-top, 0px)) 0.8rem 0.6rem;
+  flex: none;
+}
+
+.gx-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--result-pending) 6%, var(--color-surface));
+}
+
+.gx-footer {
+  flex: none;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.55rem 0.8rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+  background: var(--color-background);
+  border-top: 1px solid var(--color-border);
+}
+
+.gx-footer .btn {
+  min-height: 48px;
+  flex: 1 1 0;
+  padding-inline: 0.6rem;
+}
+
+.gx-footer .btn-primary { flex-grow: 1.6; }
+
+/* ------------------------------------------------------------------ the map */
+
+.gx-map {
+  --geo-land: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
+  --geo-line: color-mix(in srgb, var(--color-text) 34%, var(--color-surface));
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gx-map:active { cursor: grabbing; }
+
+.gx-land,
+.gx-dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.gx-dots { pointer-events: none; overflow: hidden; }
+.gx-land .geo-region { stroke-width: 1px; }
+
+.gx-land .geo-region.is-selected {
+  stroke: var(--result-pending);
+  stroke-width: 3px;
+}
+
+.gx-dots .geo-city,
+.gx-dots .geo-dot { stroke-width: 1.5px; }
+
+.gx-dots .geo-city.is-selected {
+  stroke: var(--color-surface);
+  stroke-width: 2.5px;
+}
+
+.gx-dots .geo-city.is-selected:not(.is-unaided):not(.is-hinted):not(.is-missed) { fill: var(--result-pending); }
+
+.gx-halo {
+  fill: color-mix(in srgb, var(--result-pending) 28%, transparent);
+  stroke: var(--result-pending);
+  stroke-width: 2px;
+  animation: gx-halo 0.35s ease-out;
+}
+
+@keyframes gx-halo {
+  from { transform: scale(0.3); opacity: 0; }
+}
+
+.gx-dots .geo-label.is-selected { font-weight: 700; }
+
+.gx-dots .geo-label.is-area {
+  fill: color-mix(in srgb, var(--color-text) 42%, var(--color-surface));
+  letter-spacing: 0.25em;
+  font-weight: 500;
+}
+
+/* Top left: beyond China's edge on the whole map (top right they'd sit on 黑龙江 and 吉林). */
+.gx-zoom {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.gx.is-wide .gx-zoom { left: auto; right: 0.6rem; }
+
+/* Little map is left beside a card pulled all the way up. */
+.gx.is-full .gx-zoom { display: none; }
+
+.gx-zoom button {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.gx-zoom button:disabled { color: color-mix(in srgb, var(--color-text) 30%, var(--color-surface)); }
+
+/* ------------------------------------------------------------------ the sheet */
+
+.gx-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.18);
+  transition: height 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+:root[data-theme='dark'] .gx-practise.btn { color: #0b1a30; }
+
+:root[data-theme='dark'] .gx-sheet {
+  box-shadow: 0 -4px 22px rgba(0, 0, 0, 0.55);
+  border-top: 1px solid var(--color-border);
+}
+
+.gx-sheet.is-dragging { transition: none; }
+
+.gx-handle {
+  flex: none;
+  height: 22px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+  position: relative;
+}
+
+/* A taller target than it looks. */
+.gx-handle::after {
+  content: '';
+  position: absolute;
+  inset: -8px 25% -10px;
+}
+
+.gx-handle span {
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text) 28%, var(--color-surface));
+}
+
+.gx-body {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+/* ------------------------------------------------------------------ a place's card */
+
+.gx-card,
+.gx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 0.9rem 0.9rem;
+}
+
+.gx-card.has-more { padding-bottom: 3.2rem; }
+.gx-card { animation: gx-card 0.22s ease-out; }
+
+@keyframes gx-card {
+  from { opacity: 0.35; transform: translateY(6px); }
+}
+
+.gx-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  touch-action: none;
+}
+
+.gx-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  padding: 0.1rem 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gx-name-zh {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: underline dotted color-mix(in srgb, var(--color-text) 35%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+}
+
+.gx-name-py {
+  font-size: 1.05rem;
+  color: var(--color-text-light);
+}
+
+.gx-round {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-text) 4%, var(--color-surface));
+  color: var(--color-text);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+.gx-where {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--color-text-light);
+}
+
+.gx-where strong { color: var(--color-text); }
+
+.gx-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gx-outcome {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+}
+
+.gx-outcome.is-unaided,
+.gx-outcome.is-bonus { color: var(--result-right-ink); background: color-mix(in srgb, var(--result-right) 13%, var(--color-surface)); }
+.gx-outcome.is-hinted { color: var(--result-close-ink); background: color-mix(in srgb, var(--result-close) 20%, var(--color-surface)); }
+.gx-outcome.is-missed { color: var(--result-wrong-ink); background: color-mix(in srgb, var(--result-wrong) 12%, var(--color-surface)); }
+
+.gx-chip {
+  min-height: 36px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.gx-photo {
+  position: relative;
+  flex: none;
+  margin: 0;
+  height: 150px;
+  transition: height 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-text) 8%, var(--color-surface));
+}
+
+.gx-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 28%;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.gx-photo[data-state='ready'] img { opacity: 1; }
+.gx-card.is-full .gx-photo { height: 214px; }
+
+.gx-photo figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 1.4rem 0.6rem 0.4rem;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.gx-photo-shows { font-size: 0.92rem; font-weight: 600; }
+
+.gx-photo figcaption a {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gx-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gx-facts li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.gx-facts li:last-child { border-bottom: none; }
+.gx-facts li > div { display: flex; flex-direction: column; min-width: 0; }
+
+.gx-fact-play {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: color-mix(in srgb, var(--result-pending) 12%, var(--color-surface));
+  color: var(--result-pending-ink);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.gx-fact-topic {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+
+.gx-fact-zh { font-size: 1.12rem; line-height: 1.45; }
+.gx-fact-py { font-size: 0.9rem; color: var(--color-text-light); }
+.gx-fact-en { font-size: 0.95rem; }
+.gx-offline { margin: 0; font-size: 0.85rem; color: var(--color-text-light); }
+
+/* At half height the card is cut off: "More" stays in reach over a fade. */
+.gx-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 62px;
+  padding: 1.1rem 0 0.4rem;
+  border: none;
+  background: linear-gradient(transparent, var(--color-surface) 48%);
+  color: var(--result-pending-ink);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ the summary */
+
+.gx-panel { padding-bottom: 0.8rem; }
+
+.gx-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.gx-panel-head .geo-score { flex: 1; min-width: 0; gap: 0.1rem 0.6rem; }
+.gx-panel-head .geo-score-big { font-size: 1.9rem; line-height: 1.1; }
+.gx-panel-head .geo-score-text { font-size: 1rem; }
+
+/* Blue, not a second red button: the footer's red one leads on. */
+.gx-practise.btn {
+  background: var(--result-pending);
+  color: #fff;
+  flex: none;
+  min-height: 46px;
+  padding: 0.4rem 0.95rem;
+  border-radius: 999px;
+}
+
+.gx-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.gx-group-title {
+  margin: 0;
+  width: 100%;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-text-light);
+}
+
+.gx-place {
+  min-height: 44px;
+  padding: 0.2rem 0.75rem;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.gx-place span:first-child { font-size: 1.08rem; font-weight: 600; }
+.gx-place span:last-child { font-size: 0.74rem; color: var(--color-text-light); }
+
+.gx-place.is-missed {
+  border-color: color-mix(in srgb, var(--result-wrong) 40%, transparent);
+  background: color-mix(in srgb, var(--result-wrong) 8%, var(--color-surface));
+}
+.gx-place.is-missed span:first-child { color: var(--result-wrong-ink); }
+
+.gx-place.is-hinted {
+  border-color: color-mix(in srgb, var(--result-close) 60%, transparent);
+  background: color-mix(in srgb, var(--result-close) 12%, var(--color-surface));
+}
+.gx-place.is-hinted span:first-child { color: var(--result-close-ink); }
+
+.gx-note { margin: 0; font-size: 0.92rem; color: var(--color-text-light); line-height: 1.4; }
+
+/* ------------------------------------------------------------------ unfolded / desktop: beside the map */
+
+.gx.is-wide .gx-sheet {
+  inset: 0.8rem auto 0.8rem 0.8rem;
+  width: 356px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--color-border);
+  padding-top: 0.9rem;
+}
+
+.gx.is-wide .gx-footer {
+  justify-content: flex-end;
+}
+
+.gx.is-wide .gx-footer .btn { flex: 0 1 220px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gx-sheet,
+  .gx-photo img { transition: none; }
+  .gx-card,
+  .gx-halo { animation: none; }
+}

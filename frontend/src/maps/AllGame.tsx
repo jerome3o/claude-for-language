@@ -11,6 +11,7 @@ import {
   countedRegions,
   formatDuration,
   hintLevels,
+  hintShowsName,
   hintText,
   isBetterAll,
   matchInput,
@@ -27,7 +28,8 @@ import { loadBest, saveBest } from './storage';
 
 export const TIME_LIMIT_MS = 10 * 60 * 1000;
 
-type Named = 'unaided' | 'hinted' | 'extra';
+/** 'missed' = its whole name was shown by the hints: filled in, but not named. */
+type Named = 'unaided' | 'hinted' | 'missed' | 'extra';
 type Feedback = { tone: 'ok' | 'bad' | 'info' | 'hint'; text: string } | null;
 
 interface Props {
@@ -48,6 +50,8 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
   namedRef.current = named;
   const [hint, setHint] = useState<{ id: string; level: number } | null>(null);
   const hintedIds = useRef(new Set<string>());
+  /** Shown in full by the hints: these count as missed. */
+  const shownIds = useRef(new Set<string>());
   const [hints, setHints] = useState(0);
   const [shakeKey, setShakeKey] = useState(0);
   const [wrongKey, setWrongKey] = useState(0);
@@ -58,7 +62,8 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
   const [armed, setArmed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const countedNamed = counted.filter((r) => named.has(r.id)).length;
+  const gotIt = (r: MapQuizRegion) => named.has(r.id) && named.get(r.id) !== 'missed';
+  const countedNamed = counted.filter(gotIt).length;
   const done = endedAt !== null;
 
   const finish = useCallback((opts: { gaveUp?: boolean } = {}) => {
@@ -73,13 +78,14 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
   const accept = (id: string, text: string) => {
     const r = index.regions.get(id)!;
     lastTaken.current = { id, key: normalizeAnswer(text) };
-    const how: Named = r.optional ? 'extra' : hintedIds.current.has(id) ? 'hinted' : 'unaided';
+    const how: Named = r.optional ? 'extra' : shownIds.current.has(id) ? 'missed' : hintedIds.current.has(id) ? 'hinted' : 'unaided';
     const next = new Map(namedRef.current);
     next.set(id, how);
     setNamed(next);
     namedRef.current = next;
     if (hint?.id === id) setHint(null);
-    setFeedback({ tone: 'ok', text: `✓ ${regionTitle(r)}${r.optional ? ' — a bonus, not counted' : ''}` });
+    if (how === 'missed') setFeedback({ tone: 'info', text: `${regionTitle(r)} — filled in, counts as missed` });
+    else setFeedback({ tone: 'ok', text: `✓ ${regionTitle(r)}${r.optional ? ' — a bonus, not counted' : ''}` });
     if (counted.every((c) => next.has(c.id))) window.setTimeout(() => finish(), 700);
   };
 
@@ -134,11 +140,13 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
 
   const showHint = (r: MapQuizRegion, level: number) => {
     hintedIds.current.add(r.id);
+    const shown = hintShowsName(r, level, script);
+    if (shown) shownIds.current.add(r.id);
     setHint({ id: r.id, level });
     setHints((n) => n + 1);
     setShakeKey((k) => k + 1);
     const text = hintText(r, level, script);
-    setFeedback({ tone: 'hint', text: `💡 ${text} — the flashing ${country.nounOne}` });
+    setFeedback({ tone: 'hint', text: shown ? `💡 ${text} — the whole name, so it counts as missed` : `💡 ${text} — the flashing ${country.nounOne}` });
     inputRef.current?.focus();
   };
 
@@ -185,6 +193,7 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
     lastTaken.current = null;
     setHint(null);
     hintedIds.current = new Set();
+    shownIds.current = new Set();
     setHints(0);
     setFeedback(null);
     setStartedAt(Date.now());
@@ -205,7 +214,7 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
     const l: Record<string, RegionLabel> = {};
     for (const r of country.regions) {
       const isNamed = named.has(r.id);
-      const missed = done && !isNamed && !r.optional;
+      const missed = done && !r.optional && (!isNamed || named.get(r.id) === 'missed');
       if (!isNamed && !missed) continue;
       // China: 汉字 on the end map (pinyin + English in the list below — three lines each would bury the map).
       if (r.hanzi) l[r.id] = done ? { text: r.hanzi, force: missed } : { text: script === 'hanzi' ? r.hanzi : r.pinyin ?? r.name };
@@ -217,7 +226,7 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
   if (done) {
     const ms = endedAt - startedAt;
     const hinted = counted.filter((r) => named.get(r.id) === 'hinted').length;
-    const missed = counted.filter((r) => !named.has(r.id));
+    const missed = counted.filter((r) => !gotIt(r));
     const perfect = missed.length === 0 && hinted === 0;
     const text = allShareText({ countryName: meta.name, named: countedNamed, total: counted.length, hinted, hints, ms, url: shareUrl });
     return (
@@ -231,6 +240,7 @@ export function AllGame({ country, meta, script, limit, shareUrl, onExit, onDail
         hints={hints}
         ms={ms}
         gaveUp={gaveUp}
+        filledIn={counted.every((r) => named.has(r.id))}
         perfect={perfect}
         newBest={newBest}
         missed={missed}
@@ -290,6 +300,8 @@ interface SummaryProps {
   hints: number;
   ms: number;
   gaveUp: boolean;
+  /** Every region is in, some only once the hints had shown their whole name. */
+  filledIn: boolean;
   perfect: boolean;
   newBest: boolean;
   missed: MapQuizRegion[];
@@ -303,7 +315,7 @@ interface SummaryProps {
 
 function AllSummary(p: SummaryProps) {
   const [toast, showToast] = useToast();
-  const headline = p.perfect ? '🎉 Perfect!' : p.named === p.total ? '🎉 All of them!' : p.gaveUp ? 'Good effort' : "Time's up";
+  const headline = p.perfect ? '🎉 Perfect!' : p.named === p.total ? '🎉 All of them!' : p.gaveUp ? 'Good effort' : p.filledIn ? 'The whole map' : "Time's up";
   return (
     <div className="mq-page mq-summary" data-testid="mq-all-summary">
       {p.perfect && <Confetti />}

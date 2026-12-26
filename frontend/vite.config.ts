@@ -224,6 +224,17 @@ export default defineConfig({
             },
           },
           {
+            // 🗺️ China map's pictures (docs/GEOGRAPHY.md "Pictures"): never precached — each is kept once a place's card
+            // has shown it. A changed picture gets a new file name.
+            urlPattern: /\/geography\/photos\/[\w-]+\.webp$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'geography-photos',
+              expiration: { maxEntries: 120, maxAgeSeconds: 365 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             // API calls - network first with 10s timeout, fallback to cache
             // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL. Never the 🔗 video-call
             // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.

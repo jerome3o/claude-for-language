@@ -13,6 +13,7 @@ import {
   dailyRegionIds,
   dailyShareText,
   formatDuration,
+  hintShowsName,
   hintText,
   isBetterAll,
   matchInput,
@@ -218,6 +219,23 @@ describe('hints', () => {
     expect(hintText(gd, 1, 'hanzi')).toBe('广…');
     expect(hintText(gd, 1, 'latin')).toBe('G…');
     expect(hintText(gd, 2, 'hanzi')).toBe('广东');
+  });
+
+  it('knows when the whole name is showing (it then counts as missed)', () => {
+    const ny = DATA.usa.regions.find((r) => r.id === 'US-NY')!;
+    const gd = DATA.china.regions.find((r) => r.id === 'guangdong')!;
+    expect(hintShowsName(ny, 1)).toBe(false);
+    expect(hintShowsName(ny, 7)).toBe(false);
+    expect(hintShowsName(ny, 8)).toBe(true);
+    expect(hintShowsName(gd, 1, 'hanzi')).toBe(false);
+    expect(hintShowsName(gd, 2, 'hanzi')).toBe(true);
+    expect(hintShowsName(gd, 2, 'latin')).toBe(false);
+    // For every region in every list: exactly when the text is the name, without the …
+    for (const c of Object.values(DATA)) for (const r of c.regions) for (const script of ['latin', 'hanzi'] as const) {
+      for (let l = 1; l < 40; l++) expect(hintShowsName(r, l, script)).toBe(!hintText(r, l, script).endsWith('…'));
+    }
+    expect(dailyMark({ named: true, wrong: 0, hinted: true })).toBe('yellow');
+    expect(dailyMark({ named: true, wrong: 0, hinted: true, shown: true })).toBe('red');
   });
 });
 

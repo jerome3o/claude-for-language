@@ -15,6 +15,7 @@ import {
   dailyShareText,
   formatDuration,
   hintLevels,
+  hintShowsName,
   hintText,
   regionForInput,
   type DailyMark,
@@ -29,6 +30,8 @@ import { loadStreak, saveDaily, saveStreak, type DailyRecord } from './storage';
 interface Item {
   wrong: number;
   hinted: boolean;
+  /** The hints showed its whole name: counts as missed. */
+  shown?: boolean;
   named: boolean;
 }
 
@@ -84,7 +87,7 @@ export function DailyGame({ country, meta, date, script, shareUrl, record, onExi
     setReveal(mark);
     const r = target!;
     setFeedback(mark === 'red'
-      ? { tone: 'bad', text: `It's ${regionTitle(r)}${r.pinyin ? ` · ${r.pinyin}` : ''}` }
+      ? { tone: 'bad', text: `${patch.named ? 'Filled in, counts as missed:' : "It's"} ${regionTitle(r)}${r.pinyin ? ` · ${r.pinyin}` : ''}` }
       : { tone: 'ok', text: `✓ ${regionTitle(r)}${r.pinyin ? ` · ${r.pinyin}` : ''}` });
     window.clearTimeout(advanceTimer.current);
     advanceTimer.current = window.setTimeout(() => nextRef.current(), mark === 'red' ? 2600 : 1200);
@@ -132,9 +135,10 @@ export function DailyGame({ country, meta, date, script, shareUrl, record, onExi
   const onHint = () => {
     if (reveal || !target) return;
     const level = Math.min(hintLevel + 1, hintLevels(target, script));
+    const shown = hintShowsName(target, level, script);
     setHintLevel(level);
-    setItems(items.map((x, i) => (i === at ? { ...x, hinted: true } : x)));
-    setFeedback({ tone: 'hint', text: `💡 ${hintText(target, level, script)}` });
+    setItems(items.map((x, i) => (i === at ? { ...x, hinted: true, shown: x.shown || shown } : x)));
+    setFeedback({ tone: 'hint', text: `💡 ${hintText(target, level, script)}${shown ? ' — the whole name, so it counts as missed' : ''}` });
     inputRef.current?.focus();
   };
 

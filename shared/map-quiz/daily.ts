@@ -51,13 +51,14 @@ export function dailyRegionIds(country: Pick<MapQuizCountry, 'regions'> & { id: 
   return ids.slice(0, Math.min(size, ids.length));
 }
 
-/** One Daily answer: 🟩 first try, no hint · 🟨 after a wrong guess or with the hint · 🟥 skipped / three wrong. */
+/** One Daily answer: 🟩 first try, no hint · 🟨 after a wrong guess or with the hint · 🟥 skipped / three wrong / the hints showed its whole name. */
 export type DailyMark = 'green' | 'yellow' | 'red';
 
 /** Wrong guesses before a Daily region is revealed (and marked red). */
 export const DAILY_MAX_WRONG = 3;
 
-export function dailyMark(state: { named: boolean; wrong: number; hinted: boolean }): DailyMark {
+export function dailyMark(state: { named: boolean; wrong: number; hinted: boolean; shown?: boolean }): DailyMark {
+  if (state.shown) return 'red';
   if (!state.named) return 'red';
   return state.wrong > 0 || state.hinted ? 'yellow' : 'green';
 }
