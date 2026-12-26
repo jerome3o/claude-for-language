@@ -63,6 +63,21 @@ test('the public Map quiz: name them all, give up, share; then the Daily', async
   await expect(page.locator(`[data-region="${hinted}"]`).first()).toHaveAttribute('data-mark', 'hinted');
   await expect(page.getByTestId('mq-count')).toHaveText('4 / 50');
 
+  // Hints until the whole name shows: it can be typed to fill it in, but it counts as missed.
+  const feedback = page.getByTestId('mq-feedback');
+  let presses = 1;
+  for (; presses <= 30; presses++) {
+    await page.getByTestId('mq-hint').click();
+    await expect(feedback).toContainText('💡');
+    if ((await feedback.innerText()).includes('the whole name, so it counts as missed')) break;
+  }
+  const shown = (await page.locator('[data-hint="true"]').getAttribute('data-region'))!;
+  await expect(feedback).toContainText(nameOf(shown));
+  await input.pressSequentially(nameOf(shown));
+  await expect(feedback).toContainText('filled in, counts as missed');
+  await expect(page.locator(`[data-region="${shown}"]`).first()).toHaveAttribute('data-mark', 'missed');
+  await expect(page.getByTestId('mq-count')).toHaveText('4 / 50');
+
   // Give up (a second tap confirms).
   await page.getByTestId('mq-give-up').click();
   await page.getByTestId('mq-give-up').click();
@@ -74,7 +89,7 @@ test('the public Map quiz: name them all, give up, share; then the Daily', async
   await expect(page.getByTestId('mq-toast')).toContainText('copied');
   const allText = await clipboard(page);
   expect(allText).toContain('🗺️ Map Quiz · USA · Name them all');
-  expect(allText).toContain('4/50 · 1 hint');
+  expect(allText).toContain(`4/50 · ${presses + 1} hints`);
   expect(allText).toMatch(/\/maps\/usa$/);
 
   // ---- The Daily
@@ -91,6 +106,15 @@ test('the public Map quiz: name them all, give up, share; then the Daily', async
       await input.press('Enter');
       await expect(page.getByTestId('mq-feedback')).toContainText('tries left');
       await input.pressSequentially(nameOf(id)); // 🟨
+    } else if (i === 3) {
+      // Hints until the whole name shows: typing it moves on, but it's 🟥.
+      const said = page.getByTestId('mq-feedback');
+      for (let n = 0; n < 30; n++) {
+        await page.getByTestId('mq-hint').click();
+        if ((await said.innerText()).includes('counts as missed')) break;
+      }
+      await input.pressSequentially(nameOf(id));
+      await expect(said).toContainText('Filled in, counts as missed');
     } else {
       await page.getByTestId('mq-skip').click(); // 🟥
     }

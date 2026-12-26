@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.core.geography
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -76,6 +77,13 @@ class GeographyParityTest {
         assertEquals(expected["canHintQuiet"]!!.jsonPrimitive.boolean, Geography.canHintMore(round, revealChar = false), "$what canHintQuiet")
         assertEquals(expected["canAnother"]!!.jsonPrimitive.boolean, Geography.canHintMore(round, another = true), "$what canAnother")
         same(expected["summary"], Geography.summary(round), GeoRoundSummary.serializer(), "$what summary")
+        assertEquals(expected["willReveal"]!!.jsonPrimitive.boolean, Geography.nextHintReveals(round), "$what willReveal")
+        assertEquals(expected["note"]!!.jsonPrimitive.contentOrNull, Geography.revealNote(round), "$what note")
+        assertEquals(expected["headline"]!!.jsonPrimitive.content, Geography.endHeadline(round), "$what headline")
+        val marks = MapSerializer(String.serializer(), String.serializer())
+        same(expected["marks"], Geography.marks(round), marks, "$what marks")
+        same(expected["endMarks"], Geography.marks(round, end = true), marks, "$what end marks")
+        same(expected["practiceIds"], Geography.practiceIds(Geography.summary(round)), ListSerializer(String.serializer()), "$what practice ids")
     }
 
     @Test
@@ -85,7 +93,9 @@ class GeographyParityTest {
             val steps = r.jsonObject["steps"]!!.jsonArray.map { it.jsonObject }
             val kind = script["kind"]!!.jsonPrimitive.content
             val scope = script["scope"]!!.jsonPrimitive.content
-            var round = Geography.start(kind, scope, script["now"]!!.jsonPrimitive.long)
+            val now = script["now"]!!.jsonPrimitive.long
+            val practise = script["practise"]?.jsonArray?.map { it.jsonPrimitive.content }
+            var round = if (practise != null) Geography.practise(kind, scope, practise, now) else Geography.start(kind, scope, now)
             val what = "script $n ($kind $scope)"
             checkStep(steps[0], round, "$what start")
             for ((i, opEl) in script["ops"]!!.jsonArray.withIndex()) {
@@ -212,6 +222,86 @@ class GeographyParityTest {
             }
             val merged = GeographyFacts.merge(results.take(4), results).map { JsonArray(listOf(JsonPrimitive(it.id), JsonPrimitive(it.finished_at), JsonPrimitive(it.facts.size))) }
             assertEquals(norm(o["merged"]), norm(JsonArray(merged)), "set $n merged")
+        }
+    }
+
+    /** Cameras within a billionth (Math.pow's last digits may differ). */
+    private fun near(expected: JsonElement?, c: GeoCamera, what: String) {
+        val e = json.decodeFromJsonElement(GeoCamera.serializer(), expected!!)
+        for ((a, b) in listOf(e.cx to c.cx, e.cy to c.cy, e.scale to c.scale)) {
+            assertTrue(kotlin.math.abs(a - b) <= 1e-9 * maxOf(1.0, kotlin.math.abs(a)), "$what: $e vs $c")
+        }
+    }
+
+    private fun JsonObject.num(k: String): Double = this[k]!!.jsonPrimitive.doubleOrNull!!
+
+    @Test
+    fun `the explorable map's camera, taps and labels`() {
+        for (el in data["explore"]!!.jsonObject["maps"]!!.jsonArray) {
+            val o = el.jsonObject
+            val m = json.decodeFromJsonElement(GeoExploreMap.serializer(), o["map"]!!)
+            val what = "${m.kind} ${m.scope}"
+            assertEquals(m, GeographyExplore.map(m.kind, m.scope), "$what map")
+            val order = GeographyExplore.order(m.kind, m.scope)
+            same(o["order"], order, ListSerializer(String.serializer()), "$what order")
+            val steps = listOf(order.first() to -1, order.first() to 1, order.last() to 1, "nowhere" to 1).map { (id, d) -> GeographyExplore.step(order, id, d) }
+            same(o["steps"], steps, ListSerializer(String.serializer()), "$what steps")
+            for ((n, vEl) in o["views"]!!.jsonArray.withIndex()) {
+                val vo = vEl.jsonObject
+                val v = json.decodeFromJsonElement(GeoViewport.serializer(), vo["view"]!!)
+                val range = GeographyExplore.zoomRange(m, v)
+                same(vo["range"], range, GeoZoomRange.serializer(), "$what view $n range")
+                val home = GeographyExplore.home(m, v)
+                near(vo["home"], home, "$what view $n home")
+                near(vo["clamped"], GeographyExplore.clamp(GeoCamera(-500.0, 5000.0, 1e6), v, range), "$what view $n clamp")
+                var cam = home
+                for (s in vo["seen"]!!.jsonArray.map { it.jsonObject }) {
+                    val id = s["id"]!!.jsonPrimitive.content
+                    val from = cam
+                    cam = GeographyExplore.cameraFor(m, id, cam, v, range)
+                    near(s["cam"], cam, "$what view $n → $id")
+                    near(s["mid"], GeographyExplore.between(from, cam, 0.4), "$what view $n half-way to $id")
+                }
+                for ((i, op) in vo["moves"]!!.jsonArray.map { it.jsonObject }.withIndex()) {
+                    cam = GeographyExplore.zoomAbout(cam, v, op.num("px"), op.num("py"), op.num("factor"), range, op.num("toX"), op.num("toY"))
+                    near(op["cam"], cam, "$what view $n move $i")
+                }
+                for (t in vo["taps"]!!.jsonArray.map { it.jsonObject }) {
+                    val c = json.decodeFromJsonElement(GeoCamera.serializer(), t["cam"]!!)
+                    assertEquals(t["id"]!!.jsonPrimitive.contentOrNull, GeographyExplore.tap(m, t.num("px"), t.num("py"), c, v), "$what view $n tap ${t["px"]},${t["py"]}")
+                }
+                val boxes = json.decodeFromJsonElement(ListSerializer(GeoLabelBox.serializer()), vo["boxes"]!!)
+                val labels = GeographyExplore.placeLabels(boxes)
+                val expected = vo["labels"]!!.jsonArray.map { it.jsonObject }
+                assertEquals(expected.associate { it["id"]!!.jsonPrimitive.content to it["side"]!!.jsonPrimitive.content }, labels, "$what view $n labels")
+                for (l in expected) {
+                    val id = l["id"]!!.jsonPrimitive.content
+                    same(l["at"], GeographyExplore.labelCorner(boxes.first { it.id == id }, labels[id]!!), GeoXY.serializer(), "$what view $n label $id")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `place cards, their facts and pictures, and how he did`() {
+        val e = data["explore"]!!.jsonObject
+        same(e["cityFacts"], GeographyFacts.cities, MapSerializer(String.serializer(), ListSerializer(GeoFact.serializer())), "city facts")
+        for (c in e["cards"]!!.jsonArray.map { it.jsonObject }) {
+            val id = c["id"]!!.jsonPrimitive.content
+            same(c["card"], GeographyExplore.card(id), GeoPlaceCard.serializer().nullable, "card $id")
+            same(c["brief"], GeographyExplore.brief(GeographyExplore.card(id)?.facts.orEmpty()).map { it.id }, ListSerializer(String.serializer()), "card $id brief")
+        }
+        for (c in e["credits"]!!.jsonArray.map { it.jsonObject }) {
+            val id = c["id"]!!.jsonPrimitive.content
+            assertEquals(c["credit"]!!.jsonPrimitive.content, GeographyExplore.credit(GeographyExplore.photos[id]!!), "credit $id")
+        }
+        for ((n, r) in e["rounds"]!!.jsonArray.map { it.jsonObject }.withIndex()) {
+            val round = json.decodeFromJsonElement(GeoRound.serializer(), r["round"]!!)
+            same(r["order"], GeographyExplore.order(round.kind, round.scope, round), ListSerializer(String.serializer()), "round $n order")
+            for (x in r["outcomes"]!!.jsonArray.map { it.jsonObject }) {
+                val id = x["id"]!!.jsonPrimitive.content
+                same(x["outcome"], GeographyExplore.outcome(round, id), GeoPlaceOutcome.serializer().nullable, "round $n outcome $id")
+            }
         }
     }
 }

@@ -131,3 +131,9 @@
     animation: none;
   }
 }
+
+/* A practice round: the places it doesn't ask for. */
+.geo-city.is-other {
+  fill: color-mix(in srgb, var(--color-text) 25%, var(--color-surface));
+  stroke: none;
+}

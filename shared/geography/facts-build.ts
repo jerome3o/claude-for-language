@@ -76,3 +76,42 @@ export function factPinyinTidied(line: string): string {
     return m[1] + factWordApostrophes(m[2]) + m[3];
   }).join(' ');
 }
+
+/**
+ * A line whose `names` (汉字 → its pinyin as written) are put in by hand and the rest read automatically by `auto`
+ * (longest name first at each point) — so "昆曲起源于苏州的昆山" keeps its proper nouns whole and capitalised, and a word the
+ * automatic reading gets wrong (古都 gǔdū) is right.
+ */
+export function factPinyinWithNames(zh: string, names: ReadonlyMap<string, string>, auto: (text: string) => string): string {
+  const keys = [...names.keys()].sort((a, b) => b.length - a.length);
+  const parts: string[] = [];
+  let rest = '';
+  const flush = () => {
+    if (!rest) return;
+    // Punctuation at the start belongs to the word before it.
+    const lead = /^[，。、？！；：]+/u.exec(rest)?.[0] ?? '';
+    if (lead && parts.length) parts[parts.length - 1] += lead.replace(/[，、]/gu, ',').replace(/。/gu, '.');
+    const body = rest.slice(lead.length);
+    if (body) {
+      const line = auto(body).replace(/[.。]$/, '') + (body.endsWith('。') ? '.' : '');
+      // A stretch in the middle isn't a sentence: no capital.
+      const first = line.split(' ')[0];
+      parts.push(parts.length === 0 || first.length === 0 ? line : line.charAt(0).toLowerCase() + line.slice(1));
+    }
+    rest = '';
+  };
+  for (let i = 0; i < zh.length;) {
+    const name = keys.find((k) => zh.startsWith(k, i));
+    if (name) {
+      flush();
+      parts.push(names.get(name)!);
+      i += name.length;
+    } else {
+      rest += zh[i];
+      i++;
+    }
+  }
+  flush();
+  const line = parts.join(' ').replace(/([《]) /g, '$1').replace(/ ([》,.])/g, '$1').replace(/[《》]/g, '').trim();
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}

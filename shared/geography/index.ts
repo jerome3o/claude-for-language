@@ -6,3 +6,4 @@ export * from './results';
 export type { RegionKind, CityKind } from './places';
 export * from './facts';
 export * from './hub';
+export * from './explore';

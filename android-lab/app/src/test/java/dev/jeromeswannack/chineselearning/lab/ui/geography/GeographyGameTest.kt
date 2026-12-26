@@ -26,7 +26,7 @@ private object ChinaMapDataNames {
 
 /**
  * 🗺️ China map in the Lab app — the web's e2e/tests/geography.spec.ts on the phone: typed names (several at once)
- * fill in, a repeat and a city say so, 💡 Hint shows 上＿ then 上海 + pinyin, naming it counts "with a hint", I give up
+ * fill in, a repeat and a city say so, 💡 Hint shows 上＿ then 上海 + pinyin (a miss: the whole name was shown), I give up
  * shows the end screen with the missed, and the round is kept + queued (even when keeping it takes a while — the
  * perfect-day bug); nothing is locked: known stages say when they come back, any province opens.
  */
@@ -54,7 +54,7 @@ class GeographyGameTest : LabScreenshotTest() {
         click("geo-stage-provinces")
         assertEquals(GeoScreen.PLAY, state.screen)
         assertEquals(
-            "geography.round_start" to mapOf("round" to "provinces", "stage" to "provinces", "state" to "new", "suggested" to true, "offline" to false),
+            "geography.round_start" to mapOf("round" to "provinces", "stage" to "provinces", "state" to "new", "suggested" to true, "offline" to false, "practice" to false),
             h.tracked.first(),
         )
 
@@ -69,32 +69,44 @@ class GeographyGameTest : LabScreenshotTest() {
         click("geo-hint")
         compose.onNodeWithTag("geo-hint-chip", useUnmergedTree = true).assertTextContains("上＿", substring = true)
         assertEquals("shanghai", state.round?.hint?.id)
+        // The next press shows the whole name: the button says so, and the note says what it costs.
+        compose.onNodeWithTag("geo-hint").assertTextContains("Show it", substring = true)
         click("geo-hint")
         compose.onNodeWithTag("geo-hint-chip", useUnmergedTree = true).assertTextContains("Shànghǎi", substring = true)
+        compose.onNodeWithTag("geo-reveal-note", useUnmergedTree = true).assertTextContains("counts as missed", substring = true)
         compose.onNodeWithTag("geo-hint").assertIsNotEnabled()
         type("上海")
-        compose.onNodeWithTag("geo-feedback").assertTextContains("✓ 上海 (with a hint)", substring = true)
+        compose.onNodeWithTag("geo-feedback").assertTextContains("上海 — filled in, counts as missed", substring = true)
+        compose.onNodeWithTag("geo-count").assertTextContains("4 / 34")
+        compose.onNodeWithTag("geo-count-missed").assertTextContains("1 missed", substring = true)
+        // Its first character only: with a hint.
+        click("geo-hint")
+        type("广西 香港")
+        compose.onNodeWithTag("geo-feedback").assertTextContains("✓ 香港 (with a hint)", substring = true)
 
         click("geo-give-up")
         assertEquals(GeoScreen.END, state.screen)
-        compose.onNodeWithTag("geo-stats").assertTextContains("4 unaided", substring = true)
+        compose.onNodeWithTag("geo-stats").assertTextContains("5 unaided", substring = true)
         compose.onNodeWithTag("geo-stats").assertTextContains("1 with a hint", substring = true)
-        compose.onNodeWithTag("geo-stats").assertTextContains("29 missed", substring = true)
-        compose.onNodeWithTag("geo-missed-xianggang").performScrollTo().assertTextContains("香港", substring = true)
+        compose.onNodeWithTag("geo-stats").assertTextContains("28 missed", substring = true)
+        compose.onNodeWithTag("geo-score").assertTextContains("28 to learn", substring = true)
+        compose.onNodeWithTag("geo-missed-shanghai").performScrollTo().assertTextContains("上海", substring = true)
+        compose.onNodeWithTag("geo-hinted-xianggang").performScrollTo().assertTextContains("香港", substring = true)
 
         val kept = assertNotNull(h.recorded.singleOrNull())
-        assertEquals(listOf("guangdong", "sichuan", "beijing", "zhejiang"), kept.unaided)
-        assertEquals(listOf("shanghai"), kept.hinted)
+        assertEquals(listOf("guangdong", "sichuan", "beijing", "zhejiang", "guangxi"), kept.unaided)
+        assertEquals(listOf("xianggang"), kept.hinted)
+        assertTrue("shanghai" in kept.missed)
         assertEquals("2026-12-19", kept.study_day)
         assertEquals("lab", kept.client)
         assertTrue(kept.gave_up)
         assertEquals(1, h.uploads)
         val end = h.tracked.first { it.first == "geography.round_end" }.second
         assertEquals(
-            mapOf("round" to "provinces", "stage" to "provinces", "named" to 5, "total" to 34, "hinted" to 1, "hints" to 2, "gave_up" to true, "perfect" to false, "known" to false),
+            mapOf("round" to "provinces", "stage" to "provinces", "named" to 6, "total" to 34, "hinted" to 1, "revealed" to 1, "hints" to 3, "gave_up" to true, "perfect" to false, "known" to false, "practice" to false),
             end,
         )
-        compose.onNodeWithTag("geo-mastery").assertTextContains("0 of 5 perfect days", substring = true)
+        compose.onNodeWithTag("geo-mastery").performScrollTo().assertTextContains("0 of 5 perfect days", substring = true)
 
         compose.onNodeWithTag("geo-done").performClick()
         compose.waitForIdle()

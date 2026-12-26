@@ -106,18 +106,87 @@ Pure and serialisable (`GeoRound`); the Lab port `Geography.kt` is parity-tested
   the city, 河北 in 天津's round the district).
 - **Hints** (`hintGeoRound`): the best-known unnamed place (a place hinted before and still unnamed comes back first) is
   highlighted — blue, pulsing, shaken (a small one also gets a ring) — and its first character shown (广＿). Another
-  press shows one more character; the whole name comes with its pinyin; then Hint is off and **↻ Another place** moves to
+  press shows one more character; the whole name comes with its pinyin (and is then a miss, below); then Hint is off and **↻ Another place** moves to
   the next one. `revealChar: false` (for a call, where the tutor prompts him herself) only highlights. A place named after
-  a hint counts **with a hint**, never unaided. Extras are never hinted.
+  a hint on part of its name counts **with a hint**, never unaided. Extras are never hinted.
+- **The whole name shown = missed** (Dec 2026, Jerome: "if I do enough hints such that it reveals the whole name it should
+  probably count as a fail / miss"). `round.revealed` holds the places a hint showed in full (`isGeoRevealed`). He can
+  still type the name to fill it in and go on ("上海 — filled in, counts as missed", red on the map), and it is said
+  gently: the button reads **💡 Show the name** when the next press would do it (`geoNextHintReveals`), the note under the
+  chip "That's the whole name, so it counts as missed. Type it to go on." (`geoRevealNote`), the count "12 / 19 · 1 missed".
+  It counts as missed everywhere — the counts, the colours, the headline, "To learn", the saved result (`missed`, not
+  `hinted`). Part of the name is still **with a hint**. A perfect day is what it was (no hint at all), and rounds already
+  saved are not rewritten.
 - **The end**: all needed places named (the last one fills in, then the end after 0.9 s) or **I give up** (✕ with
-  something named does the same; with nothing named it just goes back). The end screen: the missed in red on the map
-  with their names + pinyin, unaided / with a hint / missed counts, the perfect days, the list to learn (hanzi, pinyin,
-  English), ↻ Again and **Next: … →** (Today's suggestion, when it is another stage), confetti + fanfare when perfect.
-  **Every place on the summary can be tapped** — any region or city dot on the map, named or missed, and each "To learn"
-  name — and opens the word explorer on its short name (福建, not 福建省; source `geography`): its characters, meanings,
-  stroke order, ▶ and + Add as card (Jerome: "make these clickable so I can pull up the characters"). Web
-  `ChinaMapView onPlaceTap` (a drag / pinch is never a tap); Lab `ChinaMapCanvas onPlaceTap` + `geoPlaceAt` (the region
-  whose outline holds the point, a tiny place's ring, the nearest city dot) → `lookUpPlace`.
+  something named does the same; with nothing named it just goes back). The end screen is the **explorable map** (next
+  section) with the summary in its sheet: how many he got and "3 to learn" (`geoEndHeadline`), unaided / with a hint /
+  missed, **the ones to learn first, then the ones with a hint, as chips** that open their card, **Practise these N**, the
+  perfect days, confetti + fanfare when perfect. **Done, ↻ Again and Next: … →** (Today's suggestion, when it is another
+  stage) are fixed under it.
+- **Practise these N** (`practiseGeoRound`): a round of only the missed + hinted places, on the same map (the others are
+  small grey dots; naming one says "北京 — not one of these 7"). `practice: true`: **never kept or uploaded**, so it is
+  neither a perfect day nor a day without one; its end offers ↻ Again and ▶ the whole stage.
+
+## Explore — the end screen's map and 🔎 from the hub
+
+Jerome, Dec 2026: "after finishing the cities mini game I want to be able to click around on this map, see the name, see
+some of the facts, maybe some pictures? a mini google maps style ux ig just for the city dots". Rules and copy:
+`shared/geography/explore.ts` (Lab `GeographyExplore.kt`, parity-tested); the same screen after any round (provinces,
+national dots, a province's cities) and from the hub.
+
+- **The map fills the screen**, a sheet covers its lower part (the summary, or the list of places from the hub). One
+  finger pans, two pinch, a double tap / ＋ zooms ×2.2, ⤢ shows it all again; on the web also the wheel. Pull the sheet
+  down for a full-screen map.
+- **Tap a dot (or its name)** → its **card** slides up in the sheet; the dot is ringed and the map glides so it stands in
+  the middle of what the card leaves free (`geoCameraFor`). Another dot changes the card in place. ‹ › or a sideways
+  swipe steps through the places: missed, with a hint, then the rest in fame order (`geoExploreOrder`). Drag up or
+  **More** = everything; drag down, ✕, Back, Escape or a tap on the empty map closes it (Back from "everything" goes to
+  half first).
+- **The card** (`geoPlaceCard`): 汉字 (tap it, or "字 Characters", for the word explorer: characters, meanings, stroke
+  order, + Add as card — source `geography`), pinyin, English, ▶, "Capital of 湖北 Húběi" / "City in …", how he did
+  ("Named on your own" / "with a hint" / "Missed — the hint showed the whole name"), a picture with its credit, two facts
+  (`geoBriefFacts`: not "X is the capital of Y", which the line above says), all of them with ▶ when it is up.
+- **Tapping** (`geoTapPlace`): the nearest dot within 28 px of the finger, or the province under it. Close dots are kept
+  apart by zooming: opening a place zooms until its nearest neighbour is ≥ 27 px away (`GEO_DOT_GAP_PX`), so 广州 / 佛山 /
+  东莞 / 深圳 and 上海 / 苏州 are each one tap from the other; `geoZoomRange` lets a pinch go at least that far.
+- **Names** (`geoPlaceLabels`): each tries eight sides of its dot and is left out where nothing is free — the chosen place
+  first, then the missed, the hinted, the rest — so more names appear as you zoom; close in, pinyin and the provinces'
+  names (faint) too.
+- **Unfolded / desktop** (≥ 760 px): the card stands beside the map.
+- **🔎 Explore** on every stage of the hub (and ▶ Play / 🔎 Explore over the province tiles; `?explore=<stage or province
+  id>` on the web): every name shown, a list of places, ▶ Play this stage. It is only reachable from the hub, never during
+  a round, and records nothing (no result, no progress).
+- The text is in the bundle, so it all works offline; pictures need the network the first time.
+
+### City facts
+
+`shared/geography/city-facts-source.ts` → `china-facts.json` `cities` (the same build and pinyin as the basics):
+**315 facts for 52 cities** — the 15 major cities that aren't municipalities (7–8 each), the 30 second-tier cities and the
+7 other capitals (5–7 each). The four municipalities use their Round 3 facts, so every place of the national stages has
+facts; so has every province but 台湾. Another prefecture-level city shows its province's facts that name it (乐山: the
+Giant Buddha), most have none; its card then has the name, the province and the characters. City facts are only for the
+cards: Round 3 and the in-call clues use the provinces' facts as before.
+
+**Accuracy**: conservative, neutral, one short sentence each; every city's facts were read against the Chinese Wikipedia
+articles listed in its `checked`, and a claim that wasn't there was dropped or reworded to what the article says. To add
+one: put it in the source with the article that says it, `npm run build:china-facts`, read the pinyin.
+
+### Pictures
+
+`shared/data/geography/china-photos.json` + the files in `frontend/public/geography/photos/` — **58 photos**: the 56 places
+of the national stages, 香港 and 澳门. A province shows its capital's ("广州 Guangzhou: the Canton Tower …"). None: 台湾,
+the prefecture-level cities outside the national stages, the municipalities' districts, the extras.
+
+- **Real photographs from Wikimedia Commons**, public domain / CC0 / CC BY / CC BY-SA only, never AI-made, each looked at
+  (it shows what it says). Each entry: what it shows, title, author, licence,
+  licence link, source page. The credit is on the picture; the whole list is on `/about/licences`. `explore.test.ts`
+  fails on an entry with anything missing, another licence, no file, or a file without an entry.
+- **Served as static files of the web app**: cropped to 16:9, ≤ 960 px, WebP ≤ 80 KB (3.8 MB in all). Not hot-linked
+  (Commons asks apps not to, and it would send a learner's address to a third party), not in R2 (nothing to upload or
+  clean up), and **not precached**: a picture is fetched when its card first opens and kept (web: the service worker's
+  `geography-photos` cache; Lab: `GeoPhotoStore`, from the web origin into the app's files). So **the APK doesn't grow**
+  and nobody downloads 3.8 MB to play. Offline and never seen, or a failed load: the card without a picture.
+- To add one: the file as `<id with - for .>-1.webp`, an entry with its full credit, and look at it on a card.
 
 ## Progress — `shared/geography/progress.ts`, the hub's words `shared/geography/hub.ts`
 
@@ -229,6 +298,11 @@ back … next time … say them without reading them … They just have to be fa
 
 ## In a lesson — the in-call China map
 
+**The "whole name shown = missed" rule changes nothing here** (decided Dec 2026): a highlight shows no character, and the
+character clue never gives the last one (`geoClueOptions`), so the room can't show a whole name; how much to help is the
+tutor's call, and it stays "after a hint". The rounds share the summary, so if a name ever were shown in full it would count
+as missed there too; `geoCallViewFor` filters `revealed` like `hinted`. The public Map quiz (docs/MAP_QUIZ.md) has the same rule.
+
 The same game inside a video call with the tutor: activity kind `geography` (`shared/call-activities/geography.ts`, docs/
 VIDEO_CALLS.md "In-call activities → China map"). Either of them picks the round (provinces, a national-dots stage, a
 province's cities, a place's basics); names either of them types or says fill in on both maps; the tutor highlights a place (no character — she prompts
@@ -250,10 +324,13 @@ added by hand) feeds the neighbours clue.
   to zoom, drag to pan once zoomed, double-tap or ⤢ to reset; labels and dots keep a pixel size at any zoom). The input is
   the app's voice-first box `VoiceTextInput` (compact, starting in typing mode, `autoSubmit`: a spoken take is checked as
   soon as it is transcribed — the SAME live Soniox / upload transcription as "Say the answer"; offline it falls back to
-  typing with the reason). `?play=provinces | <province id>` starts a round at once.
+  typing with the reason). `?play=provinces | <province id>` starts a round at once; `?explore=<stage | province id>`
+  opens the map to look around. The explorable map: `components/geography/ExploreView.tsx` (the sheet), `ExploreMap.tsx`
+  (camera, gestures, dots and names), `PlaceCard.tsx`, `Explore.css`.
 - **Lab** `ui/geography/GeographyScreens.kt` (stateless `GeographyScreen` + `GeographyGame`), `GeographyState.kt` (the
   page's logic, a `GeographyHost` for the device), `ChinaMapCanvas.kt` (the same paths parsed with `PathParser` on a
   Canvas; pinch to zoom, pan once zoomed, double-tap / ⤢ to reset; labels with a halo; the hint's shake and pulse),
+  the explorable map `GeographyExploreScreen.kt` + `GeographyExploreCanvas.kt`, pictures `data/geography/GeoPhotoStore.kt`,
   `GeographyNav.kt`, `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt`. The input is `VoiceTextField`
   (compact, typing first, auto-submit). `LabScreenFrame` pads for the keyboard, so the box stays above it.
 - Dark mode: web tokens (`data-theme="dark"`), Lab `LabTheme(dark)`.
@@ -263,8 +340,11 @@ added by hand) feeds the neighbours clue.
 `geography.round_start` (`round` = provinces | national | cities, `stage` = provinces | major | tier2_north |
 tier2_south | capitals | province, `state` = new | learning | known | due before it, `suggested` = Today's pick, `offline`), Round 3 `geography.fact_said` (`result` = the
 practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang`), `geography.round_end` (`round`, `stage`, `named`, `total`,
-`hinted`, `hints`, `gave_up`, `perfect`, `known` = this made the stage known), `geography.hint` (`round`, `level`, `another`), server
-`geography.results_uploaded` (`count`, `rejected`). Counts and enums only — never names. The input box records
+`hinted`, `revealed`, `hints`, `gave_up`, `perfect`, `known` = this made the stage known), `geography.hint` (`round`, `level`, `another`,
+`revealed`); round start / end also `practice`. The explorable map: `geography.explore_open` (`round`, `stage`),
+`geography.place_open` (`round`, `stage`, `place` = its id, `via` = map | chip | step, `from` = end | hub, `facts`, `photo`),
+`geography.place_more` (`place`, `from`). Server
+`geography.results_uploaded` (`count`, `rejected`). Ids, counts and enums only — never what he typed. The input box records
 `voice_input.used` with `surface` = `geography`.
 
 ## Code map
@@ -277,8 +357,10 @@ practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate
 | The national stages (lists, dots, frames) | `shared/geography/stages.ts`, `shared/data/geography/china-stages.json` | `core/…/geography/GeographyStages.kt` (parity-tested) |
 | Results, known, the review schedule, Today, the hub's words | `shared/geography/progress.ts`, `hub.ts`, `results.ts` | `Geography.kt` (parity-tested) |
 | Round 3: facts, the check's shape, stand-in, progress | `shared/geography/facts.ts`, `facts-source.ts`, `facts-build.ts`; `scripts/build-china-facts.ts`; `shared/data/geography/china-facts.json`; server `worker/src/services/geography-facts.ts` | `core/…/geography/GeographyFacts.kt` (parity-tested); `ui/geography/GeographyFactsScreen.kt` |
+| The explorable map: camera, taps, names, cards, pictures | `shared/geography/explore.ts`; `city-facts-source.ts`; `shared/data/geography/china-photos.json`, `frontend/public/geography/photos/`; `components/geography/Explore*.tsx`, `PlaceCard.tsx` | `core/…/geography/GeographyExplore.kt` (parity-tested); `ui/geography/GeographyExplore*.kt`, `data/geography/GeoPhotoStore.kt` |
+| Tests (Explore) | `shared/geography/explore.test.ts` (the reveal rule, practice, dot picking, names, cards, every picture's credit and file), e2e `geography-explore.spec.ts` | `GeographyParityTest` (explore), `GeographyExploreTest`, Roborazzi `geography-14…23` |
 | Device | `frontend/src/services/geography.ts` | `data/geography/GeographyDevice.kt`, `data/api/GeographyApi.kt` |
 | Server | `worker/src/services/geography.ts`, `routes/geography.ts`, migration 0197 | — |
 | Screens | `pages/GeographyPage.tsx`, `components/geography/ChinaMapView.tsx` | `ui/geography/` |
 | Tests (Round 3) | `shared/geography/geography-facts.test.ts`, `worker/src/routes/__tests__/geography-facts.test.ts`, e2e `geography-facts.spec.ts` | `GeographyParityTest` (facts), `GeographyGameTest.round3LearnAndRecall`, Roborazzi `geography-facts-01…04` |
-| Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, perfect days, validation), `stages.test.ts` (the lists and year, every place exists, the capitals, dots / frames, national rounds and their lines, known + the schedule, Today, the hub's words), `frontend/src/services/geography.test.ts` (kept on the device, the pull merges), `worker/src/routes/__tests__/geography-results.test.ts` (national next to old rows), e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest` (incl. the perfect-day bug), Roborazzi `GeographyScreenshots` (`geography-01…13`) |
+| Tests | `shared/geography/geography.test.ts` (data sanity: 34 regions by kind, every city inside or by its province, names = places.ts, unique answers per round; answers, hints, perfect days, validation), `stages.test.ts` (the lists and year, every place exists, the capitals, dots / frames, national rounds and their lines, known + the schedule, Today, the hub's words), `frontend/src/services/geography.test.ts` (kept on the device, the pull merges), `worker/src/routes/__tests__/geography-results.test.ts` (national next to old rows), e2e `geography.spec.ts` | `GeographyParityTest`, `GeographyGameTest` (incl. the perfect-day bug), Roborazzi `GeographyScreenshots` (`geography-01…23`) |

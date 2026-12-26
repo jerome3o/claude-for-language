@@ -119,3 +119,8 @@ export function hintText(region: MapQuizRegion, level: number, script: HintScrip
 export function hintLevels(region: MapQuizRegion, script: HintScript = 'latin'): number {
   return Array.from(hintWord(region, script)).length;
 }
+
+/** At this level the hint shows the whole name: in Name them all the region counts as missed, typed or not. */
+export function hintShowsName(region: MapQuizRegion, level: number, script: HintScript = 'latin'): boolean {
+  return level >= hintLevels(region, script);
+}

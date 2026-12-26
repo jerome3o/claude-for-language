@@ -209,17 +209,17 @@ describe('hints', () => {
     const same = hintGeoRound(r);
     expect(same).toBe(r);
     expect(r.hints).toBe(2);
-    // Named after a hint: counts as "with a hint", and the hint clears.
+    // The hints showed the whole name: it fills in and the hint clears, but it counts as missed.
     const a = answerGeoRound(r, '广东', T0);
-    expect(a.matches[0]).toMatchObject({ kind: 'new', hinted: true });
-    expect(geoMatchLine(a.round, a.matches[0])).toBe('✓ 广东 (with a hint)');
+    expect(a.matches[0]).toMatchObject({ kind: 'new', hinted: true, revealed: true });
+    expect(geoMatchLine(a.round, a.matches[0])).toBe('广东 — filled in, counts as missed');
     expect(a.round.hint).toBeNull();
     r = endGeoRound(a.round, T0 + 1, true);
     const s = geoRoundSummary(r);
-    expect(s.hinted).toEqual(['guangdong']);
+    expect(s.hinted).toEqual([]);
     expect(s.unaided).toEqual(['beijing', 'shanghai']);
     expect(s.perfect).toBe(false);
-    expect(s.missed[0]).toBe('xianggang');
+    expect(s.missed.slice(0, 2)).toEqual(['guangdong', 'xianggang']);
   });
 
   it('another place moves on (wrapping), and a place hinted before comes back first', () => {

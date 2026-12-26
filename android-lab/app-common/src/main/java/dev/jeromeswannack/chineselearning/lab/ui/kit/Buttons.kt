@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -77,7 +78,7 @@ fun Modifier.dashedBorder(shape: Shape, color: Color, width: Dp = 1.dp): Modifie
  * which looked enabled in dark mode (the mini lesson's Check).
  */
 @Composable
-fun PrimaryPill(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Lab.colors.accent, onClick: () -> Unit) {
+fun PrimaryPill(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Lab.colors.accent, horizontalPadding: Dp = 22.dp, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     val labelColor = when {
         !enabled -> Lab.colors.muted
@@ -91,10 +92,10 @@ fun PrimaryPill(label: String, modifier: Modifier = Modifier, enabled: Boolean =
             .clip(shape)
             .background(if (enabled) color else Lab.colors.faint)
             .then(if (enabled) Modifier else Modifier.buttonBorder(shape, enabled = false))
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = labelColor, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(label, color = labelColor, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, textAlign = TextAlign.Center)
     }
 }
 
