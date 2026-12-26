@@ -258,14 +258,15 @@ private fun weekNotes(model: PairModel, span: CalendarSpan, zone: String, now: L
             val gap = CalendarZones.minutesAhead(zone, theirs, ch.at + 60_000)
             add("${model.name}’s clocks go ${if (ch.minutes > 0) "forward" else "back"} ${CalendarZones.spanText(ch.minutes)} on ${day(ch.at, theirs)}${if (gap != 0) ": ${CalendarZones.spanText(gap)} ${if (gap > 0) "ahead of" else "behind"} you from then" else ""}.")
         }
-        val moves = model.theirZones.withIndex().filter { (i, z) -> i > 0 && z.zone != null && z.start > span.start && z.start < span.end }
+        val lastDay = CalendarZones.dateAt(span.end - 1, zone)
+        // A flight home in the week's last hours is next week's news.
+        val moves = model.theirZones.zipWithNext().mapNotNull { (before, z) ->
+            val there = z.zone?.takeIf { z.start > span.start && z.start < span.end } ?: return@mapNotNull null
+            (there to maxOf(CalendarZones.dateAt(z.start, before.zone ?: there), CalendarZones.dateAt(z.start, there))).takeIf { it.second <= lastDay }
+        }
         val thereNow = model.theirZone(now)
         if (theirs != null && thereNow != null && theirs != thereNow) add("${model.name} is in ${CalendarZones.zoneCity(theirs)} ${if (moves.isNotEmpty()) "at first" else "this week"}.")
-        for ((i, z) in moves) {
-            val there = z.zone ?: continue
-            val before = model.theirZones[i - 1].zone ?: there
-            add("${model.name} is in ${CalendarZones.zoneCity(there)} from ${CalendarLabels.dateText(maxOf(CalendarZones.dateAt(z.start, before), CalendarZones.dateAt(z.start, there)))}.")
-        }
+        for ((there, date) in moves) add("${model.name} is in ${CalendarZones.zoneCity(there)} from ${CalendarLabels.dateText(date)}.")
     }
     if (notes.isEmpty() && elsewhere == null) return null
     return {

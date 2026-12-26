@@ -235,7 +235,7 @@ export function WeekGrid({ model, days, zone, now, chosen, onChoose, onLesson, o
                 {dayBlocks(model.others, d, zone).map((b) => (
                   <div key={`o${b.start}`} className="cal-block cal-other" style={{ top: px(b.from_min), height: px(b.to_min - b.from_min) }}>
                     <strong>{b.source.name}</strong>
-                    <span>{rangeClock(b.source.start, b.source.end, zone)}</span>
+                    {days.length === 1 && <span>{rangeClock(b.source.start, b.source.end, zone)}</span>}
                   </div>
                 ))}
                 {dayBlocks(model.requests, d, zone).map((b) => (

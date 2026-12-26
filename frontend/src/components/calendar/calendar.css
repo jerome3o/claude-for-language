@@ -89,6 +89,7 @@
 .cal-warn-line { margin: 0.5rem 0 0; color: #92400e; font-size: 0.9375rem; font-weight: 500; }
 .cal-waiting { align-self: center; flex: 1; color: var(--color-text-light); font-size: 0.9375rem; }
 .cal-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.cal-req .btn { padding-inline: 0.75rem; }
 .cal-req .btn-primary { flex: 1 1 auto; }
 
 /* Times that suit both */
@@ -241,4 +242,6 @@
 .cal-travel-more .form-input { width: auto; padding: 0.35rem 0.5rem; }
 .cal-travel .btn-link, .cal-suits .btn-link { min-height: 44px; }
 
+/* The side column is narrow: yes on its own line, the other two below. */
+@media (min-width: 900px) { .cal-req .cal-choices .btn { flex: 1 1 auto; } .cal-req .cal-choices .btn-primary { flex-basis: 100%; } }
 @media (prefers-reduced-motion: reduce) { .cal-sheet { animation: none; } }

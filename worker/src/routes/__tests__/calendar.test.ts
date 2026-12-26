@@ -226,6 +226,16 @@ describe('shared calendar API', () => {
       expect(await free()).toContainEqual({ start: iso(date, 18, LONDON), end: iso(date, 21, LONDON) });
     });
 
+    it('arriving before a planned trip starts it today, with the same checks as any trip', async () => {
+      await ana('PUT', '/calendar/home', { time_zone: LONDON });
+      await ana('POST', '/calendar/trips', { time_zone: 'Asia/Tokyo', start_date: day(4), end_date: day(12) });
+      expect((await ana('POST', '/calendar/arrived', { time_zone: 'Asia/Tokyo', end_date: day(-3) })).status).toBe(400);
+      const { trips } = (await ana('POST', '/calendar/arrived', { time_zone: 'Asia/Tokyo' })).json.me;
+      expect(trips).toHaveLength(1);
+      expect(trips[0].start_date < day(4)).toBe(true);
+      expect(trips[0].end_date).toBe(day(12));
+    });
+
     it('moving home: the same clock time, or the same moment for good', async () => {
       const date = day(9);
       await ana('POST', '/calendar/weekly', { weekdays: [weekdayOf(date)], start: '12:00', end: '13:00', time_zone: LONDON });

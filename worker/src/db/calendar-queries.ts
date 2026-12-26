@@ -179,12 +179,13 @@ export async function insertLessonsIfFree(db: D1Database, rows: NewScheduledLess
   return (res.meta?.changes ?? 0) >= rows.length ? ids : null;
 }
 
-/** Move / resize a lesson unless either person has another one then. */
+/** Move / resize a lesson unless either person has another one then (or the pair has ended). */
 export async function moveLessonIfFree(db: D1Database, l: { id: string; tutor_id: string; student_id: string; starts_at: string; ends_at: string; duration_minutes: number; note: string | null }): Promise<boolean> {
   const res = await db
     .prepare(
       `UPDATE scheduled_lessons SET starts_at = ?2, ends_at = ?3, duration_minutes = ?4, note = ?5, updated_at = datetime('now')
-       WHERE id = ?1 AND NOT ${clash('?6', '?7', '?2', '?3', '?1')}`
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM tutor_relationships WHERE id = relationship_id AND status = 'active')
+         AND NOT ${clash('?6', '?7', '?2', '?3', '?1')}`
     )
     .bind(l.id, l.starts_at, l.ends_at, l.duration_minutes, l.note, l.tutor_id, l.student_id)
     .run();

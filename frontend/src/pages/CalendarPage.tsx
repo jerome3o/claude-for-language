@@ -297,14 +297,16 @@ function WeekNotes({ model, span, zone, deviceZone, trips, otherZone, setOtherZo
   }
   // A trip of theirs: said for the weeks it touches. The day is the later one of the two places.
   const thereNow = model.theirZone(Date.now());
-  const moves = model.theirZones.filter((z, i) => i > 0 && z.zone && z.start > span.start && z.start < span.end);
+  const lastDay = dateAt(span.end - 1, zone);
+  const moves = model.theirZones.flatMap((z, i) => {
+    if (!i || !z.zone || z.start <= span.start || z.start >= span.end) return [];
+    const [a, b] = [dateAt(z.start, model.theirZones[i - 1].zone ?? z.zone), dateAt(z.start, z.zone)];
+    const date = a > b ? a : b;
+    // A flight home in the week's last hours is next week's news.
+    return date > lastDay ? [] : [{ zone: z.zone, date }];
+  });
   if (theirs && thereNow && theirs !== thereNow) notes.push(`${model.name} is in ${zoneCity(theirs)} ${moves.length ? 'at first' : 'this week'}.`);
-  for (const z of moves) {
-    const before = model.theirZones[model.theirZones.indexOf(z) - 1].zone ?? z.zone!;
-    const [a, b] = [dateAt(z.start, before), dateAt(z.start, z.zone!)];
-    const d = a > b ? a : b;
-    notes.push(`${model.name} is in ${zoneCity(z.zone!)} from ${weekdayName(weekdayOf(d))} ${dayMonth(d)}.`);
-  }
+  for (const m of moves) notes.push(`${model.name} is in ${zoneCity(m.zone)} from ${weekdayName(weekdayOf(m.date))} ${dayMonth(m.date)}.`);
   // Where I plan to be in the middle of the week, when that isn't where this device is.
   const middle = (span.start + span.end) / 2;
   const there = trips && tripAt(trips.trips, middle)?.time_zone;

@@ -346,7 +346,7 @@ calendar.post('/calendar/arrived', run('Could not save where you are', async (c,
   }
   if (!athome) {
     const same = trips.find((t) => sameClock(t.time_zone, zone, now) && t.start_date <= addDays(today, 7) && (t.end_date === null || t.end_date >= today));
-    if (same) statements.push(q.updateTripStatement(db, me, { ...same, start_date: same.start_date < today ? same.start_date : today, hours: hoursFrom(b.hours, same.hours), end_date: b.end_date ? dateFrom(b.end_date, 'end_date') : same.end_date }));
+    if (same) statements.push(q.updateTripStatement(db, me, { id: same.id, ...tripFrom({ start_date: same.start_date < today ? same.start_date : today, end_date: b.end_date || undefined, hours: b.hours }, { ...own, trips }, same, now) }));
     else {
       // The next planned trip ends this one if no end is given.
       const next = trips.filter((t) => t.start_date > today).sort((x, y) => (x.start_date < y.start_date ? -1 : 1))[0];

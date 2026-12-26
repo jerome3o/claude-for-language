@@ -123,7 +123,11 @@ class CalendarScreenTest {
     }
 
     private fun tapGrid(hour: Int) {
-        compose.onNodeWithTag("calendar-day-$day").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.25f, (hour * 48 + 6) * density)) }
+        val column = compose.onNodeWithTag("calendar-day-$day")
+        // Touches count from the visible part's corner, and the grid opens scrolled down.
+        val node = column.fetchSemanticsNode()
+        val hidden = node.boundsInRoot.top - node.positionInRoot.y
+        column.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.25f, (hour * 48 + 6) * density - hidden)) }
         compose.waitForIdle()
     }
 
