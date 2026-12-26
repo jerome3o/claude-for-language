@@ -46,6 +46,12 @@ class JsonCache(
     /** Every write, and the move of an oversized row to its file (see [readOversized]). */
     private val writes = Mutex()
 
+    /**
+     * Under the write lock, taken and given back on IO: a write that waited on the main thread could be handed the
+     * lock while that thread was busy, and every other write then stood still until it was free (JsonCacheLockTest).
+     */
+    private suspend fun <T> writing(block: suspend () -> T): T = withContext(Dispatchers.IO) { writes.withLock { block() } }
+
     /** Read and decoded off the main thread: a multi-MB document (readers/list) froze the UI for 2 s+. */
     suspend fun <T> get(key: String, serializer: KSerializer<T>): T? =
         load(key)?.let { e -> withContext(Dispatchers.Default) { decode(serializer, e.json) } }
@@ -55,7 +61,7 @@ class JsonCache(
     /** Encoded on [Dispatchers.Default]: callers are often a ViewModel on Main, and a multi-MB document took seconds there. */
     suspend fun <T> put(key: String, kind: String, value: T, serializer: KSerializer<T>) {
         val text = withContext(Dispatchers.Default) { json.encodeToString(serializer, value) }
-        writes.withLock { dao.putCache(listOf(row(key, kind, text, clock()))) }
+        writing { dao.putCache(listOf(row(key, kind, text, clock()))) }
     }
 
     suspend inline fun <reified T> put(key: String, kind: String, value: T) = put(key, kind, value, json.serializersModule.serializer<T>())
@@ -64,7 +70,7 @@ class JsonCache(
     suspend fun <T> putAll(kind: String, values: Map<String, T>, serializer: KSerializer<T>) {
         val now = clock()
         val texts = withContext(Dispatchers.Default) { values.mapValues { (_, v) -> json.encodeToString(serializer, v) } }
-        writes.withLock { dao.putCache(texts.map { (k, text) -> row(k, kind, text, now) }) }
+        writing { dao.putCache(texts.map { (k, text) -> row(k, kind, text, now) }) }
     }
 
     /**
@@ -101,22 +107,22 @@ class JsonCache(
     suspend fun isFresh(key: String, maxAgeMs: Long): Boolean = updatedAt(key)?.let { clock() - it < maxAgeMs } ?: false
 
     suspend fun delete(key: String) {
-        writes.withLock {
+        writing {
             dao.deleteCache(key)
-            fileFor(key)?.let { f -> withContext(Dispatchers.IO) { f.delete() } }
+            fileFor(key)?.delete()
         }
     }
 
     suspend fun deleteKind(kind: String) {
-        writes.withLock {
+        writing {
             val keys = safeMetas(kind).map { it.key }
             dao.deleteCacheKind(kind)
-            withContext(Dispatchers.IO) { keys.forEach { k -> fileFor(k)?.delete() } }
+            keys.forEach { k -> fileFor(k)?.delete() }
         }
     }
 
     /** Sign-out: the documents kept as files (the rows go with the database). */
-    suspend fun clearFiles() = writes.withLock { withContext(Dispatchers.IO) { dir?.listFiles()?.forEach { it.delete() } }; Unit }
+    suspend fun clearFiles() = writing { dir?.listFiles()?.forEach { it.delete() }; Unit }
 
     fun <T> decode(serializer: KSerializer<T>, text: String): T? = runCatching { json.decodeFromString(serializer, text) }.getOrNull()
 
