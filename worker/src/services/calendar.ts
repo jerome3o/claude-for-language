@@ -84,7 +84,8 @@ async function userCard(db: D1Database, id: string): Promise<{ id: string; name:
 async function theirSide(db: D1Database, id: string, t: PersonTimes, from: number, to: number) {
   return { ...(await userCard(db, id)), said: t.said, zones: zonesOf(t.person, from, to), free: isoSpans(t.free) };
 }
-const zonesOf = (p: CalendarPerson, from: number, to: number) => zoneSpans(p, from, to).map((z) => ({ start: isoOf(z.start), end: isoOf(z.end), zone: z.zone }));
+/** As far ahead as a lesson can be, whatever range is asked for: every lesson needs its local time. */
+const zonesOf = (p: CalendarPerson, from: number, to: number) => zoneSpans(p, from, Math.max(to, Date.now() + 401 * DAY_MS)).map((z) => ({ start: isoOf(z.start), end: isoOf(z.end), zone: z.zone }));
 
 /** A request as one side sees it. */
 export function requestView(r: LessonRequestRow, me: string) {
