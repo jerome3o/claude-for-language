@@ -28,6 +28,13 @@ export const CLAUDE_CHECKING_LINE = 'Claude is checking…';
 export const SAY_AGAIN_LABEL = 'Say it again';
 export const SAY_AGAIN_NOTE = 'Practice — doesn’t change your score';
 /**
+ * The small button beside it: the same take with the answer, what he said and Claude's check hidden until it is
+ * judged, only the question left (exercises whose question stays on screen: translate, write_typed, scramble). "Show answer" gives up on it.
+ */
+export const SAY_FROM_MEMORY_LABEL = 'From memory';
+export const SAY_FROM_MEMORY_LISTENING = 'Listening… say it from memory';
+export const SAY_FROM_MEMORY_SHOW = 'Show answer';
+/**
  * The label over an open-ended exercise's own example (sentence_making, speak, oral_expression): it is ANOTHER
  * answer, not THE answer — Jerome: "One way to say it" read as if his own (right or nearly right) sentence
  * were wrong.

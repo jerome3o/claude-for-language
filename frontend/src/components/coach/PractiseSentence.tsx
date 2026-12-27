@@ -49,7 +49,7 @@ export interface PractiseSentenceProps {
   /** ▶ beside 🎤 (default on). */
   showListen?: boolean;
   /** Every outcome, for the caller's own event (default: `coach.practise_say`). */
-  onOutcome?: (outcome: PractiseOutcome) => void;
+  onOutcome?: (outcome: PractiseOutcome, fromMemory: boolean) => void;
   /** Every checked take. */
   onPractised?: (p: PractisedSentence) => void;
   /** A take starts (🎤 tapped to record). */
@@ -64,11 +64,23 @@ export interface PractiseSentenceProps {
    * (`practiseAgainstVersions`, shared/coach/practise.ts).
    */
   versions?: string[];
+  /** 🙈 a second, smaller button: the same take with the answer hidden by the caller until it is judged. */
+  memory?: PractiseMemory;
+}
+
+export interface PractiseMemory {
+  /** The answer is hidden now (the caller hides it while true). */
+  on: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  listeningLine: string;
+  /** Gives up on the take: the answer comes back. */
+  showLabel: string;
 }
 
 export function PractiseSentence({
   hanzi, testId = 'coach-practise', label = COACH_PRACTISE_LABEL, listeningLine = COACH_PRACTISE_LISTENING,
-  surface = 'coach_practise', showListen = true, onOutcome, onPractised, onStart, againLabel = COACH_PRACTISE_AGAIN, againIcon = '🔁', className, versions,
+  surface = 'coach_practise', showListen = true, onOutcome, onPractised, onStart, againLabel = COACH_PRACTISE_AGAIN, againIcon = '🔁', className, versions, memory,
 }: PractiseSentenceProps) {
   const speak = useLessonSpeak();
   const [result, setResult] = useState<PractisedVersion | null>(null);
@@ -77,9 +89,12 @@ export function PractiseSentence({
   const others = useRef(versions);
   others.current = versions;
   const report = useRef<(o: PractiseOutcome, other: boolean) => void>(() => {});
-  report.current = onOutcome ? (o) => onOutcome(o) : (o, other) => track('coach.practise_say', { result: o, other });
+  const hiding = memory?.on === true;
+  report.current = onOutcome ? (o) => onOutcome(o, hiding) : (o, other) => track('coach.practise_say', { result: o, other });
   const practised = useRef(onPractised);
   practised.current = onPractised;
+  const memoryRef = useRef(memory);
+  memoryRef.current = memory;
   const dictation = useVoiceDictation({
     surface,
     value: '',
@@ -92,6 +107,7 @@ export function PractiseSentence({
       setResult(p);
       practised.current?.(p);
       report.current(practiseOutcome(p, null), p.other);
+      if (memoryRef.current?.on) memoryRef.current.onChange(false);
     },
   });
   const { state } = dictation;
@@ -110,6 +126,7 @@ export function PractiseSentence({
   }, [failed, state.failure]);
 
   const micRef = useRef<HTMLButtonElement>(null);
+  const showRef = useRef<HTMLButtonElement>(null);
   const stopRef = useRef(dictation.stop);
   stopRef.current = dictation.stop;
   // While recording: Enter, or a tap anywhere but 🎤 itself (the card, the page), stops the take — except under a
@@ -126,7 +143,7 @@ export function PractiseSentence({
       }
     };
     const onTap = (e: PointerEvent) => {
-      if (micRef.current && e.target instanceof Node && micRef.current.contains(e.target)) return;
+      if (e.target instanceof Node && (micRef.current?.contains(e.target) || showRef.current?.contains(e.target))) return;
       stopRef.current();
     };
     window.addEventListener('keydown', onKey);
@@ -137,19 +154,35 @@ export function PractiseSentence({
     };
   }, [listening, tapAnywhere]);
 
-  const toggle = () => {
-    if (listening) return dictation.stop();
-    if (finishing) return;
+  const take = () => {
     setResult(null);
     onStart?.();
     dictation.say();
   };
+  const toggle = () => {
+    if (listening) return dictation.stop();
+    if (finishing) return;
+    take();
+  };
 
   const blockedNote = practiseBlockNote(state.blocked);
   const micEnabled = practiseMicEnabled(state.blocked);
+  // No microphone after all: the answer comes back. Only when that happens now — 🙈 again after a refused
+  // microphone asks for it once more, and may well get it.
+  useEffect(() => {
+    if (state.blocked && memoryRef.current?.on) memoryRef.current.onChange(false);
+  }, [state.blocked]);
+  // The answer went away above this row / came back: keep the row in view.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const wasHiding = useRef(hiding);
+  useEffect(() => {
+    if (wasHiding.current === hiding) return;
+    wasHiding.current = hiding;
+    rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [hiding]);
 
   return (
-    <div className={`coach-practise${className ? ` ${className}` : ''}`} data-testid={testId} data-phase={result && !listening ? 'result' : state.phase}>
+    <div ref={rowRef} className={`coach-practise${className ? ` ${className}` : ''}`} data-testid={testId} data-phase={result && !listening ? 'result' : state.phase}>
       <div className="coach-practise-row">
         {showListen && (
           <button
@@ -170,7 +203,7 @@ export function PractiseSentence({
           onClick={toggle}
           disabled={!micEnabled || finishing}
           aria-pressed={listening}
-          aria-label={listening ? `${COACH_PRACTISE_STOP} — check what I said` : `${label}: ${hanzi}`}
+          aria-label={listening ? `${COACH_PRACTISE_STOP} — check what I said` : hiding ? label : `${label}: ${hanzi}`}
           data-testid={`${testId}-mic`}
         >
           {finishing ? (
@@ -183,6 +216,18 @@ export function PractiseSentence({
             <><span aria-hidden="true">🎤</span> {label}</>
           )}
         </button>
+        {memory && !hiding && !listening && !finishing && (
+          <button
+            type="button"
+            className="btn btn-secondary coach-practise-memory"
+            onClick={() => { memory.onChange(true); take(); }}
+            disabled={!micEnabled}
+            title="Hides the answer while you say it"
+            data-testid={`${testId}-memory`}
+          >
+            <span aria-hidden="true">🙈</span> {memory.label}
+          </button>
+        )}
       </div>
       {listening && (
         <div className="coach-practise-live" aria-live="polite" data-testid={`${testId}-live`}>
@@ -192,7 +237,7 @@ export function PractiseSentence({
               <span className="coach-practise-partial">{dictation.partialText}</span>
             </span>
           ) : (
-            <span className="coach-practise-hint">{listeningLine}</span>
+            <span className="coach-practise-hint">{hiding && memory ? memory.listeningLine : listeningLine}</span>
           )}
         </div>
       )}
@@ -212,6 +257,17 @@ export function PractiseSentence({
       )}
       {blockedNote && !listening && (
         <p className="coach-practise-hint" data-testid={`${testId}-blocked`}>{blockedNote}</p>
+      )}
+      {memory && hiding && (
+        <button
+          ref={showRef}
+          type="button"
+          className="coach-practise-show"
+          onClick={() => { dictation.cancel(); memory.onChange(false); }}
+          data-testid={`${testId}-show`}
+        >
+          {memory.showLabel}
+        </button>
       )}
     </div>
   );

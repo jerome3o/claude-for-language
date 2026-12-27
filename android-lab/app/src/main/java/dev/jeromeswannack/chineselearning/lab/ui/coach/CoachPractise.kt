@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +81,8 @@ object CoachPractiseTags {
     fun empty(tag: String) = "$tag-empty"
     fun blocked(tag: String) = "$tag-blocked"
     fun other(tag: String) = "$tag-other"
+    fun memory(tag: String) = "$tag-memory"
+    fun show(tag: String) = "$tag-show"
 }
 
 /** What the practise row shows (stateless, so every state renders in screenshot tests). */
@@ -113,7 +118,14 @@ data class PractiseActions(
     val onListen: () -> Unit = {},
     val onMic: () -> Unit = {},
     val onRetryUpload: () -> Unit = {},
+    /** 🙈: a take with the answer hidden ([PractiseMemory]). */
+    val onMemory: () -> Unit = {},
+    /** Gives up on that take: the answer comes back. */
+    val onShow: () -> Unit = {},
 )
+
+/** 🙈 a second, smaller button: the same take with the answer hidden by the caller ([on]) until it is judged. */
+class PractiseMemory(val on: Boolean, val label: String, val listening: String, val show: String, val onChange: (Boolean) -> Unit)
 
 /**
  * A stop handle the card holds: a tap anywhere on the card stops a take (the web's "tap the card").
@@ -163,8 +175,9 @@ fun PractiseSentenceRow(
      * ([CoachPractise.practiseVersions]).
      */
     versions: List<String> = emptyList(),
+    memory: PractiseMemory? = null,
 ) {
-    if (preview != null) return PractiseRowContent(hanzi, preview, PractiseActions(), tag, labels)
+    if (preview != null) return PractiseRowContent(hanzi, preview, PractiseActions(onMemory = { memory?.onChange?.invoke(true) }, onShow = { memory?.onChange?.invoke(false) }), tag, labels, memory)
     val context = LocalContext.current
     val app = context.applicationContext as? LabApp
     val scope = rememberCoroutineScope()
@@ -177,6 +190,7 @@ fun PractiseSentenceRow(
     val target by rememberUpdatedState(hanzi)
     val others by rememberUpdatedState(versions)
     var lastOther by remember { mutableStateOf(false) }
+    val recall by rememberUpdatedState(memory)
     val report by rememberUpdatedState<(String) -> Unit>(onOutcome ?: { o -> app?.analytics?.track("coach.practise_say", mapOf("result" to o, "other" to lastOther)); Unit })
     val voice = rememberVoiceFirstActions(controller, value = "", onFill = {}) { answer ->
         val v = CoachPractise.practiseVersions(answer.text, target, others)
@@ -187,7 +201,10 @@ fun PractiseSentenceRow(
         onPractised?.invoke(p)
         report(CoachPractise.outcome(p, null))
         if (haptics) { if (p.result.accepted) app?.haptics?.correct() else app?.haptics?.tick() }
+        recall?.takeIf { it.on }?.onChange?.invoke(false)
     }
+    // No microphone after all: the answer comes back. Only when that happens now — 🙈 again after a refused microphone asks once more.
+    LaunchedEffect(dictation.blocked) { if (dictation.blocked != null) recall?.takeIf { it.on }?.onChange?.invoke(false) }
     // A take that gave nothing is reported once (a result is reported when it lands).
     LaunchedEffect(dictation.phase, dictation.failure) {
         if (dictation.phase == "failed") { lastOther = false; report(CoachPractise.outcome(null, dictation.failure)) }
@@ -197,6 +214,7 @@ fun PractiseSentenceRow(
         stop?.stop = { if (listening) { controller.stop(); true } else false }
         onDispose { stop?.stop = null }
     }
+    val take = { result = null; otherVersion = null; onStart?.invoke(); voice.say() }
     PractiseRowContent(
         hanzi,
         PractiseUi(dictation.phase, dictation.failure, dictation.blocked, dictation.finalText, dictation.partialText, result, otherVersion),
@@ -206,24 +224,39 @@ fun PractiseSentenceRow(
                 when (dictation.phase) {
                     "listening" -> controller.stop()
                     "finishing" -> Unit
-                    else -> { result = null; otherVersion = null; onStart?.invoke(); voice.say() }
+                    else -> take()
                 }
             },
             onRetryUpload = controller::retryUpload,
+            onMemory = { memory?.onChange?.invoke(true); take() },
+            onShow = { controller.cancel(); memory?.onChange?.invoke(false) },
         ),
         tag,
         labels,
+        memory,
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, tag: String = CoachPractiseTags.ROOT, labels: PractiseLabels = PractiseLabels.COACH) {
+fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, tag: String = CoachPractiseTags.ROOT, labels: PractiseLabels = PractiseLabels.COACH, memory: PractiseMemory? = null) {
+    val hiding = memory?.on == true
     val listening = ui.phase == "listening"
     val finishing = ui.phase == "finishing"
     val failed = ui.phase == "failed"
     val micEnabled = CoachPractise.micEnabled(ui.blocked) && !finishing
     val note = CoachPractise.blockNote(ui.blocked)
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The answer went away above this row / came back: keep the row in view.
+    val view = remember { BringIntoViewRequester() }
+    var wasHiding by remember { mutableStateOf(hiding) }
+    LaunchedEffect(hiding) {
+        if (wasHiding == hiding) return@LaunchedEffect
+        wasHiding = hiding
+        withFrameNanos {}
+        withFrameNanos {}
+        view.bringIntoView()
+    }
+    Column(Modifier.bringIntoViewRequester(view).fillMaxWidth().padding(top = 6.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // ▶ the sentence.
             if (labels.showListen) Box(
@@ -244,7 +277,7 @@ fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, 
                     .then(if (listening) Modifier else Modifier.border(1.5.dp, Lab.colors.accent.copy(alpha = if (micEnabled) 0.5f else 0.2f), shape))
                     .bouncyClickable(micEnabled, 0.96f, role = Role.Button, onClick = actions.onMic)
                     .onPreviewKeyEvent { e -> if (listening && e.type == KeyEventType.KeyUp && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { actions.onMic(); true } else false }
-                    .semantics { contentDescription = if (listening) "${CoachPractise.STOP} — check what I said" else "${labels.label}: $hanzi" }
+                    .semantics { contentDescription = if (listening) "${CoachPractise.STOP} — check what I said" else if (hiding) labels.label else "${labels.label}: $hanzi" }
                     .testTag(CoachPractiseTags.mic(tag))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -262,6 +295,12 @@ fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, 
                 }
                 Text(label, color = if (micEnabled || listening) fg else Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
+            if (memory != null && !hiding && !listening && !finishing) Box(
+                Modifier.heightIn(min = 44.dp).clip(shape).border(1.5.dp, Lab.colors.accent.copy(alpha = if (micEnabled) 0.5f else 0.2f), shape)
+                    .bouncyClickable(micEnabled, 0.96f, role = Role.Button, onClick = actions.onMemory)
+                    .testTag(CoachPractiseTags.memory(tag)).padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("🙈 ${memory.label}", color = if (micEnabled) Lab.colors.accent else Lab.colors.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
         }
         AnimatedVisibility(listening, enter = fadeIn() + expandVertically()) {
             Box(
@@ -269,7 +308,7 @@ fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, 
                     .padding(horizontal = 12.dp, vertical = 10.dp).testTag(CoachPractiseTags.live(tag)),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (ui.finalText.isEmpty() && ui.partialText.isEmpty()) Text(labels.listening, color = Lab.colors.muted, fontSize = 14.sp)
+                if (ui.finalText.isEmpty() && ui.partialText.isEmpty()) Text(if (hiding) memory!!.listening else labels.listening, color = Lab.colors.muted, fontSize = 14.sp)
                 else Text(
                     androidx.compose.ui.text.buildAnnotatedString {
                         append(ui.finalText)
@@ -291,5 +330,10 @@ fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, 
         if (failed && ui.failure != "empty") Box(Modifier.testTag(CoachPractiseTags.retry(tag))) { YouSaidFailed("Or record it again", actions.onRetryUpload) }
         if (failed && ui.failure == "empty") Text(CoachPractise.EMPTY, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(CoachPractiseTags.empty(tag)))
         if (note != null && !listening) Text(note, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(CoachPractiseTags.blocked(tag)))
+        if (memory != null && hiding) Text(
+            memory.show, color = Lab.colors.muted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).bouncyClickable(role = Role.Button, onClick = actions.onShow).padding(vertical = 12.dp).testTag(CoachPractiseTags.show(tag)),
+        )
     }
 }

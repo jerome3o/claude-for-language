@@ -58,7 +58,7 @@ import { track } from '../services/analytics';
 import { VoiceTextInput, type DictatedAnswer } from './voice/VoiceTextInput';
 import { TakeLockActions } from './voice/TakeLock';
 import { lessonSpokenCheck, lessonAnswerCorrect, type LessonSpokenCheck } from '@shared/lesson/spoken-check';
-import { FeedbackSentence, ResultBanner, SayItAgain } from './lessons/LessonFeedback';
+import { FeedbackSentence, HiddenWhileRecalling, ResultBanner, SayItAgain, useRecall } from './lessons/LessonFeedback';
 import { CardVerdict, useCardVerdict } from './lessons/CardVerdict';
 import { CLAUDE_CHECKING_LINE, EXAMPLE_LABEL, lessonFeel } from '@shared/lesson/feedback';
 import { studyFeel } from '../services/studyFeel';
@@ -427,6 +427,7 @@ export function WriteTypedExercise(props: {
   const [source, setSource] = useState<DictatedAnswer['source'] | null>(null);
   const [diff, setDiff] = useState<WrittenCheck | null>(null);
   const [spoken, setSpoken] = useState<LessonSpokenCheck | null>(null);
+  const recall = useRecall();
 
   // A spoken answer the recogniser wrote (unchanged): right by sound, or said inside a sentence (#584).
   function check(given: DictatedAnswer) {
@@ -454,13 +455,15 @@ export function WriteTypedExercise(props: {
         />
       ) : (
         <>
+          <HiddenWhileRecalling recall={recall}>
           <ResultBanner ok={correct}>
             {diff.correct ? '✓ Correct' : correct ? '✓ Correct (spoken)' : `✗ Not quite — ${diff.summary}`}
           </ResultBanner>
           {spoken?.note && <p className="result-explanation" data-testid="lesson-spoken-note">{spoken.note}</p>}
           {!(correct && !diff.correct) && <CharDiffView check={diff} />}
           <Reference sentence={answer} speak={speak} exerciseType="write_typed" />
-          <SayItAgain hanzi={answer.hanzi} exerciseType="write_typed" />
+          </HiddenWhileRecalling>
+          <SayItAgain hanzi={answer.hanzi} exerciseType="write_typed" recall={recall} />
           <TakeLockActions>
             <button className="practice-btn primary" onClick={() => onNext(correct, { text: text.trim(), input: source ?? undefined })}>Continue</button>
           </TakeLockActions>

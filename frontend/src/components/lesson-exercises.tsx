@@ -27,7 +27,7 @@ import { spokenCheckAnswer } from '@shared/cards/answer';
 import { answerMarks } from '@shared/lesson/feedback';
 import { useLessonAnswerCheck } from './lessons/useLessonAnswerCheck';
 import { SpeakingAnswer } from './lessons/SpeakingAnswer';
-import { FeedbackSentence, LessonFeel, MarkedAnswer, ReplayButton, ResultBanner, SayItAgain } from './lessons/LessonFeedback';
+import { FeedbackSentence, HiddenWhileRecalling, LessonFeel, MarkedAnswer, ReplayButton, ResultBanner, SayItAgain, useRecall } from './lessons/LessonFeedback';
 import { useScrambleCheck } from './lessons/useScrambleCheck';
 import { useScrambleDrag } from './lessons/useScrambleDrag';
 import { scrambleMovedAnnouncement, scrambleNudge, scrambleTileLabel, SCRAMBLE_TILE_HINT, type ScrambleChange } from '@shared/lesson/scrambleOrder';
@@ -151,6 +151,7 @@ export function ScrambleExercise(props: {
   const allPicked = pickedOrder.length === tiles.length;
   const outcome = local ? scrambleOutcome(local, scrambleCheck.status, scrambleSentence(picked) === scrambleSentence(correctOrder)) : null;
   const checked = outcome !== null;
+  const recall = useRecall();
 
   // Play once the verdict is known: his own order when it is right, else the expected one.
   const spokenFor = useRef<string | null>(null);
@@ -185,6 +186,7 @@ export function ScrambleExercise(props: {
           Tap to show English
         </button>
       )}
+      <HiddenWhileRecalling recall={recall}>
       {/* The answer row: tap a tile to take it out; drag it to a new place (or back down to the pool); arrow keys
           move a focused tile (shared/lesson/scrambleOrder.ts, useScrambleDrag). */}
       <div
@@ -259,6 +261,7 @@ export function ScrambleExercise(props: {
           );
         })}
       </div>
+      </HiddenWhileRecalling>
       {drag.floating}
       {!outcome ? (
         <TakeLockActions>
@@ -268,6 +271,7 @@ export function ScrambleExercise(props: {
         </TakeLockActions>
       ) : (
         <>
+          <HiddenWhileRecalling recall={recall}>
           {outcome.tone === 'neutral' ? (
             <div className="result-banner checking" role="status" aria-live="polite" data-testid="lesson-result-banner" data-kind={outcome.kind}>
               {outcome.banner}
@@ -284,13 +288,15 @@ export function ScrambleExercise(props: {
             exerciseType="scramble"
             testId="scramble-correct-sentence"
           />
-          <SayItAgain hanzi={correctOrder.join('')} exerciseType="scramble" />
+          </HiddenWhileRecalling>
+          <SayItAgain hanzi={correctOrder.join('')} exerciseType="scramble" recall={recall} />
           <TakeLockActions>
             <button className="practice-btn primary" onClick={next}>
               Continue
             </button>
           </TakeLockActions>
           {/* Claude's slot, LAST so nothing he reads moves when it lands (shared/lesson/feedback.ts). */}
+          <HiddenWhileRecalling recall={recall}>
           {outcome.checking && (
             <div className="answer-check checking" role="status" aria-live="polite" data-testid="answer-check-checking">
               <span className="answer-check-dot" aria-hidden="true" /> {CLAUDE_CHECKING_LINE}
@@ -302,6 +308,7 @@ export function ScrambleExercise(props: {
               <ExplorableText text={outcome.note} source="lesson" />
             </p>
           )}
+          </HiddenWhileRecalling>
         </>
       )}
     </div>
@@ -453,6 +460,7 @@ export function TranslateExercise(props: {
   const [answer, setAnswer] = useState(initial?.text ?? '');
   const [source, setSource] = useState<DictatedAnswer['source'] | null>(initial?.text ? initial.input ?? 'typed' : null);
   const [revealed, setRevealed] = useState(!!initial);
+  const recall = useRecall();
   // Claude's check of the answer (shared/lesson/answerCheck.ts), started the moment it is final.
   const ac = useLessonAnswerCheck({
     exerciseType: 'translate', promptEn: english, modelAnswer: referenceHanzi, modelPinyin: referencePinyin, focus,
@@ -505,6 +513,7 @@ export function TranslateExercise(props: {
           {/* At once, from the device: what he said (an exact match gets a green nudge and is felt; otherwise the
               characters the model answer doesn't have are marked — no "wrong" state, other wordings can be right),
               then the model answer big. Claude's check lands LAST, below the buttons, so nothing here moves. */}
+          <HiddenWhileRecalling recall={recall}>
           {answer.trim() && (
             <div className={`speak-transcript lesson-feel-host ${matched ? 'exact' : ''}`} data-testid="lesson-your-answer">
               <div className="speak-transcript-label">
@@ -525,10 +534,13 @@ export function TranslateExercise(props: {
             speak={speak}
             exerciseType="translate"
           />
-          <SayItAgain hanzi={referenceHanzi} exerciseType="translate" />
-          <p className="result-explanation">
-            {note || 'Did yours match the meaning? (Different wording is fine.)'}
-          </p>
+          </HiddenWhileRecalling>
+          <SayItAgain hanzi={referenceHanzi} exerciseType="translate" recall={recall} />
+          <HiddenWhileRecalling recall={recall}>
+            <p className="result-explanation">
+              {note || 'Did yours match the meaning? (Different wording is fine.)'}
+            </p>
+          </HiddenWhileRecalling>
           <SelfAssessButtons
             exerciseType="translate"
             suggested={ac.suggested}
@@ -538,7 +550,9 @@ export function TranslateExercise(props: {
             onMissed={() => onNext(false, report())}
             onGot={() => onNext(true, report())}
           />
-          {answer.trim() && ac.view(answer.trim(), speak, { offered: referenceHanzi, celebrated: matched })}
+          <HiddenWhileRecalling recall={recall}>
+            {answer.trim() && ac.view(answer.trim(), speak, { offered: referenceHanzi, celebrated: matched })}
+          </HiddenWhileRecalling>
         </>
       )}
     </div>

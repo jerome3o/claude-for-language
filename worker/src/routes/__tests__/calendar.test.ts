@@ -154,7 +154,9 @@ describe('shared calendar API', () => {
       await tutor('POST', '/calendar/weekly', { weekdays: [1, 2, 3, 4, 5, 6, 7], start: '10:00', end: '12:00', time_zone: SHANGHAI });
       const old = await view(ana, `?from=${day(-195)}T00:00:00Z&to=${day(-185)}T00:00:00Z`);
       expect(old.status).toBe(200);
-      expect(old.json.them.free).toEqual([]);
+      // At most the first instant that may be seen: it is free itself when this runs between 10:00 and 12:00 in Shanghai.
+      expect(old.json.them.free.filter((f: { start: string }) => f.start.slice(0, 10) < day(-36))).toEqual([]);
+      expect(old.json.them.free.length).toBeLessThanOrEqual(1);
       expect(JSON.stringify(old.json)).not.toContain('Tokyo');
       const wide = (await view(ana, `?from=${day(-60)}T00:00:00Z&to=${day(20)}T00:00:00Z`)).json;
       expect(wide.them.free.length).toBeGreaterThan(20);

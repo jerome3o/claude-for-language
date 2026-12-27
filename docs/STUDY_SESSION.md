@@ -1424,7 +1424,13 @@ Claude; and the answer screen should let him practise the right sentence before 
    practises: `sayAgainTarget` — the exercise's answer, or an open-ended exercise's example (labelled
    **"Another way to say it:"**, `EXAMPLE_LABEL` — it is another answer, not THE answer); and when Claude's check
    brings a corrected sentence that is new (`sayAgainFix`: not what he said, not already offered), a second row
-   "🎤 Say the corrected version" under Claude's card. Analytics `lesson.say_again { exercise_type, target, result }`.
+   "🎤 Say the corrected version" under Claude's card. Analytics `lesson.say_again { exercise_type, target, result, memory }`.
+   **🙈 From memory** (Jerome, Dec 2026: "I have to actually remember it from memory") — a smaller button at the right
+   of the same row, on the exercises whose question stays on screen (translate, write_typed, scramble): the take starts
+   at once with the answer side hidden — his answer, the model answer, the note, Claude's check — and it is back when
+   the take is judged. Nothing heard: it stays hidden and 🎤 tries again; "Show answer" drops the take. Hidden, never
+   unmounted (web `HiddenWhileRecalling` + `useRecall` in `LessonFeedback.tsx`, Lab `HiddenWhileRecalling` + `Recall`),
+   so nothing celebrates twice or loses its place; the action row stays, being ■ Stop recording during the take.
 4. **A take never skips the exercise — the take lock** (Jerome, Nov 2026: on a word-order exercise he pressed 🎤 Say
    it again, then tapped what he thought finished the recording — it was Continue, and the lesson skipped on; then
    the same on another type). ONE rule for every take in the mini-lesson player, both apps (`shared/voice/takeLock.ts`,

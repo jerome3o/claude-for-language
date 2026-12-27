@@ -380,11 +380,14 @@ fun WriteTypedView(ex: WriteTypedExercise, env: ExerciseEnv, onNext: (Boolean, E
     } else {
         val s = spoken ?: LessonSpokenCheck.check("", "")
         val ok = LessonSpokenCheck.correct(d.correct, s)
-        ResultBanner(ok, if (d.correct) "✓ Correct" else if (ok) "✓ Correct (spoken)" else "✗ Not quite — ${d.summary}")
-        s.note?.let { Explanation(it) }
-        if (!(ok && !d.correct)) CharDiffView(d)
-        Reference(ex.answer, env, exerciseType = ex.type)
-        SayItAgainRow(ex.answer.hanzi, ex.type, "answer", env)
+        val recall = remember { Recall() }
+        HiddenWhileRecalling(recall) {
+            ResultBanner(ok, if (d.correct) "✓ Correct" else if (ok) "✓ Correct (spoken)" else "✗ Not quite — ${d.summary}")
+            s.note?.let { Explanation(it) }
+            if (!(ok && !d.correct)) CharDiffView(d)
+            Reference(ex.answer, env, exerciseType = ex.type)
+        }
+        SayItAgainRow(ex.answer.hanzi, ex.type, "answer", env, recall = recall)
         ActionRow { Primary("Continue") { onNext(ok, ExerciseAnswer(text = text.trim(), input = source)) } }
     }
 }

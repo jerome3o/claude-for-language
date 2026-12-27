@@ -12,6 +12,10 @@ object LessonFeedback {
     const val CLAUDE_CHECKING_LINE = "Claude is checking…"
     const val SAY_AGAIN_LABEL = "Say it again"
     const val SAY_AGAIN_NOTE = "Practice — doesn’t change your score"
+    /** The small button beside it: the same take with the answer hidden until it is judged. */
+    const val SAY_FROM_MEMORY_LABEL = "From memory"
+    const val SAY_FROM_MEMORY_LISTENING = "Listening… say it from memory"
+    const val SAY_FROM_MEMORY_SHOW = "Show answer"
     const val SAY_AGAIN_FIX_LABEL = "Say the corrected version"
     /** Over an open-ended exercise's own example: ANOTHER answer, not THE answer. */
     const val EXAMPLE_LABEL = "Another way to say it:"

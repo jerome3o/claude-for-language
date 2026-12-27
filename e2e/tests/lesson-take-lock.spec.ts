@@ -23,6 +23,8 @@ test.use({
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
 const FAKE_WS = 'wss://fake-soniox.test/transcribe-websocket';
 const SHOTS = process.env.TAKE_LOCK_SHOTS;
+/** The catalogue's first translate exercise (shared/lesson/samples.ts): "Please put the book on the table." */
+const REFERENCE = '请把书放在桌子上';
 
 function silentWav(seconds: number, rate = 8000): Buffer {
   const samples = Math.round(seconds * rate);
@@ -172,4 +174,47 @@ test('✕ while a take records stops the take and stays on the exercise', async 
   await expect(page.getByTestId('take-lock-stop')).toHaveCount(0);
   await expect(page.getByTestId('scramble-correct-sentence')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+});
+
+test('🙈 From memory: the take starts with the answer hidden, and everything is back with the result', async ({ page, request }) => {
+  await fakeSoniox(page, REFERENCE);
+  const token = await seedUser(request);
+  await page.goto(`/library/catalogue?session_token=${token}`);
+  await expect(page.getByRole('heading', { name: /Exercise catalogue/ })).toBeVisible({ timeout: 30000 });
+  await page.locator('#type-translate').getByRole('link', { name: /Try it/ }).click();
+  const prompt = page.locator('.translate-prompt');
+  await expect(prompt).toBeVisible({ timeout: 15000 });
+  await page.getByTestId('lesson-show-answer').click();
+  const sentence = page.getByTestId('lesson-feedback-sentence');
+  await expect(sentence).toBeVisible();
+
+  // The two buttons share one line, the small one on the right, and nothing runs off the phone.
+  const mic = page.getByTestId('lesson-say-again-row-mic');
+  const memory = page.getByTestId('lesson-say-again-row-memory');
+  const [m, r] = [(await mic.boundingBox())!, (await memory.boundingBox())!];
+  expect(Math.abs(m.y - r.y)).toBeLessThan(2);
+  expect(r.x).toBeGreaterThan(m.x + m.width - 1);
+  expect(r.width).toBeLessThan(m.width);
+  expect(r.x + r.width).toBeLessThanOrEqual(412);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/04-from-memory-button.png` });
+
+  await memory.click();
+  await expect(sentence).toBeHidden();
+  await expect(prompt).toBeVisible();
+  await expect(page.getByTestId('take-lock-stop')).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/05-from-memory-listening.png` });
+  await expect(page.getByTestId('lesson-say-again-row-live')).toContainText(REFERENCE, { timeout: 10000 });
+  await expect(sentence).toBeHidden();
+  await page.getByTestId('take-lock-stop').click();
+  await expect(page.getByTestId('lesson-say-again-row-result')).toBeInViewport({ timeout: 10000 });
+  await expect(sentence).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/06-from-memory-result.png` });
+
+  // Show answer gives up on a take: it is dropped, never judged.
+  await memory.click();
+  await expect(sentence).toBeHidden();
+  await page.getByTestId('lesson-say-again-row-show').click();
+  await expect(sentence).toBeVisible();
+  await expect(page.getByTestId('take-lock-stop')).toHaveCount(0);
+  await expect(page.getByTestId('lesson-say-again-row-result')).toHaveCount(0);
 });
