@@ -229,7 +229,7 @@ fun SelfAssess(
     exerciseType: String = "lesson",
     onAnswer: (Boolean) -> Unit,
 ) {
-    Explanation(question)
+    if (question.isNotEmpty()) Explanation(question)
     val view = dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.view(suggested?.let { if (it) "got_it" else "missed_it" }, verdict, checking, far)
     val ring = Modifier.border(3.dp, Violet.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
     if (!view.gotIt) {

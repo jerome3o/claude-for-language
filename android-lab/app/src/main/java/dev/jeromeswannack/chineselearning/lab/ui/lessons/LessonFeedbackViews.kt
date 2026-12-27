@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ import dev.jeromeswannack.chineselearning.lab.core.LessonFeedback
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseLabels
+import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseMemory
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseSentenceRow
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseUi
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst
@@ -80,13 +84,41 @@ fun FeelBox(moment: String?, env: ExerciseEnv, celebrated: Boolean = false, key:
     }
 }
 
+/** The space between an exercise's parts (ExerciseView's column). */
+private val ANSWER_GAP = 14.dp
+
+/** 🙈 From memory (web `useRecall`): whether an exercise's answer side is hidden for a take. */
+class Recall { var on by mutableStateOf(false) }
+
+/**
+ * The parts of an answer screen that would give the answer away (web `HiddenWhileRecalling`). Hidden, never taken away:
+ * Claude's check, an open question and the celebrations stay as they were. The action row stays outside (it is
+ * ■ Stop recording during a take).
+ */
+@Composable
+fun HiddenWhileRecalling(recall: Recall, content: @Composable () -> Unit) {
+    val hidden = recall.on
+    Layout(content, if (hidden) Modifier.clearAndSetSemantics {} else Modifier) { measurables, constraints ->
+        val gap = ANSWER_GAP.roundToPx()
+        val parts = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        // Not placed = not drawn and not tappable, whatever it does meanwhile.
+        if (hidden) return@Layout layout(0, 0) {}
+        val seen = parts.filter { it.height > 0 }
+        layout(seen.maxOfOrNull { it.width } ?: 0, seen.sumOf { it.height } + gap * (seen.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            for (p in seen) { p.place(0, y); y += p.height + gap }
+        }
+    }
+}
+
 /**
  * 🎤 Say it again over [hanzi]: the coach's "Practise saying it" row (live transcription, the "You said" row),
  * its own words so it never reads as the official 🔁 Try again, and "Practice — doesn't change your score".
- * kind = answer | example | fix (Claude's corrected sentence). [preview] = a fixed state (screenshots).
+ * kind = answer | example | fix (Claude's corrected sentence). [recall] = also 🙈 From memory, on an exercise whose
+ * question stays on screen: the same take with [HiddenWhileRecalling] hidden until it is judged. [preview] = a fixed state (screenshots).
  */
 @Composable
-fun SayItAgainRow(hanzi: String, exerciseType: String, kind: String = "answer", env: ExerciseEnv, preview: PractiseUi? = null, labelOverride: String? = null) {
+fun SayItAgainRow(hanzi: String, exerciseType: String, kind: String = "answer", env: ExerciseEnv, preview: PractiseUi? = null, labelOverride: String? = null, recall: Recall? = null) {
     var bursts by remember(hanzi) { mutableIntStateOf(0) }
     val label = labelOverride ?: if (kind == "fix") LessonFeedback.SAY_AGAIN_FIX_LABEL else LessonFeedback.SAY_AGAIN_LABEL
     Box(Modifier.fillMaxWidth().testTag(LessonFeedbackTags.sayAgain(kind))) {
@@ -98,7 +130,8 @@ fun SayItAgainRow(hanzi: String, exerciseType: String, kind: String = "answer", 
                 labels = PractiseLabels(label = label, listening = "Listening… say it", showListen = false, again = "🎤  $label"),
                 surface = "lesson_say_again",
                 haptics = false,
-                onOutcome = { o -> Analytics.track("lesson.say_again", mapOf("exercise_type" to exerciseType, "target" to kind, "result" to o)) },
+                memory = recall?.let { r -> PractiseMemory(r.on, LessonFeedback.SAY_FROM_MEMORY_LABEL, LessonFeedback.SAY_FROM_MEMORY_LISTENING, LessonFeedback.SAY_FROM_MEMORY_SHOW) { r.on = it } },
+                onOutcome = { o -> Analytics.track("lesson.say_again", mapOf("exercise_type" to exerciseType, "target" to kind, "result" to o, "memory" to (recall?.on == true))) },
                 onPractised = { p ->
                     val f = LessonFeedback.feel(if (p.result.accepted) LessonFeedback.SAY_AGAIN_RIGHT else LessonFeedback.SAY_AGAIN_MISS)
                     f.feel?.let { env.feel(it) }

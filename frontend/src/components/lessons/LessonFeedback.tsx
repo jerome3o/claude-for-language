@@ -8,6 +8,8 @@
  * - `ResultBanner` — the "✓ Correct" / "✗ Not quite" banner, felt when right;
  * - `SayItAgain` — 🎤 Say it again: the coach's "Practise saying it" (live transcription, the "You said"
  *   row) over the exercise's answer / example / Claude's fix. Practice only: nothing is scored or stored.
+ *   With `recall` it also has 🙈 From memory: the same take with everything inside `HiddenWhileRecalling` (the answer,
+ *   what he said, Claude's check) hidden until the take is judged, only the question left.
  * - `MarkedAnswer` — his answer lined up with the model answer (the slim answer diff, shared/cards/answer-diff.ts:
  *   colour only — wrong rose, extra violet, missing grey, tone off amber) under ONE line that says what
  *   differs (docs/STUDY_SESSION.md "Answer feedback: one line and a diff").
@@ -18,7 +20,8 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  lessonFeel, markedChars, SAY_AGAIN_FIX_LABEL, SAY_AGAIN_LABEL, SAY_AGAIN_NOTE, type LessonFeelMoment,
+  lessonFeel, markedChars, SAY_AGAIN_FIX_LABEL, SAY_AGAIN_LABEL, SAY_AGAIN_NOTE,
+  SAY_FROM_MEMORY_LABEL, SAY_FROM_MEMORY_LISTENING, SAY_FROM_MEMORY_SHOW, type LessonFeelMoment,
 } from '@shared/lesson/feedback';
 import { stackBannerSignal, stackSignalOfMoment } from '@shared/homework/stack';
 import { ConfettiBurst } from '../ConfettiBurst';
@@ -64,14 +67,31 @@ export function ResultBanner({ ok, partial = false, children, testId }: { ok: bo
   );
 }
 
+/** 🙈 From memory: whether an exercise's answer side is hidden for a take. */
+export interface Recall { on: boolean; set: (on: boolean) => void }
+export function useRecall(): Recall {
+  const [on, set] = useState(false);
+  return { on, set };
+}
+
+/**
+ * The parts of an answer screen that would give the answer away. Hidden, never unmounted: Claude's check, an open
+ * question and the celebrations stay as they were. The action row stays outside (it is ■ Stop recording during a take).
+ */
+export function HiddenWhileRecalling({ recall, children }: { recall: Recall; children: ReactNode }) {
+  return <div className="lesson-answer-side" hidden={recall.on}>{children}</div>;
+}
+
 /** 🎤 Say it again over one sentence: practice only (never scored); `kind` tells the analytics which target. */
-export function SayItAgain({ hanzi, exerciseType, kind = 'answer', testId = 'lesson-say-again', label: ownLabel }: {
+export function SayItAgain({ hanzi, exerciseType, kind = 'answer', testId = 'lesson-say-again', label: ownLabel, recall }: {
   hanzi: string;
   exerciseType: string;
   kind?: 'answer' | 'example' | 'fix';
   testId?: string;
   /** The button's words (default "Say it again" / "Say the corrected version"). */
   label?: string;
+  /** Also offers 🙈 From memory, on an exercise whose question stays on screen. */
+  recall?: Recall;
 }) {
   const label = ownLabel ?? (kind === 'fix' ? SAY_AGAIN_FIX_LABEL : SAY_AGAIN_LABEL);
   const [burst, setBurst] = useState(0);
@@ -86,7 +106,11 @@ export function SayItAgain({ hanzi, exerciseType, kind = 'answer', testId = 'les
         listeningLine="Listening… say it"
         surface="lesson_say_again"
         showListen={false}
-        onOutcome={(o) => track('lesson.say_again', { exercise_type: exerciseType, target: kind, result: o })}
+        memory={recall && {
+          on: recall.on, onChange: recall.set,
+          label: SAY_FROM_MEMORY_LABEL, listeningLine: SAY_FROM_MEMORY_LISTENING, showLabel: SAY_FROM_MEMORY_SHOW,
+        }}
+        onOutcome={(o, fromMemory) => track('lesson.say_again', { exercise_type: exerciseType, target: kind, result: o, memory: fromMemory })}
         onPractised={(p) => {
           const f = lessonFeel(p.result.accepted ? 'say_again_right' : 'say_again_miss');
           studyFeel(f.feel);

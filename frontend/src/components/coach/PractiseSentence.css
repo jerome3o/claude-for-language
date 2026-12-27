@@ -28,6 +28,31 @@
 .coach-practise-mic.is-listening {
   animation: coach-practise-pulse 1.4s ease-in-out infinite;
 }
+.coach-practise-memory {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.coach-practise-show {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 1rem;
+  border: 0;
+  background: none;
+  color: var(--color-text-light);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
 @keyframes coach-practise-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-error) 45%, transparent); }
   50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-error) 0%, transparent); }

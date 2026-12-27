@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   claudeVerdictMoment, lessonFeel, LESSON_FEEL_MOMENTS, markedChars, sayAgainFix, sayAgainTarget,
   CLAUDE_CHECKING_LINE, SAY_AGAIN_LABEL, SAY_AGAIN_NOTE, SAY_AGAIN_FIX_LABEL, EXAMPLE_LABEL,
+  SAY_FROM_MEMORY_LABEL, SAY_FROM_MEMORY_LISTENING, SAY_FROM_MEMORY_SHOW,
 } from '../../../shared/lesson/feedback';
 import { SAMPLE_LESSONS } from '../../../shared/lesson/samples';
 import type { LessonExercise } from '../../../shared/lesson/types';
@@ -47,6 +48,6 @@ const PAIRS: Array<[string, string]> = [
 const marked = PAIRS.flatMap(([a, m]) => (['answer', 'model'] as const).map(side => ({ answer: a, model: m, side, chars: markedChars(a, m, side) })));
 
 writeFileSync(join(OUT, 'lesson-feedback.json'), JSON.stringify({
-  copy: { checking: CLAUDE_CHECKING_LINE, label: SAY_AGAIN_LABEL, note: SAY_AGAIN_NOTE, fixLabel: SAY_AGAIN_FIX_LABEL, example: EXAMPLE_LABEL },
+  copy: { checking: CLAUDE_CHECKING_LINE, label: SAY_AGAIN_LABEL, note: SAY_AGAIN_NOTE, fixLabel: SAY_AGAIN_FIX_LABEL, example: EXAMPLE_LABEL, memory: [SAY_FROM_MEMORY_LABEL, SAY_FROM_MEMORY_LISTENING, SAY_FROM_MEMORY_SHOW] },
   feel, verdicts, targets, fixes, marked,
 }, null, 1));

@@ -2,6 +2,13 @@
 .lesson-feel-host {
   position: relative;
 }
+/* The answer side, hidden during 🙈 From memory; otherwise its children sit in the exercise's own column. */
+.lesson-answer-side {
+  display: contents;
+}
+.lesson-answer-side[hidden] {
+  display: none;
+}
 .lesson-say-again {
   margin-top: 0.5rem;
   padding: 0.25rem 0 0.125rem;

@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -28,6 +32,7 @@ import dev.jeromeswannack.chineselearning.lab.core.SentenceMakingExercise
 import dev.jeromeswannack.chineselearning.lab.core.TranslateExercise
 import dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckResult
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
+import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachPractiseTags
 import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -120,6 +125,50 @@ class LessonFeedbackScreenshots : LabScreenshotTest() {
             Reference(LessonSentence(brother.referenceHanzi, brother.referencePinyin), ExerciseEnv())
             SayItAgainRow(brother.referenceHanzi, "translate", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("你哥哥怎么突然回伦敦了", brother.referenceHanzi)))
             SayItAgainRow(brother.referenceHanzi, "translate", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("你哥哥怎么突然回轮蹲了", brother.referenceHanzi)))
+        }
+    }
+
+    /** 🙈 From memory: the answer, what he said and Claude's check go (nothing read aloud either), the question and the row stay; all back afterwards. */
+    @Test
+    fun fromMemoryHidesTheAnswerSide() {
+        val doctor = TranslateExercise("The doctor said I have to make an appointment a week in advance.", "医生说我得提前一个星期预约。", "Yīshēng shuō wǒ děi tíqián yí gè xīngqī yùyuē.")
+        val feels = mutableListOf<String>()
+        val env = ExerciseEnv(random = Random(7), feel = { feels += it }, answerCheck = { AnswerCheckResult(almost.copy(headline = "Use 得 here: you have to.", corrected = null, correctedPinyin = null), false) })
+        exercise { ExerciseView(doctor, env, null) { _, _, _ -> } }
+        answerWith("医生说我需要提前一个星期预约会。")
+        compose.mainClock.advanceTimeBy(1_000)
+        fun count(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
+        val before = top("Say it again")
+        val answers = count("提前")
+        assertTrue(answers >= 1)
+        assertEquals(1, count("Use 得 here"))
+        compose.onRoot().captureRoboImage("screenshots/lesson-feedback-06-from-memory-button.png")
+
+        compose.onAllNodesWithTag(CoachPractiseTags.memory("lesson-say-answer")).onFirst().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(0, count("提前"))
+        assertEquals(0, count("Use 得 here"))
+        assertEquals(0, compose.onAllNodes(SemanticsMatcher("says the answer") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { "提前" in it } }).fetchSemanticsNodes().size)
+        assertEquals(1, count("The doctor said"))
+        assertTrue(top("Say it again") < before)
+        compose.onAllNodesWithTag(CoachPractiseTags.memory("lesson-say-answer")).assertCountEquals(0)
+        compose.onRoot().captureRoboImage("screenshots/lesson-feedback-07-from-memory-hidden.png")
+
+        compose.onAllNodesWithTag(CoachPractiseTags.show("lesson-say-answer")).onFirst().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(answers, count("提前"))
+        assertEquals(1, count("Use 得 here"))
+        assertEquals(before, top("Say it again"))
+        assertEquals(emptyList<String>(), feels)
+    }
+
+    /** The row's own states: recording from memory, and the result. */
+    @Test
+    fun fromMemoryRow() = shoot("lesson-feedback-08-from-memory-listening") {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            PhaseLabel("Say it in Chinese")
+            PromptText("The doctor said I have to make an appointment a week in advance.")
+            SayItAgainRow("医生说我得提前一个星期预约。", "translate", "answer", ExerciseEnv(), preview = PractiseUi(phase = "listening", finalText = "医生说我得"), recall = Recall().apply { on = true })
         }
     }
 

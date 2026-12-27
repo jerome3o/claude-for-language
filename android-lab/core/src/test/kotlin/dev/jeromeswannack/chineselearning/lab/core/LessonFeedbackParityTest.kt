@@ -31,6 +31,7 @@ class LessonFeedbackParityTest {
         assertEquals(c["note"]!!.str, LessonFeedback.SAY_AGAIN_NOTE)
         assertEquals(c["fixLabel"]!!.str, LessonFeedback.SAY_AGAIN_FIX_LABEL)
         assertEquals(c["example"]!!.str, LessonFeedback.EXAMPLE_LABEL)
+        assertEquals(c["memory"]!!.jsonArray.map { it.str }, listOf(LessonFeedback.SAY_FROM_MEMORY_LABEL, LessonFeedback.SAY_FROM_MEMORY_LISTENING, LessonFeedback.SAY_FROM_MEMORY_SHOW))
     }
 
     @Test

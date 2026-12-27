@@ -140,7 +140,8 @@ fun ScrambleView(ex: ScrambleExercise, env: ExerciseEnv, onNext: (Boolean, Exerc
     }
     // The answer row + the pool: tap to place / take out, drag to rearrange, drag in / out (ScrambleBoard, core ScrambleOrder).
     // Checked: his blocks are words to explore now.
-    ScrambleBoard(ex.tiles, pool, picked, checked, env) { DoneTile(it) }
+    val recall = remember { Recall() }
+    HiddenWhileRecalling(recall) { ScrambleBoard(ex.tiles, pool, picked, checked, env) { DoneTile(it) } }
     if (outcome == null) {
         ActionRow {
             Primary("Check", enabled = picked.size == ex.tiles.size) {
@@ -154,10 +155,12 @@ fun ScrambleView(ex: ScrambleExercise, env: ExerciseEnv, onNext: (Boolean, Exerc
             }
         }
     } else {
-        if (outcome.tone == "neutral") CheckingBanner(outcome.banner)
-        else ResultBanner(outcome.tone == "good", outcome.banner)
-        Reference(LessonSentence(ex.correctOrder.joinToString("")), env, label = outcome.expectedLabel, exerciseType = ex.type, tag = "scramble-correct-sentence")
-        LessonFeedback.sayAgainTarget(ex)?.let { SayItAgainRow(it.hanzi, ex.type, it.kind, env) }
+        HiddenWhileRecalling(recall) {
+            if (outcome.tone == "neutral") CheckingBanner(outcome.banner)
+            else ResultBanner(outcome.tone == "good", outcome.banner)
+            Reference(LessonSentence(ex.correctOrder.joinToString("")), env, label = outcome.expectedLabel, exerciseType = ex.type, tag = "scramble-correct-sentence")
+        }
+        LessonFeedback.sayAgainTarget(ex)?.let { SayItAgainRow(it.hanzi, ex.type, it.kind, env, recall = recall) }
         ActionRow {
             Primary("Continue") {
                 val done = (status as? ScrambleCheck.Status.Done)?.check?.takeIf { local == "unexpected" }
@@ -166,7 +169,7 @@ fun ScrambleView(ex: ScrambleExercise, env: ExerciseEnv, onNext: (Boolean, Exerc
         }
         // Claude's slot, LAST so nothing he reads moves when it lands (core LessonFeedback).
         if (outcome.checking) ClaudeCheckingRow()
-        outcome.note?.let { ScrambleClaudeNote(it, outcome.tone == "good") }
+        outcome.note?.let { HiddenWhileRecalling(recall) { ScrambleClaudeNote(it, outcome.tone == "good") } }
     }
 }
 
@@ -369,6 +372,7 @@ fun TranslateView(ex: TranslateExercise, env: ExerciseEnv, onNext: (Boolean, Exe
     // Claude's check of the answer (core LessonAnswerCheck), started the moment it is final.
     val ac = rememberLessonAnswerCheck("translate", ex.english, ex.referenceHanzi, ex.referencePinyin, env) { answer = ""; source = null; revealed = false }
     RestoredAnswerCheck(initial) { t, s -> ac.onFinal(t, s) }
+    val recall = remember { Recall() }
     PhaseLabel("Say it in Chinese")
     PromptText(ex.english)
     if (!revealed) {
@@ -391,17 +395,19 @@ fun TranslateView(ex: TranslateExercise, env: ExerciseEnv, onNext: (Boolean, Exe
         // Never marked on a reordering of the same characters (a neutral note instead) nor once Claude says it's right
         // (core LessonFeedback.answerMarks).
         val marks = LessonFeedback.answerMarks(typed, ex.referenceHanzi, ac.check?.verdict)
-        if (typed.isNotEmpty()) FeelBox(if (matched) LessonFeedback.MATCHED_ANSWER else null, env, key = typed) {
-            YourAnswer(
-                typed, matched, label = if (source == "spoken" || source == "edited") "🎤 You said" else "Your answer", badge = if (exact) "✓ Exact match" else "✓ Sounds right",
-                model = ex.referenceHanzi.takeIf { marks.marks }, note = marks.note.takeIf { !matched },
-            )
+        HiddenWhileRecalling(recall) {
+            if (typed.isNotEmpty()) FeelBox(if (matched) LessonFeedback.MATCHED_ANSWER else null, env, key = typed) {
+                YourAnswer(
+                    typed, matched, label = if (source == "spoken" || source == "edited") "🎤 You said" else "Your answer", badge = if (exact) "✓ Exact match" else "✓ Sounds right",
+                    model = ex.referenceHanzi.takeIf { marks.marks }, note = marks.note.takeIf { !matched },
+                )
+            }
+            // The model answer once, unmarked: the diff is on HIS answer above (core AnswerDiff).
+            Reference(LessonSentence(ex.referenceHanzi, ex.referencePinyin), env, exerciseType = ex.type)
         }
-        // The model answer once, unmarked: the diff is on HIS answer above (core AnswerDiff).
-        Reference(LessonSentence(ex.referenceHanzi, ex.referencePinyin), env, exerciseType = ex.type)
-        SayItAgainRow(ex.referenceHanzi, ex.type, "answer", env)
+        SayItAgainRow(ex.referenceHanzi, ex.type, "answer", env, recall = recall)
         SelfAssess(
-            ex.note?.takeIf { it.isNotBlank() } ?: "Did yours match the meaning? (Different wording is fine.)",
+            if (recall.on) "" else ex.note?.takeIf { it.isNotBlank() } ?: "Did yours match the meaning? (Different wording is fine.)",
             no = "✗ Missed it",
             suggested = ac.suggested?.let { it == "got_it" },
             verdict = ac.verdict,
@@ -409,7 +415,7 @@ fun TranslateView(ex: TranslateExercise, env: ExerciseEnv, onNext: (Boolean, Exe
             far = !matched && dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.farOff(typed, ex.referenceHanzi, source != "spoken" && source != "edited"),
             exerciseType = ex.type,
         ) { ok -> onNext(ok, ac.report(ExerciseAnswer(text = typed.ifEmpty { null }, selfAssessed = true, input = source?.takeIf { typed.isNotEmpty() }))) }
-        if (typed.isNotEmpty()) AnswerCheckView(ac, typed, env, offered = ex.referenceHanzi, celebrated = matched)
+        if (typed.isNotEmpty()) HiddenWhileRecalling(recall) { AnswerCheckView(ac, typed, env, offered = ex.referenceHanzi, celebrated = matched) }
     }
 }
 
