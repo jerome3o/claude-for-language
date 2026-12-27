@@ -38,6 +38,7 @@ import {
 } from '../services/podcast-feed';
 import { toPodcastJson, toSrt, toWebVtt, transcriptCues } from '../services/podcast-transcript';
 import { trackServer } from '../services/analytics/server-events';
+import { webAppUrl } from '../services/hosts';
 import type { AudioLessonChapter, AudioLessonTranscriptLine, LessonWord, ScriptSpeaker } from '@shared/audio-lesson';
 
 export const podcastPublic = new Hono<{ Bindings: Env }>();
@@ -105,7 +106,7 @@ podcastPublic.get('/:token/feed.xml', async (c) => {
     c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(feed.user_id).first<{ name: string | null }>(),
   ]);
   const lessons = rows.map(feedLesson).filter((l): l is FeedLesson => !!l);
-  const xml = buildFeedXml({ origin: apiOrigin(c.env, c.req.url), token: c.req.param('token'), ownerName: owner?.name ?? '', lessons });
+  const xml = buildFeedXml({ origin: apiOrigin(c.env, c.req.url), appUrl: webAppUrl(c.env), token: c.req.param('token'), ownerName: owner?.name ?? '', lessons });
   c.executionCtx.waitUntil(
     Promise.all([
       noteFeedFetched(c.env.DB, feed.user_id),

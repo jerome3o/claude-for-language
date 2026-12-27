@@ -420,7 +420,7 @@ const useAudioPlayer = (url: string) => {
 Since Dec 2026 the app answers on two sets of hosts. **Both keep working; nothing redirects
 from the old ones.**
 
-| What | Original (installed apps, existing PWAs, old links) | Custom domain (new users) |
+| What | Original (installed apps, existing PWAs, old links) | Custom domain (the app's address; every new link) |
 |---|---|---|
 | Web app (Pages project `chinese-learning`, one build for both) | `https://chinese-learning-2x9.pages.dev` | `https://zh.jeromelanguage.com` (a Pages custom domain, set in the dashboard) |
 | API worker | `https://chinese-learning-api.jeromeswannack.workers.dev` | `https://api.jeromelanguage.com` (Workers Custom Domain, attached by `deploy.yml` "Attach custom domains") |
@@ -436,18 +436,22 @@ from the old ones.**
   an existing install behaves exactly as before. Chosen over switching `VITE_API_URL`: the old origin's
   behaviour can't change by accident, and only the new site depends on the new API host.
 - **The worker's hosts are config** (`worker/src/services/hosts.ts` + `[vars]` in `worker/wrangler.toml`):
-  `FRONTEND_URL` (the default web app), `WEB_ORIGINS` (web apps sign-in may return to and links may use —
+  `FRONTEND_URL` (THE web app's address, in every link the app hands out — change it there), `WEB_ORIGINS` (web apps sign-in may return to and links may use —
   also CORS-allowed), `API_ORIGINS` (this worker's own hosts — each `…/api/auth/callback` must be a Google
   redirect URI). Sign-in returns to the web app it started from (the page sends `return_to`, carried in the
-  OAuth state as `.w.<base64url>`, re-checked against `WEB_ORIGINS` — never an open redirect); invite /
-  call / install links follow the caller's known Origin, else `FRONTEND_URL`. CORS (`services/cors-origins.ts`)
+  OAuth state as `.w.<base64url>`, re-checked against `WEB_ORIGINS` — never an open redirect); a copy
+  too old to send it ends on the FIRST of `WEB_ORIGINS` (`signInFallbackUrl`), so the original address stays first.
+  Invite / guest call / game / install links use `FRONTEND_URL` (`resolveFrontendUrl`), also for a caller still on the
+  original address or without an Origin (Lab, MCP); only a Pages preview, a dev server or another language's site
+  keeps its own. CORS (`services/cors-origins.ts`)
   and the CSP (`frontend/public/_headers`) list both API hosts (https + wss).
 - **Sessions work on both API hosts** (same worker, same D1): a Bearer token from one is valid on the other.
   The web app's offline data (IndexedDB, outboxes, the session in `localStorage`) is **per origin**, so
   a PWA on pages.dev and one on zh.jeromelanguage.com are two separate installs.
-- **Links that stay on the original hosts** (conservative, their recipients are existing users):
-  e-mails (`APP_BASE_URL` in `services/email.ts`, unsubscribe links), podcast feed pages, the update-required
-  page's default.
+- **E-mails, the podcast feed's pages and the security report** link to `FRONTEND_URL` too (`webAppUrl(env)`);
+  unsubscribe links to `api.jeromelanguage.com` (`PUBLIC_API_URL` overrides). Links already sent keep working on the
+  old hosts. A "Join" in chat is a path inside the app the reader is in, so nobody is sent to an address they
+  aren't signed in on.
 - **The Lab app and the Spanish app** (`android-lab`, `Config.kt` / `EsConfig.kt`) talk to `api.jeromelanguage.com`
   first, with the workers.dev host as their fallback (`android-lab/app-common/…/data/ApiHosts.kt`, an OkHttp
   interceptor on `Api`'s client, shared by both apps): a request that fails at the NETWORK level (DNS, connect,
@@ -457,9 +461,9 @@ from the old ones.**
   is re-sent there — GET / HEAD, or one tagged `ApiHosts.Idempotent` (the review upload); a POST such as the
   sign-in code exchange surfaces its error and the next GET moves the run. The session token goes only to the
   two hosts (whole-host match). If both fail (no connection) nothing changes. The session is the same on both hosts — no
-  re-login. The debug report carries `api_host` { base, primary, fallback_active, fallback_reason }. Links the
-  Lab opens in a browser use `WEB_URL` = zh.jeromelanguage.com; stroke files and the Watch player's page origin
-  stay on `LEGACY_WEB_URL` (pages.dev).
+  re-login. The debug report carries `api_host` { base, primary, fallback_active, fallback_reason }. The web
+  address (links it opens or shares, stroke files, map pictures, the Watch player's page origin) is `Config.WEB_URL`,
+  set by the `WEB_URL` environment variable at build time, default zh.jeromelanguage.com.
 - **The hybrid app (`native/`) and the desktop app (`desktop/`) stay on the old hosts**: both load the web app
   from `https://chinese-learning-2x9.pages.dev` as a remote URL, and their WebView storage (IndexedDB, outboxes,
   session) belongs to that origin — switching them would strand unsynced work exactly like moving a PWA.

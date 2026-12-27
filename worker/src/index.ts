@@ -317,7 +317,7 @@ import { fireFeatureRequestRoutine, ownScreenshotUrl, screenshotImageType, serve
 import { lessonNoteFileType, LESSON_NOTE_FILE_TYPES } from './services/lesson-note-files';
 import { applyStoredFileHeaders } from './services/stored-file-headers';
 import { allowedCorsOrigin, corsExtraOrigins } from './services/cors-origins';
-import { defaultFrontendUrl, googleRedirectUri, knownWebOrigin } from './services/hosts';
+import { googleRedirectUri, knownWebOrigin, signInFallbackUrl, webAppUrl } from './services/hosts';
 import { cleanupExpiredSessions, cleanupExpiredAuthCodes } from './services/auth';
 import { cleanupEmailLogin } from './services/email-login';
 import authSessionRoutes from './routes/auth-session';
@@ -388,12 +388,12 @@ app.get('/api/auth/login', (c) => {
   const signInApp = authAppFor(c.req.query('app'), native);
   if (!signInApp) {
     if (!native) return c.json({ error: 'This sign-in is for another app' }, 400);
-    return Response.redirect(authRedirectUrl(defaultFrontendUrl(c.env, c.req.url), native, { error: 'wrong_app' }), 302);
+    return Response.redirect(authRedirectUrl(signInFallbackUrl(c.env, c.req.url), native, { error: 'wrong_app' }), 302);
   }
   // Required (Nov 2026): without it the old hand-off put the session token in a URL.
   // An app too old to send one is told to update instead of being signed in.
   if (!challenge) {
-    const frontendUrl = webOrigin ?? defaultFrontendUrl(c.env, c.req.url);
+    const frontendUrl = webOrigin ?? signInFallbackUrl(c.env, c.req.url);
     // A web page from before the code exchange can't show `error=update_required` (an empty red
     // box and a sign-in that loops): it gets a page of its own on this origin instead.
     if (!native) return updateRequiredPage(frontendUrl);
@@ -425,7 +425,7 @@ app.get('/api/auth/callback', async (c) => {
   // itself is verified against the cookie below before anything is trusted, and the
   // web origin it carries is re-checked against the allowlist (services/hosts.ts).
   const { native, webOrigin } = parseOAuthState(state);
-  const frontendUrl = knownWebOrigin(webOrigin, c.env, c.req.url) ?? defaultFrontendUrl(c.env, c.req.url);
+  const frontendUrl = knownWebOrigin(webOrigin, c.env, c.req.url) ?? signInFallbackUrl(c.env, c.req.url);
   const redirectTo = (params: Record<string, string>) => authRedirectUrl(frontendUrl, native, params);
 
   console.log('[Auth Callback] Starting callback handler', { isSecure, frontendUrl, native: native?.client ?? null });
@@ -3874,6 +3874,7 @@ app.post('/api/relationships', async (c) => {
       if (c.env.SENDGRID_API_KEY) {
         c.executionCtx.waitUntil(
           sendInvitationEmail(c.env.SENDGRID_API_KEY, {
+            appUrl: webAppUrl(c.env),
             recipientEmail: recipient_email,
             inviterName: user.name,
             inviterEmail: user.email,
@@ -3894,6 +3895,7 @@ app.post('/api/relationships', async (c) => {
         if (recipient.email) {
           c.executionCtx.waitUntil(
             sendConnectionRequestEmail(c.env.SENDGRID_API_KEY, {
+              appUrl: webAppUrl(c.env),
               recipientEmail: recipient.email,
               recipientName: recipient.name,
               requesterName: user.name,

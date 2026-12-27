@@ -46,7 +46,7 @@ describe('unsubscribe tokens', () => {
 
   it('builds the link and the RFC 8058 headers', () => {
     const url = unsubscribeUrl(undefined, 'a.b');
-    expect(url).toBe('https://chinese-learning-api.jeromeswannack.workers.dev/api/email/unsubscribe?t=a.b');
+    expect(url).toBe('https://api.jeromelanguage.com/api/email/unsubscribe?t=a.b');
     expect(unsubscribeUrl('http://localhost:8787/', 'a.b')).toBe('http://localhost:8787/api/email/unsubscribe?t=a.b');
     expect(listUnsubscribeHeaders(url)).toEqual({
       'List-Unsubscribe': `<${url}>`,

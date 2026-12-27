@@ -16,6 +16,7 @@ import type { Env, MessageWithSender } from '../../types';
 import { CLAUDE_AI_USER_ID } from '../../types';
 import * as db from '../../db/queries';
 import { sendNewMessageNotification } from '../email';
+import { webAppUrl } from '../hosts';
 import { createUnsubscribeToken, listUnsubscribeHeaders, unsubscribeUrl } from '../email-unsubscribe';
 import { pushToUsers } from '../push';
 import { pushToDevices } from '../push/devices';
@@ -240,6 +241,7 @@ export async function notifyNewChatMessage(
       if (recipient.email_chat_messages === 0) return;
       const url = unsubscribeUrl(env.PUBLIC_API_URL, await createUnsubscribeToken(env, recipientId));
       const sent = await (deps.email ?? sendNewMessageNotification)(env.SENDGRID_API_KEY, {
+        appUrl: webAppUrl(env),
         recipientEmail: recipient.email,
         recipientName: recipient.name,
         senderName: message.sender.name,

@@ -13,6 +13,8 @@ plugins {
 val appVersionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
 val appVersionName = System.getenv("APP_VERSION_NAME") ?: "0.1-dev"
 val releaseKeystore: String? = System.getenv("ANDROID_KEYSTORE_FILE")
+// The web app's address (Config.WEB_URL; docs/ARCHITECTURE.md "Addresses"): another one = set WEB_URL when building.
+val webUrl = (System.getenv("WEB_URL")?.takeIf { it.isNotBlank() } ?: "https://zh.jeromelanguage.com").trimEnd('/')
 
 // Firebase Cloud Messaging (chat notifications, android-lab/PUSH.md). No google-services plugin
 // (it fails the build without the file): when app/google-services.json exists (CI decodes it from
@@ -57,6 +59,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // WebRTC ships native code for 4 ABIs (~20 MB); phones are ARM, the emulator x86_64.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        buildConfigField("String", "WEB_URL", "\"$webUrl\"")
         fcmConfig.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
     }
 

@@ -22,6 +22,7 @@ import { MapView } from './MapView';
 import { AllGame, TIME_LIMIT_MS } from './AllGame';
 import { DailyGame } from './DailyGame';
 import { LinkButton, useToast } from './parts';
+import { NEW_WEB_ORIGIN, OLD_WEB_HOST } from '../services/movedSite';
 import { loadBest, loadDaily, loadPrefs, loadStreak, savePrefs, type MapQuizPrefs } from './storage';
 
 // ---------------------------------------------------------------------------------------------- routing
@@ -44,7 +45,9 @@ function hrefFor(r: Route): string {
 }
 
 export function shareUrlFor(id: MapQuizCountryId | null): string {
-  return `${window.location.origin}/maps${id ? `/${id}` : ''}`;
+  // A copy opened on the old address still shares the new one.
+  const origin = window.location.hostname === OLD_WEB_HOST ? NEW_WEB_ORIGIN : window.location.origin;
+  return `${origin}/maps${id ? `/${id}` : ''}`;
 }
 
 // ---------------------------------------------------------------------------------------------- theme + viewport

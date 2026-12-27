@@ -2,18 +2,12 @@
  * Email service using SendGrid
  */
 import { trackServer } from './analytics/server-events';
-import { LEGACY_WEB_ORIGIN } from './hosts';
 
 const SENDGRID_API_URL = 'https://api.sendgrid.com/v3/mail/send';
 
 // Use the admin email or a verified sender email
 const FROM_EMAIL = 'claude@claude.towerhouse.london';
 const FROM_NAME = 'Chinese Learning App';
-
-// Base URL for the app in e-mails, podcast feeds and the unsubscribe page. Deliberately the
-// ORIGINAL web address (services/hosts.ts): recipients are existing users whose installed PWA and
-// offline data live on that origin. Moving these links is a later, separate step.
-export const APP_BASE_URL = LEGACY_WEB_ORIGIN;
 
 interface SendEmailParams {
   to: string;
@@ -103,6 +97,8 @@ export async function sendEmail(
 export async function sendNewMessageNotification(
   apiKey: string,
   params: {
+    /** The web app's address (`webAppUrl`, services/hosts.ts). */
+    appUrl: string;
     recipientEmail: string;
     recipientName: string | null;
     senderName: string | null;
@@ -126,7 +122,7 @@ export async function sendNewMessageNotification(
     headers,
   } = params;
 
-  const conversationUrl = `${APP_BASE_URL}/connections/${relationshipId}/chat/${conversationId}`;
+  const conversationUrl = `${params.appUrl}/connections/${relationshipId}/chat/${conversationId}`;
   const displayName = senderName || 'Your student';
   const truncatedPreview =
     messagePreview.length > 100
@@ -200,6 +196,8 @@ export function escapeHtml(s: string): string {
 export async function sendInvitationEmail(
   apiKey: string,
   params: {
+    /** The web app's address (`webAppUrl`, services/hosts.ts). */
+    appUrl: string;
     recipientEmail: string;
     inviterName: string | null;
     inviterEmail: string | null;
@@ -225,7 +223,7 @@ Chinese Learning App is a spaced repetition flashcard app designed to help you l
 - Tutor-student connections for guided learning
 
 Sign up to connect with ${displayName}:
-${APP_BASE_URL}
+${params.appUrl}
 
 ---
 Chinese Learning App`;
@@ -262,7 +260,7 @@ Chinese Learning App`;
       <li>Tutor-student connections for guided learning</li>
     </ul>
     <div style="text-align: center;">
-      <a href="${APP_BASE_URL}" class="button">Sign Up Now</a>
+      <a href="${params.appUrl}" class="button">Sign Up Now</a>
     </div>
     <div class="footer">
       <p>Chinese Learning App</p>
@@ -286,6 +284,8 @@ Chinese Learning App`;
 export async function sendConnectionRequestEmail(
   apiKey: string,
   params: {
+    /** The web app's address (`webAppUrl`, services/hosts.ts). */
+    appUrl: string;
     recipientEmail: string;
     recipientName: string | null;
     requesterName: string | null;
@@ -299,7 +299,7 @@ export async function sendConnectionRequestEmail(
     ? 'wants to be your Chinese tutor'
     : 'wants you to be their Chinese tutor';
 
-  const connectionsUrl = `${APP_BASE_URL}/connections`;
+  const connectionsUrl = `${params.appUrl}/connections`;
 
   const subject = `${displayName} wants to connect with you`;
 

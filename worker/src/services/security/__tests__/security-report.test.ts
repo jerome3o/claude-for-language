@@ -171,7 +171,7 @@ describe('buildSecurityReport', () => {
     expect(t.access_requests).toMatchObject({ now: 1, prev: 0 }); // the two bots are not counted
     expect(t.ai_cost).toMatchObject({ now: 10.15, prev: 3, unit: 'usd', daily: [0, 0, 0, 8.5, 1.25, 0.4, 0] });
     expect(t.active_users).toMatchObject({ now: 1, prev: 0, better: 'higher' });
-    expect(report.app_url).toBe('https://chinese-learning-2x9.pages.dev');
+    expect(report.app_url).toBe('https://zh.jeromelanguage.com');
     expect(renderReportText(report)).toMatchSnapshot();
   });
 
@@ -260,8 +260,8 @@ describe('buildSecurityReport', () => {
     // No script, no SVG, no external images or stylesheets — Gmail strips or blocks them.
     expect(html).not.toMatch(/<script|<svg|<img|<link|url\(/i);
     // Links to where to look: an app page for access requests / TTS, the MCP tool otherwise.
-    expect(html).toContain('href="https://chinese-learning-2x9.pages.dev/admin/audio"');
-    expect(html).toContain('href="https://chinese-learning-2x9.pages.dev/admin"');
+    expect(html).toContain('href="https://zh.jeromelanguage.com/admin/audio"');
+    expect(html).toContain('href="https://zh.jeromelanguage.com/admin"');
     expect(html).toContain('security_events { kind: &quot;email_code.&quot; }');
     // Key numbers: 401s went from 10 to 60 (red ▲), and 14 bars a row (last week then this week).
     expect(html).toMatch(/>401s<\/td><td[^>]*>60<\/td><td[^>]*>10<\/td><td[^>]*><span style="color:#c4320a[^"]*">▲&nbsp;500%<\/span>/);

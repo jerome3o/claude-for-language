@@ -46,6 +46,8 @@ new_sqlite_classes = ["SpanishLearningMCP"]
 
 [vars]
 ENVIRONMENT = "production"
+# The API the tools call (src/types.ts apiBaseUrl), server to server: nobody sees this address.
+API_URL = "https://chinese-learning-api.jeromeswannack.workers.dev"
 
 # Secrets (set via wrangler secret put):
 # - GOOGLE_CLIENT_ID

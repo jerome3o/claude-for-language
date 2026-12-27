@@ -22,7 +22,8 @@
  */
 
 import type { Env } from '../../types';
-import { APP_BASE_URL, sendEmail } from '../email';
+import { sendEmail } from '../email';
+import { webAppUrl } from '../hosts';
 import { createUnsubscribeToken, listUnsubscribeHeaders, unsubscribeUrl } from '../email-unsubscribe';
 import {
   ASSIGNED_DEBOUNCE_MS,
@@ -64,7 +65,7 @@ interface Recipient {
   email_homework: number | null;
 }
 
-type Env2 = Pick<Env, 'DB' | 'SENDGRID_API_KEY' | 'PUBLIC_API_URL' | 'E2E_TEST_MODE' | 'SESSION_SECRET' | 'GOOGLE_CLIENT_SECRET'> & {
+type Env2 = Pick<Env, 'DB' | 'SENDGRID_API_KEY' | 'PUBLIC_API_URL' | 'E2E_TEST_MODE' | 'SESSION_SECRET' | 'GOOGLE_CLIENT_SECRET' | 'FRONTEND_URL'> & {
   HOMEWORK_EMAIL_QUEUE?: Env['HOMEWORK_EMAIL_QUEUE'];
 };
 
@@ -165,7 +166,7 @@ export async function runAssignedEmail(env: Env2, studentId: string, deps: Homew
     rows: mine,
     today: studyDayIn(new Date(now), tz, student!.day_rollover_hour),
     studentName: student!.name,
-    appUrl: APP_BASE_URL,
+    appUrl: webAppUrl(env),
     unsubscribeUrl: unsubscribe,
   });
   if (!email) return 'long_term_only';
@@ -280,7 +281,7 @@ export async function runHomeworkReminders(env: Env2, deps: HomeworkEmailDeps = 
         continue;
       }
       const unsubscribe = await unsubscribeLink(env, studentId);
-      const email = renderReminderEmail({ rows: pick.rows, due: pick.due, studentName: student!.name, appUrl: APP_BASE_URL, unsubscribeUrl: unsubscribe });
+      const email = renderReminderEmail({ rows: pick.rows, due: pick.due, studentName: student!.name, appUrl: webAppUrl(env), unsubscribeUrl: unsubscribe });
       const ok = await deliver(env, student!, email, 'homework_reminder', unsubscribe, deps);
       if (ok) {
         await db.prepare(`UPDATE homework_email_log SET status = 'sent', sent_at = ? WHERE id = ?`).bind(sqlTime(Date.now()), logId).run();

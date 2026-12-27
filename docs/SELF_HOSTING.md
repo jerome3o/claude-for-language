@@ -177,7 +177,7 @@ merges from upstream are easy to resolve: keep their values, take everything els
 There is no central config file yet; these are the places, from a full search.
 
 Must change:
-- `worker/wrangler.toml`: `database_id`; `FRONTEND_URL` (their pages.dev address); `WEB_ORIGINS`
+- `worker/wrangler.toml`: `database_id`; `FRONTEND_URL` (their web address: every link the app hands out uses it); `WEB_ORIGINS`
   (their web address(es)); `API_ORIGINS` (their API address(es)). Lower `AI_DAILY_COST_CAP_USD`
   if they want.
 - `mcp-server/wrangler.toml`:
@@ -186,8 +186,7 @@ Must change:
     `new_sqlite_classes = ["ChineseLearningMCP"]`. New Cloudflare accounts refuse key-value-backed
     Durable Objects, so the first MCP deploy fails otherwise. Make this change only in the fork:
     upstream's account already has the old class.
-- `mcp-server/src/types.ts`: `apiBaseUrl` returns upstream's API address in production; change
-  it to theirs.
+- `mcp-server/wrangler.toml`: `API_URL` (their API address).
 - `frontend/public/_headers` (the CSP): in `connect-src` (https and wss), `media-src` and
   `report-uri`, replace upstream's API hosts with theirs. Without this, the browser blocks every API
   call.
@@ -197,9 +196,10 @@ Must change:
   - **delete the "Attach custom domains" step**, or change its pairs to their own domain.
 - `.github/workflows/pr-checks.yml`: `VITE_API_URL`.
 - `worker/src/services/hosts.ts`: the `LEGACY_*` / `CUSTOM_*` constants. Point them at their
-  addresses, or at none. `LEGACY_WEB_ORIGIN` is also the base of every link in e-mails
-  (`services/email.ts` `APP_BASE_URL`) and the podcast feed, and `LEGACY_API_ORIGIN` is the Google
-  sign-in fallback.
+  addresses, or at none. `LEGACY_API_ORIGIN` is the Google sign-in fallback, `CUSTOM_API_ORIGIN` the
+  host of the unsubscribe links in e-mails (or set `PUBLIC_API_URL`).
+- The Android Lab app: build with `WEB_URL=<their web address>` (`android-lab/app/build.gradle.kts`), and set
+  its API hosts in `ServerConfig.kt`.
 - `worker/src/services/cors-origins.ts`: replace upstream's hosts with theirs.
 - `frontend/src/api/apiBase.ts`: `API_BASE_BY_HOST` maps upstream's custom domain. Replace it
   with their custom domain, or leave it if they have none.

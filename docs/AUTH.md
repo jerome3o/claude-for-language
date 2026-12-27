@@ -22,7 +22,8 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   `https://api.jeromelanguage.com/api/auth/callback` (plus `http://localhost:8787/api/auth/callback` for dev).
   The web page sends `return_to=<its origin>`; the callback sends the browser back there only if it is in
   `WEB_ORIGINS` (a Pages preview, or localhost for a local API), carried in the state as `.w.<base64url>`;
-  otherwise `FRONTEND_URL` (the pages.dev site). Native apps ignore it.
+  otherwise the first of `WEB_ORIGINS` (`signInFallbackUrl`: a copy too old to send it can only be on the original
+  pages.dev address, where its verifier is). Native apps ignore it.
 - **`?session_token=` in the web app's URL is ignored** except on the Vite dev server (E2E /
   screenshots log in with it) and inside a desktop build from before the exchange (its preload lacks
   `signsInWithCode`). The new desktop app exchanges the code itself and writes the session into the

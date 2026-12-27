@@ -4,7 +4,7 @@
 explorer as little windows you can grab and place around you, a 🎤 for speaking answers and
 look-ups, and 💬 feedback with a screenshot of what you were looking at.
 
-**Open it:** <https://chinese-learning-2x9.pages.dev/vr> (More → Games & practice → 🥽 VR (beta), or
+**Open it:** <https://zh.jeromelanguage.com/vr> (More → Games & practice → 🥽 VR (beta), or
 Settings → Advanced → VR). Sign in as usual; the headset browser keeps you signed in like any other
 browser.
 
@@ -38,7 +38,7 @@ everything else.**
 Then:
 
 1. Open **Chromium XR** from the Steam library (it opens as a panel in the headset).
-2. Go to <https://chinese-learning-2x9.pages.dev/vr> and sign in with Google.
+2. Go to <https://zh.jeromelanguage.com/vr> and sign in with Google.
 3. Press **Enter VR**; allow VR when Chromium asks (*Allow while visiting the site*).
 4. Allow the microphone the first time you press 🎤.
 5. To leave: **Exit VR** on the tray, or the Steam button.

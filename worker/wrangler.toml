@@ -57,13 +57,14 @@ MINIMAX_RPM_MAX = "60"
 # Daily estimated AI spend per user before costly endpoints answer 429 (middleware/cost-guard.ts,
 # docs/ANALYTICS.md "Cost guard"). Dollars; "off" = no cap. Admins are exempt.
 AI_DAILY_COST_CAP_USD = "10"
-# Addresses (services/hosts.ts — the code has the same defaults). FRONTEND_URL: the web app a
-# browser goes to when its own origin isn't known (an old copy's sign-in, invite links made via MCP / Lab).
-# WEB_ORIGINS: web apps sign-in may return to (and CORS allows). API_ORIGINS: this worker's own
+# Addresses (services/hosts.ts — the code has the same defaults). FRONTEND_URL: THE web app's address,
+# in every link the app hands out (guest calls, invites, games, e-mails, the podcast feed). Change it here.
+# WEB_ORIGINS: web apps sign-in may return to (and CORS allows); the original address stays FIRST (an old
+# copy that doesn't say where it is signs in there). API_ORIGINS: this worker's own
 # hosts; each one's /api/auth/callback must be an authorised redirect URI of the Google OAuth
 # client. A new host (es.jeromelanguage.com later) goes here, not in code. Local `wrangler dev`
 # still returns to localhost (an http request uses the dev server).
-FRONTEND_URL = "https://chinese-learning-2x9.pages.dev"
+FRONTEND_URL = "https://zh.jeromelanguage.com"
 WEB_ORIGINS = "https://chinese-learning-2x9.pages.dev,https://zh.jeromelanguage.com"
 API_ORIGINS = "https://chinese-learning-api.jeromeswannack.workers.dev,https://api.jeromelanguage.com"
 

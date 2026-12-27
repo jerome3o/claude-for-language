@@ -124,13 +124,13 @@ object TeachingSamples {
             install_kind = "browser",
             audio = SetupAudioDto(cached = 12, total = 30),
             last_opened_at = "2026-09-26T19:00:00Z",
-            invite = InviteRefDto("inv1", "https://chinese-learning-2x9.pages.dev/join/9f2c7a1e", "active", "2026-09-25T08:00:00Z"),
+            invite = InviteRefDto("inv1", "https://zh.jeromelanguage.com/join/9f2c7a1e", "active", "2026-09-25T08:00:00Z"),
         ),
     )
 
     val dashboard = TutorDashboardDto(
         students = listOf(jeromeOverview, lilyOverview),
-        invites = listOf(PendingInviteDto("inv2", "https://chinese-learning-2x9.pages.dev/join/abc", note = "Wang Fang (Tuesday class)", created_at = "2026-09-24T08:00:00Z", share_deck_count = 1)),
+        invites = listOf(PendingInviteDto("inv2", "https://zh.jeromelanguage.com/join/abc", note = "Wang Fang (Tuesday class)", created_at = "2026-09-24T08:00:00Z", share_deck_count = 1)),
         homework_decks = listOf(
             HomeworkDeckSummaryDto("d1", "第四周作业：交通", 24, 2),
             HomeworkDeckSummaryDto("d2", "HSK 3 · Plans & time", 40, 1),

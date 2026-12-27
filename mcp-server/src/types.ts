@@ -9,6 +9,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET: string;
   COOKIE_ENCRYPTION_KEY: string;
   ENVIRONMENT: string;
+  /** The main API's address in production (wrangler.toml `[vars]`). */
+  API_URL?: string;
   OAUTH_KV: KVNamespace;
   /** The Spanish app's MCP agent (docs/MCP.md "Two connectors"); absent in unit tests. */
   MCP_ES_OBJECT?: DurableObjectNamespace;
@@ -36,7 +38,6 @@ export type Props = {
 
 /** Base URL of the main API worker (same D1, all the business logic). */
 export function apiBaseUrl(env: Env): string {
-  return env.ENVIRONMENT === 'production'
-    ? 'https://chinese-learning-api.jeromeswannack.workers.dev'
-    : 'http://localhost:8787';
+  if (env.ENVIRONMENT !== 'production') return 'http://localhost:8787';
+  return (env.API_URL || 'https://chinese-learning-api.jeromeswannack.workers.dev').replace(/\/+$/, '');
 }
