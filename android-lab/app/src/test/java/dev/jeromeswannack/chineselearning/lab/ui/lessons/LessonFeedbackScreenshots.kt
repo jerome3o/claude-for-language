@@ -133,7 +133,7 @@ class LessonFeedbackScreenshots : LabScreenshotTest() {
     fun fromMemoryHidesTheAnswerSide() {
         val doctor = TranslateExercise("The doctor said I have to make an appointment a week in advance.", "医生说我得提前一个星期预约。", "Yīshēng shuō wǒ děi tíqián yí gè xīngqī yùyuē.")
         val feels = mutableListOf<String>()
-        val env = ExerciseEnv(random = Random(7), feel = { feels += it }, answerCheck = { AnswerCheckResult(almost.copy(headline = "Use 得 here: you have to.", corrected = null, correctedPinyin = null), false) })
+        val env = ExerciseEnv(random = Random(7), feel = { feels += it }, answerCheck = { AnswerCheckResult(almost.copy(headline = "Use 得 here: you have to.", corrected = "", correctedPinyin = ""), false) })
         exercise { ExerciseView(doctor, env, null) { _, _, _ -> } }
         answerWith("医生说我需要提前一个星期预约会。")
         compose.mainClock.advanceTimeBy(1_000)

@@ -13,3 +13,17 @@ Tapped: recording, with the answer hidden
 Said: everything is back, with the result
 
 ![Everything is back, with the result](06-from-memory-result.png)
+
+## Lab app
+
+The button, on the answer screen
+
+![The button, on the answer screen](lab-01-button.png)
+
+The answer side hidden (the test phone has no microphone, so it isn't recording here)
+
+![The answer side hidden](lab-02-hidden.png)
+
+Recording, with the live words
+
+![Recording, with the live words](lab-03-listening.png)
