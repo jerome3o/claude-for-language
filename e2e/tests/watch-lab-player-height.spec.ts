@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
  */
 
 const KT = resolve(__dirname, '../../android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/watch/YouTubePlayer.kt');
-const BASE = 'https://chinese-learning-2x9.pages.dev/';
+const BASE = 'https://zh.jeromelanguage.com/';
 const W = 443;
 const H = 249;
 
@@ -88,7 +88,7 @@ async function playerSize(l: Launch, html: string, zeroLayoutHeight: boolean, wa
     });
     await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: STAND_IN_API }));
     await page.route(BASE, (r) => r.fulfill({ contentType: 'text/html', body: html }));
-    await page.route(/^(?!https:\/\/(www\.youtube\.com\/iframe_api|chinese-learning-2x9\.pages\.dev\/$))/, (r) => r.abort());
+    await page.route(/^(?!https:\/\/(www\.youtube\.com\/iframe_api|zh\.jeromelanguage\.com\/$))/, (r) => r.abort());
     await page.goto(BASE);
     await page.waitForFunction(() => (window as unknown as { __ready: unknown }).__ready, null, { timeout: 5000 });
     if (waitForLater) await page.waitForFunction(() => (window as unknown as { __later: unknown }).__later, null, { timeout: 6000 });

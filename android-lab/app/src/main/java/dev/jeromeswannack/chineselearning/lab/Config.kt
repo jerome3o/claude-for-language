@@ -10,14 +10,11 @@ object Config {
     const val API_BASE = dev.jeromeswannack.chineselearning.lab.data.ServerConfig.API_BASE
     const val API_BASE_FALLBACK = dev.jeromeswannack.chineselearning.lab.data.ServerConfig.API_BASE_FALLBACK
 
-    /** The web app for links the Lab app opens in a browser (the custom domain). */
-    const val WEB_URL = "https://zh.jeromelanguage.com"
-
     /**
-     * The original web host — same Pages deployment — where the app reads files (stroke data) and the
-     * Watch player's page origin. Unchanged so nothing that already works depends on the new host.
+     * The web app's address: the links the Lab app opens or shares, the files it reads from there (stroke data,
+     * map pictures) and the Watch player's page origin. Set at build time (`WEB_URL`, app/build.gradle.kts).
      */
-    const val LEGACY_WEB_URL = "https://chinese-learning-2x9.pages.dev"
+    const val WEB_URL = BuildConfig.WEB_URL
 
     /** The solid hybrid (Capacitor) app — everything the Lab app doesn't do yet opens there. */
     const val HYBRID_PACKAGE = "dev.jeromeswannack.chineselearning"

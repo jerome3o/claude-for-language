@@ -371,7 +371,7 @@ describe('podcast feed', () => {
       chapters: [{ title: '故事', start_ms: 0 }], transcript: Array.from({ length: 300 }, (_, i) => line(i)), speakers: [], published_at,
     });
     const lessons = Array.from({ length: 200 }, (_, i) => lesson(`l${i}`, new Date(Date.UTC(2026, 0, 1) + (200 - i) * 86_400_000).toISOString()));
-    const xml = buildFeedXml({ origin: 'https://x.dev', token: 'T'.repeat(43), ownerName: '', lessons });
+    const xml = buildFeedXml({ origin: 'https://x.dev', appUrl: 'https://app.example', token: 'T'.repeat(43), ownerName: '', lessons });
     assertWellFormedXml(xml);
     expect(xml.length).toBeLessThan(5_500_000);
     const items = xml.split('<item>').slice(1);
@@ -426,7 +426,7 @@ describe('podcast feed helpers', () => {
     expect(itunesDuration(3_723_400)).toBe('01:02:03');
     expect(escapeXml('a<b>&"\'\u0001')).toBe('a&lt;b&gt;&amp;&quot;&apos;');
     expect(subscribeUrls('https://x.dev/api/podcast/t/feed.xml')).toEqual({ podcast_url: 'podcast://x.dev/api/podcast/t/feed.xml', apple_url: 'pcast://x.dev/api/podcast/t/feed.xml' });
-    const xml = buildFeedXml({ origin: 'https://x.dev', token: 'T'.repeat(43), ownerName: '', lessons: [], now: new Date('2026-10-07T00:00:00Z') });
+    const xml = buildFeedXml({ origin: 'https://x.dev', appUrl: 'https://app.example', token: 'T'.repeat(43), ownerName: '', lessons: [], now: new Date('2026-10-07T00:00:00Z') });
     assertWellFormedXml(xml);
     expect(xml).toContain('<lastBuildDate>Wed, 07 Oct 2026 00:00:00 GMT</lastBuildDate>');
   });

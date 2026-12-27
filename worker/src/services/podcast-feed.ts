@@ -21,7 +21,6 @@ import type { AudioLessonChapter, AudioLessonFormat, AudioLessonTranscriptLine, 
 
 export type { PodcastFeedInfo };
 import { chapterTitleWithPinyin } from '@shared/audio-lesson';
-import { APP_BASE_URL } from './email';
 import { FEED_NOTES_BUDGET_CHARS, notesByChapter, showNotesHtml, showNotesText } from './podcast-transcript';
 
 export interface PodcastFeedRow {
@@ -302,14 +301,14 @@ export function chaptersJson(l: Pick<FeedLesson, 'title' | 'chapters'> & { words
   return { version: '1.2.0', title: l.title, chapters: l.chapters.map((c) => ({ startTime: Math.round(c.start_ms) / 1000, title: chapterTitleWithPinyin(c.title, l.words ?? []) })) };
 }
 
-export function buildFeedXml(args: { origin: string; token: string; ownerName: string; lessons: FeedLesson[]; now?: Date }): string {
-  const { origin, token, lessons } = args;
+export function buildFeedXml(args: { origin: string; appUrl: string; token: string; ownerName: string; lessons: FeedLesson[]; now?: Date }): string {
+  const { origin, appUrl, token, lessons } = args;
   const self = feedUrl(origin, token);
-  const link = `${APP_BASE_URL}/audio-lessons`;
+  const link = `${appUrl}/audio-lessons`;
   const title = `Chinese audio lessons${args.ownerName ? ` — ${args.ownerName}` : ''}`;
   const summary = 'Your audio lessons from the Chinese learning app: dialogue lessons for the train, slow sleep lessons and stories to listen to and repeat. Private to you — do not share this feed link.';
   const lastBuild = lessons.length ? rfc822(lessons.reduce((a, l) => (l.published_at > a ? l.published_at : a), lessons[0].published_at)) : (args.now ?? new Date()).toUTCString();
-  const image = `${APP_BASE_URL}/podcast-artwork.jpg`;
+  const image = `${appUrl}/podcast-artwork.jpg`;
   // Newest first: each episode carries its whole transcript in its HTML notes until the feed's
   // budget is spent (a feed of dozens of 50-minute stories stays a few MB); older ones then get the
   // short notes — their timed transcript is still linked.
@@ -329,7 +328,7 @@ export function buildFeedXml(args: { origin: string; token: string; ownerName: s
       `      <content:encoded>${cdata(html)}</content:encoded>`,
       `      <pubDate>${rfc822(l.published_at)}</pubDate>`,
       `      <guid isPermaLink="false">audio-lesson-${escapeXml(l.id)}-${escapeXml(l.version)}</guid>`,
-      `      <link>${escapeXml(`${APP_BASE_URL}/audio-lessons/${encodeURIComponent(l.id)}`)}</link>`,
+      `      <link>${escapeXml(`${appUrl}/audio-lessons/${encodeURIComponent(l.id)}`)}</link>`,
       `      <enclosure url="${escapeXml(enclosureUrl(origin, token, l.id, l.version))}" length="${Math.max(0, Math.round(l.size_bytes))}" type="audio/mpeg"/>`,
       `      <itunes:duration>${itunesDuration(l.duration_ms)}</itunes:duration>`,
       `      <itunes:episodeType>full</itunes:episodeType>`,

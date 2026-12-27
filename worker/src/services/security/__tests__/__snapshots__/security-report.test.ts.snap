@@ -27,7 +27,7 @@ NEEDS ACTION
    Look: MCP recent_errors
 7. [medium] MiniMax is paused (1008: insufficient balance)
    Why: new audio waits or falls back to the next provider.
-   Look: Audio settings https://chinese-learning-2x9.pages.dev/admin/audio
+   Look: Audio settings https://zh.jeromelanguage.com/admin/audio
 8. [medium] The cost guard refused 4 request(s) (student@x.test per_minute:ai ×4)
    Why: heavy use or a runaway client.
    Look: MCP security_events { kind: "cost_guard.trip" }
@@ -43,7 +43,7 @@ NEEDS ACTION
 
 FYI
 - Scanner hits on paths we don't serve went from 0 to 165 (wordpress, dotenv) → MCP security_events { kind: "probe.not_found" }
-- 1 pending access request(s) (stranger@example.com) → https://chinese-learning-2x9.pages.dev/admin
+- 1 pending access request(s) (stranger@example.com) → https://zh.jeromelanguage.com/admin
 - 2 crash / freeze report(s) from the apps → MCP list_crash_reports
 - 2 system kill(s), not crashes (freezer 1, low_memory 1) → MCP list_crash_reports
 - 1 background job(s) failed (audio lessons 1) → MCP recent_errors

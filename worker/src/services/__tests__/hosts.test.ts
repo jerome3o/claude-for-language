@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_API_ORIGIN,
@@ -9,6 +11,8 @@ import {
   isKnownWebOrigin,
   knownWebOrigin,
   resolveFrontendUrl,
+  signInFallbackUrl,
+  webAppUrl,
 } from '../hosts';
 import { allowedCorsOrigin, corsExtraOrigins } from '../cors-origins';
 import { encodeOAuthState, parseOAuthState } from '../auth';
@@ -18,7 +22,7 @@ const PROD_NEW = `${CUSTOM_API_ORIGIN}/api/auth/login`;
 const LOCAL = 'http://localhost:8787/api/auth/login';
 // What wrangler.toml [vars] holds; the code defaults are the same.
 const ENV = {
-  FRONTEND_URL: LEGACY_WEB_ORIGIN,
+  FRONTEND_URL: CUSTOM_WEB_ORIGIN,
   WEB_ORIGINS: `${LEGACY_WEB_ORIGIN},${CUSTOM_WEB_ORIGIN}`,
   API_ORIGINS: `${LEGACY_API_ORIGIN},${CUSTOM_API_ORIGIN}`,
 };
@@ -66,28 +70,49 @@ describe('web origins sign-in may return to (no open redirect)', () => {
     expect(knownWebOrigin('not a url', ENV, PROD)).toBeNull();
   });
 
-  it('defaults to FRONTEND_URL (the original site), or the dev server locally', () => {
-    expect(defaultFrontendUrl(ENV, PROD_NEW)).toBe(LEGACY_WEB_ORIGIN);
-    expect(defaultFrontendUrl(undefined, PROD)).toBe(LEGACY_WEB_ORIGIN);
-    expect(defaultFrontendUrl({ FRONTEND_URL: `${CUSTOM_WEB_ORIGIN}/` }, PROD)).toBe(CUSTOM_WEB_ORIGIN);
+  it('the app’s address is FRONTEND_URL, or the dev server locally', () => {
+    expect(defaultFrontendUrl(ENV, PROD)).toBe(CUSTOM_WEB_ORIGIN);
+    expect(defaultFrontendUrl(undefined, PROD)).toBe(CUSTOM_WEB_ORIGIN);
+    expect(defaultFrontendUrl({ FRONTEND_URL: 'https://their.example/' }, PROD)).toBe('https://their.example');
+    expect(webAppUrl({ FRONTEND_URL: 'https://their.example/' })).toBe('https://their.example');
     expect(defaultFrontendUrl(ENV, LOCAL)).toBe('http://localhost:3000');
+  });
+
+  it('a sign-in that doesn’t say where it started ends on the original site, whatever the app’s address is', () => {
+    for (const env of [ENV, undefined, {}]) expect(signInFallbackUrl(env, PROD)).toBe(LEGACY_WEB_ORIGIN);
+    expect(signInFallbackUrl({ FRONTEND_URL: 'https://their.example', WEB_ORIGINS: 'https://their.example' }, PROD)).toBe('https://their.example');
+    expect(signInFallbackUrl(ENV, LOCAL)).toBe('http://localhost:3000');
+  });
+
+  it('wrangler.toml: links use the new address, and the original one stays first in WEB_ORIGINS', () => {
+    const toml = readFileSync(join(__dirname, '../../../wrangler.toml'), 'utf8');
+    const value = (name: string) => new RegExp(`^${name} = "(.*)"$`, 'm').exec(toml)![1];
+    expect({ FRONTEND_URL: value('FRONTEND_URL'), WEB_ORIGINS: value('WEB_ORIGINS'), API_ORIGINS: value('API_ORIGINS') }).toEqual(ENV);
   });
 });
 
 describe('resolveFrontendUrl (invite / call / install links)', () => {
   const req = (headers: Record<string, string>, url = `${LEGACY_API_ORIGIN}/api/invites`) => new Request(url, { headers });
 
-  it("follows the caller's known web app", () => {
+  it('is the app’s address, also from the original site', () => {
     expect(resolveFrontendUrl(req({ Origin: CUSTOM_WEB_ORIGIN }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
-    expect(resolveFrontendUrl(req({ Origin: LEGACY_WEB_ORIGIN }), ENV)).toBe(LEGACY_WEB_ORIGIN);
-    expect(resolveFrontendUrl(req({ Referer: `${CUSTOM_WEB_ORIGIN}/connections` }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
+    expect(resolveFrontendUrl(req({ Origin: LEGACY_WEB_ORIGIN }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
+    expect(resolveFrontendUrl(req({ Referer: `${LEGACY_WEB_ORIGIN}/connections` }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
+  });
+
+  it('a preview, a dev server and another language’s site keep their own', () => {
+    const preview = 'https://abc123.chinese-learning-2x9.pages.dev';
+    expect(resolveFrontendUrl(req({ Origin: preview }), ENV)).toBe(preview);
+    expect(resolveFrontendUrl(req({ Origin: 'http://localhost:3040' }, 'http://localhost:8787/api/invites'), ENV)).toBe('http://localhost:3040');
+    const es = 'https://es.jeromelanguage.com';
+    expect(resolveFrontendUrl(req({ Origin: es }), { ...ENV, WEB_ORIGINS: `${ENV.WEB_ORIGINS},${es}` })).toBe(es);
   });
 
   it('never echoes an unknown Origin into a link', () => {
-    expect(resolveFrontendUrl(req({ Origin: 'https://evil.example' }), ENV)).toBe(LEGACY_WEB_ORIGIN);
-    expect(resolveFrontendUrl(req({ Origin: 'https://evil.example', Referer: 'https://evil.example/x' }), ENV)).toBe(LEGACY_WEB_ORIGIN);
+    expect(resolveFrontendUrl(req({ Origin: 'https://evil.example' }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
+    expect(resolveFrontendUrl(req({ Origin: 'https://evil.example', Referer: 'https://evil.example/x' }), ENV)).toBe(CUSTOM_WEB_ORIGIN);
     // No Origin (MCP server, Lab app): the default.
-    expect(resolveFrontendUrl(req({}), ENV)).toBe(LEGACY_WEB_ORIGIN);
+    expect(resolveFrontendUrl(req({}), ENV)).toBe(CUSTOM_WEB_ORIGIN);
     expect(resolveFrontendUrl(req({}, 'http://localhost:8787/api/invites'), ENV)).toBe('http://localhost:3000');
   });
 });

@@ -19,7 +19,7 @@ import { dailyCostCap } from '../../middleware/cost-guard';
 import { sendEmail } from '../email';
 import { loadTtsConfig } from '../tts/config';
 import { providerStatuses } from '../../routes/audio-settings';
-import { LEGACY_WEB_ORIGIN } from '../hosts';
+import { webAppUrl } from '../hosts';
 import { knownTrafficWhat, renderReportHtml, renderReportText, reportSubject } from './report-render';
 import { cleanErrorText } from './middleware';
 
@@ -670,7 +670,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const report: SecurityReport = {
     window: w,
     generated_at: new Date(deps.now ?? Date.now()).toISOString(),
-    app_url: (env.FRONTEND_URL || LEGACY_WEB_ORIGIN).replace(/\/+$/, ''),
+    app_url: webAppUrl(env),
     trends: KEY_METRICS.map((m) => {
       const s = series.get(m.key) ?? { cur: new Array(w.days).fill(0), prev: new Array(w.days).fill(0) };
       const fix = (v: number) => (m.unit === 'usd' ? round2(v) : v);

@@ -107,7 +107,7 @@ class TeachingScreenshots : LabScreenshotTest() {
     @Test fun inviteResult() = shoot("teaching-18-invite-result") {
         Sheet {
             InviteResult(
-                dev.jeromeswannack.chineselearning.lab.data.api.InviteDto("inv3", "https://chinese-learning-2x9.pages.dev/join/Qm9vay1sZWFybmVy", inviter_role = "tutor", share_deck_ids = "[\"d1\",\"d4\"]", welcome_message = "欢迎！"),
+                dev.jeromeswannack.chineselearning.lab.data.api.InviteDto("inv3", "https://zh.jeromelanguage.com/join/Qm9vay1sZWFybmVy", inviter_role = "tutor", share_deck_ids = "[\"d1\",\"d4\"]", welcome_message = "欢迎！"),
                 {}, {}, {},
             )
         }

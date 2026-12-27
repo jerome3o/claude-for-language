@@ -19,7 +19,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../types';
 import { purposeFromQuery, unsubscribePageHtml, verifyUnsubscribeToken, type UnsubscribePurpose } from '../services/email-unsubscribe';
-import { APP_BASE_URL } from '../services/email';
+import { webAppUrl } from '../services/hosts';
 import { setChatAutoCheck } from '../services/chat/auto-check';
 
 export async function setChatEmails(db: D1Database, userId: string, on: boolean): Promise<boolean> {
@@ -38,7 +38,7 @@ export async function chatEmailsOn(db: D1Database, userId: string): Promise<bool
 }
 
 function page(c: Context<{ Bindings: Env }>, token: string, state: 'pending' | 'off' | 'on' | 'invalid', status: 200 | 400 = 200, purpose: UnsubscribePurpose = 'chat') {
-  return c.html(unsubscribePageHtml({ token, state, appUrl: APP_BASE_URL, purpose }), status, {
+  return c.html(unsubscribePageHtml({ token, state, appUrl: webAppUrl(c.env), purpose }), status, {
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Robots-Tag': 'noindex',

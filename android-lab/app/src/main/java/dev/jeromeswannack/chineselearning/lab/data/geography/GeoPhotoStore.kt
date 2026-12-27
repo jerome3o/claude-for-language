@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  */
 class GeoPhotoStore(
     private val dir: File,
-    private val baseUrl: String = Config.LEGACY_WEB_URL,
+    private val baseUrl: String = Config.WEB_URL,
     private val http: OkHttpClient = client,
 ) {
     suspend fun image(file: String): ImageBitmap? = withContext(Dispatchers.IO) {

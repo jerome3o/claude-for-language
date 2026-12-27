@@ -6,8 +6,8 @@
  *   `chinese-learning-api.jeromeswannack.workers.dev` (installed PWAs, the Lab / hybrid /
  *   desktop apps and every existing link use these);
  * - the custom domain (Dec 2026): `zh.jeromelanguage.com` (web) and `api.jeromelanguage.com`
- *   (this worker, a Workers Custom Domain in wrangler.toml) — for new users, e.g. in places
- *   where *.workers.dev / *.pages.dev are unreliable.
+ *   (this worker, a Workers Custom Domain in wrangler.toml) — the app's address now: every link
+ *   it hands out (guest calls, invites, games, e-mails, the podcast feed) uses it.
  *
  * The lists are wrangler `[vars]` (`FRONTEND_URL`, `WEB_ORIGINS`, `API_ORIGINS`) with the
  * defaults below, so a new host (es.jeromelanguage.com later) is a config line, not code.
@@ -69,10 +69,28 @@ export function isKnownWebOrigin(origin: string | null | undefined, env: HostEnv
   return LOOPBACK_ORIGIN.test(origin) && isLocalRequest(requestUrl);
 }
 
-/** The web app when nothing better is known: `FRONTEND_URL` (the original pages.dev site), or the dev server locally. */
+/** THE web app's address, for every link the app hands out: `FRONTEND_URL` (wrangler.toml `[vars]`). Change it there. */
+export function webAppUrl(env: HostEnv | undefined): string {
+  return (env?.FRONTEND_URL || '').trim().replace(/\/+$/, '') || CUSTOM_WEB_ORIGIN;
+}
+
+/** `webAppUrl`, or the dev server for a local API. */
 export function defaultFrontendUrl(env: HostEnv | undefined, requestUrl: string): string {
-  if (!requestUrl.startsWith('https')) return DEV_WEB_ORIGIN;
-  return (env?.FRONTEND_URL || '').trim().replace(/\/+$/, '') || LEGACY_WEB_ORIGIN;
+  return requestUrl.startsWith('https') ? webAppUrl(env) : DEV_WEB_ORIGIN;
+}
+
+/** The first of `WEB_ORIGINS`: the web app's original address, which installed copies still run on. */
+function originalWebOrigin(env: HostEnv | undefined): string {
+  return webOrigins(env)[0];
+}
+
+/**
+ * Where a sign-in ends when the page it started on didn't say (a copy from before `return_to`). NOT the
+ * app's address: such a copy can only be on the original one, and the sign-in finishes only on the origin
+ * that keeps its verifier.
+ */
+export function signInFallbackUrl(env: HostEnv | undefined, requestUrl: string): string {
+  return requestUrl.startsWith('https') ? originalWebOrigin(env) : DEV_WEB_ORIGIN;
 }
 
 /** `value` as an origin if it is a known web app, else null. Accepts a full URL (a Referer). */
@@ -88,14 +106,14 @@ export function knownWebOrigin(value: string | null | undefined, env: HostEnv | 
 }
 
 /**
- * Where the SPA the caller is using lives, for redirects and links it will open (invites,
- * call links). The caller's Origin (or Referer) when it is a known web app, else the default.
- * An unknown Origin is never echoed into a link.
+ * The web app's address for a link made by this request (invites, guest calls, games): the app's own
+ * (`webAppUrl`), also when the caller is still on the original address or sends no Origin (the Lab app,
+ * MCP). Any other known web app the caller is on — a Pages preview, a dev server, another language's
+ * site — keeps its own. An unknown Origin is never echoed into a link.
  */
 export function resolveFrontendUrl(req: Request, env: HostEnv | undefined): string {
-  return knownWebOrigin(req.headers.get('Origin'), env, req.url)
-    ?? knownWebOrigin(req.headers.get('Referer'), env, req.url)
-    ?? defaultFrontendUrl(env, req.url);
+  const caller = knownWebOrigin(req.headers.get('Origin'), env, req.url) ?? knownWebOrigin(req.headers.get('Referer'), env, req.url);
+  return caller && caller !== originalWebOrigin(env) ? caller : defaultFrontendUrl(env, req.url);
 }
 
 export const AUTH_CALLBACK_PATH = '/api/auth/callback';

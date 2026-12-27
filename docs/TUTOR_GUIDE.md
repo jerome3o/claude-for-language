@@ -6,7 +6,7 @@ This guide explains how to use the Chinese Learning app to teach and learn Manda
 vocabulary. It is written for a **tutor** who wants to set homework and follow their
 students' progress, and for the **students** who will study on their phones.
 
-The app lives at **https://chinese-learning-2x9.pages.dev** and works in any browser.
+The app lives at **https://zh.jeromelanguage.com** and works in any browser.
 Students mostly use it on a phone; tutors may prefer a laptop for adding vocabulary.
 
 All screenshots in this guide were taken on a phone-sized screen (the editors also
@@ -142,7 +142,7 @@ keeps working after you have signed in — opening it again just opens the app.
 
 <img src="guide-images/splash-invite-only.png" width="300">
 
-**Without a link:** open https://chinese-learning-2x9.pages.dev and tap **Sign in with
+**Without a link:** open https://zh.jeromelanguage.com and tap **Sign in with
 Google** (2). If your email has been invited (or approved by the admin) you are in.
 Otherwise you come back to this screen with the notice *"Ask your tutor for their invite
 link"* (1). The attempt is also noted for the admin, who can approve you (see
