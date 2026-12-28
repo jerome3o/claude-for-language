@@ -110,6 +110,8 @@ async function ask(objects: readonly HuntObject[], image: { bytes: Uint8Array; m
     tool: TOOL as unknown as { name: string; description: string; input_schema: Anthropic.Tool.InputSchema },
     maxTokens: 6_000,
     timeoutMs: 90_000,
+    // Three attempts of its own are enough: with a repair round it still ends before the game counts as stuck (NAME_IT_STALE_SECONDS).
+    maxRetries: 0,
     client: deps.claude,
     sleep: deps.sleep,
     validate: (input) => {

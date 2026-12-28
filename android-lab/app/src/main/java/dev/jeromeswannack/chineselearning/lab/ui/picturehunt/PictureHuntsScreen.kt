@@ -102,7 +102,10 @@ data class PictureHuntsActions(
     val onTakePhoto: () -> Unit = {},
     val onCaption: (String) -> Unit = {},
     val onStart: () -> Unit = {},
+    /** 🌍 Start it, then straight on to making it a game for friends (docs/NAME_IT.md). */
+    val onStartForFriends: () -> Unit = {},
     val onOpen: (String) -> Unit = {},
+    val onFriends: (String) -> Unit = {},
     val onRetry: (String) -> Unit = {},
     val onDelete: (String) -> Unit = {},
     val onRefresh: () -> Unit = {},
@@ -112,7 +115,7 @@ data class PictureHuntsActions(
 fun pictureHuntStatusLine(h: PictureHuntDto): String = when (h.status) {
     "generating" -> "Building… ${h.progress ?: "queued"}"
     "error" -> h.error?.takeIf { it.isNotEmpty() } ?: "Couldn't build this one"
-    else -> "${h.object_count} objects" + (h.best_found?.let { " · best $it / ${h.object_count}" } ?: " · not played yet")
+    else -> "${h.object_count} objects" + (h.best_found?.let { " · best $it / ${h.object_count}" } ?: " · not played yet") + (if (h.game == "ready") " · 🌍 public" else "")
 }
 
 /** `/picture-hunt` — the web's PictureHuntsPage: make a picture or use a photo, then the list. */
@@ -227,6 +230,8 @@ private fun NewHuntCard(ui: PictureHuntsUi, actions: PictureHuntsActions) {
             enabled = ui.canStart,
             onClick = actions.onStart,
         )
+        SecondaryPill("🌍 Make a game for friends", Modifier.fillMaxWidth(), enabled = ui.canStart, onClick = actions.onStartForFriends)
+        Text("A game for friends is a link anyone can play, in six languages. You check everything first: nothing is public until you say so.", fontSize = 13.sp, color = Lab.colors.muted)
         if (!ui.online) InlineNotice("You're offline — making a new hunt needs a connection. Hunts you've built still play.", kind = NoticeKind.Offline)
         ui.error?.let { InlineNotice(it, kind = NoticeKind.Error) }
     }
@@ -255,6 +260,11 @@ private fun HuntRow(h: PictureHuntDto, thumb: ImageBitmap?, online: Boolean, bus
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (ready) {
+                Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Make a game for friends") { actions.onFriends(h.id) }, contentAlignment = Alignment.CenterStart) {
+                    Text("🌍 For friends", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent, maxLines = 1)
+                }
+            }
         }
         Spacer(Modifier.width(6.dp))
         when (h.status) {

@@ -35,6 +35,8 @@ data class PictureHuntDto(
     val last_played_at: String? = null,
     val created_at: String = "",
     val updated_at: String = "",
+    /** 🌍 Name It: its public game — making | ready | error | off, null = none. Only in the list. */
+    val game: String? = null,
     /** Only on `GET /api/picture-hunts/:id` (null in the list). */
     val objects: List<HuntObject>? = null,
 )

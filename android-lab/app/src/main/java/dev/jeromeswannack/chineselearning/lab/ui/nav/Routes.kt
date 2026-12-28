@@ -115,6 +115,7 @@ object Routes {
     fun quest(id: String) = "/quests/${seg(id)}"
     fun pictureHunts() = "/picture-hunt"
     fun pictureHunt(id: String) = "/picture-hunt/${seg(id)}"
+    fun pictureHuntGame(id: String) = "/picture-hunt/${seg(id)}/game"
     /** 成语 Idioms (beta): the list and one idiom ([from] = list | search | explorer | related, for analytics). */
     fun idioms() = "/idioms"
     fun idiom(hanzi: String, from: String? = null) = "/idioms/${seg(hanzi)}" + query("from" to from)
