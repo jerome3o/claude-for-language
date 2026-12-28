@@ -14,10 +14,10 @@ const ACCEPT: Record<NameItLang, Array<[string, string]>> = {
   es: [
     ['taza', 'cup'], ['Taza', 'cup'], ['  TAZA ', 'cup'], ['la taza', 'cup'], ['una taza', 'cup'], ['el taza', 'cup'], ['tazas', 'cup'], ['las tazas', 'cup'], ['vaso', 'cup'],
     ['frigorífico', 'fridge'], ['frigorifico', 'fridge'], ['frigorifco', 'fridge'], ['nevera', 'fridge'], ['heladera', 'fridge'], ['sarten', 'pan'], ['sartenes', 'pan'], ['arbol', 'tree'], ['árboles', 'tree'],
-    ['pajaro', 'bird'], ['tijeras', 'scissors'], ['tijera', 'scissors'], ['las tijeras', 'scissors'], ['libros', 'book'],
+    ['pajaro', 'bird'], ['tijeras', 'scissors'], ['tijerras', 'scissors'], ['tijera', 'scissors'], ['las tijeras', 'scissors'], ['libros', 'book'],
   ],
   de: [
-    ['Tasse', 'cup'], ['tasse', 'cup'], ['die Tasse', 'cup'], ['das Tasse', 'cup'], ['eine Tasse', 'cup'], ['Tassen', 'cup'], ['Becher', 'cup'],
+    ['Tasse', 'cup'], ['tasse', 'cup'], ['Tase', 'cup'], ['Teler', 'plate'], ['die Tasse', 'cup'], ['das Tasse', 'cup'], ['eine Tasse', 'cup'], ['Tassen', 'cup'], ['Becher', 'cup'],
     ['Kühlschrank', 'fridge'], ['Kuehlschrank', 'fridge'], ['Kuhlschrank', 'fridge'], ['kühl schrank', 'fridge'], ['Kühlschranck', 'fridge'], ['Stühle', 'chair'], ['Stuehle', 'chair'], ['Stuhle', 'chair'],
     ['Bücher', 'book'], ['Buecher', 'book'], ['Tische', 'table'], ['Vogel', 'bird'], ['Voegel', 'bird'], ['Bäume', 'tree'], ['Bratpfanne', 'pan'], ['Scheren', 'scissors'],
   ],

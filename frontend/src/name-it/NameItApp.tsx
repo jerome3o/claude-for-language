@@ -204,7 +204,7 @@ function Notice({ emoji, title, children }: { emoji: string; title: string; chil
 
 function Gone() {
   return (
-    <Notice emoji="🫥" title="This picture isn’t here any more">
+    <Notice emoji="👻" title="This picture isn’t here any more">
       <p data-testid="ni-gone">Whoever made this game turned it off, or the link is missing a few letters. Ask them for a new one!</p>
       <a className="ni-btn" href="/name-it">What is Name It?</a>
     </Notice>

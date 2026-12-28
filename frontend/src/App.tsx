@@ -128,6 +128,7 @@ const PhoneScenarioPage = lazy(() => import('./pages/PhoneScenarioPage').then(m 
 const MemeReviewPage = lazy(() => import('./pages/MemeReviewPage').then(m => ({ default: m.MemeReviewPage })));
 const MemeIssuePage = lazy(() => import('./pages/MemeIssuePage').then(m => ({ default: m.MemeIssuePage })));
 const PictureHuntsPage = lazy(() => import('./pages/PictureHuntsPage').then(m => ({ default: m.PictureHuntsPage })));
+const NameItMakerPage = lazy(() => import('./pages/NameItMakerPage').then(m => ({ default: m.NameItMakerPage })));
 const PictureHuntPlayPage = lazy(() => import('./pages/PictureHuntPlayPage').then(m => ({ default: m.PictureHuntPlayPage })));
 const AudioLessonsPage = lazy(() => import('./pages/AudioLessonsPage').then(m => ({ default: m.AudioLessonsPage })));
 const AudioLessonPlayerPage = lazy(() => import('./pages/AudioLessonPlayerPage').then(m => ({ default: m.AudioLessonPlayerPage })));
@@ -802,6 +803,18 @@ function AppRoutes() {
           <ProtectedRoute>
             <ErrorBoundary fallbackTitle="Couldn't load this audio lesson">
               <AudioLessonPlayerPage />
+            </ErrorBoundary>
+          </ProtectedRoute>
+        }
+      />
+      {/* 🌍 Name It: this picture as a public game for friends (docs/NAME_IT.md). */}
+      <Route
+        path="/picture-hunt/:id/game"
+        element={
+          <ProtectedRoute>
+            <Header />
+            <ErrorBoundary fallbackTitle="Couldn't load this game">
+              <NameItMakerPage />
             </ErrorBoundary>
           </ProtectedRoute>
         }

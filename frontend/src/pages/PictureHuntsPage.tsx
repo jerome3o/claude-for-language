@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNetwork } from '../contexts/NetworkContext';
 import { createPictureHunt, retryPictureHunt, uploadPictureHunt } from '../api/pictureHunts';
 import type { LocalPictureHunt } from '../db/database';
@@ -50,15 +50,17 @@ export function statusLine(hunt: LocalPictureHunt): string {
   if (hunt.status === 'generating') return `Building… ${hunt.progress ?? 'queued'}`;
   if (hunt.status === 'error') return hunt.error || 'Couldn\'t build this one';
   const best = hunt.best_found != null ? ` · best ${hunt.best_found} / ${hunt.object_count}` : ' · not played yet';
-  return `${hunt.object_count} objects${best}`;
+  return `${hunt.object_count} objects${best}${hunt.game === 'ready' ? ' · 🌍 public' : ''}`;
 }
 
 export function PictureHuntsPage() {
   const navigate = useNavigate();
+  // 🌍 Name It's "Make one" (docs/NAME_IT.md): a photo first, and the game button is the main one.
+  const forFriends = useSearchParams()[0].get('new') === 'game';
   const { isOnline } = useNetwork();
   const [hunts, setHunts] = useState<LocalPictureHunt[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [mode, setMode] = useState<Mode>('generate');
+  const [mode, setMode] = useState<Mode>(forFriends ? 'upload' : 'generate');
   const [prompt, setPrompt] = useState('');
   const [useWords, setUseWords] = useState(true);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -93,7 +95,7 @@ export function PictureHuntsPage() {
     return () => window.clearInterval(t);
   }, [building, isOnline, refresh]);
 
-  async function start() {
+  async function start(asGame = false) {
     setError(null);
     setBusy(true);
     try {
@@ -106,7 +108,8 @@ export function PictureHuntsPage() {
       setPhoto(null);
       setCaption('');
       if (fileRef.current) fileRef.current.value = '';
-      await reloadLocal();
+      if (asGame) navigate(`/picture-hunt/${hunt.id}/game`);
+      else await reloadLocal();
     } catch (err) {
       trackError('picture_hunt_create', err);
       setError(err instanceof Error ? err.message : 'Couldn\'t start it — check your connection and try again.');
@@ -188,9 +191,13 @@ export function PictureHuntsPage() {
           </>
         )}
 
-        <button className="btn ph-start" onClick={() => void start()} disabled={!canStart}>
-          {busy ? 'Sending…' : mode === 'generate' ? '✨ Make the picture' : '🔎 Find the objects'}
-        </button>
+        <div className={`ph-starts ${forFriends ? 'friends-first' : ''}`}>
+          <button className="btn ph-start" onClick={() => void start()} disabled={!canStart}>
+            {busy ? 'Sending…' : mode === 'generate' ? '✨ Make the picture' : '🔎 Find the objects'}
+          </button>
+          <button className="btn ph-start ph-start-friends" onClick={() => void start(true)} disabled={!canStart} data-testid="ph-for-friends">🌍 Make a game for friends</button>
+        </div>
+        <p className="ph-fine">A game for friends is a link anyone can play, in six languages. You check everything first: nothing is public until you say so.</p>
         {!isOnline && <div className="ph-note">You're offline — making a new hunt needs a connection. Hunts you've built still play.</div>}
         {error && <div className="ph-error" role="alert">{error}</div>}
       </div>
@@ -220,6 +227,9 @@ export function PictureHuntsPage() {
               )}
               {hunt.status === 'ready' && (
                 <button className="btn btn-primary btn-sm" onClick={() => navigate(`/picture-hunt/${hunt.id}`)}>{hunt.play_count ? 'Again' : 'Play'}</button>
+              )}
+              {hunt.status === 'ready' && (
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/picture-hunt/${hunt.id}/game`)} aria-label={`Game for friends: ${hunt.title}`} title="Make a game for friends">🌍</button>
               )}
               <button className="btn btn-secondary btn-sm" onClick={() => void remove(hunt)} disabled={!isOnline} aria-label="Delete hunt">🗑️</button>
             </li>

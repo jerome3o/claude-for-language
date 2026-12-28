@@ -108,6 +108,8 @@ function formsOf(lang: NameItLang, text: string): Form[] {
       add(0, bare(rest));
       add(1, f);
       for (const n of numberForms(lang, f)) add(2, n);
+      // One letter for two, or two for one (botela, Tase): as common as it is harmless — but a guess.
+      if (f.length >= 4) add(GUESS_TIER, f.replace(/(.)\1/g, '$1'));
       add(TIER_SLIP, f);
       break;
     }
