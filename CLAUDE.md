@@ -448,8 +448,8 @@ both servers on those ports (another session on 3000 / 8787); the Vite proxy and
 (`VITE_API_PROXY`). Never commit a `frontend/vite.config.js`: Vite prefers it over `vite.config.ts`. Specs that
 study a card call `skipFirstCardExplainer` (`e2e/tests/fixtures/explainer.ts`).
 
-CI: **PR Checks** (`pr-checks.yml`) runs typecheck, unit tests and the frontend build on every PR. E2E is
-NOT run on PRs automatically — dispatch `e2e-tests.yml` on your branch for any change that is not docs-only.
+CI: **PR Checks** (`pr-checks.yml`) runs typecheck, unit tests and the frontend build on every PR. E2E runs
+nightly on main; before a merge, run only the specs that cover your change, locally ("Before merging" below).
 
 ### Environment variables / secrets
 
@@ -490,47 +490,37 @@ deploys the frontend to Cloudflare Pages and deploys the MCP server. Watch it wi
 the Actions log (usually a type error, a migration failure or a missing secret). Manual fallback:
 `cd worker && npx wrangler d1 migrations apply chinese-learning-db --remote` then `npm run deploy`.
 
-### Pre-Merge Checklist (REQUIRED)
+### Before merging: quick checks, then merge
 
-Before merging to main or marking work as complete, **every agent must verify**:
+This is a side project with a handful of users, and Jerome wants it to move fast ("I don't want checks and
+guardrails to unnecessarily slow this down"). Run what the change can break, here, side by side:
 
-```bash
-# 1. TypeScript compiles clean across ALL packages
-npx tsc --noEmit --project frontend/tsconfig.json
-npx tsc --noEmit --project worker/tsconfig.json
+1. `npm run typecheck`
+2. the unit tests of what you touched (Lab: `./gradlew :app:testDebugUnitTest --tests '…'`, plus `:core:test` if a
+   parity-tested rule changed)
+3. for a user-facing flow, the one or two E2E specs that cover it, locally
 
-# 2. All tests pass
-npm test
+Then open the PR and merge it (below). **Don't wait for GitHub, and don't dispatch the full E2E suite**: `deploy.yml`
+runs the type check, every unit test and the build again on main, and the Android release runs its tests again; both
+publish nothing when something fails. The full E2E suite (~30 min) runs every night. After merging, watch the deploy;
+if main goes red, fix it forward straight away. An unrelated flaky test never holds a change up: note it, or fix it
+when it is quick.
 
-# 3. Frontend builds
-cd frontend && npx vite build
-
-# 4. If worker/mcp-server code was touched, verify those build too
-cd worker && npx wrangler deploy --dry-run --outdir=.wrangler/tmp
-cd mcp-server && npx wrangler deploy --dry-run --outdir=.wrangler/tmp
-```
-
-Do NOT skip these steps. CI failures on main break production deploys for everyone.
+**Take the longer way only when a mistake can't be undone by the next deploy**: a migration that drops or rewrites
+data, sign-in and who may see what, a page or file open to the public, anything sent to a person. Then also run all
+unit tests, wait for PR Checks, and have one independent read of the diff.
 
 ### PR Merge Policy (Jerome's standing preference)
 
-**Every session Jerome starts ends in a merged PR.** If he asked for a change,
-he wants it opened as a PR and landed — don't stop at a pushed branch and don't
-ask "shall I open a PR?" or "shall I merge?". That is a standing, blanket
-pre-approval: it covers every session, not just the one where he said it.
+**Every session Jerome starts ends in a merged PR.** If he asked for a change, he wants it landed: don't stop at a
+pushed branch, and don't ask "shall I open a PR?" or "shall I merge?". That is a standing pre-approval for every
+session. He said again in Dec 2026 that merging into the live app without GitHub's checks is fine.
 
-Once the pre-merge checklist passes locally, open the PR and **merge it
-without asking** (squash) as soon as CI is green — enable GitHub auto-merge
-right after opening when possible, otherwise merge when checks pass. If CI
-fails, fix it and land it; don't hand a red PR back to him. Only pause for
-genuinely destructive or ambiguous changes.
+Merge (squash) with exactly this command, which `.claude/settings.json` pre-approves so auto mode doesn't stop to ask:
+`gh api -X PUT repos/jerome3o/claude-for-language/pulls/<n>/merge -f merge_method=squash -f sha=<full head sha>`
 
-`.claude/settings.json` pre-approves exactly this merge command (Jerome asked for it), so auto mode doesn't stop
-to ask. Keep its shape, with the full head sha, and only once the checks are green:
-`gh api -X PUT repos/jerome3o/claude-for-language/pulls/<n>/merge -f merge_method=squash -f sha=<head sha>`
-
-Jerome does not want to be looped in for any of this. Tell him what landed
-when it's done, not what you're about to do.
+Only pause for something destructive or truly ambiguous. Tell him what landed when it's done, not what you're about to
+do; he doesn't need to hear about CI.
 
 ### PR Requirements: Screenshots for Frontend Changes (REQUIRED)
 
@@ -540,10 +530,9 @@ see what changed before it is live. Describing the screenshots in words is
 not enough; attach the images.
 
 - Capture at the phone viewport (412×915, 2× — the app is used folded on a
-  Pixel Fold) for every new or changed screen and state (empty, loaded,
-  error, modal/sheet open). Add a wider shot (≥1024px) only for screens with
-  a desktop layout (editors, admin).
-- Show before/after when changing an existing screen.
+  Pixel Fold): the one to three shots that show the change. More only for a
+  whole new feature. Add a wider shot (≥1024px) only for screens with a
+  desktop layout (editors, admin).
 - How: run the app locally (`E2E_TEST_MODE=true`, `/api/test/auth` for a
   session, `?session_token=` to log in), seed realistic data (real hanzi,
   not lorem ipsum), screenshot with Playwright
