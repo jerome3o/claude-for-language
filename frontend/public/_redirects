@@ -1,0 +1,3 @@
+# Cloudflare Pages (copied to dist/ by Vite). 🌍 Name It (docs/NAME_IT.md): every game's address is served by the one
+# page name-it.html; the id is read by the page. 200 = the address in the bar stays.
+/name-it/* /name-it 200

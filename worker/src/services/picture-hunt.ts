@@ -30,6 +30,7 @@ import type { Env, VocabularyItem } from '../types';
 import * as huntDb from '../db/picture-hunt-queries';
 import { getLearnedVocabulary } from '../db/queries';
 import { polygonFromMaskData } from './picture-hunt-mask';
+import { fakeHuntObjects } from './picture-hunt-fake';
 import { structuredCall } from './structured-call';
 import { GEMINI_FLASH_MODELS, GEMINI_IMAGE_MODELS, GeminiError, geminiGenerateContent, leastThinking, type FetchLike } from './gemini';
 
@@ -521,7 +522,7 @@ export async function nameObjects(
 
 // ---------------------------------------------------------------- the job
 
-type JobEnv = Pick<Env, 'DB' | 'AUDIO_BUCKET' | 'GEMINI_API_KEY' | 'ANTHROPIC_API_KEY'>;
+type JobEnv = Pick<Env, 'DB' | 'AUDIO_BUCKET' | 'GEMINI_API_KEY' | 'ANTHROPIC_API_KEY'> & Partial<Pick<Env, 'E2E_TEST_MODE'>>;
 
 /** Build one hunt end to end. Records success or a readable error on the row; never throws. */
 export async function runPictureHuntJob(env: JobEnv, huntId: string, deps: HuntDeps = {}): Promise<'ready' | 'error' | 'missing'> {
@@ -529,6 +530,12 @@ export async function runPictureHuntJob(env: JobEnv, huntId: string, deps: HuntD
   if (!hunt) return 'missing';
   const progress = (stage: string) => huntDb.setPictureHuntProgress(env.DB, huntId, stage).catch(() => {});
   try {
+    // Hermetic E2E: an uploaded photo's things without any model, checked first (the caller made the picture).
+    if (env.E2E_TEST_MODE === 'true' && hunt.source === 'upload') {
+      const { title, objects } = fakeHuntObjects();
+      await huntDb.setPictureHuntReady(env.DB, huntId, title, objects);
+      return 'ready';
+    }
     if (!env.GEMINI_API_KEY) throw new Error('Picture hunts need the Gemini key (GEMINI_API_KEY), which is not set');
     if (!env.ANTHROPIC_API_KEY) throw new Error('Picture hunts need the Claude key (ANTHROPIC_API_KEY), which is not set');
 

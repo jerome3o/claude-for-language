@@ -9,7 +9,7 @@
  *   GET    /picture-hunts/:id           { hunt: PictureHunt } with objects
  *   GET    /picture-hunts/:id/image     the picture's bytes (owner only)
  *   POST   /picture-hunts/:id/retry     rebuild a failed hunt (keeps an existing picture)
- *   DELETE /picture-hunts/:id           the hunt, its plays and its picture
+ *   DELETE /picture-hunts/:id           the hunt, its plays, its picture and its public 🌍 Name It copy
  *   POST   /picture-hunts/plays         { plays: PictureHuntPlay[] } → { accepted, hunts } (idempotent by play id)
  */
 import { Hono } from 'hono';
@@ -18,7 +18,9 @@ import { sanitizeHuntPlay } from '@shared/picture-hunt';
 import type { PictureHuntPlay } from '@shared/picture-hunt';
 import type { Env } from '../types';
 import { applyStoredFileHeaders } from '../services/stored-file-headers';
+import * as gameDb from '../db/name-it-queries';
 import * as huntDb from '../db/picture-hunt-queries';
+import { removeGame } from '../services/name-it';
 import { readPictureBytes } from '../services/profile';
 import { extFor, sniffImage } from '../services/picture-hunt';
 
@@ -45,7 +47,9 @@ routes.get('/picture-hunts', async (c) => {
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
   await huntDb.markStalePictureHunts(c.env.DB, uid);
   const rows = await huntDb.listPictureHunts(c.env.DB, uid);
-  return c.json({ hunts: rows.map(huntDb.huntSummary) });
+  // 🌍 Which of them are public (docs/NAME_IT.md) — so the list can say so.
+  const games = await gameDb.gameStatuses(c.env.DB, uid);
+  return c.json({ hunts: rows.map((row) => ({ ...huntDb.huntSummary(row), game: games.get(row.id) ?? null })) });
 });
 
 routes.post('/picture-hunts', async (c) => {
@@ -172,6 +176,7 @@ routes.delete('/picture-hunts/:id', async (c) => {
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
   const row = await huntDb.getPictureHunt(c.env.DB, c.req.param('id'), uid);
   if (!row) return c.json({ ok: true });
+  await removeGame(c.env, uid, row.id);
   await huntDb.deletePictureHunt(c.env.DB, row.id, uid);
   if (row.image_key) await c.env.AUDIO_BUCKET.delete(row.image_key).catch(() => {});
   return c.json({ ok: true });

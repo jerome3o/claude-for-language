@@ -88,6 +88,10 @@ describe('which requests count', () => {
     expect(costGroupFor('POST', '/api/audio-lessons')).toBe('jobs');
     expect(costGroupFor('POST', '/api/readers/generate')).toBe('jobs');
     expect(costGroupFor('POST', '/api/picture-hunts/upload')).toBe('jobs');
+    // 🌍 Name It: making a game public is a job; turning its link off is never held back, and playing is free.
+    expect(costGroupFor('POST', '/api/picture-hunts/h1/game')).toBe('jobs');
+    expect(costGroupFor('DELETE', '/api/picture-hunts/h1/game')).toBeNull();
+    expect(costGroupFor('GET', '/api/name-it/abc')).toBeNull();
     expect(costGroupFor('POST', '/api/quests')).toBe('jobs');
     expect(costGroupFor('POST', '/api/clips/generate')).toBe('jobs');
     expect(costGroupFor('POST', '/api/clips/c1/learn-more')).toBe('jobs');

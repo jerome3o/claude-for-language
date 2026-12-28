@@ -70,6 +70,7 @@ import { explainSentence } from './services/sentence-explain';
 import { generateSentenceSet } from './services/sentence-set';
 import { generateQuestWorld } from './services/quest';
 import pictureHuntRoutes from './routes/picture-hunts';
+import nameItRoutes, { mountNameItPublic } from './routes/name-it';
 import noteImageRoutes from './routes/note-images';
 import { generateNoteImage, handleNoteImageMessage, type NoteImageMessage } from './services/note-images';
 import audioLessonRoutes from './routes/audio-lessons';
@@ -78,6 +79,7 @@ import { podcastPublic, podcastMe } from './routes/podcast';
 import { podcastsRoutes, podcastSourcePublic, handlePodcastQueueMessage } from './routes/podcasts';
 import { watchRoutes, handleWatchQueueMessage } from './routes/watch';
 import { runPictureHuntJob } from './services/picture-hunt';
+import { runNameItJob } from './services/name-it';
 import type { QuestDifficulty } from './services/quest';
 import type { QuestWorld } from '@shared/quest';
 import { explainSentenceBriefly } from './services/sentence-explain-brief';
@@ -706,6 +708,8 @@ mountPlayPublic(app);
 // 🎉 Party games (docs/PARTY_GAMES.md): the family's join (by the link's token, or a phone's own seat key) and the
 // PartyRoom socket (a ticket) — public routes (routes/party.ts).
 mountPartyPublic(app);
+// 🌍 Name It (docs/NAME_IT.md): a public game's JSON and picture, by its unguessable id (routes/name-it.ts).
+mountNameItPublic(app);
 // 🔗 Video-call guests (no account): peek / join the lobby by the link's token (in the BODY), then their own
 // credential for the room ticket, TURN (once let in) and their invite (routes/guest-calls.ts, docs/VIDEO_CALLS.md "Guest links").
 mountGuestCallPublic(app);
@@ -886,6 +890,8 @@ app.route('/api', wordTagsRoutes);
 app.route('/api', conversationVoicesRoutes);
 // Picture hunts: type what you see in a picture (routes/picture-hunts.ts, built on picture-hunt-queue)
 app.route('/api', pictureHuntRoutes);
+// 🌍 Name It: the hunt's owner makes it a public game for friends, or takes it back (routes/name-it.ts)
+app.route('/api', nameItRoutes);
 // Pictures on cards: generate / upload / remove a note's picture, "Illustrate this deck" (routes/note-images.ts, drawn on image-generation-queue)
 app.route('/api', noteImageRoutes);
 // Audio lessons: an agent-written listening lesson rendered to one MP3 (routes/audio-lessons.ts, built on audio-lesson-queue)
@@ -6531,10 +6537,11 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
       // runPictureHuntJob records failures on the row itself (retry is the
       // learner's call, like quests), so every message is acked.
       for (const message of batch.messages) {
-        const { huntId } = message.body as PictureHuntJobMessage;
+        const { huntId, game } = message.body as PictureHuntJobMessage;
         try {
-          const outcome = await runPictureHuntJob(env, huntId);
-          console.log('[Queue] picture hunt', huntId, outcome);
+          // 🌍 Name It: the same picture's public game (services/name-it) — its failures are on its own row too.
+          const outcome = game ? await runNameItJob(env, huntId, game) : await runPictureHuntJob(env, huntId);
+          console.log('[Queue]', game ? 'name it game' : 'picture hunt', huntId, outcome);
         } catch (err) {
           console.error('[Queue] picture hunt crashed:', huntId, err);
         }

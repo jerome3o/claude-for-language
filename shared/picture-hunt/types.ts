@@ -68,6 +68,8 @@ export interface PictureHuntSummary {
   last_played_at: string | null;
   created_at: string;
   updated_at: string;
+  /** 🌍 Name It (docs/NAME_IT.md): its public game — null / absent = none was made. Only in the list. */
+  game?: 'making' | 'ready' | 'error' | 'off' | null;
 }
 
 export interface PictureHunt extends PictureHuntSummary {

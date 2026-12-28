@@ -336,6 +336,7 @@ const JOB_TABLES: [string, string, string, string?][] = [
   ['audio lessons', 'audio_lessons', 'COALESCE(updated_at, created_at)', `NOT ${AUDIO_LESSON_REPLACED}`],
   ['readers', 'graded_readers', 'created_at'],
   ['picture hunts', 'picture_hunts', 'COALESCE(updated_at, created_at)'],
+  ['name it games', 'name_it_games', 'COALESCE(updated_at, created_at)'],
   ['quests', 'quests', 'created_at'],
   ['session notes', 'tutor_note_jobs', 'COALESCE(updated_at, created_at)'],
   ['podcast episodes', 'podcast_episodes', 'COALESCE(updated_at, created_at)'],

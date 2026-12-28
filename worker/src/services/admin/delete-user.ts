@@ -249,6 +249,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'lesson_notes', sql: `DELETE FROM lesson_notes WHERE user_id = ?1` },
   { label: 'quests', sql: `DELETE FROM quests WHERE user_id = ?1` },
   { label: 'picture_hunt_plays', sql: `DELETE FROM picture_hunt_plays WHERE user_id = ?1 OR hunt_id IN (SELECT id FROM picture_hunts WHERE user_id = ?1)` },
+  { label: 'name_it_games', sql: `DELETE FROM name_it_games WHERE user_id = ?1 OR hunt_id IN (SELECT id FROM picture_hunts WHERE user_id = ?1)` },
   { label: 'picture_hunts', sql: `DELETE FROM picture_hunts WHERE user_id = ?1` },
   { label: 'coach_messages', sql: `DELETE FROM coach_messages WHERE conversation_id IN (SELECT id FROM coach_conversations WHERE user_id = ?1)` },
   { label: 'coach_conversations', sql: `DELETE FROM coach_conversations WHERE user_id = ?1` },
@@ -435,6 +436,8 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT screenshot_key AS k FROM feature_requests WHERE user_id = ?1`,
     `SELECT picture_key AS k FROM users WHERE id = ?1`,
     `SELECT image_key AS k FROM picture_hunts WHERE user_id = ?1`,
+    // 🌍 Name It: the public copies of those pictures (name-it/<public id>/…).
+    `SELECT image_key AS k FROM name_it_games WHERE user_id = ?1`,
     `SELECT original_key AS k FROM materials WHERE owner_id = ?1`,
     `SELECT image_key AS k FROM material_pages WHERE material_id IN (SELECT id FROM materials WHERE owner_id = ?1)`,
   ]);

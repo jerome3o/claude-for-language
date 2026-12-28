@@ -11,7 +11,7 @@
  *               time; its voice + speed picker's /audio-preview and /audio-preview/use), which on top has its own cap of CLIP_REMAKE_PER_HOUR an hour (a stuck finger can't
  *               remake a thousand clips; the hour in D1);
  *    - `jobs` — POSTs that start background generation (audio lessons, readers, picture
- *               hunts, quests, podcast episodes, 📺 Watch transcripts, session notes / homework drafts, meme-review
+ *               hunts and their 🌍 Name It games, quests, podcast episodes, 📺 Watch transcripts, session notes / homework drafts, meme-review
  *               lessons, clips: generate / retry / learn-more): 10 a
  *               minute and 30 an hour (the hour in D1: the bindings only count 10 s / 60 s);
  *    - `email` — POST /api/auth/email/start (sends a sign-in code e-mail): public, so keyed by IP,
@@ -158,6 +158,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/picture-hunts$/,
   /^\/api\/picture-hunts\/upload$/,
   /^\/api\/picture-hunts\/[^/]+\/retry$/,
+  // 🌍 Name It: making a hunt public asks Claude for its names in six languages (services/name-it).
+  /^\/api\/picture-hunts\/[^/]+\/game$/,
   /^\/api\/quests$/,
   /^\/api\/quests\/[^/]+\/retry$/,
   /^\/api\/podcasts\/episodes$/,
@@ -201,6 +203,8 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (path === '/api/admin/audio/pool-sample') return 'tts';
   if (path === '/api/auth/email/start') return 'email';
   if (path === '/api/guest-calls/join' || path === '/api/guest-calls/ice-servers') return 'guest';
+  // Turning a public game's link off is never refused, however much was started before.
+  if (m === 'DELETE' && /^\/api\/picture-hunts\/[^/]+\/game$/.test(path)) return null;
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';
   if (AI_PATHS.some((re) => re.test(path))) return 'ai';
   return null;

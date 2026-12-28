@@ -187,6 +187,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: PERSON_MADE + ' (uploads are personal photos; the hunt delete path removes its picture)',
   },
   {
+    prefix: 'name-it/',
+    what: '🌍 Name It: the public copy of a picture-hunt picture, all metadata taken out (`name-it/<public id>/<random>.<ext>`)',
+    writtenBy: 'services/name-it runNameItJob (NAME_IT_PREFIX)',
+    referencedBy: ['name_it_games.image_key'],
+    // Its row knows the key before the file exists; a file no row knows is a link that was turned off: junk.
+    collectable: true,
+  },
+  {
     prefix: 'audio-lessons/',
     what: 'Audio lessons: the rendered MP3 (`audio-lessons/<user>/<lesson>-<version>.mp3`) and, while one is being made, its clips (`audio-lessons/<user>/<lesson>/parts/`); also the files of the first, removed attempt (`audio-lessons/<lesson>.mp3`)',
     writtenBy: 'services/audio-lessons/job.ts runAudioLessonJob (AUDIO_LESSON_PREFIX)',
@@ -333,6 +341,7 @@ export const REFERENCE_SOURCES: ReferenceSource[] = [
   { source: 'lesson_note_files.r2_key', sql: 'SELECT r2_key AS v FROM lesson_note_files WHERE r2_key IS NOT NULL' },
   { source: 'debug_reports.r2_key', sql: 'SELECT r2_key AS v FROM debug_reports WHERE r2_key IS NOT NULL' },
   { source: 'picture_hunts.image_key', sql: 'SELECT image_key AS v FROM picture_hunts WHERE image_key IS NOT NULL' },
+  { source: 'name_it_games.image_key', sql: 'SELECT image_key AS v FROM name_it_games WHERE image_key IS NOT NULL' },
   { source: 'users.picture_key', sql: 'SELECT picture_key AS v FROM users WHERE picture_key IS NOT NULL' },
   { source: 'materials.original_key', sql: 'SELECT original_key AS v FROM materials WHERE original_key IS NOT NULL' },
   { source: 'board_images.key', sql: 'SELECT key AS v FROM board_images' },
