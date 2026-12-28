@@ -128,6 +128,8 @@ class StudyViewModel(
         val recent: List<String>,
         val stats: SessionStats,
         val wasBumped: Boolean = false,
+        /** A listening card's sentences as this showing offered them: ↺ brings them back in the same order (every other showing picks afresh). */
+        val listenShown: List<String> = emptyList(),
     )
     private var undo: UndoSnapshot? = null
 
@@ -419,6 +421,9 @@ class StudyViewModel(
         _ui.update { it.copy(showExplainer = false) }
     }
 
+    /** The next pass word comes back with ↺: a listening one keeps its sentences in the order they were in. */
+    private var passWentBack = false
+
     /**
      * The pass shows [noteId] on [cardType]: the first angle is its read card (core PassAngles.firstAngleType —
      * hanzi → meaning), a second angle in Hard mode another of its cards (docs/HOMEWORK.md §3e); when the
@@ -427,6 +432,7 @@ class StudyViewModel(
     fun showPassCard(noteId: String, attempt: Int, cardType: String = dev.jeromeswannack.chineselearning.lab.core.Homework.PASS_CARD_TYPE) {
         if (pass == null || passShown == Triple(noteId, attempt, cardType)) return
         passShown = Triple(noteId, attempt, cardType)
+        val back = passWentBack
         viewModelScope.launch {
             val card = withContext(Dispatchers.IO) {
                 val own = repo.dao.cardsOfNotes(listOf(noteId)).map { it.toQueueCard() }
@@ -438,7 +444,8 @@ class StudyViewModel(
                 _ui.update { it.copy(phase = StudyPhase.Loading) }
             } else {
                 queue = mutableListOf(card)
-                present(card)
+                val shown = if (back && card.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) dev.jeromeswannack.chineselearning.lab.data.sentences.ListenShownStore.last(app, noteId) else emptyList()
+                present(card, CardStartState(listenShown = shown))
             }
             busy = false
         }
@@ -452,6 +459,7 @@ class StudyViewModel(
     fun passAnswered(right: Boolean) {
         if (pass == null || busy) return
         busy = true
+        passWentBack = false
         // Moving on: the word's clips stop, even when the same word comes straight back (PlaybackBus).
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         _ui.value.extras.spoken.let { if (it.phase != SpokenPhase.IDLE) cancelSpokenAnswer() }
@@ -472,6 +480,7 @@ class StudyViewModel(
      */
     fun passUndone() {
         if (pass == null) return
+        passWentBack = true
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         _ui.value.extras.spoken.let { if (it.phase != SpokenPhase.IDLE) cancelSpokenAnswer() }
         _ui.update { it.copy(lastRating = null) }
@@ -2267,6 +2276,7 @@ class StudyViewModel(
         val before = _ui.value.stats
         // Answered: nothing to resume on this card any more.
         dayStore.clearResumePoint(card.id)
+        val listenShown = ((if (progressPresentation == showing.presentation) progress else null) ?: showing.start).listenShown
         progress = null
         // The tutor's note was on screen for this review — show it once only.
         val seenNotes = _ui.value.extras.tutorNotes.map { it.id }
@@ -2311,7 +2321,7 @@ class StudyViewModel(
             // 🎯 Finished for the day? The card's derived due after this rating (core MiniGoal).
             val miniGoalReached = addMiniGoalRating(dev.jeromeswannack.chineselearning.lab.core.MiniGoal.Rated(eventId, card.id, ratedAtMs, updated?.dueTimestamp))
             queueTake(eventId)
-            undo = UndoSnapshot(eventId, card, snapshotQueue, snapshotReviewed, snapshotRecent, before, wasBumped = card.id in bumpedCardIds)
+            undo = UndoSnapshot(eventId, card, snapshotQueue, snapshotReviewed, snapshotRecent, before, wasBumped = card.id in bumpedCardIds, listenShown = listenShown)
             val wasBumped = card.id in bumpedCardIds || queue.any { it.noteId == card.noteId && it.id in bumpedCardIds }
             bumpedCardIds.remove(card.id)
             // Fresh words count the cards rated since they were seen (core FreshCards).
@@ -2481,7 +2491,8 @@ class StudyViewModel(
             miniGoalDone("rated")
             _ui.update { it.copy(stats = snap.stats, canUndo = false, lastRating = null, today = null) }
             app.haptics.tick()
-            present(restored)
+            // Unanswered again, but a listening card's sentences stay where they were: he goes back to check one.
+            present(restored, CardStartState(listenShown = snap.listenShown))
         }
     }
 

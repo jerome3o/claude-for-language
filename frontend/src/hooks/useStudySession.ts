@@ -45,7 +45,7 @@ import { ensureDailyReader, syncReadersFromServer, prefetchReaderMedia } from '.
 import { ensureSentenceSetForNote } from '../services/sentence-sets';
 import { readBurySiblings } from '../services/burySiblings';
 import { markDailyActivity, getLocalDateString } from '../api/client';
-import { READ_CARD_TYPE, resumeCardId, studyScope, countSessionCards, type StudyResumePoint } from '@shared/study';
+import { READ_CARD_TYPE, RESUME_POINT_VERSION, resumeCardId, studyScope, countSessionCards, type StudyResumePoint } from '@shared/study';
 import { publishSessionCounts } from '../services/sessionCounts';
 import { studyToday } from '../services/studyDay';
 import { bumpedCardsForNote, isLeadCard, mixBumpedCard, splitFreshCards, freshNotes, freshStatus, pruneFreshReviews, FRESH_MAX_WAIT_MS, EAR_LEAD_CARD_TYPE, type FreshMark, type FreshReview, type LeadCardsArg } from '@shared/decks';
@@ -426,6 +426,8 @@ interface UndoSnapshot {
   sessionStats: SessionStats;
   noteWasReviewed: boolean; // reviewedNoteIds membership before the review
   prevAgainCount: number; // againCountByNote value before the review
+  /** A listening card's sentences as this showing offered them: ↺ brings them back in the same order (only ↺; every other showing picks afresh). */
+  listenShown?: string[];
   /** The hook mount that took it: a snapshot kept from an earlier visit to Study restores into today's rebuilt queue. */
   mountId: string;
 }
@@ -940,6 +942,8 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     }
 
     // The card is answered: nothing to resume on it any more.
+    const shown = loadResumePoint();
+    const listenShown = shown?.card_id === cardId ? shown.listen_shown : undefined;
     clearResumePoint(cardId);
     resumeTargetRef.current = null;
     setResume(null);
@@ -956,6 +960,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       sessionStats,
       noteWasReviewed: reviewedNoteIdsRef.current.has(noteId),
       prevAgainCount: againCountByNoteRef.current.get(noteId) || 0,
+      listenShown,
     };
     setCanUndo(true);
 
@@ -1224,7 +1229,10 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     }
     clearResumePoint();
     resumeTargetRef.current = null;
-    setResume(null);
+    // Unanswered again, but a listening card's sentences stay where they were: he goes back to check one.
+    setResume(snap.listenShown?.length
+      ? { v: RESUME_POINT_VERSION, day: getLocalDateString(), scope, card_id: cardId, revealed: false, answer: '', elapsed_ms: 0, listen_shown: snap.listenShown }
+      : null);
     if (snap.mountId === mountIdRef.current) {
       setSessionStats(snap.sessionStats);
       setQueue(snap.queue);
@@ -1237,7 +1245,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     setCardVersion(v => v + 1);
     setCurrentCardState({ card: snap.card, note: snap.note, deck: snap.deck });
     return snap.eventId;
-  }, [setCanUndo]);
+  }, [setCanUndo, scope]);
 
   // Derive counts directly from the in-memory queues so the header updates in
   // the same render as the card transition (no DB round-trip). Due readers

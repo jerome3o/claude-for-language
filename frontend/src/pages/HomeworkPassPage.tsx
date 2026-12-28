@@ -33,6 +33,7 @@ import { deckSettingsFromDb, DEFAULT_DECK_SETTINGS as DEFAULT_SCHEDULER_SETTINGS
 import { StudyCard, type PassAnswerInfo } from './StudyPage';
 import { useNetwork } from '../contexts/NetworkContext';
 import { usePassHardMode } from '../services/hardModePrefs';
+import { lastShownListenKeys } from '../services/listenShown';
 import { ensurePassSentences } from '../services/passSentences';
 import { prefetchRealVoicesForNotes } from '../services/realVoicesPrefetch';
 import './StudyPage.css';
@@ -265,6 +266,9 @@ function DeckPass({
     };
   }, [card, deck]);
 
+  // The word on screen came back with ↺: a listening one keeps its sentences in the order they were in.
+  const [wentBack, setWentBack] = useState(false);
+
   const answer = useCallback(async (right: boolean, info: PassAnswerInfo) => {
     if (!currentId || !showing || busy) return;
     const word = words.find((w) => w.id === currentId) ?? { id: currentId, cardTypes: [], hasAudio: false };
@@ -273,6 +277,7 @@ function DeckPass({
     // Moving on: the word's clips stop even when the same word comes straight back (docs/AUDIO.md "Playback rules").
     stopAllPlayback('moved_on');
     setBusy(true);
+    setWentBack(false);
     try {
       await recordPassEvent(assignmentId, itemId, right ? 'right' : 'wrong');
       track('homework.pass_item', {
@@ -302,6 +307,7 @@ function DeckPass({
     if (busy) return;
     stopAllPlayback('moved_on');
     setBusy(true);
+    setWentBack(true); // before the event: the word comes back as soon as it is written
     try {
       const wasComplete = progress.complete;
       const undone = await recordPassUndo(assignmentId);
@@ -385,6 +391,7 @@ function DeckPass({
       canUndo={canUndo}
       onRate={() => {}}
       onUndo={() => void undo()}
+      listenOrder={wentBack ? lastShownListenKeys(note.id) : null}
       onEnd={onExit}
       onUpdateNote={() => {}}
       onDeleteCurrentCard={() => {}}
