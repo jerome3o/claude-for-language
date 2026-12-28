@@ -145,6 +145,8 @@ data class PictureHuntPlayActions(
     val onInspect: (HuntObject?) -> Unit = {},
     val onSpeak: (String) -> Unit = {},
     val onAddCard: (HuntObject) -> Unit = {},
+    /** 🌍 This picture as a public game for friends (docs/NAME_IT.md). */
+    val onFriends: () -> Unit = {},
 )
 
 /** `/picture-hunt/:id` — the web's PictureHuntPlayPage (immersive: no tab bar). */
@@ -369,11 +371,11 @@ fun HuntPicture(
     }
 }
 
-private data class ShapeStyle(val stroke: Color, val fill: Color, val widthDp: Float, val effect: PathEffect?)
+internal data class ShapeStyle(val stroke: Color, val fill: Color, val widthDp: Float, val effect: PathEffect?)
 
 private fun lerp(a: Color, b: Color, t: Float): Color = androidx.compose.ui.graphics.lerp(a, b, t.coerceIn(0f, 1f))
 
-private fun DrawScope.drawRegion(r: HuntRegion, style: ShapeStyle, strokeScale: Float) {
+internal fun DrawScope.drawRegion(r: HuntRegion, style: ShapeStyle, strokeScale: Float) {
     val w = size.width
     val h = size.height
     val path = Path()
@@ -468,6 +470,7 @@ private fun SidePanel(ui: PictureHuntPlayUi, actions: PictureHuntPlayActions) {
                 Text(sub.trim(), color = HuntColors.muted, fontSize = 15.sp)
                 Text("Tap anything on the picture to hear it and add it as a card.", color = HuntColors.muted.copy(alpha = 0.8f), fontSize = 13.sp)
                 PrimaryPill("↻ Play again", Modifier.fillMaxWidth().height(52.dp), color = HuntColors.foundChip, onClick = actions.onPlayAgain)
+                PrimaryPill("🌍 Make a game for friends", Modifier.fillMaxWidth().height(48.dp), color = HuntColors.missedChip, onClick = actions.onFriends)
             }
         }
         val chips = if (s.phase == HuntPhase.REVEAL) ui.objects.sortedByDescending { it.id in s.foundSet }

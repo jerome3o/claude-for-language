@@ -1,6 +1,7 @@
 /** API client for picture hunts (worker routes/picture-hunts.ts). */
 
 import { API_BASE, getAuthHeaders, authEvents } from './client';
+import type { NameItShare } from '@shared/name-it/types';
 import type { PictureHunt, PictureHuntPlay, PictureHuntSummary } from '@shared/picture-hunt';
 
 const API_PATH = `${API_BASE}/api`;
@@ -61,4 +62,19 @@ export function deletePictureHunt(id: string): Promise<{ ok: true }> {
 
 export function uploadPictureHuntPlays(plays: PictureHuntPlay[]): Promise<{ accepted: number; stored: string[]; rejected: string[]; hunts: PictureHuntSummary[] }> {
   return json('/picture-hunts/plays', { method: 'POST', body: JSON.stringify({ plays }) });
+}
+
+// ---- 🌍 Name It: the hunt as a public game for friends (worker routes/name-it.ts, docs/NAME_IT.md)
+
+export function getNameItShare(huntId: string): Promise<{ game: NameItShare | null }> {
+  return json(`/picture-hunts/${huntId}/game`);
+}
+
+/** `public: true` is the maker's yes to "anyone with the link can see this photo": only the confirm button calls this. */
+export function publishNameIt(huntId: string, objectIds: string[]): Promise<{ game: NameItShare }> {
+  return json(`/picture-hunts/${huntId}/game`, { method: 'POST', body: JSON.stringify({ object_ids: objectIds, public: true }) });
+}
+
+export function turnOffNameIt(huntId: string): Promise<{ game: NameItShare | null }> {
+  return json(`/picture-hunts/${huntId}/game`, { method: 'DELETE' });
 }

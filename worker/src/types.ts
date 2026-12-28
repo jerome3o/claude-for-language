@@ -173,6 +173,8 @@ export type CallProcessingMessage =
 /** Background generation of a quest world (one Claude call + repair rounds). */
 export interface PictureHuntJobMessage {
   huntId: string;
+  /** 🌍 Name It: make this ready hunt's public game under this link (services/name-it), instead of building the hunt. */
+  game?: string;
 }
 
 export interface QuestGenerationMessage {

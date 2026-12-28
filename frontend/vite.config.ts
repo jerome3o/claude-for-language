@@ -88,6 +88,8 @@ function playPagePlugin(): Plugin {
         if (req.url && /^\/party\/?(\?|$)/.test(req.url)) req.url = '/party.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         // 🔗 A video-call guest's page (docs/VIDEO_CALLS.md "Guest links"): /g → g.html (the token is in the fragment).
         if (req.url && /^\/g\/?(\?|$)/.test(req.url)) req.url = '/g.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+        // 🌍 Name It: a public picture game (docs/NAME_IT.md): /name-it and /name-it/<id> → name-it.html (Pages: public/_redirects).
+        if (req.url && /^\/name-it(\/[^/.?]*)?\/?(\?|$)/.test(req.url)) req.url = '/name-it.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         next();
       });
     },
@@ -95,7 +97,7 @@ function playPagePlugin(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
-        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/party.html') && !ctx.filename.endsWith('/g.html')) return html;
+        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/party.html') && !ctx.filename.endsWith('/g.html') && !ctx.filename.endsWith('/name-it.html')) return html;
         return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '');
       },
     },
@@ -184,12 +186,13 @@ export default defineConfig({
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for
         // whoever opens a world — kept once fetched (below), never precached for everyone.
         // 🔗 The video-call guest page (g.html) is never precached: a service worker must never serve it.
-        // 🌍 The Map quiz's link-preview pictures are for chat apps, never needed offline.
-        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html', '**/party.html', '**/map-quiz/og-*.png'],
+        // 🌍 The Map quiz's link-preview pictures are for chat apps, never needed offline. Name It (a public game,
+        // docs/NAME_IT.md) is never precached at all: a link turned off must not live on in a service worker.
+        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html', '**/party.html', '**/map-quiz/og-*.png', '**/name-it*', '**/og/*.png'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
         // 🔗 …and nor is the video-call guest page (g.html, /g), 🎉 nor the party games' (party.html, /party).
         // 🌍 …and the public Map quiz (maps.html, maps/<country>.html: precached, so they open offline).
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/party(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/],
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/party(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/, /^\/name-it(\.html|\/.*)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -238,9 +241,10 @@ export default defineConfig({
             // API calls - network first with 10s timeout, fallback to cache
             // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL. Never the 🔗 video-call
             // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.
+            // Never a 🌍 Name It game: turned off means gone, here too.
             // Never a chat's messages: an old answer would pass for the server's, "caught up" while offline;
             // the device has its own copy, services/chatThreadStore.ts.)
-            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls|party(?:\/|$)|conversations\/[^/?]+\/messages).*/i,
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls|party(?:\/|$)|name-it\/|conversations\/[^/?]+\/messages).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
@@ -294,8 +298,8 @@ export default defineConfig({
     rollupOptions: {
       // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
       // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links"); 🎉 the party games' (docs/PARTY_GAMES.md).
-      // 🌍 …and the public Map quiz (docs/MAP_QUIZ.md).
-      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html'), party: path.resolve(__dirname, 'party.html'), maps: path.resolve(__dirname, 'maps.html') },
+      // 🌍 …and the public Map quiz (docs/MAP_QUIZ.md) and Name It (docs/NAME_IT.md).
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html'), party: path.resolve(__dirname, 'party.html'), maps: path.resolve(__dirname, 'maps.html'), 'name-it': path.resolve(__dirname, 'name-it.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],

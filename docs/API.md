@@ -225,10 +225,11 @@ Answer matching is `matchHuntAnswer` (`shared/picture-hunt/match.ts`): hanzi or 
 strip / trad→simp table / leading numeral+measure word; **pinyin counts only with tones** (marks or numbers), toneless
 = "close"; a shared non-trivial character = "close" (never a find). Web: `services/pictureHunts.ts` caches hunts whole
 in IndexedDB (Dexie v21 `pictureHunts`, `pictureHuntImages`, `pictureHuntPlays`) and uploads plays in sync;
-add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seeds with `POST /api/test/picture-hunt`.
+add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seeds with `POST /api/test/picture-hunt`; an uploaded photo is "found" by `picture-hunt-fake.ts`.
 - `GET /api/picture-hunts` · `GET /api/picture-hunts/:id` (with objects) · `GET /api/picture-hunts/:id/image` (owner only)
 - `POST /api/picture-hunts` `{ prompt, deck_ids?, use_learning_words? }` → 202 · `POST /api/picture-hunts/upload?caption=` (raw JPEG/PNG/WebP or multipart `picture`, ≤ 6 MB) → 202 — both 503 without `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`
-- `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture)
+- `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture + public game)
+- 🌍 Name It (docs/NAME_IT.md): `GET | POST | DELETE /api/picture-hunts/:id/game` (owner) · public `GET /api/name-it/:id`, `GET /api/name-it/:id/picture`; the list's `game` says which hunts are public
 - `POST /api/picture-hunts/plays` `{ plays }` → `{ accepted, stored, rejected, hunts }` (idempotent by play id)
 
 ### 🔗 Guest links for video calls (`worker/src/routes/guest-calls.ts`, `services/calls/guest-links.ts`; docs/VIDEO_CALLS.md "Guest links")

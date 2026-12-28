@@ -128,3 +128,115 @@ export async function readBodyCapped(body: ReadableStream<Uint8Array> | null, ma
   }
   return concat(chunks);
 }
+
+/** publicImageBytes: this file can't be taken apart safely, so it is not made public at all. */
+export class UnsafeImageError extends Error {}
+
+/**
+ * A picture ANYONE will be able to fetch (🌍 Name It): the pixels and nothing else. Unlike the strippers above — which
+ * take known metadata out and pass anything odd through — this copies only the parts a decoder needs (an allowlist) and
+ * throws `UnsafeImageError` on anything it doesn't understand. Gone: EXIF (GPS, camera, thumbnail), XMP, IPTC, C2PA,
+ * comments, colour profiles, embedded previews, and whatever follows the end of the picture (a motion photo's video, a
+ * second picture).
+ */
+export function publicImageBytes(bytes: Uint8Array): Uint8Array {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return publicJpeg(bytes);
+  if (bytes.length > 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return publicPng(bytes);
+  if (bytes.length > 12 && ascii(bytes, 0) === 'RIFF' && ascii(bytes, 8) === 'WEBP') return publicWebp(bytes);
+  throw new UnsafeImageError('not a JPEG, PNG or WebP picture');
+}
+
+const ascii = (b: Uint8Array, o: number) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+
+function publicJpeg(bytes: Uint8Array): Uint8Array {
+  const parts: Uint8Array[] = [bytes.subarray(0, 2)];
+  let o = 2;
+  let scans = 0;
+  for (;;) {
+    if (o + 2 > bytes.length || bytes[o] !== 0xff) throw new UnsafeImageError('the JPEG is damaged');
+    const marker = bytes[o + 1];
+    if (marker === 0xff) { o++; continue; } // fill byte
+    if (marker === 0xd9) {
+      if (!scans) throw new UnsafeImageError('the JPEG has no picture in it');
+      parts.push(bytes.subarray(o, o + 2)); // the end — nothing after it is copied
+      return concat(parts);
+    }
+    if (o + 4 > bytes.length) throw new UnsafeImageError('the JPEG is cut off');
+    const len = (bytes[o + 2] << 8) | bytes[o + 3];
+    const end = o + 2 + len;
+    if (len < 2 || end > bytes.length) throw new UnsafeImageError('the JPEG is cut off');
+    // Frame headers (SOF0–15), Huffman / arithmetic tables, quantisation tables, restart interval, line count.
+    const needed = (marker >= 0xc0 && marker <= 0xcf) || marker === 0xdb || marker === 0xdd || marker === 0xdc;
+    if (needed) parts.push(bytes.subarray(o, end));
+    // Adobe's colour marker decides how the colours are read: kept, only its own 12 bytes.
+    else if (marker === 0xee && len >= 14 && ascii(bytes, o + 4) === 'Adob') {
+      const seg = bytes.slice(o, o + 16);
+      seg[2] = 0;
+      seg[3] = 14;
+      parts.push(seg);
+    } else if (marker === 0xda) {
+      scans++;
+      // The scan's data runs to the next real marker (FF00 is a data byte, FFD0–D7 are restarts inside it).
+      let p = end;
+      while (p + 1 < bytes.length && !(bytes[p] === 0xff && bytes[p + 1] !== 0x00 && !(bytes[p + 1] >= 0xd0 && bytes[p + 1] <= 0xd7) && bytes[p + 1] !== 0xff)) p++;
+      if (p + 1 >= bytes.length) throw new UnsafeImageError('the JPEG is cut off');
+      parts.push(bytes.subarray(o, p));
+      o = p;
+      continue;
+    }
+    // Everything else (APP0–15, comments) is left behind; an unknown kind of segment is not guessed at.
+    else if (!((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe)) throw new UnsafeImageError('the JPEG has a part nobody knows');
+    o = end;
+  }
+}
+
+/** What a PNG needs to be drawn: header, palette, pixels, transparency, how its colours are meant. */
+const PNG_PICTURE_CHUNKS = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT']);
+
+function publicPng(bytes: Uint8Array): Uint8Array {
+  const keep: Uint8Array[] = [bytes.subarray(0, 8)];
+  let o = 8;
+  while (o + 12 <= bytes.length) {
+    const len = ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
+    const end = o + 12 + len;
+    if (end > bytes.length) break;
+    const type = ascii(bytes, o + 4);
+    if (PNG_PICTURE_CHUNKS.has(type)) keep.push(bytes.subarray(o, end));
+    // An upper-case first letter = the picture can't be drawn without it.
+    else if (type[0] >= 'A' && type[0] <= 'Z') throw new UnsafeImageError('the PNG has a part nobody knows');
+    if (type === 'IEND') return concat(keep);
+    o = end;
+  }
+  throw new UnsafeImageError('the PNG is cut off');
+}
+
+function publicWebp(bytes: Uint8Array): Uint8Array {
+  const keep: Uint8Array[] = [];
+  const limit = Math.min(bytes.length, 8 + ((bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0));
+  let picture = false;
+  let o = 12;
+  while (o + 8 <= limit) {
+    const size = (bytes[o + 4] | (bytes[o + 5] << 8) | (bytes[o + 6] << 16) | (bytes[o + 7] << 24)) >>> 0;
+    if (o + 8 + size > bytes.length) throw new UnsafeImageError('the WebP is cut off');
+    const type = ascii(bytes, o);
+    const end = o + 8 + size + (size & 1);
+    if (type === 'ANIM' || type === 'ANMF') throw new UnsafeImageError('a moving picture');
+    if (type === 'VP8 ' || type === 'VP8L' || type === 'ALPH' || type === 'VP8X') {
+      const chunk = new Uint8Array(8 + size + (size & 1));
+      chunk.set(bytes.subarray(o, o + 8 + size));
+      // The header's flags: only "has transparency" stays (no profile, EXIF, XMP or animation is left to announce).
+      if (type === 'VP8X') chunk[8] &= 0x10;
+      if (type === 'VP8 ' || type === 'VP8L') picture = true;
+      keep.push(chunk);
+    }
+    o = end;
+  }
+  if (!picture) throw new UnsafeImageError('the WebP has no picture in it');
+  const body = concat(keep);
+  const out = new Uint8Array(12 + body.length);
+  out.set(bytes.subarray(0, 12));
+  const riff = 4 + body.length;
+  for (let i = 0; i < 4; i++) out[4 + i] = (riff >>> (8 * i)) & 0xff;
+  out.set(body, 12);
+  return out;
+}

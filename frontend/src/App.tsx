@@ -128,6 +128,7 @@ const PhoneScenarioPage = lazy(() => import('./pages/PhoneScenarioPage').then(m 
 const MemeReviewPage = lazy(() => import('./pages/MemeReviewPage').then(m => ({ default: m.MemeReviewPage })));
 const MemeIssuePage = lazy(() => import('./pages/MemeIssuePage').then(m => ({ default: m.MemeIssuePage })));
 const PictureHuntsPage = lazy(() => import('./pages/PictureHuntsPage').then(m => ({ default: m.PictureHuntsPage })));
+const NameItMakerPage = lazy(() => import('./pages/NameItMakerPage').then(m => ({ default: m.NameItMakerPage })));
 const PictureHuntPlayPage = lazy(() => import('./pages/PictureHuntPlayPage').then(m => ({ default: m.PictureHuntPlayPage })));
 const AudioLessonsPage = lazy(() => import('./pages/AudioLessonsPage').then(m => ({ default: m.AudioLessonsPage })));
 const AudioLessonPlayerPage = lazy(() => import('./pages/AudioLessonPlayerPage').then(m => ({ default: m.AudioLessonPlayerPage })));
@@ -278,6 +279,18 @@ function MapQuizRedirect() {
   return looped ? <p style={{ padding: 16 }}><a href="/maps">Open the Map Quiz</a></p> : <LazyFallback />;
 }
 
+/** 🌍 Name It is its own page (name-it.html, docs/NAME_IT.md): when the app is handed its address, load the page — once. */
+function NameItRedirect() {
+  const { pathname, search } = useLocation();
+  const looped = new URLSearchParams(search).has('ni');
+  const id = /^\/name-it\/([a-zA-Z0-9]{1,64})\/?$/.exec(pathname)?.[1];
+  const to = `/name-it${id ? `?g=${id}` : ''}`;
+  useEffect(() => {
+    if (!looped) window.location.replace(`${to}${id ? '&' : '?'}ni=1`);
+  }, [looped, to, id]);
+  return looped ? <p style={{ padding: 16 }}><a href={to}>Open Name It</a></p> : <LazyFallback />;
+}
+
 /** A chat that couldn't be drawn says so in its place; the next chat starts afresh (the frame around them stays). */
 function ChatOrError() {
   const { pathname } = useLocation();
@@ -301,6 +314,8 @@ function AppRoutes() {
       {/* 🌍 Map quiz (docs/MAP_QUIZ.md) is its own page (maps.html), not the app: an app link to it reloads there. */}
       <Route path="/maps" element={<MapQuizRedirect />} />
       <Route path="/maps/*" element={<MapQuizRedirect />} />
+      <Route path="/name-it" element={<NameItRedirect />} />
+      <Route path="/name-it/*" element={<NameItRedirect />} />
       {/* Bottom tab bar destinations: Chats (every conversation) and More. Decks (deck list + card
           search) left the bar for More's first row; /decks is unchanged. */}
       {/* Every chat in one frame (components/chats/ChatsShell.tsx, docs/CHAT.md "Desktop"): on a wide window the
@@ -788,6 +803,18 @@ function AppRoutes() {
           <ProtectedRoute>
             <ErrorBoundary fallbackTitle="Couldn't load this audio lesson">
               <AudioLessonPlayerPage />
+            </ErrorBoundary>
+          </ProtectedRoute>
+        }
+      />
+      {/* 🌍 Name It: this picture as a public game for friends (docs/NAME_IT.md). */}
+      <Route
+        path="/picture-hunt/:id/game"
+        element={
+          <ProtectedRoute>
+            <Header />
+            <ErrorBoundary fallbackTitle="Couldn't load this game">
+              <NameItMakerPage />
             </ErrorBoundary>
           </ProtectedRoute>
         }

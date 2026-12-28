@@ -94,13 +94,17 @@ fun NavGraphBuilder.pictureHuntGraph(nav: LabNav) {
                 },
                 onCaption = vm::setCaption,
                 onStart = { vm.start(context) },
+                onStartForFriends = { vm.start(context) { id -> nav.open(Routes.pictureHuntGame(id)) } },
                 onOpen = { nav.open(Routes.pictureHunt(it)) },
+                onFriends = { nav.open(Routes.pictureHuntGame(it)) },
                 onRetry = vm::retry,
                 onDelete = vm::delete,
                 onRefresh = vm::refresh,
             ),
         )
     }
+    // 🌍 Name It: this picture as a public game for friends (NameItMakerNav.kt).
+    composable(Routes.route("/picture-hunt/{id}/game")) { entry -> NameItMakerRoute(nav, entry.arguments?.getString("id").orEmpty()) }
     composable(Routes.route("/picture-hunt/{id}")) { entry ->
         val id = entry.arguments?.getString("id").orEmpty()
         val app = nav.app
@@ -121,6 +125,7 @@ fun NavGraphBuilder.pictureHuntGraph(nav: LabNav) {
                 onInspect = vm::inspect,
                 onSpeak = { speech.speak(it) },
                 onAddCard = { adding = it; vm.inspect(null) },
+                onFriends = { nav.open(Routes.pictureHuntGame(id)) },
             ),
         )
         adding?.let { obj ->
@@ -244,7 +249,8 @@ class PictureHuntsViewModel(private val app: LabApp) : ViewModel() {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
 
-    fun start(context: Context) {
+    /** [then] gets the new hunt's id once it has started (🌍 straight on to the game for friends). */
+    fun start(context: Context, then: (String) -> Unit = {}) {
         val f = form.value
         if (!f.canStart) return
         form.update { it.copy(busy = true, error = null) }
@@ -262,6 +268,7 @@ class PictureHuntsViewModel(private val app: LabApp) : ViewModel() {
                 app.haptics.tick()
                 photoUri = null
                 form.update { it.copy(busy = false, prompt = "", photo = null, caption = "") }
+                then(hunt.id)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 form.update { it.copy(busy = false, error = if (e is IllegalArgumentException || e is IllegalStateException) e.message else e.userMessage()) }

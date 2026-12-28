@@ -418,6 +418,7 @@ export function PictureHuntPlayPage() {
               </div>
               <div className="ph-result-tip">Tap anything on the picture to hear it and add it as a card.</div>
               <button className="btn btn-primary" onClick={playAgain}>↻ Play again</button>
+              <Link className="btn btn-secondary" to={`/picture-hunt/${id}/game`}>🌍 Make a game for friends</Link>
             </div>
           )}
 

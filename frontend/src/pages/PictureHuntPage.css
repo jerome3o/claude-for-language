@@ -146,6 +146,13 @@
   border: none;
 }
 
+.ph-starts { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.85rem; }
+.ph-starts .ph-start { margin-top: 0; }
+.ph-starts .ph-start-friends { background: rgba(255, 255, 255, 0.14); color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.55); }
+.ph-starts.friends-first { flex-direction: column-reverse; }
+.ph-starts.friends-first .ph-start { background: rgba(255, 255, 255, 0.14); color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.55); }
+.ph-starts.friends-first .ph-start-friends { background: #facc15; color: #1f2937; border: none; }
+
 .ph-start:disabled {
   opacity: 0.55;
 }

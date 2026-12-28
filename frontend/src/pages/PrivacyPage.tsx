@@ -56,7 +56,8 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Photos you upload</strong> (for example for a picture hunt), with location and other
-            metadata removed.
+            metadata removed. They are private, unless you make one a public game (Name It): then anyone
+            with its link can see the photo, until you turn the link off.
           </li>
           <li>
             <strong>Device information</strong>: whether you use the web app or an Android app, how many
