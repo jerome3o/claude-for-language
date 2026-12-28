@@ -428,6 +428,7 @@ export function StudyCard({
   onAddOtherCards,
   onCardsReleased,
   miniGoal,
+  listenOrder,
 }: {
   card: CardWithNote;
   cardIsSecondaryNew: boolean;
@@ -482,6 +483,8 @@ export function StudyCard({
   onCardsReleased?: (cardIds: string[]) => void;
   /** 🎯 Today's mini goal progress (the regular session only; null = Off / not counted yet): the top bar's thin bar. */
   miniGoal?: MiniGoalProgress | null;
+  /** A listening card back with ↺ (the homework pass): its sentences in this order. Unset / null = picked afresh. */
+  listenOrder?: string[] | null;
 }) {
   // Analytics only: the study events say when the card was a homework pass word.
   const where = pass ? ('homework' as const) : undefined;
@@ -642,7 +645,7 @@ export function StudyCard({
   // A listening card's "Listen in context" rows as this showing offered them (shared/study/listenContext.ts):
   // kept here so a peek back, the round and a resume show the same ones, and the answer side's list starts
   // with them in the same order (shared/study/answerOrder.ts, docs/STUDY_SESSION.md).
-  const [listenShown, setListenShown] = useState<string[] | null>(() => restored.point?.listen_shown ?? null);
+  const [listenShown, setListenShown] = useState<string[] | null>(() => restored.point?.listen_shown ?? listenOrder ?? null);
   const onListenShown = useCallback((keys: string[]) => {
     setListenShown((prev) => (prev && prev.length === keys.length && prev.every((k, i) => k === keys[i]) ? prev : keys));
   }, []);

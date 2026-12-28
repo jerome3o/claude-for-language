@@ -130,4 +130,28 @@ describe('resuming study', () => {
     expect(await db.reviewEvents.count()).toBe(0);
     expect(latest.canUndo).toBe(false);
   });
+
+  it('↺ brings a listening card back unanswered with its sentences in the order they were in, once', async () => {
+    const shown = ['s3', 's1', 'n-b-card'];
+    const point = { day: getLocalDateString(), scope: 'deck-1', card_id: 'c-b', revealed: true, answer: '二', elapsed_ms: 1_000, listen_shown: shown };
+    saveResumePoint(point);
+    await mount();
+    await act(async () => { await latest.rateCard(0, 4_000, '二'); });
+    expect(latest.resume).toBeNull();
+    await act(async () => { await latest.undoLastReview(); });
+    await vi.waitFor(() => expect(latest.currentCard?.id).toBe('c-b'));
+    expect(latest.resume).toMatchObject({ card_id: 'c-b', revealed: false, answer: '', listen_shown: shown });
+
+    // Rated again: whatever comes next, this card included, is a new showing.
+    await act(async () => { await latest.rateCard(0, 4_000, '二'); });
+    expect(latest.resume).toBeNull();
+
+    // Another card's point never lends its sentences.
+    const next = latest.currentCard!.id;
+    saveResumePoint({ ...point, card_id: 'c-zz' });
+    await act(async () => { await latest.rateCard(2, 1_000); });
+    await act(async () => { await latest.undoLastReview(); });
+    await vi.waitFor(() => expect(latest.currentCard?.id).toBe(next));
+    expect(latest.resume).toBeNull();
+  });
 });

@@ -2224,6 +2224,11 @@ answer side's "Example sentences" used to be in the canonical order (the card's 
   ⋯ → Sentence coach and back, leaving Study and resuming (`listen_shown` on the resume point, beside `round_log`)
   all show the same rows in the same order. A new showing of the card (it comes back later) picks and shuffles
   afresh, and the answer follows that.
+  **↺ back to the card he just rated** is the same showing too (Jerome, Dec 2026: "I often go back to check what a
+  sentence was and I have to go dig through"): it comes back unanswered with its sentences in the order they were
+  in, though they count as heard by now. The undo snapshot carries them (`listenShown`; web `useStudySession`, Lab
+  `StudyViewModel.UndoSnapshot`); the homework pass's ↺ reads the note's last showing (`listenShown.ts` /
+  `ListenShownStore`). Rated again, the next showing shuffles as ever.
 - Before this, a peek back at the question (web) and coming back from the coach / Home (both apps) picked Listen in
   context **again** — and, with that set as "previous", a different one; the showing's rows are now kept with the
   card (web `StudyPage` `listenShown` → `ListenContext shownKeys` / `onShown`; Lab `CardStartState.listenShown` →
