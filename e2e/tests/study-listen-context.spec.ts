@@ -214,9 +214,22 @@ test('a listening card shown twice: fresh sentences, a new set and order the sec
     };
   })), { timeout: 10000 }).toBe(4);
 
-  // Answer it Again: the card comes straight back (after anything else due).
+  // Rate it Again, then ↺: the very same sentences in the very same order — on the question and on the answer
+  // side — though all four were heard meanwhile (a new showing would pick others).
+  const reveal = page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first();
+  await reveal.click();
+  await page.getByRole('button', { name: /^Again/ }).first().dispatchEvent('click');
+  await expect(page.getByTestId('study-undo')).toBeEnabled({ timeout: 15000 });
+  await page.getByTestId('study-undo').click();
+  await expect(page.getByTestId('study-undo')).toBeDisabled();
+  await expect(rows).toHaveCount(4);
+  await expect.poll(keysNow).toEqual(first);
   const shown = await page.getByTestId('listen-context').elementHandle();
-  await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+  await reveal.click();
+  const answerRows = page.locator('[data-testid="study-sentences"] .sentence-set-row');
+  await expect.poll(async () => (await answerRows.evaluateAll((els) => els.map((el) => el.getAttribute('data-key') ?? ''))).slice(0, 4), { timeout: 15000 }).toEqual(first);
+
+  // Answer it Again for good: the card comes straight back (after anything else due).
   await page.getByRole('button', { name: /^Again/ }).first().dispatchEvent('click');
   await page.waitForFunction((el) => !el || !el.isConnected, shown, { timeout: 15000 });
   await untilListeningCard(page);
