@@ -51,5 +51,7 @@ export function isStudyLikePath(pathname: string): boolean {
  */
 export function hidesFeedbackFab(pathname: string): boolean {
   // 📅 Dates by ear / 🎧 Tone ear / 🗺️ China map / 🎉 a party / 🌍 making a Name It game: screens whose Check / Next / choices fill the bottom edge — a stray tap must not open feedback.
+  // The public pages (no account, not the app): never, even while the app hands their address over.
+  if (/^\/(maps|name-it|play|party|g)(\/|$)/.test(pathname)) return true;
   return /^\/party-games\/[^/]+\/?$/.test(pathname) || /^\/picture-hunt\/[^/]+\/game\/?$/.test(pathname) || pathname === '/study' || pathname === '/tutor-notes/practice' || /^\/practice\/(dates|tones|geography)\/?$/.test(pathname);
 }

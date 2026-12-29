@@ -10,6 +10,7 @@ import { ProtectedRoute, AdminRoute } from './components/ProtectedRoute';
 import { Header } from './components/Header';
 import { OfflineBanner } from './components/OfflineBanner';
 import { FeedbackFAB } from './components/FeedbackFAB';
+import { UnknownAddress } from './components/UnknownAddress';
 import { FeedbackProvider } from './components/feedback/FeedbackProvider';
 import { CallAlerts } from './components/calls/CallAlerts';
 import { LessonBanner } from './components/lessons/LessonBanner';
@@ -875,6 +876,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      {/* Never a blank screen: an address made after this copy of the app was saved, or a mistyped one. */}
+      <Route path="*" element={<UnknownAddress />} />
     </Routes>
     </Suspense>
   );
