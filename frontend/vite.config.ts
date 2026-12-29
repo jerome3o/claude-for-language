@@ -192,7 +192,8 @@ export default defineConfig({
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
         // 🔗 …and nor is the video-call guest page (g.html, /g), 🎉 nor the party games' (party.html, /party).
         // 🌍 …and the public Map quiz (maps.html, maps/<country>.html: precached, so they open offline).
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/party(\/|\.html)?$/, /^\/g(\/|\.html)?$/, /^\/maps(\.html|\/.*)?$/, /^\/name-it(\.html|\/.*)?$/],
+        // Tested against the path WITH its ?query: chat apps add one to a shared link (?fbclid=…), so each allows it.
+        navigateFallbackDenylist: [/^\/(play|party|g)(\/|\.html)?(\?.*)?$/, /^\/(maps|name-it)(\.html|\/.*)?(\?.*)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [

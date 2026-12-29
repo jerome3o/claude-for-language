@@ -26,6 +26,10 @@ answers in English (and pinyin / 汉字 for China), five countries, and a shared
   `og:image` (`frontend/public/map-quiz/og-<country>.png`, 1200 × 630; `og-maps.png` for the picker). The text comes
   from `shared/map-quiz/countries.json` (via `countries.ts`); the plugin fails the build if `maps.html` drifts from it. The dev server
   rewrites `/maps*` to `maps.html`.
+- **A blank page here** (Dec 2026) = the browser still had a copy of the app saved before this page existed: its service worker
+  answers every address with that copy, which drew nothing. An address the app doesn't know now shows `UnknownAddress`
+  (`frontend/src/components/`), which waits for the newer version. The worker's list of addresses it leaves alone
+  (`navigateFallbackDenylist`) is tested against path + `?query`, so every entry must allow one.
 - **Service worker**: the page registers none (a friend opening a link never installs the whole app). For the app's own
   users, the app's worker precaches `maps.html` + `maps/*.html` (so they open offline), keeps each country's map file
   once fetched (runtime cache `map-quiz`), never answers `/maps*` with the app shell (`navigateFallbackDenylist`), and
