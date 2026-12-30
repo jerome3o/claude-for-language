@@ -74,11 +74,11 @@ class MahjongScreenshots : LabScreenshotTest() {
             )
             return g.copy(phase = "play", turn = 0, claim = null, seat = listOf(mine) + g.seat.drop(1))
         }
-        shoot("lab-mahjong-20-full-hand-no-win") {
-            MahjongTable(MahjongViews.viewFor(game("northeast"), listOf(0)), names2, act = { _, _ -> }, nextHand = {}, now = { 0L }, inCall = true)
+        shoot("lab-mahjong-24-full-hand-no-win") {
+            MahjongTable(MahjongViews.viewFor(game("northeast"), listOf(0)), names2, { _, _ -> }, {}, {}, inCall = true)
         }
-        rule.onNodeWithTag("mj-blocked").performScrollTo().assertTextContains("A full hand, but 东北老规矩 also needs 三色全 sān sè quán: all three suits (no 筒).")
-        rule.onAllNodesWithTag("mj-act-win").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        compose.onNodeWithTag("mj-blocked").performScrollTo().assertTextContains("A full hand, but 东北老规矩 also needs 三色全 sān sè quán: all three suits (no 筒).")
+        compose.onAllNodesWithTag("mj-act-win").fetchSemanticsNodes().let { assertEquals(0, it.size) }
     }
 
     @Test fun lobbyInCall() = shoot("lab-mahjong-01-lobby") {
