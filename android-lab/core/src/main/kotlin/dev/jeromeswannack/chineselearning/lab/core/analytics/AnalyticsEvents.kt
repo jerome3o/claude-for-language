@@ -326,6 +326,8 @@ object AnalyticsEvents {
         ev("dates.finish", "dates", listOf("level", "duration", "right", "total", "best")),
         ev("tone_ear.start", "tone_ear", listOf("mode", "groups", "questions", "offline")),
         ev("tone_ear.finish", "tone_ear", listOf("mode", "right", "total", "streak", "best", "ended_early")),
+        ev("misheard.compare", "tone_ear", listOf("from", "again")),
+        ev("misheard.round", "tone_ear", listOf("place", "right", "total", "pairs")),
         ev("tone_ear.sentences_queued", "tone_ear", listOf("count"), server = true),
         ev("tone_ear.answers_uploaded", "tone_ear", listOf("count", "rejected"), server = true),
         ev("geography.round_start", "geography", listOf("round", "stage", "state", "suggested", "offline", "practice")),

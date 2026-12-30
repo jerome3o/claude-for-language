@@ -177,3 +177,49 @@ send what is queued at any time):
 | Screens | `pages/ToneEarPage.tsx` (+ `.css`) | `ui/toneear/ToneEarScreens.kt`, `ToneEarState.kt`, `ToneEarNav.kt` |
 | Frames | `worker/src/services/tone-ear.ts`, `routes/tone-ear.ts`, migration 0179 (tests `tone-ear-sqlite.test.ts`) | — |
 | Tests | e2e `tone-ear.spec.ts` (`?seed=` fixes the round; the answers reach the server after the round) | `ToneEarGameTest` (incl. the queued answers + signals), Roborazzi `ToneEarScreenshots` |
+
+## 👂 Things you misheard
+
+Jerome, Dec 2026: "I'll mishear a sentence during my study, and I'll be like, oh, okay, what does it sound like when it
+is the thing that I thought it was? … I want you to record all the things that I think I misheard … maybe put this in the
+ear training thing." He compares the sentence with what he heard, tests himself on the spot, and practises them later.
+
+**From study.** Long-press (or ⋯) an example sentence — the answer side's list or the Sentence round — → the sentence's
+menu has **"👂 I heard something else"** (first in the sheet). It opens the comparison in a bottom sheet:
+
+1. **What did you hear?** The sentence as it is (hanzi, English), and a text box that starts as the same sentence: he
+   changes the words he misheard. The characters he changed are marked under the box as he types. "Compare" stays off while
+   nothing spoken has changed (`misheardProblem`: "Change the words you misheard" / "Type it in Chinese characters" / "That's too long").
+2. **Hear both.** Two rows, *It was* and *You heard*: hanzi with the changed characters marked, pinyin, English, each with ▶.
+   "▶ Both" plays one then the other; 🐢 plays at 0.75×. ✏️ goes back to change the words.
+3. **Which one is it?** (6 questions, `buildMisheardRound` with the one pair): a clip plays, he taps the sentence he heard;
+   right → the tick, the right feel and on by itself after 1 s; wrong → which one it was, both to replay, Next. At the end "5 of 6" · Again · Done.
+
+**Everything he compares is kept** the moment he presses Compare (nothing to save); the same mishearing again reuses its
+pair (`findMisheardPair`). Two sentences that sound the same (他 / 她) are kept and compared, but there is no test: "These
+two sound exactly the same."
+
+**In Tone ear** (`/practice/tones`): a "👂 Things you misheard · N" row under the modes (with 0: how to add one) →
+`/practice/tones/misheard`: "▶ Practise" (10 questions over all pairs, choices shuffled, the ones he misses more often and
+the ones he tells apart less), then the list, newest first: both sentences with ▶ each, how it's going ("Not tried yet" ·
+"3 of 5 right" · "✓ You can tell them apart" after 5 right in a row), 👂 Compare (step 2 for that pair) and 🗑 with Undo.
+
+**The same voice for both**, or the voice alone would give the answer away: `POST /api/me/misheard/prepare` returns the
+voice his clip of that sentence was made in (null = the default) and an English line for the misheard one (one small Haiku
+call; null when it can't be had — the English line is just left out). Both sentences then go through the practice TTS
+(`POST /api/practice/tts`, that voice, `MISHEARD_SPEED` 0.8) and stay on the device.
+
+**Offline-first**: Compare works without a connection: the pair is kept (default voice, no English) and the sheet says "Kept. The audio needs a
+connection — you'll find it in Tone ear." Once online, opening the page (or syncing) fetches the missing clips. A practice
+round only asks pairs whose two clips are on the device. Pairs and answers upload in every sync and after a round
+(`POST /api/me/misheard`, idempotent; the newest `updated_at` wins, a removed pair stays removed) and come back with
+`GET /api/me/misheard`, so both apps show the same list.
+
+| | Web | Lab |
+|---|---|---|
+| Pairs, answers (with an `unsent` mark) | Dexie `misheardPairs`, `misheardAnswers` (v43) | JsonCache `misheard/pairs`, `misheard/answers` + the outbox (kind `misheard`) |
+| Clips | the media cache, by text + voice + speed | `files/tone-ear-clips/` |
+
+Rules: `shared/misheard/index.ts` (what changed, same sound, the rounds, how a pair is going; Lab `core/…/misheard/Misheard.kt`,
+parity-tested). Server: `routes/misheard.ts`, `services/misheard.ts`, migration 0204. Events: `misheard.compare`,
+`misheard.round`. Claude reads them with MCP `get_my_misheard_sentences`.

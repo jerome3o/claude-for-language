@@ -6,6 +6,7 @@
  * words / pairs he misses most) so Claude can say which tones and words he mishears. Read only; learner-only.
  */
 import { z } from 'zod';
+import { misheardStats, type MisheardAnswer, type MisheardPair } from '../../../shared/misheard';
 import { toneEarReport, type ToneEarAnswer } from '../../../shared/tones';
 import type { ToolContext } from './context.js';
 import { guard, jsonResult } from './context.js';
@@ -72,6 +73,34 @@ export function registerToneEarTools(ctx: ToolContext): void {
           ...(res.more ? { note: `Only the newest ${res.answers.length} answers were analysed (raise limit, or use since).` } : {}),
           day_rollover_hour: res.day_rollover_hour,
           ...(keep > 0 ? { recent: res.answers.slice(0, keep).map(answerForChat) } : {}),
+        });
+      }),
+  );
+
+  server.tool(
+    'get_my_misheard_sentences',
+    'The signed-in learner\'s OWN 👂 Things you misheard: sentences they misheard while studying, each with what they thought they heard (typed by them on the long-press menu of an example sentence, or in Tone ear) and how they do at telling the two apart since. Use it to say which sounds, tones or words they confuse, or to make practice from it. Read only.',
+    {
+      limit: z.number().int().min(1).max(500).optional().describe('How many of the newest pairs (default 100).'),
+    },
+    async ({ limit }) =>
+      guard(async () => {
+        const res = await api.get<{ pairs: MisheardPair[]; answers: MisheardAnswer[] }>('/api/me/misheard');
+        const kept = res.pairs.filter((p) => !p.deleted);
+        const stats = misheardStats(res.answers);
+        return jsonResult({
+          total: kept.length,
+          ...(kept.length === 0 ? { note: 'Nothing yet: in study, long-press an example sentence → "I heard something else".' } : {}),
+          pairs: kept.slice(0, limit ?? 100).map((p) => {
+            const s = stats.get(p.id);
+            return {
+              at: new Date(p.created_at).toISOString(),
+              said: p.said, said_pinyin: p.said_pinyin, ...(p.said_english ? { said_english: p.said_english } : {}),
+              heard: p.heard, heard_pinyin: p.heard_pinyin, ...(p.heard_english ? { heard_english: p.heard_english } : {}),
+              ...(p.note_id ? { note_id: p.note_id } : {}),
+              told_apart: s ? { asked: s.asked, right: s.right, right_in_a_row: s.streak } : null,
+            };
+          }),
         });
       }),
   );

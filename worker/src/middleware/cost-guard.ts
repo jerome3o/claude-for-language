@@ -87,6 +87,8 @@ const AI_PATHS: RegExp[] = [
   // 🎧 Tone ear (docs/TONES.md): opening it queues a few groups' sentence frames (one small call each, capped per day).
   // `ai`, not `jobs`, for the same reason: opening a practice page must not use up the job budget.
   /^\/api\/tone-ear\/sentences$/,
+  // 👂 Things you misheard (docs/TONES.md): what the misheard sentence means, one small call per comparison.
+  /^\/api\/me\/misheard\/prepare$/,
   // 🗺️ China map Round 3 (docs/GEOGRAPHY.md): one small check of what he said about a place.
   /^\/api\/geography\/fact-check$/,
   /^\/api\/lessons\/answer-check(\/|$)/,
