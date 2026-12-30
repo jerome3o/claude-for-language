@@ -58,6 +58,7 @@ import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushToneEarOutbox } from './toneEar';
+import { syncMisheard } from './misheard';
 import { flushGeographyOutbox } from './geography';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
@@ -673,6 +674,8 @@ class SyncService {
     try {
       // 🎧 Tone ear answers (docs/TONES.md "Answers on the server"); idempotent by client id. Never throws.
       const tones = await flushToneEarOutbox();
+      // 👂 Things you misheard: send what's new here, now and then take what's new there. Never throws.
+      await syncMisheard();
       if (tones.sent > 0) console.log('[Sync] Tone ear answers uploaded:', tones.sent);
     } catch (err) {
       console.error('[Sync] Tone ear answer upload failed:', err);

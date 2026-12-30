@@ -30,6 +30,8 @@ import {
   type ToneSentenceStatus,
 } from '../services/toneEar';
 import { getTTSWithCache } from '../services/ttsCache';
+import { useClipPlayer } from '../hooks/useClipPlayer';
+import { MisheardRow } from '../components/misheard/MisheardRow';
 import './ToneEarPage.css';
 
 const MODE_INFO: Record<ToneMode, { icon: string; title: string; desc: string }> = {
@@ -49,45 +51,6 @@ const SLOW_RATE = 0.75;
 const RIGHT_ADVANCE_MS = 1000;
 
 type Phase = 'start' | 'play' | 'done';
-
-/** One player for the page: a clip Blob at 1× or slowed. */
-function useClipPlayer() {
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const url = useRef<string | null>(null);
-  const token = useRef(0);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const stop = useCallback(() => {
-    token.current++;
-    audio.current?.pause();
-    setPlaying(null);
-  }, []);
-  const play = useCallback(async (id: string, get: () => Promise<Blob | null>, rate = 1) => {
-    const mine = ++token.current;
-    audio.current?.pause();
-    const blob = await get().catch(() => null);
-    if (!blob || mine !== token.current) return;
-    if (!audio.current) {
-      audio.current = new Audio();
-      audio.current.onended = () => setPlaying(null);
-    }
-    const a = audio.current;
-    if (url.current) URL.revokeObjectURL(url.current);
-    url.current = URL.createObjectURL(blob);
-    a.src = url.current;
-    a.playbackRate = rate;
-    try {
-      setPlaying(id);
-      await a.play();
-    } catch {
-      setPlaying(null);
-    }
-  }, []);
-  useEffect(() => () => {
-    audio.current?.pause();
-    if (url.current) URL.revokeObjectURL(url.current);
-  }, []);
-  return { play, stop, playing };
-}
 
 function ChoiceBody({ c, kind, showPinyin }: { c: ToneChoice; kind: ToneQuestion['kind']; showPinyin: boolean }) {
   if (kind === 'tones') return <span className="te-choice-pinyin">{c.pinyin}</span>;
@@ -319,6 +282,8 @@ export function ToneEarPage() {
           })}
         </div>
         {settings.mode !== eff && !loading && <p className="te-note">That mode has nothing to ask yet — playing {MODE_INFO[eff].title}.</p>}
+
+        <MisheardRow />
 
         <label className="te-toggle">
           <input type="checkbox" checked={settings.showPinyin} onChange={(e) => choose({ showPinyin: e.target.checked })} data-testid="tone-ear-show-pinyin" />

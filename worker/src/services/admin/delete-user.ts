@@ -116,6 +116,9 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
   // 🎧 Tone ear answers uploaded by the devices (migration 0191).
   { label: 'tone_ear_answers', sql: `DELETE FROM tone_ear_answers WHERE user_id = ?1` },
+  // 👂 Things you misheard (migration 0204).
+  { label: 'misheard_answers', sql: `DELETE FROM misheard_answers WHERE user_id = ?1` },
+  { label: 'misheard_pairs', sql: `DELETE FROM misheard_pairs WHERE user_id = ?1` },
   // 🗺️ China map round results (migration 0197).
   { label: 'geography_results', sql: `DELETE FROM geography_results WHERE user_id = ?1` },
 

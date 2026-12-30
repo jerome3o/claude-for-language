@@ -66,3 +66,17 @@ describe('get_my_tone_ear_results', () => {
     expect(none.note).toMatch(/Tone ear/);
   });
 });
+
+describe('get_my_misheard_sentences', () => {
+  it('lists the pairs still kept with how he does at them', async () => {
+    const pair = { id: 'p', created_at: T, updated_at: T, said: '他想买书。', said_pinyin: 'a', said_english: null, heard: '他想卖书。', heard_pinyin: 'b', heard_english: 'sell', note_id: null, sentence_id: null, voice: null, deleted: false };
+    const { tools, calls } = fakeContext({
+      pairs: [pair, { ...pair, id: 'gone', deleted: true }],
+      answers: [{ id: 'a', pair_id: 'p', answered_at: T, played: 'said', picked: 'said', replays: 0, where: 'practice' }],
+    } as never);
+    const out = JSON.parse(text(await tools.get('get_my_misheard_sentences')!({})));
+    expect(calls).toEqual(['/api/me/misheard']);
+    expect(out.total).toBe(1);
+    expect(out.pairs[0]).toMatchObject({ said: '他想买书。', heard: '他想卖书。', told_apart: { asked: 1, right: 1, right_in_a_row: 1 } });
+  });
+});

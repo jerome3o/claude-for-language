@@ -5,6 +5,7 @@ import coachRoutes from './routes/coach';
 import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
 import toneEarRoutes from './routes/tone-ear';
+import misheardRoutes from './routes/misheard';
 import geographyRoutes from './routes/geography';
 import { runToneSentenceJob, type ToneEarJobMessage } from './services/tone-ear';
 import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
@@ -756,6 +757,7 @@ app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clip
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words
 app.route('/api', phoneRoutes); // 📱 Phone practice (docs/PHONE_PRACTICE.md): POST /api/phone/persona-reply
 app.route('/api', geographyRoutes); // 🗺️ China map (docs/GEOGRAPHY.md): GET|POST /api/me/geography/results — round results (both apps' progress)
+app.route('/api', misheardRoutes); // 👂 Things you misheard (docs/TONES.md): /api/me/misheard, /api/me/misheard/prepare
 app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /api/tone-ear/sentences — In a sentence frames for his tone mates
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson

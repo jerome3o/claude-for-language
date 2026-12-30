@@ -3332,6 +3332,8 @@ are a resume point's `listen_shown` keys and the last Listen-in-context set save
   hidden for him at once (never offered in the round, not listed on the answer side, not counted by the gate
   or "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
   **Show again**. Never the homework pass.
+- **👂 I heard something else** (Dec 2026): the first entry of a sentence's long-press / ⋯ sheet, in the list and the Sentence
+  round: type what he heard, hear both in one voice, a short "which one is it?"; kept in Tone ear (docs/TONES.md "Things you misheard").
 - **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"; then "let me choose
   between a few voices and the speed with a slider, listen to it, regenerate if I want, and then confirm"): the same
   long-press / ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Pick a voice and a speed and make
