@@ -12,3 +12,4 @@ export * from './table';
 export * from './phrases';
 export * from './geometry';
 export * from './guide';
+export * from './needs';
