@@ -1,0 +1,63 @@
+/* 👂 Things you misheard (docs/TONES.md): the comparison sheet, the "which one is it?" and the list. Mobile first. */
+.mh-was { font-size: 1.5rem; line-height: 1.35; margin: 0; }
+.mh-hanzi { font-size: 1.375rem; line-height: 1.4; }
+.mh-hanzi--sm { font-size: 1.2rem; }
+.mh-mark { background: color-mix(in srgb, var(--color-warning, #f59e0b) 32%, transparent); color: inherit; border-radius: 4px; padding: 0 0.08em; }
+.mh-py { display: block; font-size: 1rem; color: var(--color-text-light); }
+.mh-en { display: block; margin: 0.1rem 0 0; font-size: 0.9375rem; line-height: 1.4; color: var(--color-text-light); }
+.mh-label { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--color-text-light); }
+.mh-field { display: block; margin-top: 0.875rem; }
+.mh-input { width: 100%; box-sizing: border-box; margin-top: 0.25rem; font-size: 1.375rem; line-height: 1.4; resize: none; }
+.mh-draft { min-height: 2rem; margin: 0.5rem 0 0.75rem; font-size: 1rem; }
+.mh-error { margin: 0 0 0.75rem; color: var(--result-wrong-ink); }
+.mh-actions { display: flex; gap: 0.625rem; }
+.mh-actions .btn { flex: 1; }
+.mh-actions .btn-primary { flex: 1.6; }
+
+.mh-title-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }
+.mh-edit-btn { min-height: 44px; }
+.mh-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem; margin-bottom: 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.mh-row.is-playing, .mh-line.is-playing, .mh-choice.is-playing { border-color: var(--color-primary); }
+.mh-row-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mh-play { flex: none; width: 52px; height: 52px; border: none; border-radius: 50%; background: var(--color-primary); color: #fff; font-size: 1.2rem; cursor: pointer; }
+.mh-play:disabled { opacity: 0.45; cursor: default; }
+.mh-tools { display: flex; gap: 0.5rem; margin: 0.25rem 0 0.5rem; }
+.mh-tools .btn { flex: 1; min-height: 44px; }
+.mh-turtle.is-on { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); font-weight: 700; }
+.mh-note { margin: 0.25rem 0 0.5rem; font-size: 1rem; line-height: 1.45; }
+.mh-link { border: none; background: none; padding: 0.5rem 0.25rem; font: inherit; font-weight: 600; color: var(--color-primary); text-decoration: underline; cursor: pointer; }
+.mh-kept { margin: 0 0 0.75rem; font-size: 0.875rem; color: var(--color-text-light); }
+.mh-score { margin: 0 0 0.75rem; font-size: 1.25rem; text-align: center; }
+.mh-score strong { font-size: 1.75rem; }
+
+.mh-quiz-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.625rem; font-size: 1.125rem; }
+.mh-quiz-n { color: var(--color-text-light); font-size: 1rem; }
+.mh-listen { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.mh-play-big { flex: 1; min-height: 60px; border: none; border-radius: var(--radius-lg); background: var(--color-primary); color: #fff; font-size: 1.2rem; font-weight: 700; cursor: pointer; }
+.mh-play-big.is-playing { filter: brightness(1.12); }
+.mh-slow { min-width: 60px; min-height: 60px; border: 1px solid var(--btn-outline); border-radius: var(--radius-lg); background: var(--color-surface); font-size: 1.4rem; cursor: pointer; }
+.mh-choices { display: grid; gap: 0.625rem; }
+.mh-choice { position: relative; min-height: 84px; padding: 0.625rem 2.25rem 0.625rem 0.875rem; text-align: left; border: 2px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); cursor: pointer; touch-action: manipulation; overflow-wrap: anywhere; }
+.mh-choice.is-right { border-color: var(--result-right); background: color-mix(in srgb, var(--result-right) 14%, var(--color-surface)); }
+.mh-choice.is-wrong { border-color: var(--result-wrong); background: color-mix(in srgb, var(--result-wrong) 12%, var(--color-surface)); }
+.mh-choice.is-dim { opacity: 0.55; }
+.mh-choice-mark { position: absolute; top: 0.5rem; right: 0.75rem; font-weight: 800; font-size: 1.2rem; }
+.mh-verdict { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 1rem; }
+.mh-verdict .btn { min-height: 48px; min-width: 96px; }
+.mh-ok { color: var(--result-right-ink); font-weight: 700; }
+
+.mh-entry { display: flex; align-items: center; gap: 0.75rem; min-height: 60px; margin-top: 0.75rem; padding: 0.625rem 0.875rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; }
+.mh-entry-icon { font-size: 1.5rem; }
+.mh-entry-body { flex: 1; min-width: 0; }
+.mh-entry-sub { display: block; font-size: 0.875rem; line-height: 1.35; color: var(--color-text-light); }
+
+.mh-list { list-style: none; margin: 0.5rem 0 1rem; padding: 0; display: grid; gap: 0.75rem; }
+.mh-item { padding: 0.5rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.mh-line { display: flex; align-items: center; gap: 0.625rem; width: 100%; min-height: 52px; padding: 0.375rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius-md); background: none; color: var(--color-text); text-align: left; cursor: pointer; }
+.mh-line-play { flex: none; color: var(--color-primary); font-size: 1.1rem; }
+.mh-item-foot { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.5rem 0.125rem; }
+.mh-item-foot .btn { min-height: 44px; }
+.mh-going { flex: 1; font-size: 0.875rem; color: var(--color-text-light); }
+.mh-going.is-ok { color: var(--result-right-ink); font-weight: 600; }
+
+.sentence-misheard-btn { margin: 0.75rem 0 0; }

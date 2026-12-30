@@ -844,6 +844,9 @@ export class ChineseLearningDB extends Dexie {
   toneEarSentences!: Table<import('../services/toneEar').LocalToneSentenceSet, string>;
   /** 🎧 Tone ear answers waiting to upload (services/toneEar.ts `flushToneEarOutbox`; POST /api/me/tone-ear/answers). */
   toneEarOutbox!: Table<import('@shared/tones').ToneEarAnswer, string>;
+  /** 👂 Things you misheard (services/misheard.ts): unsent = 1 until the server has this version. */
+  misheardPairs!: Table<import('@shared/misheard').MisheardPair & { unsent: 0 | 1 }, string>;
+  misheardAnswers!: Table<import('@shared/misheard').MisheardAnswer & { unsent: 0 | 1 }, string>;
 
   // Debug tables
   syncLogs!: Table<SyncLogEntry, string>;
@@ -1376,6 +1379,11 @@ export class ChineseLearningDB extends Dexie {
     // upload through `geographyOutbox` like the map rounds.
     this.version(42).stores({
       geographyFacts: 'id, finished_at',
+    });
+    // v43: 👂 Things you misheard (docs/TONES.md) — the sentences he misheard and his "which one is it?" answers.
+    this.version(43).stores({
+      misheardPairs: 'id, unsent',
+      misheardAnswers: 'id, answered_at, unsent',
     });
   }
 }

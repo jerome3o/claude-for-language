@@ -105,7 +105,7 @@ export const MENU_ITEMS: readonly MenuItem[] = [
 
   // Games & practice
   { id: 'china-map', group: 'games', icon: '🗺️', label: 'China map', zh: '中国地图', to: '/practice/geography', show: 'learner', keywords: 'geography province city provinces cities 地理' },
-  { id: 'tone-ear', group: 'games', icon: '👂', label: 'Tone ear', zh: '听声调', desc: 'Hear a word, tap which one', to: '/practice/tones', show: 'learner', keywords: 'tones listening pitch 声调' },
+  { id: 'tone-ear', group: 'games', icon: '👂', label: 'Tone ear', zh: '听声调', desc: 'Hear a word, tap which one', to: '/practice/tones', show: 'learner', keywords: 'tones listening pitch 声调 misheard' },
   { id: 'dates', group: 'games', icon: '📅', label: 'Dates by ear', zh: '听日期', to: '/practice/dates', keywords: 'numbers calendar listening' },
   { id: 'strokes', group: 'games', icon: '✍️', label: 'Write characters', zh: '写汉字', to: '/practice/strokes', show: 'learner', keywords: 'stroke order handwriting hanzi draw 笔顺' },
   { id: 'mahjong', group: 'games', icon: '🀄', label: 'Mahjong', zh: '麻将', to: '/mahjong', keywords: 'majiang game bots 胡牌 hupai money 算钱' },

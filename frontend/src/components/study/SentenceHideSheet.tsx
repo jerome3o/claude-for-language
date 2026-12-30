@@ -3,13 +3,15 @@
  * shared/study/sentenceHistory.ts): long-press or ⋯ on a sentence — in the Sentence round or the answer side's
  * list — opens this sheet.
  *
+ * - **👂 I heard something else** (when the caller passes `misheard`; docs/TONES.md "Things you misheard"): compare the
+ *   sentence with what he heard, in the same voice — it takes the sheet over.
  * - **🔁 New audio** (when the caller passes `newAudio`; docs/AUDIO.md "Pick the voice and speed"): opens the voice +
  *   speed picker in this sheet (`SentenceAudioPicker`): ▶ Preview, ↻ Try again, ✓ Use this — then the new clip
  *   plays. Offline the button is off with "Needs a connection".
  * - **🙈 Stop showing this sentence**: a reason chip (weird / wrong / not useful / too rare) hides it for him at
  *   once (an event, offline-first). The caller shows the Undo toast.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   SENTENCE_HIDE_HINT,
   SENTENCE_HIDE_REASONS,
@@ -22,6 +24,8 @@ import {
   type SentenceHideReason,
 } from '@shared/study/sentenceHistory';
 import { SentenceAudioPicker } from './SentenceAudioPicker';
+import { MisheardSheet } from '../misheard/MisheardCompare';
+import type { MisheardSentence } from '../../services/misheard';
 import '../cardControls/cardControls.css';
 import './SentenceRound.css';
 
@@ -43,13 +47,16 @@ export interface SentenceNewAudioControl {
 
 type SentenceAudioPickerProps = Parameters<typeof SentenceAudioPicker>[0];
 
-export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudio }: {
+export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudio, misheard }: {
   hanzi: string;
   translation?: string | null;
   onHide: (reason: SentenceHideReason) => void;
   onClose: () => void;
   newAudio?: SentenceNewAudioControl;
+  /** 👂 I heard something else: the sentence to compare, and where the menu was opened. */
+  misheard?: { sentence: MisheardSentence; from: 'list' | 'round' };
 }) {
+  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -57,6 +64,12 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  if (comparing && misheard) return <MisheardSheet sentence={misheard.sentence} from={misheard.from} onClose={onClose} />;
+  const misheardButton = misheard && (
+    <button type="button" className="btn btn-secondary btn-block sentence-new-audio-btn sentence-misheard-btn" onClick={() => setComparing(true)} data-testid="sentence-misheard">
+      👂 I heard something else
+    </button>
+  );
   const sentence = (
     <>
       <p className="sentence-hide-sentence" lang="zh-CN">{hanzi}</p>
@@ -77,6 +90,7 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
         {newAudio ? (
           <>
             {sentence}
+            {misheardButton}
             <div className="sentence-new-audio">
               <button
                 type="button"
@@ -106,6 +120,7 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
           <>
             <div className="cc-title"><span aria-hidden="true">🙈</span> {SENTENCE_HIDE_TITLE}</div>
             {sentence}
+            {misheardButton}
           </>
         )}
         <p className="cc-explain">{SENTENCE_HIDE_HINT}</p>

@@ -79,6 +79,8 @@ describe('things you misheard', () => {
 
   it('prepares a comparison: the voice of his own sentence, and what the misheard one means', async () => {
     expect((await me('POST', '/me/misheard/prepare', { heard: '他想卖书。', sentence_id: 's1' })).json).toEqual({ voice: VOICE, english: '(what you heard) 他想卖书。' });
+    expect((await me('POST', '/me/misheard/prepare', { heard: '他想卖书。', sentence_id: 's1', only: 'voice' })).json).toEqual({ voice: VOICE, english: null });
+    expect((await me('POST', '/me/misheard/prepare', { heard: '他想卖书。', sentence_id: 's1', only: 'english' })).json.voice).toBeNull();
     expect((await other('POST', '/me/misheard/prepare', { heard: '他想卖书。', sentence_id: 's1' })).json.voice).toBeNull();
     expect((await me('POST', '/me/misheard/prepare', { heard: '好'.repeat(81) })).status).toBe(400);
     expect(costGroupFor('POST', '/api/me/misheard/prepare')).toBe('ai');

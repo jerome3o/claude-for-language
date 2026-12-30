@@ -77,6 +77,7 @@ const LessonNotesPage = lazy(() => import('./pages/LessonNotesPage').then(m => (
 const StrokePracticePage = lazy(() => import('./pages/StrokePracticePage').then(m => ({ default: m.StrokePracticePage })));
 const DatesGamePage = lazy(() => import('./pages/DatesGamePage').then(m => ({ default: m.DatesGamePage })));
 const ToneEarPage = lazy(() => import('./pages/ToneEarPage').then(m => ({ default: m.ToneEarPage })));
+const MisheardPage = lazy(() => import('./pages/MisheardPage').then(m => ({ default: m.MisheardPage })));
 const GeographyPage = lazy(() => import('./pages/GeographyPage').then(m => ({ default: m.GeographyPage })));
 const MiniLessonsPage = lazy(() => import('./pages/MiniLessonsPage').then(m => ({ default: m.MiniLessonsPage })));
 const RevisionPoolPage = lazy(() => import('./pages/RevisionPoolPage').then(m => ({ default: m.RevisionPoolPage })));
@@ -717,6 +718,7 @@ function AppRoutes() {
       {/* 🎧 Tone ear (docs/TONES.md): quick-fire tone listening from his own words — immersive, its own chrome. */}
       <Route path="/practice/tones" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load Tone ear"><ToneEarPage /></ErrorBoundary></ProtectedRoute>} />
       {/* 🗺️ China map (docs/GEOGRAPHY.md): name the provinces, then each province's cities — immersive, its own chrome. */}
+      <Route path="/practice/tones/misheard" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load Things you misheard"><MisheardPage /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/practice/geography" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load the China map"><GeographyPage /></ErrorBoundary></ProtectedRoute>} />
       <Route
         path="/quests"
