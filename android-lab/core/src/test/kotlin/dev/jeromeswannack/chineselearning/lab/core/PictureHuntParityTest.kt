@@ -148,13 +148,22 @@ class PictureHuntParityTest {
                 assertEquals(o["at"]!!.str, PictureHuntGeometry.objectAt(objects, x, y, slop)?.id, "objectAt($x, $y, $slop)")
                 val contains = o["contains"]!!.jsonArray.map { r -> r.jsonArray.map { it.jsonPrimitive.boolean } }
                 assertEquals(contains, objects.map { ob -> ob.regions.map { PictureHuntGeometry.regionContains(it, x, y) } })
+                assertEquals(o["edges"]!!.jsonArray.map { it.jsonPrimitive.double }, objects.map { PictureHuntGeometry.edgeDistance2(it.regions[0], x, y) })
                 val inPoly = o["inPoly"]!!.jsonArray.map { r -> r.jsonArray.map { if (it is JsonNull) null else it.jsonPrimitive.boolean } }
                 assertEquals(inPoly, objects.map { ob -> ob.regions.map { r -> r.polygon?.let { PictureHuntGeometry.pointInPolygon(x, y, it) } } })
             }
-            val anchors = s["anchors"]!!.jsonArray.map { r ->
-                r.jsonArray.map { a -> a.jsonObject.let { LabelAnchor(it["x"]!!.jsonPrimitive.double, it["y"]!!.jsonPrimitive.double, it["above"]!!.jsonPrimitive.boolean) } }
+            val sizes = s["sizes"]!!.jsonArray.map { r -> r.jsonArray.map { it.jsonPrimitive.double } }
+            val labels = objects.mapIndexed { i, o -> LabelInput(o.id, o.regions, sizes[i][0], sizes[i][1]) }
+            fun placed(key: String) = s[key]!!.jsonArray.map { p ->
+                p.jsonObject.let { PlacedLabel(it["id"]!!.str!!, it["x"]!!.jsonPrimitive.double, it["y"]!!.jsonPrimitive.double, it["full"]!!.jsonPrimitive.boolean) }
             }
-            assertEquals(anchors, objects.map { ob -> ob.regions.map(PictureHuntGeometry::labelAnchor) })
+            val (width, height) = listOf("width", "height").map { s[it]!!.jsonPrimitive.double }
+            assertEquals(placed("placed"), PictureHuntLabels.place(labels, width, height))
+            val rest = objects.filterIndexed { i, _ -> i % 2 == 1 }.flatMap { it.regions }
+            assertEquals(placed("placedHalf"), PictureHuntLabels.place(labels.filterIndexed { i, _ -> i % 2 == 0 }, width, height, others = rest))
+            assertEquals(s["areas"]!!.jsonArray.map { r -> r.jsonArray.map { it.jsonPrimitive.double } }, objects.map { it.regions.map(PictureHuntGeometry::regionArea) })
+            assertEquals(s["big"]!!.jsonArray.map { r -> r.jsonArray.map { it.jsonPrimitive.boolean } }, objects.map { it.regions.map(PictureHuntGeometry::isBig) })
+            assertEquals(strs(s["order"]!!), PictureHuntGeometry.backToFront(objects).map { it.id })
         }
         for (h in data["hypots"]!!.jsonArray) {
             val (dx, dy, d) = h.jsonArray.map { it.jsonPrimitive.double }

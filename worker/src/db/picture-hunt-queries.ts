@@ -26,6 +26,9 @@ export interface PictureHuntRow {
   updated_at: string;
 }
 
+/** A build that never came back counts as failed after this long (from when it was asked for). */
+export const PICTURE_HUNT_STALE_SECONDS = 1200;
+
 export const PICTURE_HUNT_PREFIX = 'picture-hunts/';
 
 export function pictureHuntImageKey(id: string, ext: 'jpg' | 'png' | 'webp'): string {
@@ -104,16 +107,18 @@ export async function setPictureHuntImage(db: D1Database, id: string, key: strin
     .run();
 }
 
-export async function setPictureHuntReady(db: D1Database, id: string, title: string, objects: HuntObject[]): Promise<void> {
-  await db.prepare(`
+/** False = it is ready already (a build given up on and its retry both came back: the first one stands) or gone. */
+export async function setPictureHuntReady(db: D1Database, id: string, title: string, objects: HuntObject[]): Promise<boolean> {
+  const r = await db.prepare(`
     UPDATE picture_hunts
     SET status = 'ready', title = ?, objects = ?, object_count = ?, error = NULL, progress = NULL, updated_at = datetime('now')
-    WHERE id = ?
+    WHERE id = ? AND status != 'ready'
   `).bind(title.slice(0, 120), JSON.stringify(objects), objects.length, id).run();
+  return (r.meta?.changes ?? 0) > 0;
 }
 
 export async function setPictureHuntError(db: D1Database, id: string, error: string): Promise<void> {
-  await db.prepare(`UPDATE picture_hunts SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?`)
+  await db.prepare(`UPDATE picture_hunts SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ? AND status != 'ready'`)
     .bind(error.slice(0, 500), id)
     .run();
 }
@@ -123,7 +128,7 @@ export async function resetPictureHuntForRetry(db: D1Database, id: string, userI
   await db.prepare(`
     UPDATE picture_hunts
     SET status = 'generating', error = NULL, progress = 'queued', created_at = datetime('now'), updated_at = datetime('now')
-    WHERE id = ? AND user_id = ?
+    WHERE id = ? AND user_id = ? AND status != 'ready'
   `).bind(id, userId).run();
 }
 
@@ -135,7 +140,7 @@ export async function deletePictureHunt(db: D1Database, id: string, userId: stri
 }
 
 /** A build that never came back (worker died mid-flight) shows as failed. */
-export async function markStalePictureHunts(db: D1Database, userId: string, maxAgeSeconds = 1200): Promise<void> {
+export async function markStalePictureHunts(db: D1Database, userId: string, maxAgeSeconds = PICTURE_HUNT_STALE_SECONDS): Promise<void> {
   await db.prepare(`
     UPDATE picture_hunts
     SET status = 'error',

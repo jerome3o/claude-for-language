@@ -15,6 +15,9 @@ export const NAME_IT_MIN_OBJECTS = 3;
 /** How long a copy of the public JSON / picture may be kept (the Cache-Control max-age): a link turned off is dead everywhere after it. */
 export const NAME_IT_CACHE_SECONDS = 120;
 
+/** …and of the "being made" answer: the page asks again about this often. */
+export const NAME_IT_WAIT_CACHE_SECONDS = 5;
+
 /** One thing's name in one language. */
 export interface NameItName {
   /** The everyday word, without its article ("Tasse", 椅子, 의자). */
@@ -50,6 +53,11 @@ export interface NameItGame {
   objects: NameItObject[];
 }
 
+/** All the public address says before the game is ready (HTTP 202): being made, or it failed and its maker has to try again. */
+export interface NameItWaiting {
+  state: 'making' | 'failed';
+}
+
 /** The maker's side (the hunt's owner only). */
 export type NameItStatus = 'making' | 'ready' | 'error' | 'off';
 
@@ -59,12 +67,14 @@ export interface NameItShare {
   /** What the job is doing ("naming 12 things"), while making. */
   progress: string | null;
   error: string | null;
-  /** The link, only while the game is live. */
+  /** The link: from the first moment, the same through failures and retries; null once it is turned off. Before `ready` it opens a waiting page. */
   url: string | null;
   /** Things in the game, and how many of the chosen ones were left out (no good name in some language). */
   object_count: number;
   left_out: number;
-  /** The things the maker kept (hunt object ids). */
+  /** The things the maker kept (hunt object ids); empty while the picture is still being looked at. */
   kept_ids: string[];
+  /** Once live: the picture's things that have no names (left out, or never asked for), so they can't be put in. */
+  unnamed_ids: string[];
   published_at: string | null;
 }

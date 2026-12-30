@@ -14,6 +14,12 @@ const oval = (x: number, y: number, w: number, h: number): HuntRegion => ({
   }),
 });
 
+const outline = (...polygon: Array<[number, number]>): HuntRegion => {
+  const [xs, ys] = [polygon.map((p) => p[0]), polygon.map((p) => p[1])];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, polygon };
+};
+
 const THINGS: Array<[hanzi: string, pinyin: string, english: string, alternatives: string[], ...regions: HuntRegion[]]> = [
   ['窗户', 'chuānghu', 'window', ['窗子'], box(0.06, 0.08, 0.24, 0.34)],
   ['钟', 'zhōng', 'clock', ['时钟'], oval(0.4, 0.05, 0.12, 0.16)],
@@ -27,7 +33,15 @@ const THINGS: Array<[hanzi: string, pinyin: string, english: string, alternative
   ['瓶子', 'píngzi', 'bottle', ['酒瓶'], box(0.575, 0.35, 0.05, 0.23)],
   ['面包', 'miànbāo', 'bread', [], oval(0.635, 0.49, 0.11, 0.09)],
   ['猫', 'māo', 'cat', ['小猫'], oval(0.79, 0.7, 0.19, 0.25)],
+  // The big, basic things behind them, with an outline like a real mask gives.
+  ['墙', 'qiáng', 'wall', ['墙壁'], outline([0, 0], [1, 0], [1, 0.71], [0, 0.71])],
+  ['地板', 'dìbǎn', 'floor', ['地', '地面'], outline([0, 0.72], [1, 0.72], [1, 1], [0, 1])],
 ];
+
+/** "… (slow 6)" in the caption: being made takes that many seconds, so a spec can open the link meanwhile. */
+export function fakeDelayMs(caption: string | null): number {
+  return Math.min(30, Number(caption?.match(/\(slow (\d+)\)/)?.[1] ?? 0)) * 1000;
+}
 
 export function fakeHuntObjects(): { title: string; objects: HuntObject[] } {
   return {

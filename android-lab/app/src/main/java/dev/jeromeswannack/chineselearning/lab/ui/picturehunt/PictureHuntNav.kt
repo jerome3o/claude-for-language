@@ -94,7 +94,7 @@ fun NavGraphBuilder.pictureHuntGraph(nav: LabNav) {
                 },
                 onCaption = vm::setCaption,
                 onStart = { vm.start(context) },
-                onStartForFriends = { vm.start(context) { id -> nav.open(Routes.pictureHuntGame(id)) } },
+                onStartForFriends = { vm.start(context, asGame = true) { id -> nav.open(Routes.pictureHuntGame(id)) } },
                 onOpen = { nav.open(Routes.pictureHunt(it)) },
                 onFriends = { nav.open(Routes.pictureHuntGame(it)) },
                 onRetry = vm::retry,
@@ -198,7 +198,7 @@ class PictureHuntsViewModel(private val app: LabApp) : ViewModel() {
         viewModelScope.launch {
             while (isActive) {
                 delay(4000)
-                if (list.state.value.data.orEmpty().any { it.status == "generating" } && app.online.value) list.refresh()
+                if (list.state.value.data.orEmpty().any { it.status == "generating" || it.game == "making" } && app.online.value) list.refresh()
             }
         }
         // Thumbnails (and the offline copy of each ready hunt) as the list arrives.
@@ -237,7 +237,7 @@ class PictureHuntsViewModel(private val app: LabApp) : ViewModel() {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                     var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 160) sample *= 2
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 700) sample *= 2
                     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }?.asImageBitmap()
                 }.getOrNull()
             }
@@ -249,29 +249,35 @@ class PictureHuntsViewModel(private val app: LabApp) : ViewModel() {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
 
-    /** [then] gets the new hunt's id once it has started (🌍 straight on to the game for friends). */
-    fun start(context: Context, then: (String) -> Unit = {}) {
+    /** [asGame]: the 🌍 game is made with it; [then] gets the new hunt's id at once, and the game's page has the link and the photo already. */
+    fun start(context: Context, asGame: Boolean = false, then: (String) -> Unit = {}) {
         val f = form.value
         if (!f.canStart) return
-        form.update { it.copy(busy = true, error = null) }
+        form.update { it.copy(busy = true, busyGame = asGame, error = null) }
         viewModelScope.launch {
             try {
-                val hunt = if (f.mode == HuntSourceMode.GENERATE) {
-                    app.repo.api.createPictureHunt(NewPictureHuntBody(f.prompt.trim(), use_learning_words = f.useWords))
+                val source = if (f.mode == HuntSourceMode.GENERATE) "generated" else "upload"
+                val made = if (f.mode == HuntSourceMode.GENERATE) {
+                    app.repo.api.createPictureHunt(NewPictureHuntBody(f.prompt.trim(), use_learning_words = f.useWords, asGame = asGame))
                 } else {
                     val uri = photoUri ?: throw IllegalStateException("Choose a photo first")
                     val jpeg = withContext(Dispatchers.Default) { PhotoPrep.prepare(context, uri) }
-                    app.repo.api.uploadPictureHunt(jpeg, f.caption)
+                    app.repo.api.uploadPictureHunt(jpeg, f.caption, asGame).also { runCatching { store.keepImage(it.hunt.id, jpeg) } }
                 }
-                store.upsertSummary(hunt)
-                app.analytics.track("picture_hunt.create", mapOf("source" to if (f.mode == HuntSourceMode.GENERATE) "generated" else "upload"))
+                val hunt = made.hunt
+                store.upsertSummary(hunt.copy(game = made.game?.status))
+                app.analytics.track("picture_hunt.create", mapOf("source" to source))
+                if (asGame) {
+                    app.analytics.track("name_it.publish", mapOf("source" to source, "from" to "new"))
+                    NameItMade.last = made
+                }
                 app.haptics.tick()
                 photoUri = null
-                form.update { it.copy(busy = false, prompt = "", photo = null, caption = "") }
+                form.update { it.copy(busy = false, busyGame = false, prompt = "", photo = null, caption = "") }
                 then(hunt.id)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                form.update { it.copy(busy = false, error = if (e is IllegalArgumentException || e is IllegalStateException) e.message else e.userMessage()) }
+                form.update { it.copy(busy = false, busyGame = false, error = if (e is IllegalArgumentException || e is IllegalStateException) e.message else e.userMessage()) }
             }
         }
     }

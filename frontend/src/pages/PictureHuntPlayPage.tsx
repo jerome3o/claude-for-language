@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  PICTURE_HUNT_DEFAULT_SECONDS, huntFeedback, hintText, labelAnchor, matchHuntAnswer, objectAt, pickHintTarget,
+  PICTURE_HUNT_DEFAULT_SECONDS, backToFront, huntFeedback, hintText, isBig, matchHuntAnswer, objectAt, pickHintTarget, placeLabels,
   type HuntFeedback, type HuntObject, type HuntRegion,
 } from '@shared/picture-hunt';
 import type { LocalPictureHunt } from '../db/database';
@@ -120,6 +120,23 @@ export function PictureHuntPlayPage() {
 
   const objects = useMemo(() => hunt?.objects ?? [], [hunt]);
   const total = objects.length;
+
+  // The names, each near its thing and none over another (a dot where there is no room; more room when zoomed in).
+  const [pictureWidth, setPictureWidth] = useState(0);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setPictureWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hunt]);
+  const labels = useMemo(() => {
+    if (!pictureWidth) return [];
+    const shown = objects.filter((o) => phase === 'reveal' || found.includes(o.id));
+    const placed = placeLabels(shown.map((o) => ({ id: o.id, regions: o.regions, w: o.hanzi.length * 13 + 12, h: 20 })), pictureWidth, pictureWidth / aspect, 14,
+      objects.filter((o) => !shown.includes(o)).flatMap((o) => o.regions));
+    return placed.map((l, i) => ({ ...l, text: shown[i].hanzi }));
+  }, [objects, found, phase, pictureWidth, aspect]);
 
   useEffect(() => {
     let cancelled = false;
@@ -330,7 +347,7 @@ export function PictureHuntPlayPage() {
                 <div className="ph-image-missing">{isOnline ? 'Loading the picture…' : 'The picture isn\'t on this device yet'}</div>
               )}
               <svg className="ph-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
-                {objects.map((obj) => {
+                {backToFront(objects).map((obj) => {
                   const isFound = foundSet.has(obj.id);
                   const cls = isFound
                     ? `ph-shape found${obj.id === lastFound && phase === 'playing' ? ' fresh' : ''}`
@@ -339,23 +356,14 @@ export function PictureHuntPlayPage() {
                       : phase === 'reveal'
                         ? 'ph-shape missed'
                         : null;
-                  return cls ? obj.regions.map((r, i) => <RegionShape key={`${obj.id}-${i}`} region={r} className={cls} />) : null;
+                  return cls ? obj.regions.map((r, i) => <RegionShape key={`${obj.id}-${i}`} region={r} className={isBig(r) ? `${cls} big` : cls} />) : null;
                 })}
               </svg>
-              {objects.map((obj) => {
-                const isFound = foundSet.has(obj.id);
-                if (!isFound && phase !== 'reveal') return null;
-                const anchor = labelAnchor(obj.regions[0]);
-                return (
-                  <span
-                    key={`label-${obj.id}`}
-                    className={`ph-label ${isFound ? 'found' : 'missed'} ${anchor.above ? 'above' : 'below'}`}
-                    style={{ left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }}
-                  >
-                    {obj.hanzi}
-                  </span>
-                );
-              })}
+              {labels.map((l) => (
+                <span key={`label-${l.id}`} className={`ph-label ${foundSet.has(l.id) ? 'found' : 'missed'} ${l.full ? '' : 'is-dot'}`} style={{ left: l.x, top: l.y }}>
+                  {l.full && l.text}
+                </span>
+              ))}
             </div>
           </div>
           <div className="ph-zoom">

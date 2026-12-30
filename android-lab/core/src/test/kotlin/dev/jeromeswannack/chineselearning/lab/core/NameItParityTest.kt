@@ -22,10 +22,10 @@ class NameItParityTest {
     private fun JsonObject.num(k: String) = getValue(k).jsonPrimitive.int
 
     @Test fun theQuestionBeforeItIsPublic() {
-        val c = fixture["confirm"]!!.jsonObject
-        assertEquals(c.str("title"), NameItMaker.CONFIRM_TITLE)
-        assertEquals(c.str("yes"), NameItMaker.CONFIRM_YES)
-        assertEquals(c["points"]!!.jsonArray.map { it.jsonPrimitive.content }, NameItMaker.CONFIRM_POINTS)
+        val lines = fixture["publicLine"]!!.jsonObject
+        for (source in listOf("upload", "generated")) assertEquals(lines.str(source), NameItMaker.publicLine(source))
+        assertEquals(fixture.str("making"), NameItMaker.MAKING)
+        assertEquals(fixture.str("sameLink"), NameItMaker.SAME_LINK)
         assertEquals(fixture.str("offNote"), NameItMaker.OFF_NOTE)
     }
 

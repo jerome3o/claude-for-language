@@ -36,14 +36,17 @@ export function getPictureHunt(id: string): Promise<{ hunt: PictureHunt }> {
   return json(`/picture-hunts/${id}`);
 }
 
-export function createPictureHunt(input: { prompt: string; deck_ids?: string[]; use_learning_words?: boolean }): Promise<{ hunt: PictureHuntSummary }> {
+/** `public: true` (here and in the upload) makes the 🌍 game with it, link and all: the maker's yes to "anyone with the link can see this". */
+export function createPictureHunt(input: { prompt: string; deck_ids?: string[]; use_learning_words?: boolean; public?: true }): Promise<{ hunt: PictureHuntSummary; game?: NameItShare }> {
   return json('/picture-hunts', { method: 'POST', body: JSON.stringify(input) });
 }
 
 /** Upload a (resized, EXIF-free) JPEG as the picture of a new hunt. */
-export async function uploadPictureHunt(image: Blob, caption?: string): Promise<{ hunt: PictureHuntSummary }> {
-  const qs = caption?.trim() ? `?caption=${encodeURIComponent(caption.trim())}` : '';
-  const response = await send(`/picture-hunts/upload${qs}`, { method: 'POST', headers: { 'Content-Type': image.type || 'image/jpeg' }, body: image });
+export async function uploadPictureHunt(image: Blob, caption = '', asGame = false): Promise<{ hunt: PictureHuntSummary; game?: NameItShare }> {
+  const qs = new URLSearchParams();
+  if (caption.trim()) qs.set('caption', caption.trim());
+  if (asGame) qs.set('public', 'true');
+  const response = await send(`/picture-hunts/upload${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'Content-Type': image.type || 'image/jpeg' }, body: image });
   return response.json();
 }
 
@@ -70,9 +73,14 @@ export function getNameItShare(huntId: string): Promise<{ game: NameItShare | nu
   return json(`/picture-hunts/${huntId}/game`);
 }
 
-/** `public: true` is the maker's yes to "anyone with the link can see this photo": only the confirm button calls this. */
-export function publishNameIt(huntId: string, objectIds: string[]): Promise<{ game: NameItShare }> {
-  return json(`/picture-hunts/${huntId}/game`, { method: 'POST', body: JSON.stringify({ object_ids: objectIds, public: true }) });
+/** The link, at once; also "Try again" (the same link). `public: true` is the maker's yes: only a button beside publicLine() calls this. */
+export function publishNameIt(huntId: string): Promise<{ game: NameItShare }> {
+  return json(`/picture-hunts/${huntId}/game`, { method: 'POST', body: JSON.stringify({ public: true }) });
+}
+
+/** A live game with just these things in it, under the same link. */
+export function changeNameIt(huntId: string, objectIds: string[]): Promise<{ game: NameItShare }> {
+  return json(`/picture-hunts/${huntId}/game`, { method: 'PATCH', body: JSON.stringify({ object_ids: objectIds }) });
 }
 
 export function turnOffNameIt(huntId: string): Promise<{ game: NameItShare | null }> {

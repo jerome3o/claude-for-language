@@ -9,7 +9,7 @@ import type { Env, PictureHuntJobMessage } from '../../../types';
 import { deleteUserAccount } from '../../admin/delete-user';
 import { metadataPicture } from '../../__tests__/metadata-pictures';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { newPublicId, runNameItJob } from '..';
+import { newPublicId, runHuntJob, runNameItJob } from '..';
 import { buildNamesPrompt, chineseName, nameBatch } from '../names';
 
 const obj = (id: string, hanzi: string, pinyin: string, english: string, alternatives: string[] = []): HuntObject => ({
@@ -121,6 +121,10 @@ describe('🌍 Name It: making public and taking back', () => {
   const game = async (r: Response | Promise<Response>) => ((await (await r).json()) as { game: NameItShare | null }).game;
   const publish = (id: string, ids = ['o1', 'o2', 'o3', 'o4'], user = 'u1') => as(user)(`/api/picture-hunts/${id}/game`, 'POST', { object_ids: ids, public: true });
   const run = (c = claude()) => { const m = queue.sent.at(-1)!; return runNameItJob(env, m.huntId, m.game!, deps(c)); };
+  const age = (minutes: number) => {
+    db.raw.run(`UPDATE name_it_games SET updated_at = datetime('now', '-${minutes} minutes')`);
+    db.raw.run(`UPDATE picture_hunts SET updated_at = datetime('now', '-${minutes} minutes')`);
+  };
   const publicFiles = () => [...files.store.keys()].filter((k) => k.startsWith('name-it/'));
   const pathOf = (g: NameItShare | null) => `/api${new URL(g!.url!).pathname}`;
 
@@ -135,8 +139,13 @@ describe('🌍 Name It: making public and taking back', () => {
 
     const r = await publish(id);
     expect(r.status).toBe(202);
-    expect(await game(r)).toMatchObject({ status: 'making', url: null });
-    expect((await as(null)(`/api/name-it/${queue.sent[0].game}`)).status).toBe(404);
+    expect(await game(r)).toMatchObject({ status: 'making', url: `https://app.example/name-it/${queue.sent[0].game}` });
+    // The link works at once, and says nothing but that it is being made.
+    const early = await as(null)(`/api/name-it/${queue.sent[0].game}`);
+    expect(early.status).toBe(202);
+    expect(await early.text()).toBe('{"state":"making"}');
+    expect(early.headers.get('Cache-Control')).toBe('public, max-age=5');
+    expect((await as(null)(`/api/name-it/${queue.sent[0].game}/picture`)).status).toBe(404);
     // A second tap makes no second game.
     expect((await publish(id)).status).toBe(202);
     expect(queue.sent).toHaveLength(1);
@@ -288,13 +297,16 @@ describe('🌍 Name It: making public and taking back', () => {
     });
     expect(await run(c)).toBe('error');
     const g = await game(as('u1')(`/api/picture-hunts/${id}/game`));
-    expect(g).toMatchObject({ status: 'error', url: null, error: expect.stringMatching(/Nothing is public.*Try again/) });
+    expect(g).toMatchObject({ status: 'error', url: expect.stringContaining(queue.sent[0].game!), error: expect.stringMatching(/isn’t public.*Try again/) });
+    expect(await (await as(null)(pathOf(g))).text()).toBe('{"state":"failed"}');
     expect(publicFiles()).toEqual([]);
     // Again: only what is still missing is asked for.
     await publish(id, many.map((o) => o.id));
     const second = claude((en) => (en === 'zzz' ? ITEM.cup : {}));
     expect(await run(second)).toBe('ready');
     expect(second.messages.create).toHaveBeenCalledTimes(1);
+    // The link its maker had already sent is the one that works.
+    expect((await game(as('u1')(`/api/picture-hunts/${id}/game`)))!.url).toBe(g!.url);
   });
 
   it('a file that can’t be cleaned stays private', async () => {
@@ -331,12 +343,230 @@ describe('🌍 Name It: making public and taking back', () => {
   it('a job that died is a failure the maker can see', async () => {
     const id = await hunt();
     await publish(id);
-    db.raw.run("UPDATE name_it_games SET updated_at = datetime('now', '-20 minutes')");
+    const link = queue.sent[0].game!;
+    age(20);
+    // Whoever has the link sees it at once, before the maker has looked.
+    expect(await (await as(null)(`/api/name-it/${link}`)).text()).toBe('{"state":"failed"}');
     expect(await game(as('u1')(`/api/picture-hunts/${id}/game`))).toMatchObject({ status: 'error' });
     await publish(id);
-    expect(queue.sent).toHaveLength(2);
-    // The dead job coming back after all changes nothing.
-    expect(await runNameItJob(env, id, queue.sent[0].game!, deps())).toBe('gone');
+    expect(queue.sent[1]).toEqual({ huntId: id, game: link });
+  });
+
+  it('a job given up on that comes back after all: one of the two goes live, one picture stays', async () => {
+    for (const again of ['before', 'after', 'never'] as const) {
+      const id = await hunt();
+      await publish(id);
+      const { game: link } = queue.sent.at(-1)!;
+      let started = 0;
+      files.put.mockImplementation(async (k, b) => {
+        files.store.set(k, b);
+        if (started++ > 0) return;
+        // The first job is storing its picture when it is given up on; the maker tries again (or doesn't).
+        age(20);
+        if (again === 'never') expect(await game(as('u1')(`/api/picture-hunts/${id}/game`))).toMatchObject({ status: 'error' });
+        else await publish(id);
+        if (again === 'before') expect(await runNameItJob(env, id, link!, deps())).toBe('ready');
+      });
+      expect(await runNameItJob(env, id, link!, deps())).toBe(again === 'never' ? 'ready' : 'gone');
+      if (again === 'after') expect(await runNameItJob(env, id, link!, deps())).toBe('ready');
+      expect(await game(as('u1')(`/api/picture-hunts/${id}/game`))).toMatchObject({ status: 'ready', url: `https://app.example/name-it/${link}` });
+      expect((await as(null)(`/api/name-it/${link}/picture`)).status).toBe(200);
+      expect(publicFiles()).toHaveLength(1);
+      await as('u1')(`/api/picture-hunts/${id}/game`, 'DELETE');
+      expect(publicFiles()).toEqual([]);
+    }
+  });
+
+  it('a job given up on never brings back a thing the maker took out when trying again', async () => {
+    const id = await hunt();
+    await publish(id);
+    files.put.mockImplementationOnce(async (k, b) => {
+      files.store.set(k, b);
+      age(20);
+      await publish(id, ['o1', 'o2', 'o3']);
+    });
+    expect(await run()).toBe('gone');
+    expect(publicFiles()).toEqual([]);
+    expect(await run()).toBe('ready');
+    expect(await game(as('u1')(`/api/picture-hunts/${id}/game`))).toMatchObject({ kept_ids: ['o1', 'o2', 'o3'], object_count: 3 });
+  });
+
+  describe('from a photo to a link in one tap', () => {
+    const PHOTO = () => metadataPicture('jpeg');
+    const upload = async (query = '?public=true') => {
+      const app = new Hono<{ Bindings: Env }>();
+      app.use('*', async (c, next) => { c.set('user', { id: 'u1' } as never); await next(); });
+      app.route('/api', pictureHuntRoutes);
+      const r = await app.request(`https://api.example/api/picture-hunts/upload${query}`, { method: 'POST', body: PHOTO(), headers: { 'Content-Type': 'image/jpeg' } }, env);
+      return { status: r.status, ...((await r.json()) as { hunt: { id: string; status: string }; game?: NameItShare }) };
+    };
+    /** The hunt's own models: what is seen, and its Chinese names. */
+    const SEEN = [['cup', '杯子', 'bēizi'], ['apple', '苹果', 'píngguǒ'], ['chair', '椅子', 'yǐzi'], ['cat', '猫', 'māo']];
+    const hunting = (fail = false) => ({
+      sleep: async () => {},
+      fetch: async () => (fail ? new Response('{}', { status: 400 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(SEEN.map(([label], i) => ({ label, box_2d: [100, i * 200, 300, i * 200 + 150] }))) }] } }] }))),
+      claude: { messages: { create: async () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'name_objects', input: { title_hanzi: '厨房', title_english: 'SECRET kitchen', items: SEEN.map(([english, hanzi, pinyin], i) => ({ n: i + 1, english, hanzi, pinyin })) } }] }) } } as never,
+    });
+    const build = (o: { fail?: boolean; c?: ReturnType<typeof claude> } = {}) => runHuntJob(env, queue.sent.at(-1)!.huntId, { hunt: hunting(o.fail), names: deps(o.c ?? claude()) });
+    const look = async (url: string) => { const r = await as(null)(`/api${new URL(url).pathname}`); return { status: r.status, body: await r.text() }; };
+    const share = (id: string) => game(as('u1')(`/api/picture-hunts/${id}/game`));
+
+    it('the answer to the upload has the link; the hunt’s job carries on until it is live', async () => {
+      const { status, hunt: h, game: g } = await upload();
+      expect(status).toBe(202);
+      expect(h.status).toBe('generating');
+      expect(g).toMatchObject({ status: 'making', kept_ids: [], url: expect.stringMatching(/^https:\/\/app\.example\/name-it\/[a-zA-Z0-9]{20}$/) });
+      expect(queue.sent).toEqual([{ huntId: h.id }]);
+      expect(await look(g!.url!)).toEqual({ status: 202, body: '{"state":"making"}' });
+      expect(await build()).toBe('ready, game ready');
+      const live = await share(h.id);
+      expect(live).toMatchObject({ status: 'ready', url: g!.url, object_count: 4, left_out: 0, kept_ids: ['o1', 'o2', 'o3', 'o4'], unnamed_ids: [] });
+      const { status: ok, body } = await look(g!.url!);
+      expect(ok).toBe(200);
+      expect(JSON.parse(body).objects.map((o: { en: string }) => o.en)).toEqual(['cup', 'apple', 'chair', 'cat']);
+      expect(body).not.toContain('SECRET');
+    });
+
+    it('nothing is public unless it was asked for, in so many words', async () => {
+      for (const q of ['', '?public=1', '?public=false', '?public=yes']) {
+        expect((await upload(q)).game).toBeUndefined();
+        expect(await build()).toBe('ready');
+      }
+      const made = await as('u1')('/api/picture-hunts', 'POST', { prompt: 'a kitchen', public: 'true' });
+      expect(await made.json()).not.toHaveProperty('game');
+      expect(db.rows('SELECT * FROM name_it_games')).toEqual([]);
+      expect(publicFiles()).toEqual([]);
+    });
+
+    it('a drawn picture can be a game at once too', async () => {
+      const r = (await (await as('u1')('/api/picture-hunts', 'POST', { prompt: 'a kitchen', public: true })).json()) as { game: NameItShare };
+      expect(r.game).toMatchObject({ status: 'making', url: expect.any(String) });
+    });
+
+    it('the picture can’t be read: the maker sees it, one Try again builds everything under the same link', async () => {
+      const { hunt: h, game: g } = await upload();
+      expect(await build({ fail: true })).toBe('error');
+      expect(await share(h.id)).toMatchObject({ status: 'error', url: g!.url, error: expect.stringMatching(/Try again/) });
+      expect(await look(g!.url!)).toEqual({ status: 202, body: '{"state":"failed"}' });
+      const again = await as('u1')(`/api/picture-hunts/${h.id}/game`, 'POST', { public: true });
+      expect(again.status).toBe(202);
+      expect(await game(again)).toMatchObject({ status: 'making', url: g!.url });
+      expect(queue.sent.at(-1)).toEqual({ huntId: h.id });
+      // Two taps: one job.
+      await as('u1')(`/api/picture-hunts/${h.id}/game`, 'POST', { public: true });
+      expect(queue.sent).toHaveLength(2);
+      expect((await look(g!.url!)).body).toBe('{"state":"making"}');
+      expect(await build()).toBe('ready, game ready');
+      expect(await share(h.id)).toMatchObject({ status: 'ready', url: g!.url });
+    });
+
+    it('an app from before this (it retries the hunt) brings the same link back too', async () => {
+      const { hunt: h, game: g } = await upload();
+      await build({ fail: true });
+      expect((await as('u1')(`/api/picture-hunts/${h.id}/retry`, 'POST')).status).toBe(202);
+      expect(await share(h.id)).toMatchObject({ status: 'making', url: g!.url });
+      expect((await as('u1')(`/api/picture-hunts/${h.id}/retry`, 'POST')).status).toBe(202);
+      expect(queue.sent).toHaveLength(2);
+      expect(await build()).toBe('ready, game ready');
+    });
+
+    it('the names fail after the picture was fine: trying again does only the names', async () => {
+      const { hunt: h, game: g } = await upload();
+      const down = claude();
+      down.messages.create.mockRejectedValue(new Error('overloaded'));
+      expect(await build({ c: down })).toBe('ready, game error');
+      expect(await share(h.id)).toMatchObject({ status: 'error', url: g!.url });
+      await as('u1')(`/api/picture-hunts/${h.id}/game`, 'POST', { public: true });
+      expect(queue.sent.at(-1)).toEqual({ huntId: h.id, game: new URL(g!.url!).pathname.split('/').at(-1) });
+      expect(await run()).toBe('ready');
+      expect(await share(h.id)).toMatchObject({ status: 'ready', url: g!.url });
+    });
+
+    it('the queue won’t take it: said at once, with the link kept', async () => {
+      const send = queue.send;
+      queue.send = async () => { throw new Error('queue down'); };
+      const { status, hunt: h, game: g } = await upload();
+      expect(status).toBe(202);
+      expect(h.status).toBe('error');
+      expect(g).toMatchObject({ status: 'error', url: expect.any(String), error: expect.stringMatching(/Try again/) });
+      queue.send = send;
+      expect(await game(as('u1')(`/api/picture-hunts/${h.id}/game`, 'POST', { public: true }))).toMatchObject({ status: 'making', url: g!.url });
+      expect(await build()).toBe('ready, game ready');
+    });
+
+    it('waiting for a slow hunt is not stuck; a hunt that never came back is', async () => {
+      const { hunt: h, game: g } = await upload();
+      age(15);
+      db.raw.run("UPDATE picture_hunts SET created_at = datetime('now', '-15 minutes')");
+      expect(await share(h.id)).toMatchObject({ status: 'making' });
+      expect((await look(g!.url!)).body).toBe('{"state":"making"}');
+      db.raw.run("UPDATE picture_hunts SET created_at = datetime('now', '-21 minutes')");
+      expect((await look(g!.url!)).body).toBe('{"state":"failed"}');
+      expect(await share(h.id)).toMatchObject({ status: 'error', url: g!.url });
+      expect(await game(as('u1')(`/api/picture-hunts/${h.id}/game`, 'POST', { public: true }))).toMatchObject({ status: 'making', url: g!.url });
+    });
+
+    it('turned off or deleted at any point: the link is dead and no public file is left', async () => {
+      // While the picture is being looked at.
+      const a = await upload();
+      await as('u1')(`/api/picture-hunts/${a.hunt.id}/game`, 'DELETE');
+      expect((await look(a.game!.url!)).status).toBe(404);
+      expect(await build()).toBe('ready');
+      expect(await share(a.hunt.id)).toMatchObject({ status: 'off', url: null });
+      // Between the picture and the names.
+      const b = await upload();
+      const c = claude();
+      const inner = c.messages.create.getMockImplementation()!;
+      c.messages.create.mockImplementation(async (p) => { await as('u1')(`/api/picture-hunts/${b.hunt.id}/game`, 'DELETE'); return inner(p); });
+      expect(await build({ c })).toBe('ready, game gone');
+      expect((await look(b.game!.url!)).status).toBe(404);
+      // The whole hunt, before and after it is found.
+      const d = await upload();
+      await as('u1')(`/api/picture-hunts/${d.hunt.id}`, 'DELETE');
+      expect(await build()).toBe('missing');
+      const e = await upload();
+      await build({ fail: true });
+      await as('u1')(`/api/picture-hunts/${e.hunt.id}`, 'DELETE');
+      for (const x of [d, e]) expect((await look(x.game!.url!)).status).toBe(404);
+      expect(publicFiles()).toEqual([]);
+      // Turned off while waiting and on again: a new link, and the hunt's own job still finishes it.
+      const f = await upload();
+      await as('u1')(`/api/picture-hunts/${f.hunt.id}/game`, 'DELETE');
+      const again = await game(as('u1')(`/api/picture-hunts/${f.hunt.id}/game`, 'POST', { public: true }));
+      expect(again!.url).not.toBe(f.game!.url);
+      expect(queue.sent.at(-1)).toEqual({ huntId: f.hunt.id });
+      expect(await build()).toBe('ready, game ready');
+      expect((await look(again!.url!)).status).toBe(200);
+      expect((await look(f.game!.url!)).status).toBe(404);
+    });
+  });
+
+  it('a thing taken out of the live game: same link, no model call; it can be put back; three stay', async () => {
+    const id = await hunt();
+    await publish(id);
+    expect(await run(claude((en) => (en === 'cat' ? { fr: { word: '?', accept: [] } } : {})))).toBe('ready');
+    const me = as('u1');
+    const url = pathOf(await game(me(`/api/picture-hunts/${id}/game`)));
+    const edit = (ids: string[], who = me) => who(`/api/picture-hunts/${id}/game`, 'PATCH', { object_ids: ids });
+    const shown = async () => ((await (await as(null)(url)).json()) as NameItGame).objects.map((o) => o.en);
+    // The cat has no names: it isn't in, can't be put in, and the maker's page is told.
+    expect(await game(me(`/api/picture-hunts/${id}/game`))).toMatchObject({ unnamed_ids: ['o4'] });
+    expect((await edit(['o1', 'o2'])).status).toBe(400);
+    expect((await edit(['o1', 'o2', 'o4'])).status).toBe(400);
+    expect((await edit(['o1', 'o2', 'o3'], as('u2'))).status).toBe(404);
+    db.raw.run("UPDATE name_it_games SET names = json_set(names, '$.o4', json_extract(names, '$.o1'))");
+    expect(await game(edit(['o1', 'o3', 'o4']))).toMatchObject({ status: 'ready', kept_ids: ['o1', 'o3', 'o4'], object_count: 3, left_out: 0, unnamed_ids: [] });
+    expect(await shown()).toEqual(['cup', 'chair', 'cat']);
+    const body = await (await as(null)(url)).text();
+    expect(body).not.toContain('apple');
+    expect(JSON.parse(body)).toMatchObject({ width: 24, height: 16, picture: `${url}/picture` });
+    expect((await as(null)(`${url}/picture`)).status).toBe(200);
+    await edit(['o1', 'o2', 'o3', 'o4']);
+    expect(await shown()).toEqual(['cup', 'apple', 'chair', 'cat']);
+    // Off is off: an edit doesn't bring it back.
+    await me(`/api/picture-hunts/${id}/game`, 'DELETE');
+    expect((await edit(['o1', 'o2', 'o3'])).status).toBe(409);
+    expect((await as(null)(url)).status).toBe(404);
   });
 
   it('ids are long, random and plain', () => {

@@ -262,8 +262,7 @@ private const val MAX_ZOOM = 3f
 
 /**
  * The picture with its overlay: found outlines (green, the newest glowing), the hinted object
- * (dashed amber, marching), reveal mode's missed ones (orange) and hanzi labels at
- * [PictureHuntGeometry.labelAnchor]. Pinch to zoom (1–3×), drag to pan when zoomed, tap = the
+ * (dashed amber, marching), reveal mode's missed ones (orange) and their hanzi ([HuntLabels]). Pinch to zoom (1–3×), drag to pan when zoomed, tap = the
  * normalised point, hit-tested by the caller.
  */
 @Composable
@@ -329,7 +328,7 @@ fun HuntPicture(
             }
             Canvas(Modifier.fillMaxSize()) {
                 val strokeScale = 1f / zoom
-                for (obj in objects) {
+                for (obj in PictureHuntGeometry.backToFront(objects)) {
                     val isFound = obj.id in found
                     val style = when {
                         isFound && obj.id == lastFound -> ShapeStyle(lerp(HuntColors.foundStroke, HuntColors.freshStroke, glow.value), lerp(HuntColors.foundFill, HuntColors.freshFill, glow.value), 3.5f, null)
@@ -341,32 +340,13 @@ fun HuntPicture(
                     for (r in obj.regions) drawRegion(r, style, strokeScale)
                 }
             }
-            // Labels: the hanzi above (or below) the first region's box.
-            for (obj in objects) {
-                val isFound = obj.id in found
-                if (!isFound && !reveal) continue
-                val region = obj.regions.firstOrNull() ?: continue
-                val anchor = PictureHuntGeometry.labelAnchor(region)
-                Text(
-                    obj.hanzi,
-                    Modifier
-                        .layout { m, c ->
-                            val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
-                            val x = (anchor.x * box.width).toFloat() - p.width / 2f
-                            val y = (anchor.y * box.height).toFloat() - if (anchor.above) p.height + with(density) { 2.dp.toPx() } else -with(density) { 2.dp.toPx() }
-                            layout(0, 0) { p.place(x.toInt(), y.toInt()) }
-                        }
-                        .graphicsLayer { scaleX = 1f / zoom; scaleY = 1f / zoom; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, if (anchor.above) 1f else 0f) }
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (isFound) HuntColors.foundChip else HuntColors.missedChip)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                )
-            }
+            HuntLabels(
+                objects.filter { (reveal || it.id in found) && it.regions.isNotEmpty() }
+                    .map { HuntLabel(it.id, it.regions, it.hanzi, if (it.id in found) HuntColors.foundChip else HuntColors.missedChip) },
+                box,
+                zoom,
+                if (reveal) emptyList() else objects.filter { it.id !in found }.flatMap { it.regions },
+            )
         }
     }
 }
@@ -394,7 +374,8 @@ internal fun DrawScope.drawRegion(r: HuntRegion, style: ShapeStyle, strokeScale:
             ),
         )
     }
-    if (style.fill.alpha > 0f) drawPath(path, style.fill, style = Fill)
+    // The sky, the grass: a line round it, or its colour would lie over everything on it.
+    if (style.fill.alpha > 0f && !PictureHuntGeometry.isBig(r)) drawPath(path, style.fill, style = Fill)
     drawPath(path, style.stroke, style = Stroke(width = style.widthDp.dp.toPx() * strokeScale, join = StrokeJoin.Round, pathEffect = style.effect))
 }
 

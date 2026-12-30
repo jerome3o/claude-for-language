@@ -4,6 +4,7 @@
  * as big, to scroll around in.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { backToFront, isBig } from '@shared/picture-hunt/geometry';
 import type { HuntRegion } from '@shared/picture-hunt/types';
 import { placeLabels, withArticle, type NameItGame, type NameItLang } from '@shared/name-it';
 
@@ -78,7 +79,7 @@ export function Picture({ game, src, lang, marks, labelled, numbers, selected, o
         const text = withArticle(o.names[lang]);
         return { id: o.id, regions: o.regions, text, w: Math.ceil(textWidth(text, px)) + 16, h: Math.round(px * 1.75) };
       });
-    const placed = placeLabels(items, w, h);
+    const placed = placeLabels(items, w, h, undefined, game.objects.filter((o) => !labelled.includes(o.id)).flatMap((o) => o.regions));
     return items.map((it, i) => ({ ...it, ...placed[i] }));
   }, [game, lang, key, w, h, px]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -96,10 +97,10 @@ export function Picture({ game, src, lang, marks, labelled, numbers, selected, o
                 <rect className="ni-dim" width="1" height="1" mask="url(#ni-hole)" />
               </>
             )}
-            {game.objects.map((o) => {
+            {backToFront(game.objects).map((o) => {
               const mark = marks[o.id];
               if (!mark && o.id !== selected) return null;
-              return o.regions.map((r, i) => <Shape key={`${o.id}-${i}`} region={r} className={`ni-shape is-${mark ?? 'found'} ${o.id === selected ? 'is-selected' : ''}`} />);
+              return o.regions.map((r, i) => <Shape key={`${o.id}-${i}`} region={r} className={`ni-shape is-${mark ?? 'found'} ${isBig(r) ? 'is-big' : ''} ${o.id === selected ? 'is-selected' : ''}`} />);
             })}
           </svg>
           {labels.map((l) => {

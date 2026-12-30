@@ -137,7 +137,7 @@ describe('picture hunt routes', () => {
     const app = makeApp(db, { id: 'u1' });
     const id = await readyHunt(db, 'u1');
     expect((await app.req(`/api/picture-hunts/${id}/retry`, { method: 'POST' })).status).toBe(409);
-    await huntDb.setPictureHuntError(db, id, 'boom');
+    db.raw.run("UPDATE picture_hunts SET status = 'error', error = 'boom'");
     expect((await app.req(`/api/picture-hunts/${id}/retry`, { method: 'POST' })).status).toBe(202);
     expect(db.rows('SELECT status, progress, error FROM picture_hunts WHERE id = ?', [id])[0]).toEqual({ status: 'generating', progress: 'queued', error: null });
 

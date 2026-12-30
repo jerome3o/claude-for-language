@@ -14,10 +14,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.data.api.NameItShareDto
+import dev.jeromeswannack.chineselearning.lab.data.api.PictureHuntEnvelopeDto
+import dev.jeromeswannack.chineselearning.lab.data.api.changeNameIt
 import dev.jeromeswannack.chineselearning.lab.data.api.nameItShare
 import dev.jeromeswannack.chineselearning.lab.data.api.pictureHunt
 import dev.jeromeswannack.chineselearning.lab.data.api.publishNameIt
-import dev.jeromeswannack.chineselearning.lab.data.api.retryPictureHunt
 import dev.jeromeswannack.chineselearning.lab.data.api.turnOffNameIt
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.picturehunt.PictureHuntStore
@@ -46,10 +47,11 @@ fun NameItMakerRoute(nav: LabNav, id: String) {
         NameItMakerActions(
             onBack = nav::back,
             onToggle = vm::toggle,
-            onPublish = vm::publish,
+            onGetLink = vm::getLink,
+            onEdit = vm::edit,
+            onSave = vm::save,
             onTurnOff = vm::turnOff,
             onReload = vm::reload,
-            onRetryHunt = vm::retryHunt,
             onCopy = { url ->
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Game link", url))
                 nav.app.haptics.tick()
@@ -68,20 +70,24 @@ fun NameItMakerRoute(nav: LabNav, id: String) {
     )
 }
 
+/** The game just made on the pictures page, with its link: the maker's page opens on it instead of asking for it again. */
+internal object NameItMade { var last: PictureHuntEnvelopeDto? = null }
+
 class NameItMakerViewModel(private val app: LabApp, private val id: String) : ViewModel() {
     private val store = PictureHuntStore(app.cache, app.outbox, app.repo.api, app.filesDir)
-    private val screen = MutableStateFlow(NameItMakerUi())
-    /** The things taken out last time are taken over once; after that they are the maker's. */
-    private var picked = false
+    private val screen = MutableStateFlow(NameItMade.last?.takeIf { it.hunt.id == id && it.game != null }?.let { NameItMakerUi(hunt = it.hunt, share = it.game, shareLoaded = true) } ?: NameItMakerUi())
+    /** Counts what the maker did: an answer that was on its way then is about how it was before. */
+    private var acts = 0
 
     val ui: StateFlow<NameItMakerUi> = combine(screen, app.online) { s, online -> s.copy(online = online) }.stateIn(viewModelScope, SharingStarted.Eagerly, NameItMakerUi())
 
     init {
+        NameItMade.last = null
         viewModelScope.launch {
+            loadImage()
             var loaded = false
             while (isActive) {
-                val s = screen.value
-                val moving = s.stage == NameItStage.FINDING || s.stage == NameItStage.MAKING
+                val moving = screen.value.moving
                 if (app.online.value && (!loaded || moving)) loaded = refresh() || loaded
                 delay(if (loaded) 2500 else 4000)
             }
@@ -91,13 +97,11 @@ class NameItMakerViewModel(private val app: LabApp, private val id: String) : Vi
     fun reload() { viewModelScope.launch { refresh() } }
 
     private suspend fun refresh(): Boolean = try {
+        val at = acts
         val hunt = app.repo.api.pictureHunt(id)
         val share = app.repo.api.nameItShare(id)
-        val before = share?.kept_ids?.takeIf { !picked && !hunt.objects.isNullOrEmpty() }
-        if (before != null) picked = true
-        val out = before?.let { kept -> hunt.objects.orEmpty().map { it.id }.filter { it !in kept }.toSet() }
-        val made = screen.value.stage == NameItStage.MAKING && share?.status == "ready"
-        screen.update { it.copy(hunt = hunt, share = share, shareLoaded = true, problem = null, out = out ?: it.out) }
+        val made = at == acts && screen.value.stage == NameItStage.MAKING && share?.status == "ready"
+        if (at == acts) screen.update { it.copy(hunt = hunt, share = share, shareLoaded = true, problem = null) }
         if (made) app.haptics.celebrate()
         loadImage()
         true
@@ -117,40 +121,37 @@ class NameItMakerViewModel(private val app: LabApp, private val id: String) : Vi
 
     fun toggle(objectId: String) {
         app.haptics.tick()
-        picked = true
         screen.update { it.copy(out = if (objectId in it.out) it.out - objectId else it.out + objectId) }
     }
 
-    fun publish() = act {
+    /** "Something wrong? Take it out": what is out already is out; closing it forgets what wasn't saved. */
+    fun edit(on: Boolean) = screen.update { s -> s.copy(editing = on, out = s.nameable.map { it.id }.filter { it !in s.share?.kept_ids.orEmpty() }.toSet()) }
+
+    fun getLink() = act {
         val s = screen.value
-        app.repo.api.publishNameIt(id, s.kept.map { it.id }).also {
-            picked = true
-            app.analytics.track("name_it.publish", mapOf("objects" to s.kept.size, "removed" to s.out.size, "source" to (s.hunt?.source ?: "upload")))
+        app.repo.api.publishNameIt(id).also {
+            app.analytics.track("name_it.publish", mapOf("source" to (s.hunt?.source ?: "upload"), "from" to if (s.stage == NameItStage.ERROR) "retry" else "hunt"))
+        }
+    }
+
+    fun save() = act {
+        val s = screen.value
+        app.repo.api.changeNameIt(id, s.kept.map { it.id }).also {
+            app.analytics.track("name_it.edit", mapOf("objects" to s.kept.size, "removed" to s.out.size))
         }
     }
 
     fun turnOff() = act { app.repo.api.turnOffNameIt(id).also { app.analytics.track("name_it.turn_off", emptyMap()) } }
 
-    fun retryHunt() {
-        viewModelScope.launch {
-            try {
-                val hunt = app.repo.api.retryPictureHunt(id)
-                screen.update { it.copy(hunt = hunt, problem = null) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                screen.update { it.copy(problem = e.userMessage()) }
-            }
-        }
-    }
-
     private fun act(block: suspend () -> NameItShareDto?) {
         if (screen.value.busy) return
         screen.update { it.copy(busy = true, problem = null) }
+        acts++
         viewModelScope.launch {
             try {
                 val share = block()
-                screen.update { it.copy(busy = false, share = share) }
+                acts++
+                screen.update { it.copy(busy = false, share = share, editing = false) }
                 // The list says which pictures are public.
                 runCatching { store.storeList(store.cachedList().map { if (it.id == id) it.copy(game = share?.status) else it }) }
             } catch (e: CancellationException) {

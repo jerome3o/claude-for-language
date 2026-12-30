@@ -1,5 +1,5 @@
 /** 🌍 Name It — the whole game in two requests (its JSON, its picture), kept in memory: from then on no network is needed. */
-import type { NameItGame } from '@shared/name-it';
+import type { NameItGame, NameItWaiting } from '@shared/name-it';
 import { apiBaseFor } from '../api/apiBase';
 
 export interface LoadedGame {
@@ -21,8 +21,11 @@ async function get(path: string): Promise<Response> {
   return r;
 }
 
-export async function loadGame(id: string): Promise<LoadedGame> {
-  const game = (await (await get(`/api/name-it/${encodeURIComponent(id)}`)).json()) as NameItGame;
+/** The game, or (202) that it isn't there yet. */
+export async function loadGame(id: string): Promise<LoadedGame | NameItWaiting> {
+  const r = await get(`/api/name-it/${encodeURIComponent(id)}`);
+  if (r.status === 202) return { state: ((await r.json()) as NameItWaiting).state === 'failed' ? 'failed' : 'making' };
+  const game = (await r.json()) as NameItGame;
   if (!Array.isArray(game?.objects) || !game.objects.length) throw new GameGone();
   const blob = await (await get(game.picture)).blob();
   return { game, picture: URL.createObjectURL(blob) };

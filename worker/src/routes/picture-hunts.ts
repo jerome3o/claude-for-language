@@ -4,11 +4,14 @@
  * route is scoped to the caller's own hunts.
  *
  *   GET    /picture-hunts               { hunts: PictureHuntSummary[] } newest first (stale builds marked failed)
- *   POST   /picture-hunts               { prompt, deck_ids?, use_learning_words? } → 202 { hunt } (a generated picture)
- *   POST   /picture-hunts/upload        raw JPEG/PNG/WebP body (or multipart `picture`), ?caption= → 202 { hunt }
+ *   POST   /picture-hunts               { prompt, deck_ids?, use_learning_words?, public? } → 202 { hunt, game? } (a generated picture)
+ *   POST   /picture-hunts/upload        raw JPEG/PNG/WebP body (or multipart `picture`), ?caption=&public= → 202 { hunt, game? }
+ *                                       `public` true = also a 🌍 Name It game (docs/NAME_IT.md): `game` has the link at
+ *                                       once and it goes live by itself. It is the maker's yes to "anyone with the link
+ *                                       can see this photo", so it is never assumed
  *   GET    /picture-hunts/:id           { hunt: PictureHunt } with objects
  *   GET    /picture-hunts/:id/image     the picture's bytes (owner only)
- *   POST   /picture-hunts/:id/retry     rebuild a failed hunt (keeps an existing picture)
+ *   POST   /picture-hunts/:id/retry     rebuild a failed hunt (keeps an existing picture; its failed game waits for it again)
  *   DELETE /picture-hunts/:id           the hunt, its plays, its picture and its public 🌍 Name It copy
  *   POST   /picture-hunts/plays         { plays: PictureHuntPlay[] } → { accepted, hunts } (idempotent by play id)
  */
@@ -20,7 +23,8 @@ import type { Env } from '../types';
 import { applyStoredFileHeaders } from '../services/stored-file-headers';
 import * as gameDb from '../db/name-it-queries';
 import * as huntDb from '../db/picture-hunt-queries';
-import { removeGame } from '../services/name-it';
+import { queueHunt, removeGame, reviveGame, startGameWithHunt } from '../services/name-it';
+import { loadShare } from './name-it';
 import { readPictureBytes } from '../services/profile';
 import { extFor, sniffImage } from '../services/picture-hunt';
 
@@ -47,6 +51,7 @@ routes.get('/picture-hunts', async (c) => {
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
   await huntDb.markStalePictureHunts(c.env.DB, uid);
   const rows = await huntDb.listPictureHunts(c.env.DB, uid);
+  await gameDb.markStaleGames(c.env.DB, uid);
   // 🌍 Which of them are public (docs/NAME_IT.md) — so the list can say so.
   const games = await gameDb.gameStatuses(c.env.DB, uid);
   return c.json({ hunts: rows.map((row) => ({ ...huntDb.huntSummary(row), game: games.get(row.id) ?? null })) });
@@ -57,7 +62,7 @@ routes.post('/picture-hunts', async (c) => {
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
   const missing = keysMissing(c.env);
   if (missing) return c.json({ error: missing }, 503);
-  const body = await c.req.json<{ prompt?: unknown; deck_ids?: unknown; use_learning_words?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const body = await c.req.json<{ prompt?: unknown; deck_ids?: unknown; use_learning_words?: unknown; public?: unknown }>().catch(() => ({} as Record<string, unknown>));
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, MAX_PROMPT) : '';
   if (!prompt) return c.json({ error: 'Say what the picture should show, e.g. "a busy kitchen"' }, 400);
   const deckIds = Array.isArray(body.deck_ids) ? body.deck_ids.filter((d): d is string => typeof d === 'string').slice(0, 50) : [];
@@ -70,10 +75,16 @@ routes.post('/picture-hunts', async (c) => {
     prompt,
     deckIds: useWords ? deckIds : null,
   });
-  await c.env.PICTURE_HUNT_QUEUE.send({ huntId: id });
-  const row = await huntDb.getPictureHunt(c.env.DB, id, uid);
-  return c.json({ hunt: huntDb.huntSummary(row!) }, 202);
+  return c.json(await begin(c.env, c.req.raw, uid, id, body.public === true), 202);
 });
+
+/** The hunt's row is there: its game's too when one was asked for (with the link), then both are in the queue's hands. */
+async function begin(env: Env, req: Request, uid: string, id: string, asGame: boolean) {
+  if (asGame) await startGameWithHunt(env, uid, id);
+  await queueHunt(env, id);
+  const row = await huntDb.getPictureHunt(env.DB, id, uid);
+  return { hunt: huntDb.huntSummary(row!), ...(asGame ? { game: await loadShare(env, req, uid, id) } : {}) };
+}
 
 routes.post('/picture-hunts/upload', async (c) => {
   const uid = userId(c);
@@ -100,9 +111,7 @@ routes.post('/picture-hunts/upload', async (c) => {
   await c.env.AUDIO_BUCKET.put(key, clean, { httpMetadata: { contentType: sniffed.mime } });
   await huntDb.createPictureHunt(c.env.DB, { id, userId: uid, title: caption || 'My photo', source: 'upload', prompt: caption || null, deckIds: [] });
   await huntDb.setPictureHuntImage(c.env.DB, id, key, sniffed.width || null, sniffed.height || null);
-  await c.env.PICTURE_HUNT_QUEUE.send({ huntId: id });
-  const row = await huntDb.getPictureHunt(c.env.DB, id, uid);
-  return c.json({ hunt: huntDb.huntSummary(row!) }, 202);
+  return c.json(await begin(c.env, c.req.raw, uid, id, c.req.query('public') === 'true'), 202);
 });
 
 routes.post('/picture-hunts/plays', async (c) => {
@@ -160,13 +169,18 @@ routes.get('/picture-hunts/:id/image', async (c) => {
 routes.post('/picture-hunts/:id/retry', async (c) => {
   const uid = userId(c);
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
+  await huntDb.markStalePictureHunts(c.env.DB, uid);
+  await gameDb.markStaleGames(c.env.DB, uid);
   const row = await huntDb.getPictureHunt(c.env.DB, c.req.param('id'), uid);
   if (!row) return c.json({ error: 'Not found' }, 404);
   if (row.status === 'ready') return c.json({ error: 'This hunt is already built' }, 409);
+  // Two taps: it is on its way already.
+  if (row.status === 'generating') return c.json({ hunt: huntDb.huntSummary(row) }, 202);
   const missing = keysMissing(c.env);
   if (missing) return c.json({ error: missing }, 503);
   await huntDb.resetPictureHuntForRetry(c.env.DB, row.id, uid);
-  await c.env.PICTURE_HUNT_QUEUE.send({ huntId: row.id });
+  await reviveGame(c.env, uid, row.id);
+  await queueHunt(c.env, row.id);
   const fresh = await huntDb.getPictureHunt(c.env.DB, row.id, uid);
   return c.json({ hunt: huntDb.huntSummary(fresh!) }, 202);
 });

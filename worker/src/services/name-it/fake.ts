@@ -17,6 +17,8 @@ const WORDS: Record<string, Row> = {
   book: ['本', 'ほん', 'el libro', 'das Buch', 'le livre', '책'],
   cat: ['猫', 'ねこ', 'el gato', 'die Katze', 'le chat', '고양이'],
   bottle: ['瓶', 'びん', 'la botella', 'die Flasche', 'la bouteille', '병', { ja: ['ボトル'] }],
+  wall: ['壁', 'かべ', 'la pared', 'die Wand', 'le mur', '벽', { es: ['muro'], de: ['Mauer'] }],
+  floor: ['床', 'ゆか', 'el suelo', 'der Boden', 'le sol', '바닥', { es: ['piso'], de: ['Fußboden'], fr: ['plancher'] }],
   bread: ['パン', 'パン', 'el pan', 'das Brot', 'le pain', '빵'],
 };
 const ANY: Row = ['物', 'もの', 'la cosa', 'das Ding', "l'objet", '물건'];

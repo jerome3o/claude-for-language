@@ -204,7 +204,8 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (path === '/api/auth/email/start') return 'email';
   if (path === '/api/guest-calls/join' || path === '/api/guest-calls/ice-servers') return 'guest';
   // Turning a public game's link off is never refused, however much was started before.
-  if (m === 'DELETE' && /^\/api\/picture-hunts\/[^/]+\/game$/.test(path)) return null;
+  // Nor is taking a thing out of it (no model call).
+  if ((m === 'DELETE' || m === 'PATCH') && /^\/api\/picture-hunts\/[^/]+\/game$/.test(path)) return null;
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';
   if (AI_PATHS.some((re) => re.test(path))) return 'ai';
   return null;

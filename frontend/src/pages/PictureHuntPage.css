@@ -2,6 +2,7 @@
    screen puts the picture beside the answer box from 640px (unfolded Fold). */
 
 .ph-page {
+  width: 100%; /* never as wide as a row's longest title */
   max-width: 640px;
   margin: 0 auto;
   padding: 0.75rem 1rem 2rem;
@@ -123,6 +124,9 @@
   padding: 0.5rem;
 }
 
+.ph-file.has-photo { flex-direction: column; gap: 0.4rem; border-style: solid; font-size: 0.85rem; font-weight: 500; }
+.ph-file img { display: block; max-width: 100%; max-height: 34dvh; border-radius: var(--radius-sm); }
+
 .ph-file input {
   position: absolute;
   width: 1px;
@@ -148,6 +152,7 @@
 
 .ph-starts { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.85rem; }
 .ph-starts .ph-start { margin-top: 0; }
+.ph-friends .ph-fine { margin: 0.45rem 0 0; font-size: 0.875rem; color: #fff; text-align: center; }
 .ph-starts .ph-start-friends { background: rgba(255, 255, 255, 0.14); color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.55); }
 .ph-starts.friends-first { flex-direction: column-reverse; }
 .ph-starts.friends-first .ph-start { background: rgba(255, 255, 255, 0.14); color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.55); }
@@ -400,13 +405,16 @@
   filter: drop-shadow(0 0 3px rgba(74, 222, 128, 0.9));
 }
 
+/* The sky, the grass: a line round it, or its colour would lie over everything on it. */
+.ph-shape.big { fill: transparent; }
+
 .ph-shape.found.fresh {
   animation: ph-glow 1.2s ease-out;
 }
 
 @keyframes ph-glow {
   0% { fill: rgba(250, 204, 21, 0.55); stroke: #fde047; }
-  100% { fill: rgba(34, 197, 94, 0.18); stroke: #4ade80; }
+  100% { stroke: #4ade80; }
 }
 
 .ph-shape.hinted {
@@ -427,30 +435,25 @@
 
 .ph-label {
   position: absolute;
-  transform: translate(-50%, -100%);
-  font-size: 0.8rem;
+  transform: translate(-50%, -50%);
+  height: 20px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1;
-  padding: 0.2rem 0.4rem;
+  padding: 0 6px;
   border-radius: 6px;
   white-space: nowrap;
   pointer-events: none;
+  background: #16a34a;
+  color: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
-.ph-label.below {
-  transform: translate(-50%, 0);
-}
-
-.ph-label.found {
-  background: #16a34a;
-  color: #fff;
-}
-
-.ph-label.missed {
-  background: #ea580c;
-  color: #fff;
-}
+.ph-label.missed { background: #ea580c; }
+/* No room for the name: a dot to tap. */
+.ph-label.is-dot { width: 12px; height: 12px; padding: 0; border-radius: 50%; border: 2px solid #fff; }
 
 .ph-zoom {
   display: flex;

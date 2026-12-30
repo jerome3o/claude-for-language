@@ -8,8 +8,8 @@
  */
 
 export const PICTURE_HUNT_SCHEMA_VERSION = 1;
-/** Detection asks for up to this many objects; naming may drop some. */
-export const PICTURE_HUNT_MAX_OBJECTS = 25;
+/** The most objects a hunt has. */
+export const PICTURE_HUNT_MAX_OBJECTS = 40;
 /** Soft timer: when it runs out the hunt goes to reveal mode. */
 export const PICTURE_HUNT_DEFAULT_SECONDS = 300;
 
