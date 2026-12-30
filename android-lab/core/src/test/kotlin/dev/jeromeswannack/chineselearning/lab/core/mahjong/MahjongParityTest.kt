@@ -102,6 +102,16 @@ class MahjongParityTest {
             val want = o["score"]!!.let { if (it is JsonNull) null else strict.decodeFromJsonElement(HandScore.serializer(), it) }
             val got = MahjongScoring.scoreWin(input)
             assertEquals(want, got, "score $o")
+            // What the table asks for, for the full hand and one tile short of it, and the reason there is no 胡 button.
+            val asked = MahjongNeeds.Hand(rules, input.concealed, input.melds, input.ready, input.voidSuit)
+            fun needs(key: String) = o[key]!!.jsonArray.map { n -> listOf("id", "ok", "zh", "pinyin", "en", "detail").map { n.jsonObject[it]!!.jsonPrimitive.content } }
+            fun text(l: List<MahjongNeeds.Need>) = l.map { listOf(it.id, "${it.ok}", it.zh, it.pinyin, it.en, it.detail) }
+            assertEquals(needs("needs"), text(MahjongNeeds.winNeeds(asked)), "needs $o")
+            assertEquals(needs("short"), text(MahjongNeeds.winNeeds(asked.copy(hand = asked.hand.drop(1)))), "short $o")
+            val why = MahjongNeeds.whyNoWin(asked)?.let { MahjongNeeds.whyNoWinText(rules, it) }
+            assertEquals((o["why"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content, why, "why $o")
+            // A full hand is refused exactly when there is a reason to give (a 宝 win stands in for another tile).
+            if (got == null && !input.bao && want == null && why == null) assertTrue(MahjongHand.decompositions(MahjongTiles.countKinds(input.concealed), MahjongHand.ShapeOpts(rules.sevenPairs, rules.thirteenOrphans, input.melds.size)).isEmpty(), "no reason $o")
             if (got != null) {
                 wins++
                 val settle = MahjongScoring.settleWin(rules, 4, o["winner"]!!.jsonPrimitive.int, o["payers"]!!.jsonArray.map { it.jsonPrimitive.int }, o["discarder"]!!.jsonPrimitive.int, got, o["dealer"]!!.jsonPrimitive.int)

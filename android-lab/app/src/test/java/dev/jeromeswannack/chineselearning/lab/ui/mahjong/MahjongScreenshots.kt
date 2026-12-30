@@ -64,6 +64,23 @@ class MahjongScreenshots : LabScreenshotTest() {
     private val names2 = listOf("You", "王老师")
     private val names4 = listOf("Jerome", "王老师", "Jerome", "王老师")
 
+    /** A full hand the strict table refuses (no 筒): no 胡 button, and the reason said right there. */
+    @Test fun fullHandThatCannotWin() {
+        fun game(preset: String): MahjongGame {
+            val g = MahjongEngine.newGame("g", "s", rules(2, preset), 2)!!
+            val mine = g.seat[0].copy(
+                hand = "m8 m8 s3 s4 s5 z5 z5 z5".split(" "), drawn = "s5", flowers = emptyList(),
+                melds = listOf(Meld("kong", listOf("z6", "z6", "z6", "z6"), false, 1, "z6"), Meld("chow", listOf("m7", "m8", "m9"), false, 1, "m8")),
+            )
+            return g.copy(phase = "play", turn = 0, claim = null, seat = listOf(mine) + g.seat.drop(1))
+        }
+        shoot("lab-mahjong-20-full-hand-no-win") {
+            MahjongTable(MahjongViews.viewFor(game("northeast"), listOf(0)), names2, act = { _, _ -> }, nextHand = {}, now = { 0L }, inCall = true)
+        }
+        rule.onNodeWithTag("mj-blocked").performScrollTo().assertTextContains("A full hand, but 东北老规矩 also needs 三色全 sān sè quán: all three suits (no 筒).")
+        rule.onAllNodesWithTag("mj-act-win").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+    }
+
     @Test fun lobbyInCall() = shoot("lab-mahjong-01-lobby") {
         Box(Modifier.padding(8.dp)) { MahjongLobby(2, rules(2), onChange = { _, _ -> }, onStart = {}, inCall = true) }
     }

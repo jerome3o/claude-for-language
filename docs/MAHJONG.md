@@ -474,6 +474,20 @@ Web `frontend/src/components/mahjong/` (`MahjongTile` SVG, `MahjongTable`, `Mahj
   mid-game with melds and a bubble, the win lay-down, the phrase strip, unfolded — plus tap twice to throw, hold for the
   name, the in-call op), `MahjongCallTest`; the table's model `shared/mahjong/table.test.ts` (+ `MahjongTableParityTest`).
 
+### Why no 胡 button
+
+A full hand (four sets + a pair) may still not win under a table's rules. Jerome (Dec 2026) had one at a 东北老规矩 table
+with no 筒 (三色全 needs all three suits), and nothing said why the 胡 button wasn't there. Now, under the hand:
+
+- **"To win here: ✓ 开门 a claimed set · ○ 三色全 all three suits (no 筒) …"**: what the table's rules ask for besides
+  four sets and a pair, ticked off as the hand goes. Only at tables that ask for something (not at the default one).
+- **"A full hand, but 东北老规矩 also needs 三色全 sān sè quán: all three suits (no 筒)."** where the button would be, when
+  the tile just drawn or thrown makes a full hand the game refuses (also: too few 番 / 分, 听 not said, a dropped suit held).
+
+`shared/mahjong/needs.ts` (`winNeeds`, `whyNoWin`, `seatNeeds`; Lab `MahjongNeeds.kt`, parity-tested with the scoring
+hands). It is worked out on the player's own device from their own tiles; the view and the call room are unchanged. The
+engine (`scoreWin`) alone decides who may win: this only explains a no.
+
 ## The guide
 
 📖 胡牌 — in the lobby and in the table's top bar, solo and in a call, for the person who opened it only. It is a sheet over

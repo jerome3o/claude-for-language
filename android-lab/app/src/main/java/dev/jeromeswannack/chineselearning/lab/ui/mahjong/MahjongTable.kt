@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongAction
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongAnnouncement
+import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongNeeds
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPhrase
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongPhrases
 import dev.jeromeswannack.chineselearning.lab.core.mahjong.MahjongTableKit
@@ -357,6 +358,7 @@ fun MahjongTable(
     // Read every 250 ms while a claim window counts down (recomposes the countdown bar).
     val nowMs = if (tick >= 0L) now() else 0L
     val sel = selected?.takeIf { it.first == active }?.second
+    val needs = remember(v, active) { MahjongNeeds.forSeat(v, active) }
     val phrases = remember(v, active, sel) { MahjongPhrases.suggested(v, active, sel) }
 
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(FeltDark, Color(0xFF0B241A))), RoundedCornerShape(12.dp)).testTag("mj-table")) {
@@ -430,6 +432,19 @@ fun MahjongTable(
                         Spacer(Modifier.width(8.dp))
                         MahjongTileView(drawn, 44.dp, selected = sel == drawn && drawn !in rest, highlight = true, onTap = { tap(drawn) }, onHold = { hold(drawn) }, tag = "mj-drawn-tile")
                     }
+                }
+                needs.blocked?.let {
+                    Text(
+                        it, color = Color(0xFF4A3200), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFFFFF4D6), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp).testTag("mj-blocked"),
+                    )
+                }
+                if (needs.needs.isNotEmpty()) FlowRow(Modifier.testTag("mj-needlist"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("To win here:", color = Color(0xFFFFE9C4), fontSize = 13.sp)
+                    for (n in needs.needs) Text(
+                        "${if (n.ok) "✓" else "○"} ${n.zh} ${n.en}${if (n.detail.isNotEmpty()) " (${n.detail})" else ""}",
+                        color = if (n.ok) Color(0xFFB9E8C4) else Color(0xFFFFE9C4), fontSize = 13.sp,
+                    )
                 }
                 if (active in voidSeats) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("缺一门 quē yì mén — drop a suit:", color = InkLight, modifier = Modifier.align(Alignment.CenterVertically))

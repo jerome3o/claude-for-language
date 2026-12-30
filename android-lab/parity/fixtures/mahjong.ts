@@ -22,6 +22,9 @@ import {
   normalizeRules,
   rulesProblem,
   scoreWin,
+  whyNoWin,
+  whyNoWinText,
+  winNeeds,
   seatsToAct,
   settleWin,
   shanten,
@@ -199,11 +202,13 @@ const scores = Array.from({ length: 900 }, (_, i) => {
     onDeal: rules.scoring === 'money' && r() < 0.1,
   };
   const score = scoreWin(input);
+  const asked = { rules, hand: rest, melds, ready: input.ready, void_suit: input.voidSuit };
+  const why = whyNoWin(asked);
   const winner = int(4);
   const discarder = input.selfDraw ? -1 : (winner + 1 + int(3)) % 4;
   const payers = [0, 1, 2, 3].filter((p) => p !== winner && r() < 0.85);
   const dealer = int(4);
-  return { input, score, settle: score ? settleWin(rules, 4, winner, payers, discarder, score, dealer) : null, winner, discarder, payers, dealer };
+  return { input, needs: winNeeds(asked), short: winNeeds({ ...asked, hand: rest.slice(1) }), why: why && whyNoWinText(rules, why), score, settle: score ? settleWin(rules, 4, winner, payers, discarder, score, dealer) : null, winner, discarder, payers, dealer };
 });
 
 // ---------------------------------------------------------------- whole games

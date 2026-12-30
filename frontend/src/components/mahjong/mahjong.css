@@ -137,6 +137,10 @@ button.mj-tile { cursor: pointer; }
 .mj-hand { display: flex; flex-wrap: wrap; gap: 3px; padding-top: 12px; align-items: flex-end; }
 .mj-drawn { margin-left: 10px; display: inline-flex; }
 
+.mj-blocked { margin-top: 0.5rem; padding: 0.5rem 0.65rem; border-radius: 10px; background: #fff4d6; color: #4a3200; font-size: 0.95rem; line-height: 1.4; font-weight: 600; }
+.mj-needlist { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin-top: 0.45rem; color: #ffe9c4; font-size: 0.85rem; }
+.mj-needlist .ok { color: #b9e8c4; }
+.mj-needlist small { font-size: 0.8rem; }
 .mj-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; align-items: center; }
 .mj-btn { min-height: 44px; padding: 0.35rem 0.9rem; border: 1px solid rgba(0, 0, 0, 0.15); border-radius: 12px; background: var(--mj-btn); color: var(--mj-btn-ink); font-size: 1.1rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; }
 .mj-btn:disabled { opacity: 0.45; cursor: default; }

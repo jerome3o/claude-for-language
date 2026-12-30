@@ -15,6 +15,7 @@ import {
   announcement,
   presetName,
   sortTiles,
+  seatNeeds,
   suggestedPhrases,
   tableEvents,
   tileName,
@@ -398,6 +399,7 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
   })() || (v.phase === 'play' && me.includes(v.turn) ? 'Your turn — 打 dǎ a tile' : '');
   const midWins = v.phase !== 'over' && v.wins.length > 0;
   const phrases = useMemo(() => suggestedPhrases(v, active, sel), [v, active, sel]);
+  const needs = useMemo(() => seatNeeds(v, active), [v, active]);
   const toggleAnnounce = () => {
     const on = !announce;
     setAnnounce(on);
@@ -456,6 +458,15 @@ export function MahjongTable({ view: v, names, act, nextHand, toLobby, now, onDe
               </span>
             )}
           </div>
+          {needs.blocked && <div className="mj-blocked" role="status" data-testid="mj-blocked">{needs.blocked}</div>}
+          {needs.needs.length > 0 && (
+            <div className="mj-needlist" data-testid="mj-needlist">
+              <span>To win here:</span>
+              {needs.needs.map((n) => (
+                <span key={n.id} className={n.ok ? 'ok' : ''} data-testid={`mj-need-${n.id}`} title={n.pinyin}>{n.ok ? '✓' : '○'} {n.zh} <small>{n.en}{n.detail ? ` (${n.detail})` : ''}</small></span>
+              ))}
+            </div>
+          )}
           {voidSeats.includes(active) && (
             <div className="mj-void-pick" role="group" aria-label="Drop a suit" data-testid="mj-void">
               <span>缺一门 <small>quē yì mén</small> — drop a suit:</span>
