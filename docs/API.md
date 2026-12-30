@@ -212,24 +212,29 @@ Type the Chinese names of things in a picture; each right answer lights up that 
 **`picture-hunt-queue`** (`runPictureHuntJob`, `progress` breadcrumb, stale builds marked failed after 20 min, Retry):
 1. picture — generated with Gemini Flash Image (`GEMINI_IMAGE_MODELS`) from the prompt (`buildScenePrompt`, leaning toward the learner's
    words), or the upload already in R2 (the client resizes to 1600px JPEG; `stripJpegMetadata` drops EXIF/GPS again);
-2. detection — Gemini Flash (`GEMINI_FLASH_MODELS`) with `box_2d` (0–1000, [ymin,xmin,ymax,xmax]) + segmentation `mask` (base64 PNG over
-   the box), least thinking; an unusable mask answer (cut off / not JSON) → a boxes-only call. `cleanDetections` drops
-   junk labels, specks, the whole scene and duplicate boxes (≤25). `services/picture-hunt-mask.ts` decodes each mask
-   (PNG via DecompressionStream) and traces its largest blob into ONE simplified polygon in normalised image
-   coordinates — no PNGs stored, SVG on the web / Canvas in the Lab; failure = box;
-3. naming — Claude (`structuredCall`, `claude-sonnet-5`, forced `name_objects` tool, thinking off) sees the picture +
-   the numbered boxes and returns hanzi / pinyin / english / alternatives / difficulty / fun_facts / sentence_clue per
-   box or skips it (CARD_STANDARD in the prompt); rule-breakers (`huntObjectProblems`) get ONE repair round, then are
-   dropped; same hanzi merges into one object with several regions.
+2. detection — **two looks side by side**, Gemini Flash (`GEMINI_FLASH_MODELS`): the basics (sky, sea, hill, tree, grass, wall, floor,
+   table, person …: a beginner's words) and the objects. Each asks for `box_2d` (0–1000, [ymin,xmin,ymax,xmax]) + segmentation
+   `mask` (base64 PNG over the box), least thinking; an unusable mask answer (cut off / not JSON) → a boxes-only call. One look
+   failing costs only its own things. `cleanDetections` drops junk labels, body parts, text, specks and duplicates (scenery
+   may fill the picture, an object may not); `mergeDetections` joins the two without doubles.
+   `services/picture-hunt-mask.ts` decodes each mask (PNG via DecompressionStream) and traces its largest blob into ONE
+   simplified polygon in normalised image coordinates — no PNGs stored, SVG on the web / Canvas in the Lab; failure = box;
+3. naming — Claude (`structuredCall`, `SONNET_MODEL`, forced `name_objects` tool, thinking off), 10 things per call, side by
+   side: it sees the picture + the numbered boxes and returns hanzi / pinyin / english / alternatives / difficulty / fun_facts /
+   sentence_clue per box or skips it (CARD_STANDARD in the prompt; the plain everyday word, a more exact one as an
+   alternative); rule-breakers (`huntObjectProblems`) get ONE repair round, then are dropped; a failed batch costs only its
+   things; same hanzi merges into one object with several regions; easy words first, at most 40 (`PICTURE_HUNT_MAX_OBJECTS`).
+A tap is `objectAt` (`shared/picture-hunt/geometry.ts`): the smallest thing under the finger, and a near miss of something much
+smaller beats the sky behind it. Names on the picture are `placeLabels` (`labels.ts`). Both parity-tested in the Lab.
 Answer matching is `matchHuntAnswer` (`shared/picture-hunt/match.ts`): hanzi or alternatives after NFKC / punctuation
 strip / trad→simp table / leading numeral+measure word; **pinyin counts only with tones** (marks or numbers), toneless
 = "close"; a shared non-trivial character = "close" (never a find). Web: `services/pictureHunts.ts` caches hunts whole
 in IndexedDB (Dexie v21 `pictureHunts`, `pictureHuntImages`, `pictureHuntPlays`) and uploads plays in sync;
 add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seeds with `POST /api/test/picture-hunt`; an uploaded photo is "found" by `picture-hunt-fake.ts`.
 - `GET /api/picture-hunts` · `GET /api/picture-hunts/:id` (with objects) · `GET /api/picture-hunts/:id/image` (owner only)
-- `POST /api/picture-hunts` `{ prompt, deck_ids?, use_learning_words? }` → 202 · `POST /api/picture-hunts/upload?caption=` (raw JPEG/PNG/WebP or multipart `picture`, ≤ 6 MB) → 202 — both 503 without `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`
+- `POST /api/picture-hunts` `{ prompt, deck_ids?, use_learning_words?, public? }` → 202 · `POST /api/picture-hunts/upload?caption=&public=` (raw JPEG/PNG/WebP or multipart `picture`, ≤ 6 MB) → 202 — `public` true makes the 🌍 game with it: `{ hunt, game }` with the link; both 503 without `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`
 - `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture + public game)
-- 🌍 Name It (docs/NAME_IT.md): `GET | POST | DELETE /api/picture-hunts/:id/game` (owner) · public `GET /api/name-it/:id`, `GET /api/name-it/:id/picture`; the list's `game` says which hunts are public
+- 🌍 Name It (docs/NAME_IT.md): `GET | POST | PATCH | DELETE /api/picture-hunts/:id/game` (owner) · public `GET /api/name-it/:id` (202 while it is being made), `GET /api/name-it/:id/picture`; the list's `game` says which hunts are public
 - `POST /api/picture-hunts/plays` `{ plays }` → `{ accepted, stored, rejected, hunts }` (idempotent by play id)
 
 ### 🔗 Guest links for video calls (`worker/src/routes/guest-calls.ts`, `services/calls/guest-links.ts`; docs/VIDEO_CALLS.md "Guest links")

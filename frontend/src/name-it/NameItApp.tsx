@@ -1,10 +1,11 @@
 /**
  * 🌍 Name It (docs/NAME_IT.md) — the public page: /name-it/<id> is a game, /name-it says what this is. No account, no
- * analytics; two requests (the game, its picture), and then it plays without a network.
+ * analytics; two requests (the game, its picture), and then it plays without a network. A game that is still being made
+ * is a waiting screen that asks again by itself and turns into the game.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { NAME_IT_LANGUAGES, finishRound, languageOrder, startPractice, startRound, type NameItLang, type NameItRound, type PracticeState } from '@shared/name-it';
+import { NAME_IT_LANGUAGES, finishRound, languageOrder, startPractice, startRound, type NameItLang, type NameItRound, type NameItWaiting, type PracticeState } from '@shared/name-it';
 import { NEW_WEB_ORIGIN, OLD_WEB_HOST } from '../services/movedSite';
 import { GameGone, loadGame, type LoadedGame } from './load';
 import { PlayScreen } from './PlayScreen';
@@ -46,6 +47,9 @@ function useVisibleHeight() {
   }, []);
 }
 
+/** How often the waiting screen looks again: while the game is being made; when its maker has to try again first. */
+export const WAIT_MS = { making: 6_000, failed: 25_000 } as const;
+
 type Screen =
   | { at: 'start' }
   | { at: 'play'; round: NameItRound }
@@ -65,6 +69,7 @@ export function NameItApp() {
 
 function GamePage({ id }: { id: string }) {
   const [loaded, setLoaded] = useState<LoadedGame | null>(null);
+  const [waiting, setWaiting] = useState<NameItWaiting['state'] | null>(null);
   const [problem, setProblem] = useState<'gone' | 'network' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [lang, setLang] = useState<NameItLang | null>(lastLang);
@@ -74,12 +79,48 @@ function GamePage({ id }: { id: string }) {
 
   useEffect(() => {
     let live = true;
+    let timer = 0;
+    let busy = false;
+    let state: NameItWaiting['state'] | null = null;
+    const ask = () => {
+      window.clearTimeout(timer);
+      if (busy) return;
+      busy = true;
+      loadGame(id).then(
+        (g) => {
+          if ('state' in g) {
+            state = g.state;
+            if (live) setWaiting(state);
+          } else {
+            state = null;
+            if (live) { setLoaded(g); setWaiting(null); } else URL.revokeObjectURL(g.picture);
+          }
+        },
+        (e) => {
+          const gone = e instanceof GameGone;
+          // A missed look while waiting is nothing: the next one comes anyway.
+          if (state && !gone) return;
+          state = null;
+          if (live) setProblem(gone ? 'gone' : 'network');
+        },
+      ).finally(() => {
+        busy = false;
+        if (live && state && !document.hidden) timer = window.setTimeout(ask, WAIT_MS[state]);
+      });
+    };
+    // Nobody looking: nothing is asked. Back again: at once.
+    const onVisible = () => {
+      if (document.hidden) window.clearTimeout(timer);
+      else if (state) ask();
+    };
     setProblem(null);
-    loadGame(id).then(
-      (g) => { if (live) setLoaded(g); else URL.revokeObjectURL(g.picture); },
-      (e) => { if (live) setProblem(e instanceof GameGone ? 'gone' : 'network'); },
-    );
-    return () => { live = false; };
+    ask();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [id, attempt]);
 
   const finish = useCallback((round: NameItRound) => {
@@ -121,7 +162,7 @@ function GamePage({ id }: { id: string }) {
     );
   }
   if (screen.at === 'start' || !loaded || !lang) {
-    return <StartScreen loaded={loaded} id={id} lang={lang} onLang={setLang} onStart={begin} />;
+    return <StartScreen loaded={loaded} waiting={waiting} id={id} lang={lang} onLang={setLang} onStart={begin} />;
   }
 
   const common = { game: loaded.game, picture: loaded.picture, lang };
@@ -152,23 +193,30 @@ function GamePage({ id }: { id: string }) {
   }
 }
 
-function StartScreen({ loaded, id, lang, onLang, onStart }: { loaded: LoadedGame | null; id: string; lang: NameItLang | null; onLang: (l: NameItLang) => void; onStart: () => void }) {
+function StartScreen({ loaded, waiting, id, lang, onLang, onStart }: { loaded: LoadedGame | null; waiting: NameItWaiting['state'] | null; id: string; lang: NameItLang | null; onLang: (l: NameItLang) => void; onStart: () => void }) {
   // The order is settled when the page opens: buttons must not jump under a thumb.
   const [last] = useState(lastLang);
   const total = loaded?.game.objects.length;
+  const pick = (l: NameItLang) => {
+    onLang(l);
+    // Picked while waiting: a page closed and opened again still knows it.
+    if (!loaded) saveLang(l);
+  };
   return (
     <main className="ni-start" data-testid="ni-start">
       {loaded && <div className="ni-backdrop" style={{ backgroundImage: `url(${loaded.picture})` }} aria-hidden="true" />}
       <div className="ni-start-card">
         <Logo />
-        <p className="ni-lead">{total ? <><strong>{total} things</strong> are hiding in this picture. How many can you name?</> : 'Loading the picture…'}</p>
+        <div role="status" className="ni-status">
+          {waiting ? <Waiting state={waiting} /> : <p className="ni-lead">{total ? <><strong>{total} things</strong> are hiding in this picture. How many can you name?</> : 'Loading the picture…'}</p>}
+        </div>
         <fieldset className="ni-langs">
           <legend>I’m learning…</legend>
           {languageOrder(last).map((l) => {
             const info = NAME_IT_LANGUAGES[l];
             const best = bestScore(id, l);
             return (
-              <button key={l} type="button" className={`ni-lang ${lang === l ? 'is-on' : ''}`} aria-pressed={lang === l} aria-label={info.en} onClick={() => onLang(l)} data-testid={`ni-lang-${l}`}>
+              <button key={l} type="button" className={`ni-lang ${lang === l ? 'is-on' : ''}`} aria-pressed={lang === l} aria-label={info.en} onClick={() => pick(l)} data-testid={`ni-lang-${l}`}>
                 <span className="ni-flag" aria-hidden="true">{info.flag}</span>
                 <span className="ni-own" lang={info.tag}>{info.own}</span>
                 {best !== null && total ? <span className="ni-lang-note">best {best}/{total}</span> : l === last ? <span className="ni-lang-note">last time</span> : null}
@@ -177,11 +225,25 @@ function StartScreen({ loaded, id, lang, onLang, onStart }: { loaded: LoadedGame
           })}
         </fieldset>
         <button type="button" className="ni-btn is-main is-big" disabled={!loaded || !lang} onClick={onStart} data-testid="ni-start-button">
-          {!loaded ? 'Loading…' : lang ? `Start in ${NAME_IT_LANGUAGES[lang].en}` : 'Pick a language'}
+          {waiting ? (waiting === 'failed' ? 'Not ready yet' : 'Ready in a moment…') : !loaded ? 'Loading…' : lang ? `Start in ${NAME_IT_LANGUAGES[lang].en}` : 'Pick a language'}
         </button>
         <p className="ni-small">⏱ Two minutes on the clock, and every right answer puts it back to two.</p>
       </div>
     </main>
+  );
+}
+
+/** The picture is on its way: a photo that develops, with things turning up in it. */
+function Waiting({ state }: { state: NameItWaiting['state'] }) {
+  const failed = state === 'failed';
+  return (
+    <div className={`ni-waiting ${failed ? 'is-failed' : ''}`} data-testid={`ni-waiting-${state}`}>
+      <div className="ni-polaroid" aria-hidden="true">
+        <div>{failed ? <span>💤</span> : ['🌳', '☁️', '🪑', '🐱', '🏠'].map((e, i) => <span key={e} style={{ '--i': i } as React.CSSProperties}>{e}</span>)}{!failed && <b>🔎</b>}</div>
+      </div>
+      <p className="ni-lead"><strong>{failed ? 'This picture isn’t ready yet' : 'The picture is being prepared'}</strong></p>
+      <p className="ni-small">{failed ? 'The person who made it needs to try again. Give them a nudge! It opens here once it works.' : 'About a minute. The game opens right here by itself, so pick your language and stay.'}</p>
+    </div>
   );
 }
 

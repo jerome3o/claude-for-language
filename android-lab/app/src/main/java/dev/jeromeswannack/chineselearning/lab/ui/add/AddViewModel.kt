@@ -309,7 +309,7 @@ class AddViewModel(
                         Routes.audioLesson(api.createAudioLesson(body).lesson.id)
                     }
                     AddTab.CLIPS -> api.generateClips(t, 1).firstOrNull()?.let { Routes.clip(it.id) } ?: "/clips"
-                    AddTab.PICTURE_HUNT -> Routes.pictureHunt(api.createPictureHunt(NewPictureHuntBody(prompt = t)).id)
+                    AddTab.PICTURE_HUNT -> Routes.pictureHunt(api.createPictureHunt(NewPictureHuntBody(prompt = t)).hunt.id)
                     AddTab.DECK -> {
                         status = "ready"
                         Routes.deck(api.generateDeck(t, null).deck.id)

@@ -264,9 +264,7 @@ object PictureHuntMatch {
     }
 }
 
-data class LabelAnchor(val x: Double, val y: Double, val above: Boolean)
-
-/** Port of shared/picture-hunt/geometry.ts — hit-testing and label placement. */
+/** Port of shared/picture-hunt/geometry.ts — hit-testing and what lies on top. */
 object PictureHuntGeometry {
     /** pointInPolygon — ray casting. */
     fun pointInPolygon(x: Double, y: Double, polygon: List<List<Double>>): Boolean {
@@ -290,9 +288,49 @@ object PictureHuntGeometry {
         return if (poly != null && poly.size >= 3) pointInPolygon(x, y, poly) else true
     }
 
+    /** regionArea — how much of the picture a region takes: its outline's area, or its box's. */
+    fun regionArea(region: HuntRegion): Double {
+        val p = region.polygon
+        if (p == null || p.size < 3) return region.box.w * region.box.h
+        var sum = 0.0
+        var j = p.size - 1
+        for (i in p.indices) {
+            sum += p[j][0] * p[i][1] - p[i][0] * p[j][1]
+            j = i
+        }
+        return Math.abs(sum) / 2
+    }
+
+    private fun segmentDistance2(x: Double, y: Double, a: List<Double>, b: List<Double>): Double {
+        val dx = b[0] - a[0]
+        val dy = b[1] - a[1]
+        val len = dx * dx + dy * dy
+        val t = if (len > 0) Math.min(1.0, Math.max(0.0, ((x - a[0]) * dx + (y - a[1]) * dy) / len)) else 0.0
+        val ex = a[0] + t * dx - x
+        val ey = a[1] + t * dy - y
+        return ex * ex + ey * ey
+    }
+
+    /** edgeDistance2 — squared distance to a region's edge (its outline's, or its box's), whichever side the point is on. */
+    fun edgeDistance2(region: HuntRegion, x: Double, y: Double): Double {
+        val b = region.box
+        val p = region.polygon?.takeIf { it.size >= 3 }
+            ?: listOf(listOf(b.x, b.y), listOf(b.x + b.w, b.y), listOf(b.x + b.w, b.y + b.h), listOf(b.x, b.y + b.h))
+        var best = Double.POSITIVE_INFINITY
+        var j = p.size - 1
+        for (i in p.indices) {
+            best = Math.min(best, segmentDistance2(x, y, p[j], p[i]))
+            j = i
+        }
+        return best
+    }
+
+    private const val MUCH_SMALLER = 8
+
     /**
-     * objectAt — the smallest region containing the point wins (a cup on a table is the cup);
-     * within [slop] of a box edge counts when no region contains the point exactly.
+     * objectAt — the smallest region containing the point wins (a cup on a table is the cup), but a near miss (within
+     * [slop] of the outline) of something much smaller than that is the smaller thing: the sky never takes a rope's taps.
+     * When no region contains the point, whatever box is within [slop] counts.
      */
     fun objectAt(objects: List<HuntObject>, x: Double, y: Double, slop: Double = 0.02): HuntObject? {
         var best: HuntObject? = null
@@ -300,11 +338,22 @@ object PictureHuntGeometry {
         for (obj in objects) {
             for (region in obj.regions) {
                 if (!regionContains(region, x, y)) continue
-                val area = region.box.w * region.box.h
+                val area = regionArea(region)
                 if (best == null || area < bestArea) { best = obj; bestArea = area }
             }
         }
-        if (best != null) return best
+        if (best != null) {
+            var missed: HuntObject? = null
+            var missedD = 0.0
+            for (obj in objects) {
+                for (region in obj.regions) {
+                    if (regionArea(region) * MUCH_SMALLER > bestArea) continue
+                    val d = edgeDistance2(region, x, y)
+                    if (d <= slop * slop && (missed == null || d < missedD)) { missed = obj; missedD = d }
+                }
+            }
+            return missed ?: best
+        }
         var near: HuntObject? = null
         var nearD = 0.0
         for (obj in objects) {
@@ -322,12 +371,108 @@ object PictureHuntGeometry {
     /** JS Math.max over three finite numbers (0 and -0: +0 wins, like V8). */
     private fun jsMax3(a: Double, b: Double, c: Double): Double = Math.max(Math.max(a, b), c)
 
-    /** labelAnchor — top-centre of the box, kept inside the picture. */
-    fun labelAnchor(region: HuntRegion): LabelAnchor {
+    /** backToFront — big things first, so what is drawn later (the small ones) lies on top. */
+    fun backToFront(objects: List<HuntObject>): List<HuntObject> = objects.sortedByDescending { o -> o.regions.maxOfOrNull(::regionArea) ?: 0.0 }
+
+    /** isBig — drawn as an outline only: a colour over this much of the picture would hide what is on it. */
+    fun isBig(region: HuntRegion): Boolean = regionArea(region) > 0.12
+}
+
+/** A name to place: its thing's regions and the label's size in pixels. */
+data class LabelInput(val id: String, val regions: List<HuntRegion>, val w: Double, val h: Double)
+
+/** Where it goes: the centre in pixels; full = false: only the dot fits. */
+data class PlacedLabel(val id: String, val x: Double, val y: Double, val full: Boolean)
+
+/** Port of shared/picture-hunt/labels.ts: names near their things, never over each other. */
+object PictureHuntLabels {
+    private class Rect(val x0: Double, val y0: Double, val x1: Double, val y1: Double) {
+        fun hits(b: Rect) = x0 < b.x1 && b.x0 < x1 && y0 < b.y1 && b.y0 < y1
+    }
+
+    private const val BIG = 0.06
+    private const val GRID = 9
+    private val AROUND = listOf(0 to 0, 0 to -1, 1 to 0, -1 to 0, 0 to 1, 1 to -1, -1 to 1, 1 to 1, -1 to -1)
+
+    private fun at(x: Double, y: Double, w: Double, h: Double) = Rect(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+    private fun inside(v: Double, half: Double, max: Double) = Math.min(Math.max(v, half + 1), Math.max(half + 1, max - half - 1))
+
+    private fun pointsOn(region: HuntRegion): List<Pair<Double, Double>> {
         val box = region.box
-        val x = Math.min(0.95, Math.max(0.05, box.x + box.w / 2))
-        val above = box.y > 0.06
-        return LabelAnchor(x, if (above) box.y else Math.min(0.97, box.y + box.h), above)
+        val points = ArrayList<Pair<Pair<Double, Double>, Double>>()
+        for (row in 0 until GRID) for (col in 0 until GRID) {
+            val x = box.x + (box.w * (col + 0.5)) / GRID
+            val y = box.y + (box.h * (row + 0.5)) / GRID
+            if (PictureHuntGeometry.regionContains(region, x, y)) points += (x to y) to Math.floor(PictureHuntGeometry.edgeDistance2(region, x, y) * 2000)
+        }
+        return points.sortedByDescending { it.second }.map { it.first }
+    }
+
+    private fun pointsAlong(p: List<List<Double>>): List<Pair<Double, Double>> {
+        val lines = p.mapIndexed { i, b ->
+            val a = p[(i + p.size - 1) % p.size]
+            Triple(a, b, (b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]))
+        }.sortedByDescending { it.third }
+        return lines.take(4).flatMap { (a, b) -> listOf(0.5, 0.25, 0.75).map { t -> (a[0] + (b[0] - a[0]) * t) to (a[1] + (b[1] - a[1]) * t) } }
+    }
+
+    fun place(items: List<LabelInput>, width: Double, height: Double, dot: Double = 22.0, others: List<HuntRegion> = emptyList()): List<PlacedLabel> {
+        val taken = ArrayList<Rect>()
+        fun pixels(r: HuntRegion) = Rect(r.box.x * width, r.box.y * height, (r.box.x + r.box.w) * width, (r.box.y + r.box.h) * height)
+        val small = others.filter { PictureHuntGeometry.regionArea(it) <= BIG }.mapTo(ArrayList(), ::pixels)
+        val smaller = ArrayList(small)
+        val out = HashMap<String, PlacedLabel>()
+        for ((it, area) in items.map { it to PictureHuntGeometry.regionArea(it.regions[0]) }.sortedBy { p -> p.second }) {
+            val b = it.regions[0].box
+            val big = area > BIG
+            val outline = it.regions[0].polygon
+            val loose = outline != null && outline.size >= 3 && area < 0.4 * b.w * b.h
+            val on = if (loose && !big) pointsAlong(outline!!) else if (big || outline != null) pointsOn(it.regions[0]) else emptyList()
+            val start = (big || loose) && on.isNotEmpty()
+            val cx = (if (start) on[0].first else b.x + b.w / 2) * width
+            val cy = (if (start) on[0].second else b.y + b.h / 2) * height
+            val top = b.y * height
+            val bottom = (b.y + b.h) * height
+            val spots = ArrayList<Pair<Double, Double>>()
+            fun addOn() = on.mapTo(spots) { p -> p.first * width to p.second * height }
+            if (start) addOn() else {
+                for (dx in listOf(0.0, -0.25, 0.25, -0.5, 0.5)) {
+                    for (y in listOf(top, cy, bottom, top - it.h * 0.7, bottom + it.h * 0.7)) spots += (cx + dx * Math.max(b.w * width, it.w)) to y
+                    if (dx == 0.0) addOn()
+                }
+            }
+            var placed: PlacedLabel? = null
+            for (avoid in if (big) listOf(smaller, small, emptyList<Rect>()) else listOf(emptyList<Rect>())) {
+                for ((sx, sy) in spots) {
+                    val x = inside(sx, it.w / 2, width)
+                    val y = inside(sy, it.h / 2, height)
+                    val r = at(x, y, it.w + 2, it.h + 2)
+                    if (taken.any(r::hits) || avoid.any(r::hits)) continue
+                    taken += r
+                    placed = PlacedLabel(it.id, x, y, true)
+                    break
+                }
+                if (placed != null) break
+            }
+            if (placed == null) {
+                var x = inside(cx, dot / 2, width)
+                var y = inside(cy, dot / 2, height)
+                for ((ox, oy) in AROUND) {
+                    val tx = inside(cx + ox * dot, dot / 2, width)
+                    val ty = inside(cy + oy * dot, dot / 2, height)
+                    if (taken.any(at(tx, ty, dot, dot)::hits)) continue
+                    x = tx
+                    y = ty
+                    break
+                }
+                taken += at(x, y, dot, dot)
+                placed = PlacedLabel(it.id, x, y, false)
+            }
+            it.regions.mapTo(smaller, ::pixels)
+            if (!big) it.regions.mapTo(small, ::pixels)
+            out[it.id] = placed
+        }
+        return items.map { out.getValue(it.id) }
     }
 }
 

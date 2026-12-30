@@ -1,60 +1,38 @@
 package dev.jeromeswannack.chineselearning.lab.ui.picturehunt
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.data.api.NameItShareDto
+import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.nav.TabId
-import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-/** 🌍 Name It — the maker's page in every state (a drawn picture, no network). */
+/** 🌍 Name It — from the photo to the link, and the maker's page in every state (a drawn picture, no network). */
 class NameItScreenshots : LabScreenshotTest() {
-    private val review = NameItMakerUi(hunt = SampleHunt.hunt("u", "My desk", "ready").copy(objects = SampleHunt.objects), image = SampleHunt.image, shareLoaded = true, out = setOf("o4"))
-    private val live = review.copy(share = NameItShareDto("u", "ready", url = "https://example.test/name-it/kT7pXw4nQbR2mVhY9sLd", object_count = 6))
+    private val link = "https://example.test/name-it/kT7pXw4nQbR2mVhY9sLd"
+    private val offer = NameItMakerUi(hunt = SampleCampsite.hunt(), image = SampleCampsite.image, shareLoaded = true)
+    private val ids = SampleCampsite.objects.map { it.id }
+    private val making = offer.copy(hunt = SampleCampsite.hunt("generating", "looking for things"), share = NameItShareDto("u", "making", url = link))
+    private val live = offer.copy(share = NameItShareDto("u", "ready", url = link, object_count = ids.size, kept_ids = ids))
+    private val editing = live.copy(editing = true, out = setOf("o3", "o30"))
 
-    @Test fun review() = shootInShell("name-it-01-review", TabId.MORE) { NameItMakerScreen(review, NameItMakerActions()) }
-
-    /** The question as it sits over the page (drawn inline: the root capture misses dialog windows). */
-    @Test fun confirm() = shoot("name-it-02-confirm") {
-        Box(Modifier.fillMaxSize()) {
-            NameItMakerScreen(review, NameItMakerActions())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Lab.colors.card).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ConfirmPublicContent(review)
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { ConfirmPublicButtons({}, {}) }
-            }
-        }
+    @Test fun photo() = shoot("name-it-01-photo") {
+        PictureHuntsScreen(PictureHuntsUi(hunts = Loadable(emptyList()), photo = PickedPhoto("Camera photo", SampleCampsite.image)), PictureHuntsActions(onBack = {}))
     }
 
-    @Test fun making() = shootInShell("name-it-03-making", TabId.MORE) {
-        NameItMakerScreen(review.copy(share = NameItShareDto("u", "making", progress = "naming 6 things in 6 languages")), NameItMakerActions())
-    }
+    /** The very next screen. */
+    @Test fun making() = shootInShell("name-it-02-making", TabId.MORE) { NameItMakerScreen(making, NameItMakerActions()) }
 
-    @Test fun live() = shootInShell("name-it-04-live", TabId.MORE) { NameItMakerScreen(live, NameItMakerActions()) }
+    @Test fun live() = shootInShell("name-it-03-live", TabId.MORE) { NameItMakerScreen(live, NameItMakerActions()) }
 
-    @Test fun liveDark() = shootInShell("name-it-05-live-dark", TabId.MORE, dark = true) { NameItMakerScreen(live.copy(share = live.share!!.copy(left_out = 1)), NameItMakerActions()) }
+    @Test fun takeOut() = shootInShell("name-it-04-take-out", TabId.MORE) { NameItMakerScreen(editing, NameItMakerActions()) }
+
+    @Test fun offer() = shootInShell("name-it-05-offer-dark", TabId.MORE, dark = true) { NameItMakerScreen(offer, NameItMakerActions()) }
 
     @Test fun failed() = shoot("name-it-06-failed") {
-        NameItMakerScreen(review.copy(share = NameItShareDto("u", "error", error = "Naming the things didn’t work this time. Nothing is public. Try again in a minute.")), NameItMakerActions())
+        NameItMakerScreen(offer.copy(share = NameItShareDto("u", "error", url = link, error = "Naming the things didn’t work this time. Try again in a minute.")), NameItMakerActions())
     }
 
     @Config(qualifiers = UNFOLDED)
-    @Test fun reviewUnfolded() = shoot("name-it-07-review-unfolded") { NameItMakerScreen(review, NameItMakerActions()) }
+    @Test fun takeOutUnfolded() = shoot("name-it-07-take-out-unfolded") { NameItMakerScreen(editing, NameItMakerActions()) }
 }

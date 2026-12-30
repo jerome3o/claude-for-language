@@ -494,7 +494,8 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 |---|---|---|
 | `picture_hunt.create` | `source` | Made a picture hunt. |
 | `picture_hunt.play_done` | `found`, `total`, `gave_up` | Finished a picture hunt round. |
-| `name_it.publish` | `objects`, `removed`, `source` | 🌍 Made a picture hunt a public game for friends (docs/NAME_IT.md). Players are never counted. |
+| `name_it.publish` | `source`, `from` | 🌍 Made a public game for friends (docs/NAME_IT.md): from = new / hunt / retry. Players are never counted. |
+| `name_it.edit` | `objects`, `removed` | Took things out of a live game or put them back, under the same link. |
 | `name_it.turn_off` | — | Turned a public game's link off. |
 | `name_it.share` | `method` | Passed the link on (copy / share / open). |
 

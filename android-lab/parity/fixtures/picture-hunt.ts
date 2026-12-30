@@ -3,7 +3,7 @@
  * answer normalisation (NFKC, lower case, \s / \p{P} / \p{S} stripped, trad → simp, leading
  * numeral / demonstrative + measure word), pinyin keys (marks, numbers, toneless, ü / v),
  * matchHuntAnswer over hand-picked and seeded inputs × found sets, huntFeedback, hints, and the
- * geometry (pointInPolygon, regionContains, objectAt with slop, labelAnchor, Math.hypot).
+ * geometry (pointInPolygon, regionContains, objectAt with slop, regionArea, edgeDistance2, backToFront, placeLabels, Math.hypot).
  * Writes picture-hunt.json; checked by core/…/PictureHuntParityTest.kt.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -19,7 +19,8 @@ import {
   toSimplified,
   hasHanzi,
 } from '../../../shared/picture-hunt/match';
-import { labelAnchor, objectAt, pointInPolygon, regionContains } from '../../../shared/picture-hunt/geometry';
+import { backToFront, edgeDistance2, isBig, objectAt, pointInPolygon, regionArea, regionContains } from '../../../shared/picture-hunt/geometry';
+import { placeLabels } from '../../../shared/picture-hunt/labels';
 import { huntFeedback } from '../../../shared/picture-hunt/feedback';
 import { PICTURE_HUNT_DEFAULT_SECONDS, type HuntObject, type HuntRegion } from '../../../shared/picture-hunt/types';
 
@@ -162,7 +163,9 @@ function randomRegion(): HuntRegion {
 
 const scenes: unknown[] = [];
 for (let s = 0; s < 120; s++) {
-  const objects: HuntObject[] = Array.from({ length: int(1, 8) }, (_, i) => obj(`o${i + 1}`, '杯子', 'bēizi', 'cup', [], Array.from({ length: int(1, 3) }, randomRegion)));
+  const objects: HuntObject[] = Array.from({ length: s % 6 === 5 ? int(25, 40) : int(1, 8) }, (_, i) => obj(`o${i + 1}`, '杯子', 'bēizi', 'cup', [], Array.from({ length: int(1, 3) }, randomRegion)));
+  // Scenery: something that fills much of the picture, as a box or with an outline.
+  if (s % 2) objects.push(obj('sky', '天空', 'tiānkōng', 'sky', [], [{ box: { x: 0, y: 0, w: 1, h: 0.6 }, ...(s % 4 === 1 ? { polygon: [[0, 0], [1, 0], [1, rand() * 0.6], [0.4, 0.6], [0.3, 0.2], [0, 0.5]] as Array<[number, number]> } : {}) }]));
   const probes: unknown[] = [];
   for (let p = 0; p < 40; p++) {
     let px: number;
@@ -183,10 +186,17 @@ for (let s = 0; s < 120; s++) {
       slop,
       at: objectAt(objects, px, py, slop)?.id ?? null,
       contains: objects.map((o) => o.regions.map((r) => regionContains(r, px, py))),
+      edges: objects.map((o) => edgeDistance2(o.regions[0], px, py)),
       inPoly: objects.map((o) => o.regions.map((r) => (r.polygon ? pointInPolygon(px, py, r.polygon) : null))),
     });
   }
-  scenes.push({ objects, probes, anchors: objects.map((o) => o.regions.map(labelAnchor)) });
+  const labels = objects.map((o) => ({ id: o.id, regions: o.regions, w: int(20, 90), h: int(16, 24) }));
+  const [width, height] = [int(300, 900), int(220, 700)];
+  scenes.push({
+    objects, probes, width, height, sizes: labels.map((l) => [l.w, l.h]), placed: placeLabels(labels, width, height),
+    placedHalf: placeLabels(labels.filter((_, i) => i % 2 === 0), width, height, 22, objects.filter((_, i) => i % 2 === 1).flatMap((o) => o.regions)),
+    areas: objects.map((o) => o.regions.map(regionArea)), big: objects.map((o) => o.regions.map(isBig)), order: backToFront(objects).map((o) => o.id),
+  });
 }
 const hypots: Array<[number, number, number]> = [];
 for (let i = 0; i < 500; i++) {

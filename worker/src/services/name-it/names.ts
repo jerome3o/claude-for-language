@@ -67,12 +67,12 @@ const TOOL = {
 
 const SYSTEM = `You write the answer key of a picture game. Friends who learn different languages look at the same picture and type what they can see, each in their own language. You get the picture and a numbered list of things in it (English, Chinese, where it is). Give EVERY number its name in Japanese, Spanish, German, French and Korean, and the other answers to accept in all of them and in Chinese.
 
-word: the everyday word a native speaker would say on seeing THIS thing in THIS picture. A word a learner could know, not a catalogue term, a brand or a description. One plain word or fixed phrase: no slashes, brackets, commas or notes.
+word: the everyday word a native speaker would say on seeing THIS thing in THIS picture. The plain word a beginner would try (tree, not the species; bag, not "muesli pouch"), not a catalogue term, a brand or a description. The sky, the sea, a wall, the ground are things here like any other. One plain word or fixed phrase: no slashes, brackets, commas or notes.
 - Japanese: as it is normally written (冷蔵庫, コップ, いす or 椅子), with its whole reading in kana.
 - Spanish, German, French: singular, the article given separately. Only a thing that is always plural (las tijeras, les ciseaux) is plural. The article is the definite one that is really said with the word (el agua, l'horloge). German nouns with a capital. Spanish: the word most widely understood; the other countries' words go in accept.
 - Korean: hangul, the everyday word (loanwords as people write them).
 
-accept: what else a fair player might type for this same thing and be right: common synonyms, regional words, the more general word (cup for teacup), the usual short form, a common other spelling. Each entry one plain word, no article. Up to 6, most likely first; an empty list is fine. Never a word for a different thing, and never the name of another thing on the list.
+accept: what else a fair player might type for this same thing and be right: common synonyms, regional words, the more general word (cup for teacup), the more exact one (palm tree for tree), the usual short form, a common other spelling. Each entry one plain word, no article. Up to 6, most likely first; an empty list is fine. Never a word for a different thing, and never the name of another thing on the list.
 - Japanese: give an alternative that has kanji twice, once in kanji and once in kana.
 - Chinese: characters only; include the traditional form of the given Chinese name when it differs.
 

@@ -98,7 +98,7 @@ class PictureHuntScreenshots : LabScreenshotTest() {
     )
 
     @Test fun list() = shoot("picture-hunt-01-list") {
-        PictureHuntsScreen(PictureHuntsUi(hunts = Loadable(list), thumbs = mapOf("k" to SampleHunt.image), prompt = "a busy home kitchen"), PictureHuntsActions(onBack = {}))
+        PictureHuntsScreen(PictureHuntsUi(hunts = Loadable(list), thumbs = mapOf("k" to SampleHunt.image), mode = HuntSourceMode.GENERATE, prompt = "a busy home kitchen"), PictureHuntsActions(onBack = {}))
     }
 
     @Test fun photoMode() = shoot("picture-hunt-02-photo") {
@@ -153,6 +153,14 @@ class PictureHuntScreenshots : LabScreenshotTest() {
     @Test fun allFound() = shoot("picture-hunt-07-all-found", settleMs = 800) {
         PictureHuntPlayScreen(
             inProgress.copy(state = HuntPlayState(phase = HuntPhase.REVEAL, end = HuntEnd.ALL, found = SampleHunt.objects.map { it.id }, bestBefore = 5), input = TextFieldValue("")),
+            PictureHuntPlayActions(),
+        )
+    }
+
+    /** 32 things, the sky to a spoon: no name over another, the big ones outlined only. */
+    @Test fun crowded() = shoot("picture-hunt-11-crowded", settleMs = 500) {
+        PictureHuntPlayScreen(
+            reveal.copy(title = "Camping by the sea", objects = SampleCampsite.objects, image = SampleCampsite.image, state = reveal.state.copy(found = listOf("o1", "o2", "o4", "o9", "o18", "o21", "o30"))),
             PictureHuntPlayActions(),
         )
     }

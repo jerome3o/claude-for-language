@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNetwork } from '../contexts/NetworkContext';
 import { createPictureHunt, retryPictureHunt, uploadPictureHunt } from '../api/pictureHunts';
-import type { LocalPictureHunt } from '../db/database';
+import { publicLine } from '@shared/name-it/maker';
+import { db, type LocalPictureHunt } from '../db/database';
 import {
   deleteHuntEverywhere, getHuntImage, getLocalHunts, preparePhoto, refreshPictureHunts, storeHuntList,
 } from '../services/pictureHunts';
@@ -47,7 +48,7 @@ function Thumb({ hunt }: { hunt: LocalPictureHunt }) {
 }
 
 export function statusLine(hunt: LocalPictureHunt): string {
-  if (hunt.status === 'generating') return `Building… ${hunt.progress ?? 'queued'}`;
+  if (hunt.status === 'generating') return `${hunt.game === 'making' ? '🌍 ' : ''}Building… ${hunt.progress ?? 'queued'}`;
   if (hunt.status === 'error') return hunt.error || 'Couldn\'t build this one';
   const best = hunt.best_found != null ? ` · best ${hunt.best_found} / ${hunt.object_count}` : ' · not played yet';
   return `${hunt.object_count} objects${best}${hunt.game === 'ready' ? ' · 🌍 public' : ''}`;
@@ -55,19 +56,26 @@ export function statusLine(hunt: LocalPictureHunt): string {
 
 export function PictureHuntsPage() {
   const navigate = useNavigate();
-  // 🌍 Name It's "Make one" (docs/NAME_IT.md): a photo first, and the game button is the main one.
+  // 🌍 Name It's "Make one" (docs/NAME_IT.md): the game button is the main one for a made-up picture too.
   const forFriends = useSearchParams()[0].get('new') === 'game';
   const { isOnline } = useNetwork();
   const [hunts, setHunts] = useState<LocalPictureHunt[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [mode, setMode] = useState<Mode>(forFriends ? 'upload' : 'generate');
+  const [mode, setMode] = useState<Mode>('upload');
   const [prompt, setPrompt] = useState('');
   const [useWords, setUseWords] = useState(true);
   const [photo, setPhoto] = useState<File | null>(null);
   const [caption, setCaption] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | 'hunt' | 'game'>(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!photo) return setPreview(null);
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
 
   const reloadLocal = useCallback(async () => {
     setHunts(await getLocalHunts());
@@ -88,7 +96,7 @@ export function PictureHuntsPage() {
   }, [reloadLocal, refresh]);
 
   // Hunts are built in the background; keep the list moving while any are.
-  const building = hunts.some((h) => h.status === 'generating');
+  const building = hunts.some((h) => h.status === 'generating' || h.game === 'making');
   useEffect(() => {
     if (!building || !isOnline) return;
     const t = window.setInterval(() => void refresh(), 4000);
@@ -97,18 +105,23 @@ export function PictureHuntsPage() {
 
   async function start(asGame = false) {
     setError(null);
-    setBusy(true);
+    setBusy(asGame ? 'game' : 'hunt');
     try {
-      const { hunt } = mode === 'generate'
-        ? await createPictureHunt({ prompt: prompt.trim(), use_learning_words: useWords })
-        : await uploadPictureHunt(await preparePhoto(photo!), caption);
-      track('picture_hunt.create', { source: mode === 'generate' ? 'generated' : 'upload' });
-      await storeHuntList([hunt, ...hunts.filter((h) => h.id !== hunt.id)]);
+      const source = mode === 'generate' ? 'generated' : 'upload';
+      const picture = mode === 'upload' ? await preparePhoto(photo!) : null;
+      const { hunt, game } = picture
+        ? await uploadPictureHunt(picture, caption, asGame)
+        : await createPictureHunt({ prompt: prompt.trim(), use_learning_words: useWords, ...(asGame ? { public: true } : {}) });
+      track('picture_hunt.create', { source });
+      if (asGame) track('name_it.publish', { source, from: 'new' });
+      // The game's page opens with everything it needs: the link and the photo, nothing to load.
+      if (picture) await db.pictureHuntImages.put({ id: hunt.id, blob: picture, cached_at: Date.now() });
+      await storeHuntList([{ ...hunt, ...(game ? { game: game.status } : {}) }, ...hunts.filter((h) => h.id !== hunt.id)]);
       setPrompt('');
       setPhoto(null);
       setCaption('');
       if (fileRef.current) fileRef.current.value = '';
-      if (asGame) navigate(`/picture-hunt/${hunt.id}/game`);
+      if (asGame) navigate(`/picture-hunt/${hunt.id}/game`, { state: { hunt, game } });
       else await reloadLocal();
     } catch (err) {
       trackError('picture_hunt_create', err);
@@ -149,8 +162,8 @@ export function PictureHuntsPage() {
 
       <div className="ph-new-card">
         <div className="ph-mode" role="tablist" aria-label="Where the picture comes from">
-          <button role="tab" aria-selected={mode === 'generate'} className={mode === 'generate' ? 'active' : ''} onClick={() => setMode('generate')}>✨ Make a picture</button>
           <button role="tab" aria-selected={mode === 'upload'} className={mode === 'upload' ? 'active' : ''} onClick={() => setMode('upload')}>📷 Use a photo</button>
+          <button role="tab" aria-selected={mode === 'generate'} className={mode === 'generate' ? 'active' : ''} onClick={() => setMode('generate')}>✨ Make a picture</button>
         </div>
 
         {mode === 'generate' ? (
@@ -176,14 +189,15 @@ export function PictureHuntsPage() {
           </>
         ) : (
           <>
-            <label className="ph-file">
+            <label className={`ph-file ${preview ? 'has-photo' : ''}`}>
               <input
                 ref={fileRef}
                 type="file"
                 accept="image/*"
                 onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
               />
-              <span>{photo ? `📷 ${photo.name}` : 'Choose a photo or take one'}</span>
+              {preview && <img src={preview} alt="The photo you chose" />}
+              <span>{photo ? 'Tap to change it' : '📷 Take or choose a photo'}</span>
             </label>
             <label className="form-label" htmlFor="ph-caption">Caption (optional)</label>
             <input id="ph-caption" className="form-input" value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="e.g. My desk" maxLength={120} />
@@ -191,13 +205,15 @@ export function PictureHuntsPage() {
           </>
         )}
 
-        <div className={`ph-starts ${forFriends ? 'friends-first' : ''}`}>
+        <div className={`ph-starts ${forFriends || mode === 'upload' ? 'friends-first' : ''}`}>
           <button className="btn ph-start" onClick={() => void start()} disabled={!canStart}>
-            {busy ? 'Sending…' : mode === 'generate' ? '✨ Make the picture' : '🔎 Find the objects'}
+            {busy === 'hunt' ? 'Sending…' : mode === 'generate' ? '✨ Make the picture' : '🔎 Just for me: find the objects'}
           </button>
-          <button className="btn ph-start ph-start-friends" onClick={() => void start(true)} disabled={!canStart} data-testid="ph-for-friends">🌍 Make a game for friends</button>
+          <div className="ph-friends">
+            <button className="btn ph-start ph-start-friends" onClick={() => void start(true)} disabled={!canStart} data-testid="ph-for-friends">{busy === 'game' ? 'Making your link…' : '🌍 Make a game for friends'}</button>
+            <p className="ph-fine">{publicLine(mode === 'upload' ? 'upload' : 'generated')} You get the link right away.</p>
+          </div>
         </div>
-        <p className="ph-fine">A game for friends is a link anyone can play, in six languages. You check everything first: nothing is public until you say so.</p>
         {!isOnline && <div className="ph-note">You're offline — making a new hunt needs a connection. Hunts you've built still play.</div>}
         {error && <div className="ph-error" role="alert">{error}</div>}
       </div>
@@ -228,7 +244,7 @@ export function PictureHuntsPage() {
               {hunt.status === 'ready' && (
                 <button className="btn btn-primary btn-sm" onClick={() => navigate(`/picture-hunt/${hunt.id}`)}>{hunt.play_count ? 'Again' : 'Play'}</button>
               )}
-              {hunt.status === 'ready' && (
+              {(hunt.status === 'ready' || hunt.game === 'making' || hunt.game === 'error') && (
                 <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/picture-hunt/${hunt.id}/game`)} aria-label={`Game for friends: ${hunt.title}`} title="Make a game for friends">🌍</button>
               )}
               <button className="btn btn-secondary btn-sm" onClick={() => void remove(hunt)} disabled={!isOnline} aria-label="Delete hunt">🗑️</button>

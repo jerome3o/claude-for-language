@@ -4,19 +4,18 @@
  *
  *   1. Picture: generated with Gemini Flash Image from the learner's prompt
  *      (leaning toward words they are learning), or the upload already in R2.
- *   2. Detection: Gemini Flash (GEMINI_FLASH_MODELS, services/gemini.ts) finds up to 25 nameable objects — `box_2d`
- *      ([ymin, xmin, ymax, xmax] on a 0–1000 grid) plus, when it manages,
- *      a segmentation `mask` (base64 PNG over the box). The mask becomes an
- *      outline polygon (picture-hunt-mask.ts); without one the box is drawn.
- *      If the mask answer is unusable (cut off, not JSON) a boxes-only call is
- *      made instead. Tiny, whole-picture and duplicate detections are dropped.
- *   3. Naming: Claude (structuredCall: forced tool, thinking off) sees the
- *      picture and the numbered boxes and returns each object's Chinese name
- *      (card-standard hanzi, tone-marked pinyin, English, accepted
- *      alternatives, a card explanation + example sentence) or skips it.
- *      Items that break a rule get ONE repair round; what is still broken is
- *      dropped. Objects with the same hanzi merge (two cups = one object with
- *      two regions).
+ *   2. Detection: Gemini Flash (GEMINI_FLASH_MODELS, services/gemini.ts) looks twice, side by side: once for the
+ *      separate objects, once for the big and basic things a beginner names first (sky, sea, tree, wall, floor, a
+ *      person). Each answer has `box_2d` ([ymin, xmin, ymax, xmax] on a 0–1000 grid) plus, when it manages, a
+ *      segmentation `mask` (base64 PNG over the box). The mask becomes an outline polygon (picture-hunt-mask.ts);
+ *      without one the box is drawn. A mask answer that is unusable (cut off, not JSON) is asked for again as boxes
+ *      only. One look failing doesn't lose the other's things. Specks, body parts, text and duplicates are dropped;
+ *      only scenery may fill the picture.
+ *   3. Naming: Claude (structuredCall: forced tool, thinking off) sees the picture and the numbered boxes, about
+ *      ten per call and the calls side by side, and returns each object's Chinese name (card-standard hanzi,
+ *      tone-marked pinyin, English, accepted alternatives, a card explanation + example sentence) or skips it.
+ *      Items that break a rule get ONE repair round; what is still broken is dropped, and so is a batch that got no
+ *      answer at all. Objects with the same hanzi merge (two cups = one object with two regions); easy ones first.
  *   4. Stored on the row with `progress` as the breadcrumb of the stage reached.
  *
  * Every model call is injectable (`deps`) so the whole pipeline is unit-tested
@@ -30,18 +29,36 @@ import type { Env, VocabularyItem } from '../types';
 import * as huntDb from '../db/picture-hunt-queries';
 import { getLearnedVocabulary } from '../db/queries';
 import { polygonFromMaskData } from './picture-hunt-mask';
-import { fakeHuntObjects } from './picture-hunt-fake';
+import { fakeDelayMs, fakeHuntObjects } from './picture-hunt-fake';
+import { SONNET_MODEL } from './models';
 import { structuredCall } from './structured-call';
 import { GEMINI_FLASH_MODELS, GEMINI_IMAGE_MODELS, GeminiError, geminiGenerateContent, leastThinking, type FetchLike } from './gemini';
 
-export const HUNT_NAMING_MODEL = 'claude-sonnet-5';
 /** Claude's image input limit is 5 MB of base64; stay under it. */
 const CLAUDE_IMAGE_MAX_BYTES = 3_700_000;
 /** A detection smaller than this share of the picture is too small to spot. */
 const MIN_AREA = 0.0025;
-/** …and one covering most of the picture is the scene, not a thing in it. */
+/** …and one covering most of the picture is the scene, not a thing in it (scenery, like the sky, may). */
 const MAX_AREA = 0.85;
-const JUNK_LABELS = new Set(['', 'object', 'objects', 'thing', 'item', 'unknown', 'background', 'scene', 'image', 'picture', 'photo', 'other']);
+/** Boxes that go on to be named. More than the things a hunt may have: several boxes of one kind become one thing. */
+const MAX_DETECTIONS = 52;
+/** How many of those the scenery look may take, so it never crowds the objects out. */
+const MAX_BASICS = 20;
+/** Boxes per naming call: an answer is never cut off, and more things don't take longer. */
+const NAMING_BATCH = 10;
+const JUNK_LABELS = new Set(['', 'object', 'objects', 'thing', 'item', 'unknown', 'background', 'foreground', 'scene', 'scenery', 'landscape', 'image', 'picture', 'photo', 'other']);
+/** Never things of the game, whatever they are part of. */
+const NEVER = new Set(['face', 'hand', 'arm', 'leg', 'foot', 'finger', 'head', 'hair', 'eye', 'nose', 'mouth', 'ear', 'skin', 'body', 'shoulder', 'neck', 'text', 'writing', 'lettering', 'logo', 'watermark', 'number', 'word']);
+/** Scenery and surfaces by what they are: two of one row in the same place are one thing ("ocean" and "water"). */
+const SCENERY: readonly (readonly string[])[] = [
+  ['sky'], ['cloud'], ['sun'], ['moon'],
+  ['sea', 'ocean', 'water', 'lake', 'river', 'bay', 'stream', 'pond'],
+  ['mountain', 'hill', 'range', 'hillside', 'cliff', 'ridge', 'headland'],
+  ['tree', 'forest', 'wood', 'woodland'], ['bush', 'shrub', 'hedge', 'vegetation'],
+  ['grass', 'lawn', 'field', 'meadow'], ['beach', 'sand', 'shore'], ['snow'],
+  ['ground', 'dirt', 'soil', 'earth', 'floor', 'flooring'], ['road', 'street', 'path', 'pavement', 'sidewalk'],
+  ['wall'], ['ceiling'], ['building', 'house'],
+];
 
 export type { FetchLike };
 
@@ -122,7 +139,7 @@ export function buildScenePrompt(prompt: string, vocabulary: VocabularyItem[]): 
     ? `\nWhere they fit naturally, include some of these things: ${concrete.join(', ')}.`
     : '';
   return `A detailed, realistic photograph-style picture of: ${prompt}.
-Fill the scene with 15–25 distinct, everyday, clearly visible objects that a language learner could name — furniture, food, tools, clothes, animals, vehicles, containers — each one separate and uncovered, none tiny.${lean}
+Fill the scene with 20–30 distinct, everyday, clearly visible objects that a language learner could name — furniture, food, tools, clothes, animals, vehicles, containers — each one separate and uncovered, none tiny.${lean}
 Bright even lighting, sharp focus, eye-level view, no people's faces in close-up.
 No text, letters, signs with writing, labels or watermarks anywhere in the picture.`;
 }
@@ -167,11 +184,13 @@ export interface Detection {
   mask?: string;
 }
 
-const DETECT_PROMPT_MASKS = `Find the distinct physical objects in this picture that a language learner could name — up to ${PICTURE_HUNT_MAX_OBJECTS} of them, the most visible and nameable first. Skip people's body parts, text, tiny things, and the room or background itself.
-Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label". Use descriptive labels (e.g. "teacup", "wooden chair").`;
-
-const DETECT_PROMPT_BOXES = `Find the distinct physical objects in this picture that a language learner could name — up to ${PICTURE_HUNT_MAX_OBJECTS} of them, the most visible and nameable first. Skip people's body parts, text, tiny things, and the room or background itself.
-Return a JSON list where each entry has "box_2d" ([ymin, xmin, ymax, xmax] normalised to 0-1000) and "label" (a short descriptive English name, e.g. "teacup").`;
+/** The two looks at the picture. They run side by side; `mergeDetections` puts them together. */
+const LOOKS = {
+  basics: `Find the big and basic things in this picture: the words a beginner in a language learns first. Look for each of these and give the ones that are really there: sky, cloud, sun, sea, river, beach, sand, mountain, hill, tree, bush, grass, flower, snow, road, ground, building, house, wall, floor, ceiling, door, window, light, table, chair, bed, sofa, person (say man, woman or child when it is clear), dog, cat, bird, car, bicycle, boat. Up to ${MAX_BASICS}, one entry for each kind of thing (for several trees, the clearest one or the whole group; for several people, up to 3). A sky, sea, wall or floor may fill most of the picture: give all of it. A person is always the whole person, never a face or a part of the body. No text.`,
+  objects: `Find the distinct physical objects in this picture that a language learner could name: up to 30 of them, the most visible and nameable first, everyday things before unusual ones. Include the ordinary ones (a bag, a rope, a post, a bottle, a plate), not only the interesting ones. Skip people and parts of the body, text, tiny things, and the room or background itself.`,
+} as const;
+const AS_MASKS = `Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label". Use plain, everyday English labels (e.g. "tree", "teacup", "chair", "bag").`;
+const AS_BOXES = `Return a JSON list where each entry has "box_2d" ([ymin, xmin, ymax, xmax] normalised to 0-1000) and "label" (a plain, everyday English name, e.g. "tree", "teacup", "bag").`;
 
 /** Pull a JSON array out of a model's text (fenced or bare). Throws when there is none. */
 export function parseJsonArray(text: string): unknown[] {
@@ -216,18 +235,50 @@ function iou(a: HuntBox, b: HuntBox): number {
   return union > 0 ? inter / union : 0;
 }
 
-/** Drop junk labels, specks, the whole scene and near-duplicate boxes; keep at most the cap. */
-export function cleanDetections(detections: Detection[]): Detection[] {
+/** "Two tall trees" → "tree": the last word, singular. */
+function headNoun(label: string): string {
+  const last = label.toLowerCase().replace(/\(.*?\)/g, ' ').split(/\b(?:of|with|in|on|at|near|behind)\b/)[0].trim().split(/[\s-]+/).pop() ?? '';
+  if (/(ss|us|is)$/.test(last)) return last;
+  if (/ies$/.test(last)) return last.replace(/ies$/, 'y');
+  if (/(sh|ch|x|ss)es$/.test(last)) return last.replace(/es$/, '');
+  return last.replace(/s$/, '');
+}
+
+const sceneryRow = (noun: string): number => SCENERY.findIndex((row) => row.includes(noun));
+
+/** Are these two boxes the same thing, found twice? */
+function sameThing(a: Detection, b: Detection): boolean {
+  const overlap = iou(a.box, b.box);
+  if (overlap <= 0.5) return false;
+  const [x, y] = [headNoun(a.label), headNoun(b.label)];
+  const [rx, ry] = [sceneryRow(x), sceneryRow(y)];
+  if (x === y || (rx >= 0 && rx === ry)) return true;
+  // The sky and the hills below it, a wall and the big picture on it: much the same box, two things.
+  return rx < 0 && ry < 0 && overlap > 0.8;
+}
+
+/** Drop junk labels, body parts, text, specks, the whole scene and things found twice; keep at most `max`. */
+export function cleanDetections(detections: Detection[], max = MAX_DETECTIONS): Detection[] {
   const kept: Detection[] = [];
   for (const d of detections) {
     const area = d.box.w * d.box.h;
-    if (JUNK_LABELS.has(d.label.toLowerCase())) continue;
-    if (area < MIN_AREA || area > MAX_AREA) continue;
-    if (kept.some((k) => iou(k.box, d.box) > 0.8)) continue;
-    kept.push(d);
-    if (kept.length >= PICTURE_HUNT_MAX_OBJECTS) break;
+    const noun = headNoun(d.label);
+    if (JUNK_LABELS.has(d.label.toLowerCase()) || NEVER.has(noun)) continue;
+    if (area < MIN_AREA || (area > MAX_AREA && sceneryRow(noun) < 0)) continue;
+    const twin = kept.findIndex((k) => sameThing(k, d));
+    if (twin >= 0) {
+      // The one with an outline is the better of the two.
+      if (d.mask && !kept[twin].mask) kept[twin] = d;
+      continue;
+    }
+    if (kept.length < max) kept.push(d);
   }
   return kept;
+}
+
+/** Both looks as one list: the basic things first (they are what a beginner knows), then the objects. */
+export function mergeDetections(basics: Detection[], objects: Detection[]): Detection[] {
+  return cleanDetections([...cleanDetections(basics, MAX_BASICS), ...objects]);
 }
 
 /** "Gemini 404: models/… is not found …" — Google's reason, never the key. */
@@ -271,21 +322,26 @@ class DetectRequestError extends Error {
   }
 }
 
-/**
- * Detect objects: first with segmentation masks; if that answer is unusable
- * (cut off, not JSON, or empty) once more asking for boxes only.
- */
-export async function detectObjects(geminiKey: string, image: Uint8Array, mime: string, deps: HuntDeps = {}): Promise<{ detections: Detection[]; masks: boolean }> {
+/** One look: first with segmentation masks; if that answer is unusable (cut off, not JSON, or empty) once more asking for boxes only. */
+async function look(kind: keyof typeof LOOKS, geminiKey: string, image: Uint8Array, mime: string, deps: HuntDeps): Promise<Detection[]> {
   try {
-    const withMasks = cleanDetections(await geminiDetect(geminiKey, image, mime, DETECT_PROMPT_MASKS, deps));
-    if (withMasks.length > 0) return { detections: withMasks, masks: withMasks.some((d) => d.mask) };
+    const withMasks = await geminiDetect(geminiKey, image, mime, `${LOOKS[kind]}\n${AS_MASKS}`, deps);
+    if (cleanDetections(withMasks).length > 0) return withMasks;
   } catch (err) {
     // A refused request (no model for this key, bad key, bad image) would be refused again for boxes.
     if (err instanceof DetectRequestError && err.status >= 400 && err.status < 500 && err.status !== 429) throw err;
-    console.warn('[picture-hunt] segmentation answer unusable, asking for boxes:', err instanceof Error ? err.message : err);
+    console.warn(`[picture-hunt] ${kind}: segmentation answer unusable, asking for boxes:`, err instanceof Error ? err.message : err);
   }
-  const boxes = cleanDetections(await geminiDetect(geminiKey, image, mime, DETECT_PROMPT_BOXES, deps));
-  return { detections: boxes.map(({ label, box }) => ({ label, box })), masks: false };
+  return (await geminiDetect(geminiKey, image, mime, `${LOOKS[kind]}\n${AS_BOXES}`, deps)).map(({ label, box }) => ({ label, box }));
+}
+
+/** Everything found in the picture. One look failing keeps what the other one found; both failing throws. */
+export async function detectObjects(geminiKey: string, image: Uint8Array, mime: string, deps: HuntDeps = {}): Promise<{ detections: Detection[]; masks: boolean }> {
+  const [basics, objects] = await Promise.allSettled([look('basics', geminiKey, image, mime, deps), look('objects', geminiKey, image, mime, deps)]);
+  if (basics.status === 'rejected' && objects.status === 'rejected') throw objects.reason;
+  for (const r of [basics, objects]) if (r.status === 'rejected') console.warn('[picture-hunt] one of the two looks failed:', r.reason instanceof Error ? r.reason.message : r.reason);
+  const detections = mergeDetections(basics.status === 'fulfilled' ? basics.value : [], objects.status === 'fulfilled' ? objects.value : []);
+  return { detections, masks: detections.some((d) => d.mask) };
 }
 
 // ---------------------------------------------------------------- naming
@@ -324,11 +380,11 @@ const NAMING_TOOL = {
           type: 'object',
           properties: {
             n: { type: 'integer', description: 'The object number from the list' },
-            skip: { type: 'boolean', description: 'true when the box is not one nameable thing (a blur, a wall, a body part, text, or a mislabel you cannot fix)' },
-            hanzi: { type: 'string', description: 'The everyday Mandarin name, ONE clean simplified form, no measure word, no punctuation' },
+            skip: { type: 'boolean', description: 'true when the box is not a nameable thing (a blur, a body part, text, or a mislabel you cannot fix)' },
+            hanzi: { type: 'string', description: 'The plain everyday Mandarin name, ONE clean simplified form, no measure word, no punctuation' },
             pinyin: { type: 'string', description: 'Tone marks, spaces between words (e.g. "chábēi")' },
-            english: { type: 'string', description: 'One clear English meaning' },
-            alternatives: { type: 'array', items: { type: 'string' }, description: 'Other names a learner could fairly type for THIS object: common synonyms, the general word (杯子 for 茶杯), shorter/longer everyday forms. Hanzi only.' },
+            english: { type: 'string', description: 'The plain everyday English word ("tree", "bag")' },
+            alternatives: { type: 'array', items: { type: 'string' }, description: 'Other names a learner could fairly type for THIS object: common synonyms, the exact word (棕榈树 for 树), the general word (杯子 for 茶杯), shorter/longer everyday forms. Hanzi only.' },
             difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
             fun_facts: { type: 'string', description: 'The card\'s explanation, a plain reference note in 2–4 short lines: each character (汉字 (pīnyīn) meaning) and how they combine, then usage / measure word / a common confusion.' },
             sentence_clue: { type: 'string', description: 'One short, natural sentence containing the hanzi exactly' },
@@ -348,11 +404,14 @@ const NAMING_SYSTEM = `You label pictures for a Mandarin learner's game: they lo
 You get the picture and a numbered list of boxes an object detector found (its English label and where the box is). For EVERY number, either name the object in the box or skip it.
 
 Naming rules:
-- Name what is actually in the box as a Chinese speaker would say it in everyday life (冰箱, not 电冰箱 unless that is what people say; 杯子 or 茶杯 — pick the one that fits what is shown). Correct the detector's label when it is wrong.
+- Name what is actually in the box with the plain word a Chinese speaker would say first and a beginner would try: 树, not the species; 包 or 袋子, not 麦片袋; 冰箱, not 电冰箱; 杯子 or 茶杯, whichever fits what is shown. The more exact word goes in alternatives. Correct the detector's label when it is wrong.
+- The big and basic things count as much as the objects: name the sky (天空), clouds (云), sea (海), hills (山), trees (树), grass (草), the ground (地), a wall (墙), a floor (地板), a road (路), a building. A box that fills most of the picture is right for these.
+- People are 人, 男人, 女人 or 孩子, always the whole person: never a name, a job you are guessing, or what they look like.
 - hanzi is ONE clean simplified form with no measure word (苹果, not 一个苹果), no punctuation, no slashes or brackets. At most 6 characters.
-- alternatives are the other answers a learner could fairly type for this same object — the more general word, a common synonym, the regional or colloquial variant. Never a word for a different object. Up to 5.
+- english is the plain everyday word too ("tree", not "New Zealand cabbage tree"; "bag", not "muesli pouch").
+- alternatives are the other answers a learner could fairly type for this same object: the more exact word, the more general word, a common synonym, the regional or colloquial variant (天 for 天空, 大海 for 海). Never a word for a different object. Up to 5.
 - Two boxes showing the same kind of thing get the same hanzi (they become one object with two places).
-- Skip: people's faces / hands / body parts, text and signs, blurs, parts of the room or background (wall, floor, sky) unless clearly a thing in itself, and anything you cannot name confidently.
+- Skip: faces, hands and other body parts, text and signs, blurs, and anything you cannot name confidently.
 - difficulty: easy = HSK 1–2 everyday word, medium = HSK 3–4, hard = rarer.
 
 The card fields (fun_facts, sentence_clue) follow the app's card standard below — the learner can add any object as a flashcard.
@@ -366,7 +425,7 @@ function describeBox(box: HuntBox): string {
   return `left ${pct(box.x)}, top ${pct(box.y)}, width ${pct(box.w)}, height ${pct(box.h)}`;
 }
 
-export function buildNamingPrompt(detections: Detection[], vocabulary: VocabularyItem[], repair?: string[]): string {
+export function buildNamingPrompt(detections: Detection[], vocabulary: VocabularyItem[], repair?: string[], others: readonly string[] = []): string {
   const list = detections.map((d, i) => `${i + 1}. "${d.label || 'unlabelled'}" — ${describeBox(d.box)}`).join('\n');
   const vocab = vocabulary.length
     ? `\n\nWords this learner is studying (when one of these IS the right name for an object, use it as the hanzi): ${vocabulary.slice(0, 60).map((v) => v.hanzi).join('、')}`
@@ -374,7 +433,8 @@ export function buildNamingPrompt(detections: Detection[], vocabulary: Vocabular
   const fix = repair?.length
     ? `\n\nYour previous answer had these problems. Return the WHOLE list again with them fixed (skip an item if it cannot be fixed):\n- ${repair.join('\n- ')}`
     : '';
-  return `Objects found in the picture (boxes are relative to the whole picture):\n${list}${vocab}${fix}`;
+  const also = others.length ? `\n\nAlso in the picture, named separately (leave them out; don't use their names for the ones above unless it is the same kind of thing): ${others.join(', ')}` : '';
+  return `Objects found in the picture (boxes are relative to the whole picture):\n${list}${also}${vocab}${fix}`;
 }
 
 function validateNaming(input: unknown): NamingResult {
@@ -415,9 +475,10 @@ async function callNaming(
   detections: Detection[],
   vocabulary: VocabularyItem[],
   repair: string[] | undefined,
+  others: readonly string[],
   deps: HuntDeps,
 ): Promise<NamingResult> {
-  const text = buildNamingPrompt(detections, vocabulary, repair);
+  const text = buildNamingPrompt(detections, vocabulary, repair, others);
   const user: Anthropic.ContentBlockParam[] = [];
   if (image && image.bytes.length <= CLAUDE_IMAGE_MAX_BYTES) {
     user.push({ type: 'image', source: { type: 'base64', media_type: image.mime as 'image/jpeg', data: toBase64(image.bytes) } });
@@ -425,13 +486,14 @@ async function callNaming(
   user.push({ type: 'text', text });
   return structuredCall({
     apiKey,
-    model: HUNT_NAMING_MODEL,
+    model: SONNET_MODEL,
     system: NAMING_SYSTEM,
     user,
     tool: NAMING_TOOL,
-    maxTokens: 12_000,
+    maxTokens: 8_000,
     validate: validateNaming,
-    timeoutMs: 120_000,
+    timeoutMs: 90_000,
+    maxRetries: 0,
     client: deps.claude,
     sleep: deps.sleep,
   });
@@ -448,7 +510,7 @@ export function assembleObjects(
   polygons: Array<Array<[number, number]> | null>,
   naming: NamingResult,
 ): { objects: HuntObject[]; problems: string[] } {
-  const byHanzi = new Map<string, HuntObject>();
+  const named: HuntObject[] = [];
   const problems: string[] = [];
   const seen = new Set<number>();
   for (const item of naming.items) {
@@ -477,19 +539,60 @@ export function assembleObjects(
       problems.push(...issues);
       continue;
     }
-    const existing = byHanzi.get(hanzi);
-    if (existing) {
-      existing.regions.push(region);
-      for (const alt of candidate.alternatives) if (!existing.alternatives.includes(alt)) existing.alternatives.push(alt);
-    } else {
-      byHanzi.set(hanzi, candidate);
-    }
+    named.push(candidate);
   }
-  const objects = Array.from(byHanzi.values()).slice(0, PICTURE_HUNT_MAX_OBJECTS).map((o, i) => ({ ...o, id: `o${i + 1}` }));
-  return { objects, problems };
+  return { objects: mergeObjects(named), problems };
 }
 
-/** Name the detections, with one repair round for items that broke a rule. */
+const EASE: Record<PictureHuntDifficulty, number> = { easy: 0, medium: 1, hard: 2 };
+
+/** The same name = one object with several places. Easy words first (hints and lists follow this order), then as found. */
+export function mergeObjects(named: readonly HuntObject[]): HuntObject[] {
+  const byHanzi = new Map<string, HuntObject>();
+  for (const o of named) {
+    const existing = byHanzi.get(o.hanzi);
+    if (!existing) byHanzi.set(o.hanzi, { ...o, alternatives: [...o.alternatives], regions: [...o.regions] });
+    else {
+      existing.regions.push(...o.regions);
+      for (const alt of o.alternatives) if (!existing.alternatives.includes(alt)) existing.alternatives.push(alt);
+    }
+  }
+  return Array.from(byHanzi.values())
+    .sort((a, b) => EASE[a.difficulty ?? 'medium'] - EASE[b.difficulty ?? 'medium'])
+    .slice(0, PICTURE_HUNT_MAX_OBJECTS)
+    .map((o, i) => ({ ...o, id: `o${i + 1}` }));
+}
+
+interface NamedBatch {
+  objects: HuntObject[];
+  naming: NamingResult;
+}
+
+/** One batch, with one repair round for items that broke a rule. Throws when no answer came at all. */
+async function nameBatch(
+  apiKey: string,
+  image: { bytes: Uint8Array; mime: string } | null,
+  detections: Detection[],
+  polygons: Array<Array<[number, number]> | null>,
+  vocabulary: VocabularyItem[],
+  others: readonly string[],
+  deps: HuntDeps,
+): Promise<NamedBatch> {
+  const naming = await callNaming(apiKey, image, detections, vocabulary, undefined, others, deps);
+  const { objects, problems } = assembleObjects(detections, polygons, naming);
+  if (problems.length > 0) {
+    try {
+      const second = await callNaming(apiKey, image, detections, vocabulary, problems.slice(0, 30), others, deps);
+      const again = assembleObjects(detections, polygons, second);
+      if (again.objects.length >= objects.length) return { objects: again.objects, naming: second };
+    } catch (err) {
+      console.warn('[picture-hunt] repair round failed, keeping the first answer:', err instanceof Error ? err.message : err);
+    }
+  }
+  return { objects, naming };
+}
+
+/** Name the detections, about ten per call, side by side. A batch without an answer is left out; none at all throws. */
 export async function nameObjects(
   apiKey: string,
   image: { bytes: Uint8Array; mime: string } | null,
@@ -497,44 +600,47 @@ export async function nameObjects(
   polygons: Array<Array<[number, number]> | null>,
   vocabulary: VocabularyItem[],
   deps: HuntDeps = {},
-): Promise<{ objects: HuntObject[]; title: string; repaired: boolean }> {
-  let naming = await callNaming(apiKey, image, detections, vocabulary, undefined, deps);
-  let assembled = assembleObjects(detections, polygons, naming);
-  let repaired = false;
-  if (assembled.problems.length > 0) {
-    try {
-      const second = await callNaming(apiKey, image, detections, vocabulary, assembled.problems.slice(0, 30), deps);
-      const again = assembleObjects(detections, polygons, second);
-      if (again.objects.length >= assembled.objects.length) {
-        naming = second;
-        assembled = again;
-      }
-      repaired = true;
-    } catch (err) {
-      console.warn('[picture-hunt] repair round failed, keeping the first answer:', err instanceof Error ? err.message : err);
-    }
-  }
+): Promise<{ objects: HuntObject[]; title: string }> {
+  // Boxes with the same label are named together, so they get the same name.
+  const nouns = detections.map((d) => headNoun(d.label));
+  const order = detections.map((_, i) => i).sort((a, b) => nouns.indexOf(nouns[a]) - nouns.indexOf(nouns[b]) || a - b);
+  const per = Math.max(1, Math.ceil(order.length / Math.max(1, Math.ceil(order.length / NAMING_BATCH))));
+  const batches: number[][] = [];
+  for (let i = 0; i < order.length; i += per) batches.push(order.slice(i, i + per));
+  const results = await Promise.allSettled(batches.map((ids) => nameBatch(
+    apiKey, image, ids.map((i) => detections[i]), ids.map((i) => polygons[i]), vocabulary,
+    [...new Set(order.filter((i) => !ids.includes(i)).map((i) => detections[i].label))], deps,
+  )));
+  const done = results.filter((r): r is PromiseFulfilledResult<NamedBatch> => r.status === 'fulfilled').map((r) => r.value);
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (!done.length) throw failed[0]?.reason ?? new Error('Nothing to name');
+  if (failed.length) console.warn(`[picture-hunt] ${failed.length} of ${results.length} naming calls failed, going on without those things:`, failed[0].reason instanceof Error ? failed[0].reason.message : failed[0].reason);
+  const naming = done[0].naming;
   const title = naming.title_hanzi && naming.title_english
     ? `${naming.title_hanzi} · ${naming.title_english}`
     : naming.title_hanzi || naming.title_english || 'Picture hunt';
-  return { objects: assembled.objects, title, repaired };
+  return { objects: mergeObjects(done.flatMap((b) => b.objects)), title };
 }
 
 // ---------------------------------------------------------------- the job
 
 type JobEnv = Pick<Env, 'DB' | 'AUDIO_BUCKET' | 'GEMINI_API_KEY' | 'ANTHROPIC_API_KEY'> & Partial<Pick<Env, 'E2E_TEST_MODE'>>;
 
-/** Build one hunt end to end. Records success or a readable error on the row; never throws. */
-export async function runPictureHuntJob(env: JobEnv, huntId: string, deps: HuntDeps = {}): Promise<'ready' | 'error' | 'missing'> {
+/**
+ * Build one hunt end to end. Records success or a readable error on the row; never throws. 'built' = it is ready already
+ * (this build was given up on, and its retry was faster), so there is nothing left to do.
+ */
+export async function runPictureHuntJob(env: JobEnv, huntId: string, deps: HuntDeps = {}): Promise<'ready' | 'error' | 'missing' | 'built'> {
   const hunt = await huntDb.getPictureHuntUnscoped(env.DB, huntId);
   if (!hunt) return 'missing';
+  if (hunt.status === 'ready') return 'built';
   const progress = (stage: string) => huntDb.setPictureHuntProgress(env.DB, huntId, stage).catch(() => {});
   try {
     // Hermetic E2E: an uploaded photo's things without any model, checked first (the caller made the picture).
     if (env.E2E_TEST_MODE === 'true' && hunt.source === 'upload') {
       const { title, objects } = fakeHuntObjects();
-      await huntDb.setPictureHuntReady(env.DB, huntId, title, objects);
-      return 'ready';
+      await new Promise((r) => setTimeout(r, fakeDelayMs(hunt.prompt)));
+      return (await huntDb.setPictureHuntReady(env.DB, huntId, title, objects)) ? 'ready' : 'built';
     }
     if (!env.GEMINI_API_KEY) throw new Error('Picture hunts need the Gemini key (GEMINI_API_KEY), which is not set');
     if (!env.ANTHROPIC_API_KEY) throw new Error('Picture hunts need the Claude key (ANTHROPIC_API_KEY), which is not set');
@@ -564,19 +670,18 @@ export async function runPictureHuntJob(env: JobEnv, huntId: string, deps: HuntD
     }
 
     // 2. Detection (+ outlines)
-    await progress('finding the objects');
+    await progress('looking for things');
     const { detections, masks } = await detectObjects(env.GEMINI_API_KEY, image.bytes, image.mime, deps);
     if (detections.length === 0) throw new Error('No nameable objects were found in this picture — try a busier one');
-    await progress(masks ? 'tracing outlines' : 'finding the objects');
+    await progress(masks ? 'tracing outlines' : 'looking for things');
     const polygons = await Promise.all(detections.map((d) => (d.mask ? polygonFromMaskData(d.mask, d.box) : Promise.resolve(null))));
 
     // 3. Names
-    await progress(`naming ${detections.length} objects`);
+    await progress(`naming ${detections.length} things`);
     const { objects, title } = await nameObjects(env.ANTHROPIC_API_KEY, image, detections, polygons, vocabulary, deps);
     if (objects.length === 0) throw new Error('None of the objects could be named — try another picture');
 
-    await huntDb.setPictureHuntReady(env.DB, huntId, title, objects);
-    return 'ready';
+    return (await huntDb.setPictureHuntReady(env.DB, huntId, title, objects)) ? 'ready' : 'built';
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Building the hunt failed';
     console.error('[picture-hunt] job failed:', huntId, message);

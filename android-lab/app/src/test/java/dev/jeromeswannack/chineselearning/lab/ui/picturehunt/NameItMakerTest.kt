@@ -2,6 +2,8 @@ package dev.jeromeswannack.chineselearning.lab.ui.picturehunt
 
 import dev.jeromeswannack.chineselearning.lab.data.api.NameItEnvelopeDto
 import dev.jeromeswannack.chineselearning.lab.data.api.NameItShareDto
+import dev.jeromeswannack.chineselearning.lab.data.api.NewPictureHuntBody
+import dev.jeromeswannack.chineselearning.lab.data.api.PictureHuntEnvelopeDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PublishNameItBody
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -13,25 +15,40 @@ class NameItMakerTest {
     private val hunt = SampleHunt.hunt("k", "kitchen", "ready").copy(objects = SampleHunt.objects)
     private fun ui(status: String?, url: String? = null) = NameItMakerUi(hunt = hunt, shareLoaded = true, share = status?.let { NameItShareDto(status = it, url = url) })
 
+    private val link = "https://x.test/name-it/a"
+
     @Test fun stages() {
         assertEquals(NameItStage.LOADING, NameItMakerUi().stage)
         assertEquals(NameItStage.LOADING, NameItMakerUi(hunt = hunt).stage)
         assertEquals(NameItStage.FAILED, NameItMakerUi(problem = "no").stage)
-        assertEquals(NameItStage.FINDING, ui(null).copy(hunt = hunt.copy(status = "generating")).stage)
-        assertEquals(NameItStage.HUNT_ERROR, ui(null).copy(hunt = hunt.copy(status = "error")).stage)
-        // Nothing made yet, a failed try and a link turned off all start from checking the things again.
-        for (s in listOf(null, "error", "off")) assertEquals("$s", NameItStage.REVIEW, ui(s).stage)
-        assertEquals(NameItStage.MAKING, ui("making").stage)
-        assertEquals(NameItStage.LIVE, ui("ready", "https://x.test/name-it/a").stage)
+        // No game yet, or its link turned off: one button, whatever the picture is doing.
+        for (s in listOf("ready", "generating", "error")) assertEquals(s, NameItStage.OFFER, ui(null).copy(hunt = hunt.copy(status = s)).stage)
+        assertEquals(NameItStage.OFFER, ui("off").stage)
+        // The link is there from the first moment, while the things are still being found, and through a failure.
+        assertEquals(NameItStage.MAKING, ui("making", link).copy(hunt = hunt.copy(status = "generating", objects = null)).stage)
+        assertEquals(NameItStage.ERROR, ui("error", link).copy(hunt = hunt.copy(status = "error", objects = null)).stage)
+        assertEquals(NameItStage.LIVE, ui("ready", link).stage)
+    }
+
+    @Test fun asksAgainOnlyWhileSomethingIsBeingMade() {
+        assertEquals(listOf(true, false, false, false), listOf("making", "ready", "error", "off").map { ui(it, link).moving })
+        assertEquals(true, ui(null).copy(hunt = hunt.copy(status = "generating")).moving)
     }
 
     @Test fun whatIsTakenOutStaysOut() {
-        val s = ui(null).copy(out = setOf("o1", "o4"))
-        assertEquals(listOf("o2", "o3", "o5", "o6", "o7"), s.kept.map { it.id })
+        val s = ui("ready", link).let { it.copy(out = setOf("o1", "o4"), share = it.share!!.copy(unnamed_ids = listOf("o7"))) }
+        assertEquals(listOf("o2", "o3", "o5", "o6"), s.kept.map { it.id })
     }
 
     @Test fun theYesIsAlwaysSent() {
-        assertEquals("""{"object_ids":["o1"],"public":true}""", Json { encodeDefaults = false }.encodeToString(PublishNameItBody.serializer(), PublishNameItBody(listOf("o1"))))
+        assertEquals("""{"public":true}""", Json { encodeDefaults = false }.encodeToString(PublishNameItBody.serializer(), PublishNameItBody()))
+        assertEquals("""{"prompt":"a park","public":true}""", Json.encodeToString(NewPictureHuntBody.serializer(), NewPictureHuntBody("a park", asGame = true)))
+        assertEquals("""{"prompt":"a park"}""", Json.encodeToString(NewPictureHuntBody.serializer(), NewPictureHuntBody("a park")))
+    }
+
+    @Test fun theUploadsAnswerHasTheLink() {
+        val made = Json { ignoreUnknownKeys = true }.decodeFromString(PictureHuntEnvelopeDto.serializer(), """{"hunt":{"id":"k","status":"generating"},"game":{"hunt_id":"k","status":"making","url":"https://x.test/name-it/a","kept_ids":[],"unnamed_ids":[]}}""")
+        assertEquals(NameItStage.MAKING, NameItMakerUi(hunt = made.hunt, share = made.game, shareLoaded = true).stage)
     }
 
     @Test fun readsTheServersAnswer() {

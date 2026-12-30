@@ -3,7 +3,7 @@ import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { makePng, pngDataUrl } from './picture-hunt-png';
 import * as huntDb from '../../db/picture-hunt-queries';
 import {
-  assembleObjects, boxFrom2d, buildScenePrompt, cleanDetections, parseJsonArray, runPictureHuntJob, sniffImage,
+  assembleObjects, boxFrom2d, buildNamingPrompt, buildScenePrompt, cleanDetections, mergeDetections, mergeObjects, parseJsonArray, runPictureHuntJob, sniffImage,
   type Detection, type NamedItem,
 } from '../picture-hunt';
 import { GEMINI_FLASH_MODELS, resetGeminiModelMemory } from '../gemini';
@@ -45,7 +45,6 @@ const GOOD_ITEMS: NamedItem[] = [
   { n: 1, hanzi: '杯子', pinyin: 'bēizi', english: 'cup', alternatives: ['茶杯'], sentence_clue: '桌子上有一个杯子。' },
   { n: 2, hanzi: '杯子', pinyin: 'bēizi', english: 'cup', alternatives: ['水杯'] },
   { n: 3, hanzi: '桌子', pinyin: 'zhuōzi', english: 'table', alternatives: ['饭桌'] },
-  { n: 4, skip: true },
 ];
 
 describe('picture hunt helpers', () => {
@@ -59,6 +58,25 @@ describe('picture hunt helpers', () => {
     const d = (label: string, x: number, y: number, w: number, h: number): Detection => ({ label, box: { x, y, w, h } });
     const kept = cleanDetections([d('cup', 0.1, 0.1, 0.2, 0.2), d('mug', 0.1, 0.1, 0.2, 0.19), d('room', 0, 0, 1, 1), d('thing', 0.5, 0.5, 0.2, 0.2), d('pen', 0.5, 0.5, 0.01, 0.01)]);
     expect(kept.map((k) => k.label)).toEqual(['cup']);
+  });
+  it('scenery may fill the picture; body parts and text are never things', () => {
+    const d = (label: string, x: number, y: number, w: number, h: number): Detection => ({ label, box: { x, y, w, h } });
+    const kept = cleanDetections([d('sky', 0, 0, 1, 0.95), d('white wall', 0, 0, 1, 1), d('table', 0, 0, 1, 0.95), d("woman's hand", 0.1, 0.1, 0.2, 0.2), d('text', 0.4, 0.4, 0.2, 0.2), d('woman', 0.1, 0.1, 0.3, 0.6)]);
+    expect(kept.map((k) => k.label)).toEqual(['sky', 'white wall', 'woman']);
+  });
+  it('puts the two looks together: basic things first, nothing twice, small things on big ones kept', () => {
+    const d = (label: string, x: number, y: number, w: number, h: number, mask?: string): Detection => ({ label, box: { x, y, w, h }, ...(mask ? { mask } : {}) });
+    const merged = mergeDetections(
+      [d('sky', 0, 0, 1, 0.5), d('clouds', 0, 0, 1, 0.48), d('sea', 0, 0.45, 1, 0.2), d('table', 0.2, 0.6, 0.4, 0.3), d('tree', 0.7, 0.2, 0.2, 0.6)],
+      [d('wooden table', 0.21, 0.6, 0.39, 0.3, 'm'), d('ocean water', 0, 0.46, 1, 0.2), d('bag', 0.3, 0.6, 0.1, 0.1), d('palm trees', 0.02, 0.2, 0.2, 0.6), d('mug', 0.3, 0.6, 0.1, 0.099)],
+    );
+    // The sky and its clouds share a box and are two things; the sea is there once; the table keeps the look with an outline.
+    expect(merged.map((m) => m.label)).toEqual(['sky', 'clouds', 'sea', 'wooden table', 'tree', 'bag', 'palm trees']);
+  });
+  it('easy words first, at most 40 things', () => {
+    const o = (hanzi: string, difficulty?: 'easy' | 'hard') => ({ id: '', hanzi, pinyin: 'x', english: 'x', alternatives: [], ...(difficulty ? { difficulty } : {}), regions: [{ box: { x: 0, y: 0, w: 0.1, h: 0.1 } }] });
+    expect(mergeObjects([o('帆', 'hard'), o('绳子'), o('树', 'easy'), o('树', 'easy')]).map((x) => [x.id, x.hanzi, x.regions.length])).toEqual([['o1', '树', 2], ['o2', '绳子', 1], ['o3', '帆', 1]]);
+    expect(mergeObjects(Array.from({ length: 60 }, (_, i) => o(String.fromCodePoint(0x4e00 + i))))).toHaveLength(40);
   });
   it('merges same hanzi into one object with two regions and reports rule-breakers', () => {
     const dets: Detection[] = [
@@ -102,7 +120,8 @@ describe('runPictureHuntJob', () => {
 
   const env = () => ({ DB: db, AUDIO_BUCKET: bucket, GEMINI_API_KEY: 'g-key', ANTHROPIC_API_KEY: 'a-key' }) as never;
 
-  function fakeFetch(detectAnswers: Response[]) {
+  /** `detectAnswers`: the look for objects; `basics`: the look for the big, basic things (nothing there unless given). */
+  function fakeFetch(detectAnswers: Response[], basics: Response[] = []) {
     const calls: string[] = [];
     const fn = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(url);
@@ -110,7 +129,13 @@ describe('runPictureHuntJob', () => {
         return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: Buffer.from(SCENE_PNG).toString('base64') } }] } }] }), { status: 200 });
       }
       const body = JSON.parse(String(init?.body));
-      calls.push(body.contents[0].parts[1].text.includes('segmentation') ? 'masks' : 'boxes');
+      const prompt = body.contents[0].parts[1].text as string;
+      const kind = prompt.includes('segmentation') ? 'masks' : 'boxes';
+      if (prompt.includes('big and basic things')) {
+        calls.push(`basics ${kind}`);
+        return basics.shift() ?? geminiText('[]');
+      }
+      calls.push(kind);
       return detectAnswers.shift()!;
     });
     return { fn, calls };
@@ -136,12 +161,13 @@ describe('runPictureHuntJob', () => {
     expect(objects[0].regions).toHaveLength(2);
     expect(objects[0].regions[0].polygon?.length).toBeGreaterThanOrEqual(3);
     expect(objects[1].regions[0].polygon).toBeUndefined();
-    // Claude saw the picture and the numbered list (4 kept detections).
+    // Claude saw the picture and the numbered list (a hand is no thing).
     const request = (create.mock.calls[0] as unknown[])[0] as { thinking: unknown; tool_choice: unknown; messages: Array<{ content: Array<{ type: string; text?: string }> }> };
     expect(request.thinking).toEqual({ type: 'disabled' });
     expect(request.tool_choice).toEqual({ type: 'tool', name: 'name_objects' });
     expect(request.messages[0].content[0].type).toBe('image');
-    expect(request.messages[0].content[1].text).toContain('4. "person hand"');
+    expect(request.messages[0].content[1].text).toContain('3. "wooden table"');
+    expect(request.messages[0].content[1].text).not.toContain('hand');
   });
 
   it('falls back to boxes when the mask answer is cut off', async () => {
@@ -153,6 +179,61 @@ describe('runPictureHuntJob', () => {
     expect(calls.filter((c) => c === 'masks' || c === 'boxes')).toEqual(['masks', 'boxes']);
     const objects = huntDb.parseHuntObjects((await huntDb.getPictureHunt(db, id, 'u1'))!.objects);
     expect(objects.every((o) => o.regions.every((r) => !r.polygon))).toBe(true);
+  });
+
+  it('one look failing keeps what the other one found', async () => {
+    for (const bad of ['basics', 'objects'] as const) {
+      const id = await huntDb.createPictureHunt(db, { userId: 'u1', title: 'k', source: 'generated', prompt: 'kitchen', deckIds: null });
+      const good = [geminiText(JSON.stringify(DETECTIONS))];
+      const broken = () => [geminiText('nope'), new Response('{}', { status: 503 })];
+      const { fn } = bad === 'basics' ? fakeFetch(good, broken()) : fakeFetch(broken(), good);
+      expect(await runPictureHuntJob(env(), id, { fetch: fn, claude: fakeClaude([namingAnswer(GOOD_ITEMS)]).client, sleep: async () => {} }), bad).toBe('ready');
+      expect((await huntDb.getPictureHunt(db, id, 'u1'))!.object_count).toBe(2);
+    }
+  });
+
+  it('names many things in calls side by side, the same kind together; a call that fails costs only its own things', async () => {
+    const id = await huntDb.createPictureHunt(db, { userId: 'u1', title: 'k', source: 'generated', prompt: 'a beach', deckIds: null });
+    const basics = [{ box_2d: [0, 0, 500, 1000], label: 'sky' }, { box_2d: [100, 0, 700, 100], label: 'tree' }];
+    const things = Array.from({ length: 24 }, (_, i) => ({ box_2d: [720 + (i % 3) * 90, i * 40, 800 + (i % 3) * 90, i * 40 + 38], label: i === 23 ? 'tall trees' : `gadget${i}x` }));
+    const { fn } = fakeFetch([geminiText(JSON.stringify(things))], [geminiText(JSON.stringify(basics))]);
+    const prompts: string[] = [];
+    const create = vi.fn(async (p: { messages: Array<{ content: Array<{ text?: string }> }> }) => {
+      const text = p.messages[0].content.at(-1)!.text!;
+      prompts.push(text);
+      if (text.split('Also in the picture')[0].includes('gadget22x')) throw new Error('overloaded');
+      const items = [...text.matchAll(/^(\d+)\. "([^"]+)"/gm)].map(([, n, label]) => {
+        const easy = label === 'sky' ? ['天空', 'tiānkōng', 'sky'] : /tree/.test(label) ? ['树', 'shù', 'tree'] : null;
+        const k = Number(label.match(/\d+/)?.[0] ?? 0);
+        return { n: Number(n), hanzi: easy?.[0] ?? `物${String.fromCodePoint(0x4e00 + k)}`, pinyin: easy?.[1] ?? 'wù', english: easy?.[2] ?? label, difficulty: easy ? 'easy' as const : 'hard' as const };
+      });
+      return namingAnswer(items);
+    });
+    expect(await runPictureHuntJob(env(), id, { fetch: fn, claude: { messages: { create } } as never, sleep: async () => {} })).toBe('ready');
+    const first = prompts.slice(0, 3);
+    expect(first.map((t) => [...t.matchAll(/^\d+\. "/gm)].length)).toEqual([9, 9, 8]);
+    // Both trees in one call, and each call knows what else is there.
+    expect(first[0]).toMatch(/^2\. "tree".*\n3\. "tall trees"/m);
+    expect(first[1]).toMatch(/Also in the picture.*sky, tree/);
+    const objects = huntDb.parseHuntObjects((await huntDb.getPictureHunt(db, id, 'u1'))!.objects);
+    expect(objects.map((o) => o.hanzi).slice(0, 2)).toEqual(['天空', '树']);
+    expect(objects[1].regions).toHaveLength(2);
+    expect(objects).toHaveLength(2 + 6 + 9);
+  });
+
+  it('a build that was given up on changes nothing once its retry is ready', async () => {
+    const id = await huntDb.createPictureHunt(db, { userId: 'u1', title: 'k', source: 'generated', prompt: 'x', deckIds: null });
+    expect(await huntDb.setPictureHuntReady(db, id, 'First', [])).toBe(true);
+    expect(await huntDb.setPictureHuntReady(db, id, 'Second', [])).toBe(false);
+    await huntDb.setPictureHuntError(db, id, 'late failure');
+    expect(await huntDb.getPictureHunt(db, id, 'u1')).toMatchObject({ status: 'ready', title: 'First', error: null });
+    expect(await runPictureHuntJob(env(), id)).toBe('built');
+  });
+
+  it('asks for plain words, scenery included, and never faces or text', () => {
+    const p = buildNamingPrompt([{ label: 'sky', box: { x: 0, y: 0, w: 1, h: 0.5 } }], [], undefined, ['tree']);
+    expect(p).toContain('1. "sky" — left 0%, top 0%, width 100%, height 50%');
+    expect(p).toContain('named separately');
   });
 
   it('runs one repair round for items that break a rule', async () => {
@@ -189,6 +270,7 @@ describe('runPictureHuntJob', () => {
     const requests: Array<{ url: string; key: string | null; thinking: unknown }> = [];
     const fn = vi.fn(async (url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
+      if (body.contents[0].parts[1].text.includes('big and basic')) return geminiText('[{"box_2d":[1,1,1000,1000],"label":"sky"}]');
       requests.push({ url, key: new Headers(init?.headers).get('x-goog-api-key'), thinking: body.generationConfig.thinkingConfig });
       if (url.includes(`/${GEMINI_FLASH_MODELS[0]}:`)) return notFound(GEMINI_FLASH_MODELS[0]);
       return geminiText(JSON.stringify(DETECTIONS));
@@ -218,8 +300,8 @@ describe('runPictureHuntJob', () => {
       return new Response(JSON.stringify({ error: { code: 404, message: `models/${model} is not found for API version v1beta (key=AIzaSyFAKEFAKEFAKEFAKEFAKEFAKE)`, status: 'NOT_FOUND' } }), { status: 404 });
     });
     expect(await runPictureHuntJob(env(), id, { fetch: fn })).toBe('error');
-    // Every model tried once — no second boxes-only round of 404s.
-    expect(fn).toHaveBeenCalledTimes(GEMINI_FLASH_MODELS.length);
+    // Every model tried once by each look — no second boxes-only round of 404s.
+    expect(fn).toHaveBeenCalledTimes(2 * GEMINI_FLASH_MODELS.length);
     const failed = (await huntDb.getPictureHunt(db, id, 'u1'))!;
     expect(failed.error).toMatch(/^Finding the objects failed \(Gemini 404: models\/gemini-2\.5-flash is not found/);
     expect(failed.error).not.toMatch(/AIza|g-key/);

@@ -9,31 +9,54 @@ turn it into a little learning session … any user in the Chinese app can creat
 A game is a **picture hunt** (docs/API.md "Picture hunt") its owner made public. Making one needs an account; playing
 one needs only the link: `https://<web app>/name-it/<id>`.
 
-## Making one
+## Making one: one tap, the link at once
 
-Web `/picture-hunt/:id/game` (`frontend/src/pages/NameItMakerPage.tsx`), Lab the same path
-(`ui/picturehunt/NameItMakerScreen.kt`, `NameItMakerNav.kt`). Three ways in: "🌍 Make a game for friends" under the new
-picture form (photo or generated; `/picture-hunt?new=game` opens it on "Use a photo"), 🌍 on any ready hunt in the
-list, and the end of a hunt.
+Jerome, Dec 2026, after the first version: "The process to make the game was super laborious … We could just generate the
+link early, and put in a placeholder … and it will just work when it works for other people."
 
-1. The hunt is built as ever (Gemini finds, Claude names in Chinese). Private.
-2. **Check**: the things over the photo; a tap takes a wrong one out. At least 3 stay (`NAME_IT_MIN_OBJECTS`).
-3. **"Make this public?"**: anyone with the link can see this photo, no account needed, check who is in it. The words
-   are `shared/name-it/maker.ts` (Lab `core/NameItMaker.kt`, parity-tested). Nothing is public before that yes; the API
-   refuses a publish without `public: true`.
-4. "Making your game" (about a minute the first time), then 📋 Copy link · 📤 Share · QR · Open, and **Turn off the link**.
+Web `/picture-hunt` → `/picture-hunt/:id/game` (`frontend/src/pages/PictureHuntsPage.tsx`, `NameItMakerPage.tsx`), Lab the
+same (`ui/picturehunt/PictureHuntsScreen.kt`, `NameItMakerScreen.kt`, `NameItMakerNav.kt`).
 
-To change the things in a live game: turn it off, share again. That makes a NEW link; the old one stays dead.
+1. Take or choose a photo (or describe a picture) and tap **🌍 Make a game for friends**. "Anyone with the link can see
+   this photo." stands right by that button: **the tap is the yes**. There is no second question, and no review first.
+2. The next screen has the working link: 📋 Copy · 📤 Share · QR · Open. Under it "Getting it ready, about a minute. You can
+   send the link now", with what it is doing. The maker can leave; no phone is needed any more.
+3. The hunt is built, the names are made, the game goes live under that link by itself.
+4. Live: **"Something wrong? Take it out"** (tap things out or back, at least 3 stay (`NAME_IT_MIN_OBJECTS`), Save: the
+   same link, no model call, players get it within 2 minutes) and **Turn off the link**, at any moment, while it is being
+   made too.
+
+A picture hunt that exists already: 🌍 in the list or at its end → the photo, the same sentence, **Get the link**. All
+words are `shared/name-it/maker.ts` (Lab `core/NameItMaker.kt`, parity-tested).
+
+**The link never changes** through failures and retries: the row keeps its `public_id`, the maker sees what went wrong and
+one "Try again". Only turning it off ends it; sharing again then makes a new one.
+
+| What fails | The maker sees | A friend sees |
+|---|---|---|
+| the upload itself | the error on the form, the photo still chosen; no link was made | |
+| finding the things (or fewer than 3 named) | the reason + Try again (the whole chain again) | "isn't ready yet … needs to try again" |
+| the names, or copying the photo | the same; Try again asks only for what is missing | the same |
+| a job that died without a word | after 20 min (hunt) / 10 min (names) the same | the same |
+| turned off or deleted while being made | the link is off | the "isn't here any more" page |
 
 ### API
 
 | | |
 |---|---|
-| `GET /api/picture-hunts/:id/game` | `{ game: NameItShare \| null }`, owner only |
-| `POST /api/picture-hunts/:id/game` `{ object_ids, public: true }` | 202; a row `making` + a message on `picture-hunt-queue` (`{ huntId, game }`). Cost guard `jobs` (10 a minute, 30 an hour). Again while making / live = the same game |
+| `POST /api/picture-hunts/upload?public=true`, `POST /api/picture-hunts` `{ …, public: true }` | 202 `{ hunt, game }`: the hunt and its game together, `game.url` final. Without `public` nothing is public |
+| `GET /api/picture-hunts/:id/game` | `{ game: NameItShare \| null }`, owner only. `url` whenever the link isn't off |
+| `POST /api/picture-hunts/:id/game` `{ public: true, object_ids? }` | 202; also "Try again". No `object_ids` = everything found, also when the hunt isn't built yet. Again while making / live = the same game. Cost guard `jobs` |
+| `PATCH /api/picture-hunts/:id/game` `{ object_ids }` | a live game with just these things, same link; 409 when it isn't live. Never a model call |
 | `DELETE /api/picture-hunts/:id/game` | the link is off (never rate-limited) |
-| `GET /api/name-it/:id` | **public**: the `NameItGame` JSON |
-| `GET /api/name-it/:id/picture` | **public**: the picture |
+| `GET /api/name-it/:id` | **public**: 200 the `NameItGame` JSON; **202 `{ "state": "making" \| "failed" }`** (5 s cache) before that; 404 (never cached) once off or never there |
+| `GET /api/name-it/:id/picture` | **public**: the picture; 404 until the game is live |
+
+`kept_ids` on the row is a list of hunt object ids, or `"all"` while nobody has chosen (`ALL_KEPT`): the hunt that isn't
+built yet has no ids. The API always answers with real ids. The job is `runHuntJob` (`services/name-it/index.ts`): the hunt,
+then the game waiting for it. Every step writes only while its row still says `making` under the same `public_id`, so a link
+turned off, deleted or tried again in the meantime is never brought back, and what the late job stored is removed.
+Older Lab versions keep working: they publish a ready hunt with `object_ids` and read the same fields.
 
 Code: `worker/src/routes/name-it.ts`, `services/name-it/` (`index.ts` publish / job / turn off, `names.ts` the model
 call, `fake.ts` E2E), `db/name-it-queries.ts`; table `name_it_games` (migration 0203). The hunt list carries
@@ -44,10 +67,11 @@ call, `fake.ts` E2E), `db/name-it-queries.ts`; table `name_it_games` (migration 
 `services/name-it/names.ts`. Made **once** per thing, when a game is first made; kept privately on the row, so turning a
 link off and on again, or trying again after a failure, asks only for what is missing. **Playing never calls a model.**
 
+- The plain everyday word (tree, not pine); a more exact one is accepted.
 - Claude (`SONNET_MODEL`, `structuredCall`) gets the picture and up to 8 things per call, side by side: their English,
   Chinese and place. It gives per language the everyday word, its article (es / de / fr), its kana (ja), its plural and
   the other answers to accept.
-- **Chinese is the hunt's own name** (the one the maker saw and checked), its pinyin through `checkAuthoredPinyin` +
+- **Chinese is the hunt's own name**, its pinyin through `checkAuthoredPinyin` +
   `applyYiBuToneChanges`; accepted words get `appPinyin`. **Romaji and Korean romanisation are computed**
   (`shared/name-it/romanize.ts`), never the model's.
 - **Code decides what is good enough** (`shared/name-it/validate.ts`): the right script per language, one plain word (no
@@ -56,8 +80,10 @@ link off and on again, or trying again after a failure, asks only for what is mi
   3 left = an error, nothing public.
 - `settleAccepts`: an accepted word that is another thing's own name is taken off.
 
-**Cost**: a game of 20 things is 3 calls, about 10k tokens in (the picture is ~1.6k of each call) and 6k out: an estimated
-$0.10–0.15 at Sonnet prices, on top of the hunt itself. A repair round adds up to a third. Sharing again: nothing.
+**Cost** (estimated from the prompt sizes at Sonnet prices, not measured): a full photo of 35–40 things is about $0.20 for the
+names in six languages (5 calls) and about $0.18 for the hunt itself (Chinese names and notes, 4–5 calls, plus two Gemini
+Flash looks). A small scene is a third of that. A repair round adds a little. Taking a thing out, sharing again, playing:
+nothing.
 
 ## What is public, and how it goes away
 
@@ -86,13 +112,18 @@ worker, no cookies sent. Two requests (the JSON, the picture as a blob), then it
 - **Addresses**: Cloudflare Pages rewrites `/name-it/*` to the page (`frontend/public/_redirects`); the dev server does the
   same (`playPagePlugin`). When the app's own router is handed `/name-it…` it reloads into the page (`NameItRedirect`,
   `App.tsx`). The app's service worker never caches or answers any of it.
+- **Still being made** (`Waiting` in `NameItApp.tsx`): "The picture is being prepared". The language can be picked already.
+  The page asks again every 6 s (25 s after a failure: "the person who made it needs to try again"), only while somebody
+  looks at it, at once when they come back; a missed answer is nothing. The answer says `making` or `failed` and nothing
+  else: no picture, title, progress or reason. The game opens in place, without a reload.
 - **Start**: the picture blurred behind the six languages, the last one first. The clock starts at Start.
 - **Playing** (`PlayScreen.tsx`): the picture is always whole above the keyboard (the page is sized to the visual
   viewport), 🔍 doubles it. Enter checks; the Enter of a Japanese / Chinese / Korean input method never does
   (`isComposing` / 229). A find lights up with its name on a sticker and a small pop; a wrong word only shakes. The clock
   is a deadline (`shared/name-it/round.ts`), so a phone that slept ends when it should have. The phone's Back = "I'm done".
-- **The end** (`ResultScreen.tsx`): score, the result to paste, every answer on the picture (`placeLabels`: names never
-  cover each other, a numbered dot where there is no room) and in the list; ▶ by the browser's own voices, hidden when it
+- **The end** (`ResultScreen.tsx`): score, the result to paste, every answer on the picture (`placeLabels`, `shared/picture-hunt/labels.ts`:
+  names never cover each other, the sky's name goes on the sky and off the small things there, a numbered dot where there is
+  no room; something this big is outlined, not coloured in) and in the list; ▶ by the browser's own voices, hidden when it
   has none for the language.
 - **Practice** (`PracticeScreen.tsx`, `shared/name-it/practice.ts`): no clock; 💡 = where it is → English → how it starts →
   the word. A word that was shown comes round again. All, or only the missed ones.
@@ -128,12 +159,12 @@ ones. No word in it, no joined emoji.
 
 ## Analytics
 
-The maker only: `name_it.publish` (objects, removed, source), `name_it.turn_off`, `name_it.share` (method). Players are
+The maker only: `name_it.publish` (source, from = new / hunt / retry), `name_it.edit` (objects, removed), `name_it.turn_off`, `name_it.share` (method). Players are
 not counted at all.
 
 ## Tests
 
 `shared/name-it/*.test.ts`, `worker/src/services/name-it/__tests__/`, `worker/src/services/__tests__/public-image.test.ts`,
 `frontend/src/name-it/name-it.test.tsx`, `e2e/tests/name-it.spec.ts` (the drawn kitchen of
-`e2e/tests/fixtures/kitchen-scene.ts`, found by `picture-hunt-fake.ts`), Lab `NameItParityTest`, `NameItMakerTest`,
+`e2e/tests/fixtures/kitchen-scene.ts`, found by `picture-hunt-fake.ts`; "(slow 12)" in the caption makes that take 12 s), Lab `NameItParityTest`, `NameItMakerTest`,
 `NameItScreenshots`.

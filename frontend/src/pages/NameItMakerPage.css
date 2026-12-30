@@ -1,5 +1,5 @@
 /* 🌍 Name It — the maker's page (/picture-hunt/:id/game; docs/NAME_IT.md). */
-.nm-page { max-width: 640px; margin: 0 auto; padding: 0.75rem 1rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+.nm-page { width: 100%; max-width: 640px; margin: 0 auto; padding: 0.75rem 1rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
 .nm-page p { margin: 0; }
 .nm-head { display: flex; gap: 0.5rem; align-items: flex-start; }
 .nm-head h1 { margin: 0; font-size: 1.3rem; line-height: 44px; }
@@ -7,17 +7,20 @@
 .nm-back { flex: none; width: 44px; height: 44px; margin-left: -0.6rem; border: 0; background: none; color: var(--color-text); font-size: 1.4rem; cursor: pointer; }
 .nm-lead { font-size: 1rem; }
 .nm-wait { padding: 3rem 0; text-align: center; color: var(--color-text-light); }
-.nm-page .nm-off + .nm-fine { margin-bottom: 0.5rem; }
 .nm-fine { font-size: 0.85rem; color: var(--color-text-light); }
 .nm-note { padding: 0.75rem 0.9rem; border-radius: var(--radius-lg); background: var(--color-surface); border: 1px solid var(--color-border); }
 .nm-problem { padding: 0.75rem 0.9rem; border-radius: var(--radius-lg); border: 1px solid #f59e0b; background: color-mix(in srgb, #f59e0b 14%, var(--color-surface)); }
+.nm-problem .btn { margin-top: 0.7rem; min-height: 46px; width: 100%; }
 
 .nm-photo { position: relative; width: 100%; margin: 0 auto; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-border); }
 .nm-photo img, .nm-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .nm-photo .is-in { fill: rgba(34, 197, 94, 0.16); stroke: #16a34a; stroke-width: 2.5; }
 .nm-photo .is-out { fill: rgba(17, 24, 39, 0.5); stroke: #9ca3af; stroke-width: 2; stroke-dasharray: 5 5; }
-.nm-photo .is-tappable { cursor: pointer; }
-.nm-tag { position: absolute; transform: translate(-50%, -50%); padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.94); color: #111827; font-size: 0.72rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.nm-photo.is-tappable { cursor: pointer; }
+.nm-photo .is-in.is-big { fill: none; }
+.nm-no-photo { position: absolute; inset: 0; display: grid; place-items: center; font-size: 3rem; animation: nm-hop 2s ease-in-out infinite; }
+.nm-tag { position: absolute; transform: translate(-50%, -50%); height: 19px; display: flex; align-items: center; padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.94); color: #111827; font-size: 12px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.nm-tag.is-dot { width: 11px; height: 11px; padding: 0; border-radius: 50%; border: 2px solid #16a34a; }
 
 .nm-things { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .nm-thing { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.7rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); text-align: left; font: inherit; cursor: pointer; }
@@ -27,17 +30,18 @@
 .nm-thing.is-out { border-style: dashed; background: none; }
 .nm-thing.is-out .nm-thing-text { opacity: 0.55; text-decoration: line-through; }
 .nm-thing.is-out .nm-thing-mark { color: var(--color-primary); }
-.nm-footer { margin-top: 0; }
+.nm-footer { margin-top: 0; display: flex; gap: 0.6rem; }
+.nm-footer .btn { min-height: 48px; }
+.nm-footer .btn-primary { flex: 1; }
+.nm-edit { min-height: 46px; align-self: center; }
+.nm-offer { display: flex; flex-direction: column; gap: 0.6rem; text-align: center; font-size: 1.05rem; }
 .nm-next { width: 100%; min-height: 50px; font-size: 1.05rem; }
 
-.nm-ask-photo { display: block; max-width: 100%; max-height: 32dvh; margin: 0.75rem auto; border-radius: var(--radius-lg); }
-.nm-points { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; line-height: 1.45; }
-.nm-points li:first-child { font-weight: 700; }
 .modal .nm-off-note { margin: 0.75rem 0 0; line-height: 1.5; }
 
 .nm-working { display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1rem; border-radius: var(--radius-lg); background: var(--color-surface); border: 1px solid var(--color-border); }
-.nm-working b, .nm-working small { display: block; }
-.nm-working small { color: var(--color-text-light); font-size: 0.875rem; }
+
+.nm-working small { display: block; margin-top: 2px; color: var(--color-text-light); font-size: 0.875rem; }
 .nm-dots { display: inline-flex; gap: 5px; }
 .nm-dots i { width: 9px; height: 9px; border-radius: 50%; background: #e8552a; animation: nm-hop 1s ease-in-out infinite; }
 .nm-dots i:nth-child(2) { background: #ffc53d; animation-delay: 0.15s; }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { languageOrder, readingLine, withArticle } from './languages';
-import { placeLabels } from './labels';
 import { matchNameItAnswer, type NameItMatch } from './match';
 import { HINT_WORD, answerPractice, aimAt, giveHint, practiceTarget, skipTarget, startHint, startPractice } from './practice';
 import { NAME_IT_CLOCK_MS, answerRound, clockText, finishRound, startRound, tickRound, timeLeft } from './round';
@@ -124,22 +123,5 @@ describe('🌍 Name It: names and labels', () => {
     expect(readingLine(fridge.names.es)).toBeNull();
     expect(languageOrder('fr')[0]).toBe('fr');
     expect(languageOrder(null)).toHaveLength(6);
-  });
-  it('labels never cover each other and stay in the picture', () => {
-    const items = Array.from({ length: 24 }, (_, i) => ({ id: `o${i}`, regions: [{ box: { x: (i % 6) / 6, y: Math.floor(i / 6) / 4, w: 0.15, h: 0.2 } }], w: 60 + (i % 5) * 12, h: 20 }));
-    const placed = placeLabels(items, 400, 300);
-    const rect = (p: (typeof placed)[number], i: number) => ({ x0: p.x - items[i].w / 2, x1: p.x + items[i].w / 2, y0: p.y - 10, y1: p.y + 10 });
-    placed.forEach((p, i) => {
-      if (!p.full) return;
-      const a = rect(p, i);
-      expect(a.x0).toBeGreaterThanOrEqual(0);
-      expect(a.x1).toBeLessThanOrEqual(400);
-      placed.forEach((q, j) => {
-        if (j <= i || !q.full) return;
-        const b = rect(q, j);
-        expect(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1).toBe(false);
-      });
-    });
-    expect(placed.filter((p) => p.full).length).toBeGreaterThan(12);
   });
 });

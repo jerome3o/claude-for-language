@@ -40,6 +40,12 @@ class PictureHuntStore(private val cache: JsonCache, private val outbox: Outbox,
     fun imageFile(id: String): File? =
         EXTENSIONS.map { File(imageDir, "${safe(id)}.$it") }.firstOrNull { it.exists() && it.length() > 0 }
 
+    /** The photo just sent, kept as the hunt's picture: nothing to download again. */
+    suspend fun keepImage(id: String, jpeg: ByteArray) = withContext(Dispatchers.IO) {
+        imageDir.mkdirs()
+        File(imageDir, "${safe(id)}.jpg").writeBytes(jpeg)
+    }
+
     /** The picture: cached, else downloaded (and kept) when [online]; null offline with nothing cached. */
     suspend fun image(id: String, online: Boolean): File? {
         imageFile(id)?.let { return it }

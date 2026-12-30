@@ -78,8 +78,7 @@ import audioLessonFeedbackRoutes from './routes/audio-lesson-feedback';
 import { podcastPublic, podcastMe } from './routes/podcast';
 import { podcastsRoutes, podcastSourcePublic, handlePodcastQueueMessage } from './routes/podcasts';
 import { watchRoutes, handleWatchQueueMessage } from './routes/watch';
-import { runPictureHuntJob } from './services/picture-hunt';
-import { runNameItJob } from './services/name-it';
+import { runHuntJob, runNameItJob } from './services/name-it';
 import type { QuestDifficulty } from './services/quest';
 import type { QuestWorld } from '@shared/quest';
 import { explainSentenceBriefly } from './services/sentence-explain-brief';
@@ -6540,7 +6539,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
         const { huntId, game } = message.body as PictureHuntJobMessage;
         try {
           // 🌍 Name It: the same picture's public game (services/name-it) — its failures are on its own row too.
-          const outcome = game ? await runNameItJob(env, huntId, game) : await runPictureHuntJob(env, huntId);
+          const outcome = game ? await runNameItJob(env, huntId, game) : await runHuntJob(env, huntId);
           console.log('[Queue]', game ? 'name it game' : 'picture hunt', huntId, outcome);
         } catch (err) {
           console.error('[Queue] picture hunt crashed:', huntId, err);

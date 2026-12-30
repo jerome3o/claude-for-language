@@ -4,15 +4,14 @@ package dev.jeromeswannack.chineselearning.lab.core
 object NameItMaker {
     const val MIN_OBJECTS = 3
 
-    /** NAME_IT_CONFIRM: said before anything is public. */
-    const val CONFIRM_TITLE = "Make this public?"
-    const val CONFIRM_YES = "Yes, make it public"
-    val CONFIRM_POINTS = listOf(
-        "Anyone with the link can see this photo. They don’t need an account.",
-        "Check who and what is in it first: faces, names, addresses, screens.",
-        "Your name isn’t shown, and the photo’s hidden details (like where it was taken) are removed.",
-        "You can turn the link off whenever you want.",
-    )
+    /** Port of publicLine(): the one thing said before the tap that makes a game. */
+    fun publicLine(source: String): String = "Anyone with the link can see this ${if (source == "upload") "photo" else "picture"}."
+
+    /** NAME_IT_MAKING: under the link while the game is being made. */
+    const val MAKING = "Getting it ready, about a minute. You can send the link now: it turns into the game by itself."
+
+    /** NAME_IT_SAME_LINK: with what went wrong, over "Try again". */
+    const val SAME_LINK = "The link stays the same."
 
     /** NAME_IT_OFF_NOTE. */
     const val OFF_NOTE = "The link stops working and the public copy is deleted. A phone that has just loaded it may still open it for up to 2 minutes, and a page that is already open stays until it’s closed."

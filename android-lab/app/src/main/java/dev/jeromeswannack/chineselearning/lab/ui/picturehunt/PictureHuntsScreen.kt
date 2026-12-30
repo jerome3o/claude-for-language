@@ -41,9 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.core.NameItMaker
 import dev.jeromeswannack.chineselearning.lab.data.api.PictureHuntDto
 import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ChipRow
@@ -80,12 +82,14 @@ data class PickedPhoto(val name: String, val preview: ImageBitmap? = null)
 data class PictureHuntsUi(
     val hunts: Loadable<List<PictureHuntDto>> = Loadable(),
     val thumbs: Map<String, ImageBitmap> = emptyMap(),
-    val mode: HuntSourceMode = HuntSourceMode.GENERATE,
+    val mode: HuntSourceMode = HuntSourceMode.UPLOAD,
     val prompt: String = "",
     val useWords: Boolean = true,
     val photo: PickedPhoto? = null,
     val caption: String = "",
     val busy: Boolean = false,
+    /** What is being sent is a 🌍 game: the link comes with the answer. */
+    val busyGame: Boolean = false,
     val error: String? = null,
     val online: Boolean = true,
     val busyId: String? = null,
@@ -102,7 +106,7 @@ data class PictureHuntsActions(
     val onTakePhoto: () -> Unit = {},
     val onCaption: (String) -> Unit = {},
     val onStart: () -> Unit = {},
-    /** 🌍 Start it, then straight on to making it a game for friends (docs/NAME_IT.md). */
+    /** 🌍 Make it a game for friends: one tap, and the next screen has the link (docs/NAME_IT.md). */
     val onStartForFriends: () -> Unit = {},
     val onOpen: (String) -> Unit = {},
     val onFriends: (String) -> Unit = {},
@@ -113,7 +117,7 @@ data class PictureHuntsActions(
 
 /** `statusLine` from PictureHuntsPage. */
 fun pictureHuntStatusLine(h: PictureHuntDto): String = when (h.status) {
-    "generating" -> "Building… ${h.progress ?: "queued"}"
+    "generating" -> (if (h.game == "making") "🌍 " else "") + "Building… ${h.progress ?: "queued"}"
     "error" -> h.error?.takeIf { it.isNotEmpty() } ?: "Couldn't build this one"
     else -> "${h.object_count} objects" + (h.best_found?.let { " · best $it / ${h.object_count}" } ?: " · not played yet") + (if (h.game == "ready") " · 🌍 public" else "")
 }
@@ -166,7 +170,7 @@ private fun NewHuntCard(ui: PictureHuntsUi, actions: PictureHuntsActions) {
     ) {
         // Where the picture comes from: two segments.
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Lab.colors.faint).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((mode, label) in listOf(HuntSourceMode.GENERATE to "✨ Make a picture", HuntSourceMode.UPLOAD to "📷 Use a photo")) {
+            for ((mode, label) in listOf(HuntSourceMode.UPLOAD to "📷 Use a photo", HuntSourceMode.GENERATE to "✨ Make a picture")) {
                 val selected = ui.mode == mode
                 Box(
                     Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).background(if (selected) Lab.colors.card else Lab.colors.faint)
@@ -195,18 +199,15 @@ private fun NewHuntCard(ui: PictureHuntsUi, actions: PictureHuntsActions) {
                 Switch(ui.useWords, onCheckedChange = actions.onUseWords, colors = SwitchDefaults.colors(checkedTrackColor = Lab.colors.accent))
             }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(Lab.colors.faint), contentAlignment = Alignment.Center) {
-                    val preview = ui.photo?.preview
-                    if (preview != null) Image(preview, null, Modifier.size(72.dp), contentScale = ContentScale.Crop) else Text("📷", fontSize = 28.sp)
+            ui.photo?.let { photo ->
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Lab.colors.faint), contentAlignment = Alignment.Center) {
+                    if (photo.preview != null) Image(photo.preview, "The photo you chose", Modifier.heightIn(max = 260.dp), contentScale = ContentScale.Fit)
+                    else Text("📷 ${photo.name}", Modifier.padding(24.dp), color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ui.photo?.name ?: "Choose a photo or take one", color = if (ui.photo != null) Lab.colors.ink else Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SecondaryPill("🖼️ Gallery", onClick = actions.onPickPhoto)
-                        SecondaryPill("📸 Camera", onClick = actions.onTakePhoto)
-                    }
-                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryPill("📸 Take a photo", Modifier.weight(1f), horizontalPadding = 8.dp, onClick = actions.onTakePhoto)
+                SecondaryPill("🖼️ Choose one", Modifier.weight(1f), horizontalPadding = 8.dp, onClick = actions.onPickPhoto)
             }
             OutlinedTextField(
                 value = ui.caption,
@@ -220,18 +221,22 @@ private fun NewHuntCard(ui: PictureHuntsUi, actions: PictureHuntsActions) {
             )
             Text("Resized on your phone and sent without location data.", fontSize = 13.sp, color = Lab.colors.muted)
         }
-        PrimaryPill(
-            when {
-                ui.busy -> "Sending…"
-                ui.mode == HuntSourceMode.GENERATE -> "✨ Make the picture"
-                else -> "🔎 Find the objects"
-            },
-            Modifier.fillMaxWidth().height(56.dp),
-            enabled = ui.canStart,
-            onClick = actions.onStart,
-        )
-        SecondaryPill("🌍 Make a game for friends", Modifier.fillMaxWidth(), enabled = ui.canStart, onClick = actions.onStartForFriends)
-        Text("A game for friends is a link anyone can play, in six languages. You check everything first: nothing is public until you say so.", fontSize = 13.sp, color = Lab.colors.muted)
+        // A photo is mostly for friends, a made-up picture mostly for himself: that one is the big button.
+        val upload = ui.mode == HuntSourceMode.UPLOAD
+        val forFriends = @Composable {
+            val label = if (ui.busyGame) "Making your link…" else "🌍 Make a game for friends"
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (upload) PrimaryPill(label, Modifier.fillMaxWidth().heightIn(min = 58.dp), enabled = ui.canStart, onClick = actions.onStartForFriends)
+                else SecondaryPill(label, Modifier.fillMaxWidth(), enabled = ui.canStart, onClick = actions.onStartForFriends)
+                Text("${NameItMaker.publicLine(if (upload) "upload" else "generated")} You get the link right away.", Modifier.fillMaxWidth(), fontSize = 14.sp, color = Lab.colors.ink, textAlign = TextAlign.Center)
+            }
+        }
+        val forMe = @Composable {
+            val label = if (ui.busy && !ui.busyGame) "Sending…" else if (upload) "🔎 Just for me: find the objects" else "✨ Make the picture"
+            if (upload) SecondaryPill(label, Modifier.fillMaxWidth(), enabled = ui.canStart, onClick = actions.onStart)
+            else PrimaryPill(label, Modifier.fillMaxWidth().height(56.dp), enabled = ui.canStart, onClick = actions.onStart)
+        }
+        if (upload) { forFriends(); forMe() } else { forMe(); forFriends() }
         if (!ui.online) InlineNotice("You're offline — making a new hunt needs a connection. Hunts you've built still play.", kind = NoticeKind.Offline)
         ui.error?.let { InlineNotice(it, kind = NoticeKind.Error) }
     }
@@ -260,7 +265,7 @@ private fun HuntRow(h: PictureHuntDto, thumb: ImageBitmap?, online: Boolean, bus
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (ready) {
+            if (ready || h.game == "making" || h.game == "error") {
                 Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Make a game for friends") { actions.onFriends(h.id) }, contentAlignment = Alignment.CenterStart) {
                     Text("🌍 For friends", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent, maxLines = 1)
                 }

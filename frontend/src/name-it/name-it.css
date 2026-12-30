@@ -162,6 +162,20 @@ button:disabled { cursor: default; }
 .ni-sample span { font-size: 2.3rem; line-height: 1.1; }
 .ni-sample b { padding: 2px 9px; border-radius: 8px; background: #fff; color: #2a2140; font-size: 0.9rem; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); transform: rotate(calc((var(--i) - 2.5) * 1.6deg)); }
 
+/* waiting for a game that is still being made: a photo developing */
+.ni-status { display: contents; }
+.ni-waiting { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ni-polaroid { margin-bottom: 8px; padding: 9px 9px 26px; border-radius: 6px; background: #fff; box-shadow: 0 6px 18px rgba(60, 30, 0, 0.28); transform: rotate(-2.5deg); }
+.ni-polaroid div { position: relative; width: 190px; height: 122px; border-radius: 3px; overflow: hidden; background: linear-gradient(160deg, #8fd3f4, #c8ecd2 55%, #ffdf9e); }
+.ni-polaroid div::after { content: ''; position: absolute; inset: 0; background: #4a4258; opacity: 0.35; animation: ni-develop 6s ease-in-out infinite; }
+.ni-polaroid span { position: absolute; left: calc(9% + var(--i, 2) * 17.5%); top: calc(14% + (var(--i, 1) * 41%)); font-size: 1.7rem; line-height: 1; animation: ni-turn-up 6s ease-in-out calc(var(--i, 0) * 0.7s) infinite; }
+.ni-polaroid span:nth-child(2), .ni-polaroid span:nth-child(4) { top: 14%; }
+.ni-polaroid span:nth-child(1), .ni-polaroid span:nth-child(3), .ni-polaroid span:nth-child(5) { top: 58%; }
+.ni-polaroid b { position: absolute; z-index: 1; left: 40%; top: 32%; font-size: 2.3rem; line-height: 1; animation: ni-search 6s ease-in-out infinite; }
+.is-failed .ni-polaroid div { filter: grayscale(0.7); }
+.is-failed .ni-polaroid div::after, .is-failed .ni-polaroid span { animation: none; }
+.is-failed .ni-polaroid span { left: 50%; top: 50% !important; transform: translate(-50%, -50%); font-size: 2.8rem; z-index: 1; }
+
 /* ------------------------------------------------------------------ the picture */
 
 .ni-frame { position: relative; min-height: 0; min-width: 0; }
@@ -174,6 +188,7 @@ button:disabled { cursor: default; }
 .ni-shape.is-found, .ni-shape.is-fresh { fill: var(--ni-good-fill); stroke: var(--ni-good-line); }
 .ni-shape.is-fresh { transform-box: fill-box; transform-origin: center; animation: ni-shape-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1); }
 .ni-shape.is-missed { fill: var(--ni-miss-fill); stroke: #ff9d2e; stroke-dasharray: 6 5; }
+.ni-shape.is-found.is-big, .ni-shape.is-fresh.is-big, .ni-shape.is-missed.is-big { fill: transparent; }
 .ni-dim { fill: rgba(20, 12, 35, 0.5); }
 .ni-shape.is-hint { fill: rgba(255, 214, 80, 0.3); stroke: #ffc400; stroke-width: 5; animation: ni-glow 1.3s ease-in-out infinite; }
 .ni-shape.is-selected { stroke: #fff; stroke-width: 5; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.75)); }
@@ -346,6 +361,9 @@ button:disabled { cursor: default; }
 
 /* ------------------------------------------------------------------ movement */
 
+@keyframes ni-develop { 0%, 100% { opacity: 0.75; } 55%, 85% { opacity: 0.08; } }
+@keyframes ni-turn-up { 0%, 100% { transform: scale(0.2); opacity: 0; } 25%, 85% { transform: none; opacity: 1; } }
+@keyframes ni-search { 0%, 100% { transform: translate(-60px, 18px); } 25% { transform: translate(-14px, -22px); } 50% { transform: translate(24px, 20px); } 75% { transform: translate(58px, -20px); } }
 @keyframes ni-shape-pop { 0% { transform: scale(0.75); fill: rgba(255, 255, 255, 0.95); } 60% { fill: rgba(47, 200, 130, 0.6); } }
 @keyframes ni-label-pop { from { transform: translate(-50%, -50%) scale(0) rotate(-12deg); } }
 @keyframes ni-label-in { from { transform: scale(0) rotate(-20deg); } }

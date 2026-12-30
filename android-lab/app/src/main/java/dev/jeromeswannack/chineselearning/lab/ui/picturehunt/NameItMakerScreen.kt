@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.picturehunt
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -10,9 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,13 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -57,7 +56,6 @@ import dev.jeromeswannack.chineselearning.lab.data.api.PictureHuntDto
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ConfirmDialog
 import dev.jeromeswannack.chineselearning.lab.ui.kit.FormScreen
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
-import dev.jeromeswannack.chineselearning.lab.ui.kit.LabFormSheet
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreen
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LoadingState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
@@ -68,8 +66,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.teaching.QrCode
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.coroutines.delay
 
-/** What the page is showing: the web's NameItMakerPage `body()`. */
-enum class NameItStage { LOADING, FAILED, FINDING, HUNT_ERROR, REVIEW, MAKING, LIVE }
+/** What the page is showing: the web's NameItMakerPage `body()`. MAKING, ERROR and LIVE all have the link. */
+enum class NameItStage { LOADING, FAILED, OFFER, MAKING, ERROR, LIVE }
 
 data class NameItMakerUi(
     val hunt: PictureHuntDto? = null,
@@ -77,95 +75,114 @@ data class NameItMakerUi(
     /** The game, once asked for ([shareLoaded]); null = none was ever made. */
     val share: NameItShareDto? = null,
     val shareLoaded: Boolean = false,
-    /** Object ids the maker took out. */
+    /** "Something wrong? Take it out" is open on the live game; [out] = the object ids taken out. */
+    val editing: Boolean = false,
     val out: Set<String> = emptySet(),
     val busy: Boolean = false,
     val problem: String? = null,
     val online: Boolean = true,
 ) {
-    val objects: List<HuntObject> get() = hunt?.objects.orEmpty()
-    val kept: List<HuntObject> get() = objects.filter { it.id !in out }
+    /** The picture's things that can be in the game (those with names). */
+    val nameable: List<HuntObject> get() = hunt?.objects.orEmpty().filter { it.id !in share?.unnamed_ids.orEmpty() }
+    val kept: List<HuntObject> get() = nameable.filter { it.id !in out }
+    /** Something is being made: worth asking again. */
+    val moving: Boolean get() = hunt?.status == "generating" || share?.status == "making"
 
     val stage: NameItStage get() = when {
         hunt == null || !shareLoaded -> if (problem != null) NameItStage.FAILED else NameItStage.LOADING
-        hunt.status == "generating" -> NameItStage.FINDING
-        hunt.status == "error" -> NameItStage.HUNT_ERROR
-        share?.status == "making" -> NameItStage.MAKING
-        share?.status == "ready" && share.url != null -> NameItStage.LIVE
-        else -> NameItStage.REVIEW
+        share?.url == null || share.status == "off" -> NameItStage.OFFER
+        share.status == "making" -> NameItStage.MAKING
+        share.status == "ready" -> NameItStage.LIVE
+        else -> NameItStage.ERROR
     }
 }
 
 data class NameItMakerActions(
     val onBack: () -> Unit = {},
+    /** "Get the link", and "Try again" (the same link). */
+    val onGetLink: () -> Unit = {},
+    val onEdit: (Boolean) -> Unit = {},
     val onToggle: (String) -> Unit = {},
-    val onPublish: () -> Unit = {},
+    val onSave: () -> Unit = {},
     val onTurnOff: () -> Unit = {},
     val onReload: () -> Unit = {},
-    val onRetryHunt: () -> Unit = {},
     val onCopy: (String) -> Unit = {},
     val onShare: (String) -> Unit = {},
     val onOpen: (String) -> Unit = {},
 )
 
-/** `/picture-hunt/:id/game` — check the found things, say yes to "public", pass the link on, turn it off. */
+/** `/picture-hunt/:id/game` — the link from the first moment, how it is coming along, a wrong thing taken out, the link turned off. */
 @Composable
-fun NameItMakerScreen(ui: NameItMakerUi, actions: NameItMakerActions, startConfirming: Boolean = false) {
-    var confirming by remember { mutableStateOf(startConfirming) }
+fun NameItMakerScreen(ui: NameItMakerUi, actions: NameItMakerActions) {
     var turningOff by remember { mutableStateOf(false) }
     val title = "🌍 A game for friends"
-    if (ui.stage == NameItStage.REVIEW) {
+    if (ui.stage == NameItStage.LIVE && ui.editing) {
+        BackHandler { actions.onEdit(false) }
         val stop = NameItMaker.reviewProblem(ui.kept.size)
+        val same = ui.kept.map { it.id }.toSet() == ui.share?.kept_ids.orEmpty().toSet()
         FormScreen(
             title,
-            onBack = actions.onBack,
+            onBack = { actions.onEdit(false) },
             footerAbove = if (ui.online) null else {
-                { InlineNotice("You're offline. Making it public needs a connection.", kind = NoticeKind.Offline) }
+                { InlineNotice("You're offline. Saving needs a connection.", kind = NoticeKind.Offline) }
             },
             footer = {
+                SecondaryPill("Cancel", enabled = !ui.busy) { actions.onEdit(false) }
                 PrimaryPill(
-                    if (ui.busy) "Starting…" else stop ?: "Next: share these ${NameItMaker.thingsText(ui.kept.size)}",
+                    if (ui.busy) "Saving…" else stop ?: if (same) "Nothing changed" else "Save: ${NameItMaker.thingsText(ui.kept.size)}",
                     Modifier.weight(1f).heightIn(min = 56.dp),
-                    enabled = stop == null && ui.online && !ui.busy,
-                ) { confirming = true }
+                    enabled = stop == null && !same && ui.online && !ui.busy,
+                    onClick = actions.onSave,
+                )
             },
-        ) { Review(ui, actions) }
+        ) { TakeOut(ui, actions) }
     } else {
         LabScreen(title, onBack = actions.onBack) {
             if (ui.problem != null && ui.stage != NameItStage.FAILED) item { InlineNotice(ui.problem, kind = NoticeKind.Error) }
             when (ui.stage) {
-                NameItStage.LOADING -> item { if (ui.online) LoadingState(text = "Loading…") else InlineNotice("You're offline. Making a game needs a connection.", kind = NoticeKind.Offline) }
+                NameItStage.LOADING -> item { if (ui.online) LoadingState(text = "Loading…") else InlineNotice("You're offline. This page needs a connection.", kind = NoticeKind.Offline) }
                 NameItStage.FAILED -> item { InlineNotice(ui.problem ?: "This picture couldn't be loaded.", kind = NoticeKind.Error, actionLabel = "Try again", onAction = actions.onReload) }
-                NameItStage.FINDING -> {
-                    item { Photo(ui, emptyList()) }
-                    item { Working("Finding the things in your picture", ui.hunt?.progress) }
-                    item { Muted("This takes a minute or so. You can leave and come back: it's in your picture hunts. Nothing is public yet.") }
-                }
-                NameItStage.HUNT_ERROR -> item {
-                    InlineNotice(ui.hunt?.error?.takeIf { it.isNotBlank() } ?: "The things in this picture couldn't be found.", kind = NoticeKind.Error, actionLabel = "🔄 Try again", onAction = actions.onRetryHunt)
-                }
-                NameItStage.MAKING -> {
-                    item { Photo(ui, ui.kept) }
-                    item { Working("Making your game", ui.share?.progress) }
-                    item { SecondaryPill("Stop, keep it private", Modifier.fillMaxWidth(), enabled = ui.online && !ui.busy, onClick = actions.onTurnOff) }
-                }
-                NameItStage.LIVE -> {
-                    item { Live(ui.share!!, actions) }
+                NameItStage.OFFER -> {
+                    if (ui.share?.status == "off") item { InlineNotice("🔒 The link is off. This picture is private again.", kind = NoticeKind.Info) }
                     item { Photo(ui, emptyList()) }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("🌍 Public now: anyone with the link can see this photo.", color = Lab.colors.ink, fontSize = 15.sp)
-                            SecondaryPill(if (ui.busy) "Turning off…" else "Turn off the link", Modifier.fillMaxWidth(), enabled = ui.online && !ui.busy) { turningOff = true }
-                            Muted("Want to change the things in it? Turn the link off, then share it again: that makes a new link.")
+                            Text(NameItMaker.publicLine(ui.source), Modifier.fillMaxWidth(), color = Lab.colors.ink, fontSize = 17.sp, textAlign = TextAlign.Center)
+                            PrimaryPill(
+                                if (ui.busy) "Making your link…" else if (ui.share == null) "🌍 Get the link" else "🌍 Get a new link",
+                                Modifier.fillMaxWidth().heightIn(min = 58.dp),
+                                enabled = ui.online && !ui.busy,
+                                onClick = actions.onGetLink,
+                            )
+                            if (!ui.online) InlineNotice("You're offline. Getting a link needs a connection.", kind = NoticeKind.Offline)
                         }
                     }
                 }
-                NameItStage.REVIEW -> {}
+                NameItStage.MAKING, NameItStage.ERROR, NameItStage.LIVE -> {
+                    if (ui.stage == NameItStage.ERROR) item {
+                        InlineNotice(
+                            "${ui.share?.error?.takeIf { it.isNotBlank() } ?: "The game couldn't be made."} ${NameItMaker.SAME_LINK}",
+                            kind = NoticeKind.Error,
+                            actionLabel = if (ui.busy) "Starting…" else "🔄 Try again",
+                            onAction = { if (!ui.busy && ui.online) actions.onGetLink() },
+                        )
+                    }
+                    item { LinkCard(ui, actions) }
+                    if (ui.stage == NameItStage.MAKING) item { Making(if (ui.hunt?.status == "generating") ui.hunt.progress else ui.share?.progress) }
+                    item { Photo(ui, if (ui.stage == NameItStage.LIVE) ui.nameable.filter { it.id in ui.share?.kept_ids.orEmpty() } else emptyList()) }
+                    if (ui.stage == NameItStage.LIVE && ui.nameable.isNotEmpty()) item {
+                        SecondaryPill("✏️ Something wrong? Take it out", Modifier.fillMaxWidth(), enabled = !ui.busy) { actions.onEdit(true) }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("🌍 ${NameItMaker.publicLine(ui.source)}", color = Lab.colors.ink, fontSize = 15.sp)
+                            SecondaryPill("Turn off the link", Modifier.fillMaxWidth(), enabled = ui.online && !ui.busy) { turningOff = true }
+                            Muted("You can leave this page: the game is in your picture hunts.")
+                        }
+                    }
+                }
             }
         }
-    }
-    if (confirming) {
-        LabFormSheet(onDismiss = { confirming = false }, footer = { ConfirmPublicButtons(onNo = { confirming = false }, onYes = { confirming = false; actions.onPublish() }) }) { ConfirmPublicContent(ui) }
     }
     if (turningOff) {
         ConfirmDialog(
@@ -180,20 +197,20 @@ fun NameItMakerScreen(ui: NameItMakerUi, actions: NameItMakerActions, startConfi
     }
 }
 
+private val NameItMakerUi.source: String get() = hunt?.source ?: "upload"
+
 @Composable
 private fun Muted(text: String) = Text(text, color = Lab.colors.muted, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
-private fun Review(ui: NameItMakerUi, actions: NameItMakerActions) {
+private fun TakeOut(ui: NameItMakerUi, actions: NameItMakerActions) {
     ui.problem?.let { InlineNotice(it, kind = NoticeKind.Error) }
-    ui.share?.takeIf { it.status == "error" }?.error?.let { InlineNotice(it, kind = NoticeKind.Error) }
-    if (ui.share?.status == "off") InlineNotice("🔒 The link is off. This picture is private again.", kind = NoticeKind.Info)
-    Text("These are the things your friends will try to name. Is anything wrong? Tap it to take it out.", color = Lab.colors.ink, fontSize = 16.sp, lineHeight = 22.sp)
-    Photo(ui, ui.objects, onTap = actions.onToggle)
+    Text("Tap what's wrong to take it out. The link stays the same.", color = Lab.colors.ink, fontSize = 16.sp, lineHeight = 22.sp)
+    Photo(ui, ui.nameable, onTap = actions.onToggle)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxWidth > 560.dp) 3 else 2
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (row in ui.objects.chunked(columns)) {
+            for (row in ui.nameable.chunked(columns)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (o in row) Thing(o, gone = o.id in ui.out, Modifier.weight(1f)) { actions.onToggle(o.id) }
                     repeat(columns - row.size) { Box(Modifier.weight(1f)) }
@@ -233,37 +250,24 @@ private fun Photo(ui: NameItMakerUi, objects: List<HuntObject>, onTap: ((String)
         ) {
             ui.image?.let { Image(it, "Your picture", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
             Canvas(Modifier.fillMaxSize()) {
-                for (o in objects) {
+                for (o in PictureHuntGeometry.backToFront(objects)) {
                     val gone = o.id in ui.out
                     val style = if (gone) ShapeStyle(Color(0xFF9CA3AF), Color(0x8C111827), 2f, PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))) else ShapeStyle(Color(0xFF16A34A), Color(0x2922C55E), 2.5f, null)
                     for (r in o.regions) drawRegion(r, style, 1f)
                 }
             }
             if (onTap != null) {
-                for (o in objects) {
-                    if (o.id in ui.out) continue
-                    val b = o.regions.firstOrNull()?.box ?: continue
-                    Text(
-                        o.english,
-                        Modifier.layout { m, c ->
-                            val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
-                            val x = ((b.x + b.w / 2) * constraints.maxWidth).toInt().coerceIn(p.width / 2, maxOf(p.width / 2, constraints.maxWidth - p.width / 2))
-                            layout(0, 0) { p.place(x - p.width / 2, ((b.y + b.h / 2) * constraints.maxHeight).toInt() - p.height / 2) }
-                        }.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.94f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                        color = Color(0xFF111827),
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
+                HuntLabels(
+                    objects.filter { it.id !in ui.out && it.regions.isNotEmpty() }.map { HuntLabel(it.id, it.regions, it.english, Color.White.copy(alpha = 0.94f), Color(0xFF111827)) },
+                    Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Working(title: String, detail: String?) {
+private fun Making(progress: String?) {
     Row(
         Modifier.fillMaxWidth().animateContentSize().clip(RoundedCornerShape(18.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(18.dp)).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,36 +275,18 @@ private fun Working(title: String, detail: String?) {
     ) {
         CircularProgressIndicator(Modifier.size(26.dp), color = Lab.colors.accent, strokeWidth = 3.dp)
         Column {
-            Text(title, color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            if (!detail.isNullOrBlank()) Text(detail, color = Lab.colors.muted, fontSize = 14.sp)
+            Text(NameItMaker.MAKING, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 21.sp)
+            Text(progress?.takeIf { it.isNotBlank() } ?: "starting", color = Lab.colors.muted, fontSize = 14.sp)
         }
     }
 }
 
-/** The question before anything is public (NAME_IT_CONFIRM), over the photo itself. */
+/** The link and everything to pass it on with; the QR code big enough to hold the phone out with. */
 @Composable
-fun ColumnScope.ConfirmPublicContent(ui: NameItMakerUi) {
-    Text("🌍 ${NameItMaker.CONFIRM_TITLE}", color = Lab.colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    ui.image?.let {
-        Image(it, "The photo that will be public", Modifier.align(Alignment.CenterHorizontally).heightIn(max = 230.dp).aspectRatio(it.width.toFloat() / it.height, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(16.dp)))
-    }
-    NameItMaker.CONFIRM_POINTS.forEachIndexed { i, p ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("•", color = Lab.colors.accent, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-            Text(p, color = Lab.colors.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal)
-        }
-    }
-}
-
-@Composable
-fun RowScope.ConfirmPublicButtons(onNo: () -> Unit, onYes: () -> Unit) {
-    SecondaryPill("Not now", onClick = onNo)
-    PrimaryPill(NameItMaker.CONFIRM_YES, Modifier.weight(1f), onClick = onYes)
-}
-
-@Composable
-private fun Live(share: NameItShareDto, actions: NameItMakerActions) {
+private fun LinkCard(ui: NameItMakerUi, actions: NameItMakerActions) {
+    val share = ui.share ?: return
     val url = share.url ?: return
+    val live = ui.stage == NameItStage.LIVE
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(2500); copied = false } }
     val ink = Color(0xFF2A2140)
@@ -309,14 +295,14 @@ private fun Live(share: NameItShareDto, actions: NameItMakerActions) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("🎉 Your game is ready", color = ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(NameItMaker.liveText(share.object_count, share.left_out), color = ink, fontSize = 15.sp, textAlign = TextAlign.Center)
-        QrCode(url, Modifier.semantics { contentDescription = "QR code for the game's link" }, sizeDp = 190.dp)
-        Text(url.removePrefix("https://"), color = ink.copy(alpha = 0.8f), fontSize = 13.sp, textAlign = TextAlign.Center)
-        PrimaryPill(if (copied) "✓ Copied" else "📋 Copy link", Modifier.fillMaxWidth()) { actions.onCopy(url); copied = true }
+        Text(if (live) "🎉 Your game is ready" else if (ui.stage == NameItStage.MAKING) "🔗 Here's your link" else "🔗 Your link", color = ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        if (live) Text(NameItMaker.liveText(share.object_count, share.left_out), color = ink, fontSize = 15.sp, textAlign = TextAlign.Center)
+        PrimaryPill("📤 Share", Modifier.fillMaxWidth()) { actions.onShare(url) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryPill("📤 Share", Modifier.weight(1f), color = ink) { actions.onShare(url) }
-            PrimaryPill("↗ Play it", Modifier.weight(1f), color = ink) { actions.onOpen(url) }
+            PrimaryPill(if (copied) "✓ Copied" else "📋 Copy link", Modifier.weight(1f), color = ink, horizontalPadding = 8.dp) { actions.onCopy(url); copied = true }
+            PrimaryPill(if (live) "↗ Play it" else "↗ Open", Modifier.weight(1f), color = ink, horizontalPadding = 8.dp) { actions.onOpen(url) }
         }
+        QrCode(url, Modifier.semantics { contentDescription = "QR code for the game's link" }, sizeDp = 170.dp)
+        Text(url.removePrefix("https://"), color = ink.copy(alpha = 0.8f), fontSize = 13.sp, textAlign = TextAlign.Center)
     }
 }
