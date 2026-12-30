@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.jeromeswannack.chineselearning.lab.core.LessonAnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.NoteSearch
 import dev.jeromeswannack.chineselearning.lab.core.misheard.Misheard
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardAnswer
@@ -351,7 +352,7 @@ class MisheardSheetState(
             id = host.newId(), created_at = now, updated_at = now,
             said = source.said, said_pinyin = saidPinyin, said_english = source.english?.takeIf { it.isNotBlank() },
             // The card's pinyin and the phone's can write one reading in two ways: whether they differ is judged by the phone's for both.
-            heard = heard, heard_pinyin = if (Misheard.sameSound(saidDevice, heardDevice)) saidPinyin else heardDevice,
+            heard = heard, heard_pinyin = if (Misheard.sameSound(saidDevice, heardDevice)) saidPinyin else LessonAnswerCheck.casedPinyinLine(heard, heardDevice),
             note_id = source.noteId, sentence_id = source.sentenceId, voice = voice,
         )
     }
