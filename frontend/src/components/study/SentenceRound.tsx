@@ -839,6 +839,7 @@ export function SentenceRound({ showingKey, noteId, question, questionIsChinese,
           onHide={(reason) => hide(hiding, reason)}
           onClose={() => { setHiding(null); newAudio.reset(); }}
           newAudio={newAudio.control({ id: hiding.key, audio_url: rows.get(hiding.key)!.audio_url })}
+          misheard={{ from: 'round', sentence: { hanzi: rows.get(hiding.key)!.hanzi, pinyin: rows.get(hiding.key)!.pinyin ?? null, english: rows.get(hiding.key)!.translation ?? null, noteId, sentenceId: hiding.key } }}
         />
       )}
       {undo && (

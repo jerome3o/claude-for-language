@@ -239,7 +239,7 @@ export function SentenceSet({
   const stats = useSentenceStats(noteId);
   const isHidden = (key: string) => historyOn && !!stats?.get(sentenceHistoryKey(key))?.hidden;
   const [showHidden, setShowHidden] = useState(false);
-  const [hiding, setHiding] = useState<{ key: string; hanzi: string; translation: string | null; audio_url: string | null } | null>(null);
+  const [hiding, setHiding] = useState<{ key: string; hanzi: string; pinyin: string | null; translation: string | null; audio_url: string | null } | null>(null);
   const [hiddenUndo, setHiddenUndo] = useState<string | null>(null);
   const longPress = useLongPress();
   const hideRow = (key: string, reason: SentenceHideReason) => {
@@ -544,7 +544,7 @@ export function SentenceSet({
         {historyOn && !isHidden(row.key) && (
           <button
             className="sentence-set-tool"
-            onClick={() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation, audio_url: row.audio_url })}
+            onClick={() => setHiding({ key: row.key, hanzi: row.hanzi, pinyin: row.pinyin ?? null, translation: row.translation, audio_url: row.audio_url })}
             data-testid="sentence-set-hide"
             aria-label={SENTENCE_HIDE_TITLE}
             title={SENTENCE_HIDE_TITLE}
@@ -873,7 +873,7 @@ export function SentenceSet({
                 className={`sentence-set-row${isFullyShown ? ' is-open' : ''}${row.fromCard ? ' is-from-card' : ''}${mark ? ` is-round is-round-${mark.outcome}` : ''}`}
                 data-round={mark?.outcome}
                 data-key={row.key}
-                {...(historyOn ? longPress.bind(() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation, audio_url: row.audio_url })) : {})}
+                {...(historyOn ? longPress.bind(() => setHiding({ key: row.key, hanzi: row.hanzi, pinyin: row.pinyin ?? null, translation: row.translation, audio_url: row.audio_url })) : {})}
               >
                 <div className="sentence-set-body">
                   {/* ONE line per row while it is collapsed (Jerome, Nov 2026: "Tap to reveal, EN, From the card — I feel
@@ -1037,6 +1037,7 @@ export function SentenceSet({
           onHide={(reason) => hideRow(hiding.key, reason)}
           onClose={() => { setHiding(null); newAudio.reset(); }}
           newAudio={newAudio.control({ id: hiding.key, audio_url: hiding.audio_url })}
+          misheard={{ from: 'list', sentence: { hanzi: hiding.hanzi, pinyin: hiding.pinyin, english: hiding.translation, noteId, sentenceId: hiding.key } }}
         />
       )}
       {hiddenUndo && (

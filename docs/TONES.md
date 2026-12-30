@@ -190,7 +190,7 @@ menu has **"👂 I heard something else"** (first in the sheet). It opens the co
 1. **What did you hear?** The sentence as it is (hanzi, English), and a text box that starts as the same sentence: he
    changes the words he misheard. The characters he changed are marked under the box as he types. "Compare" stays off while
    nothing spoken has changed (`misheardProblem`: "Change the words you misheard" / "Type it in Chinese characters" / "That's too long").
-2. **Hear both.** Two rows, *It was* and *You heard*: hanzi with the changed characters marked, pinyin, English, each with ▶.
+2. **Hear both.** Two rows, *It was* and *You heard*: hanzi with the changed characters marked, pinyin, English, each with ▶. Both play once by themselves when the audio is here.
    "▶ Both" plays one then the other; 🐢 plays at 0.75×. ✏️ goes back to change the words.
 3. **Which one is it?** (6 questions, `buildMisheardRound` with the one pair): a clip plays, he taps the sentence he heard;
    right → the tick, the right feel and on by itself after 1 s; wrong → which one it was, both to replay, Next. At the end "5 of 6" · Again · Done.
@@ -202,11 +202,15 @@ two sound exactly the same."
 **In Tone ear** (`/practice/tones`): a "👂 Things you misheard · N" row under the modes (with 0: how to add one) →
 `/practice/tones/misheard`: "▶ Practise" (10 questions over all pairs, choices shuffled, the ones he misses more often and
 the ones he tells apart less), then the list, newest first: both sentences with ▶ each, how it's going ("Not tried yet" ·
-"3 of 5 right" · "✓ You can tell them apart" after 5 right in a row), 👂 Compare (step 2 for that pair) and 🗑 with Undo.
+"3 of 5 right" · "✓ You can tell them apart" after 5 right in a row), 👂 Compare (step 2 for that pair) and 🗑 with Undo
+(the removal is written only once the Undo has passed or he leaves: on the server a removed pair stays removed).
 
 **The same voice for both**, or the voice alone would give the answer away: `POST /api/me/misheard/prepare` returns the
 voice his clip of that sentence was made in (null = the default) and an English line for the misheard one (one small Haiku
-call; null when it can't be had — the English line is just left out). Both sentences then go through the practice TTS
+call; null when it can't be had — the English line is just left out). The apps ask for the two at once, separately
+(`only: 'voice'` / `'english'`), so the audio never waits for the English.
+Pinyin is the device's own (`devicePinyinLine`, a sentence capitalised with `casedPinyinLine`); when the device reads both sentences the same, the misheard one gets the
+sentence's own pinyin line, so a different way of writing it never makes them look different. Both sentences then go through the practice TTS
 (`POST /api/practice/tts`, that voice, `MISHEARD_SPEED` 0.8) and stay on the device.
 
 **Offline-first**: Compare works without a connection: the pair is kept (default voice, no English) and the sheet says "Kept. The audio needs a

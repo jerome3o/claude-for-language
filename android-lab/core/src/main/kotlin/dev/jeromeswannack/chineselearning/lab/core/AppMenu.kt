@@ -80,7 +80,7 @@ object AppMenu {
         Item("meme-review", "listen", "🌀", "Meme review", "/meme-review", zh = "梗", desc = "What the Chinese internet said this month", experiment = true, keywords = "internet slang news"),
 
         Item("china-map", "games", "🗺️", "China map", "/practice/geography", zh = "中国地图", show = Rule.LEARNER, keywords = "geography province city provinces cities 地理"),
-        Item("tone-ear", "games", "👂", "Tone ear", "/practice/tones", zh = "听声调", desc = "Hear a word, tap which one", show = Rule.LEARNER, keywords = "tones listening pitch 声调"),
+        Item("tone-ear", "games", "👂", "Tone ear", "/practice/tones", zh = "听声调", desc = "Hear a word, tap which one", show = Rule.LEARNER, keywords = "tones listening pitch 声调 misheard"),
         Item("dates", "games", "📅", "Dates by ear", "/practice/dates", zh = "听日期", keywords = "numbers calendar listening"),
         Item("strokes", "games", "✍️", "Write characters", "/practice/strokes", zh = "写汉字", show = Rule.LEARNER, keywords = "stroke order handwriting hanzi draw 笔顺"),
         Item("mahjong", "games", "🀄", "Mahjong", "/mahjong", zh = "麻将", keywords = "majiang game bots 胡牌 hupai money 算钱"),
