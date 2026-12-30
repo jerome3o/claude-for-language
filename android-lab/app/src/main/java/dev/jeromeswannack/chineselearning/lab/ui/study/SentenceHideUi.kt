@@ -21,7 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,11 @@ import dev.jeromeswannack.chineselearning.lab.core.SentenceHistory
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabBottomSheet
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardCopy
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardSheet
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardSource
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardTags
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.rememberMisheardHost
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -57,28 +65,60 @@ object SentenceHideTags {
 
 /**
  * The long-press menu of an example sentence (the web's components/study/SentenceHideSheet.tsx; words in core
- * [SentenceHistory]): the sentence; 🔁 New audio when [newAudio] is given (docs/AUDIO.md "Pick the voice and speed":
+ * [SentenceHistory]): the sentence; 👂 I heard something else when [misheard] is given (docs/TONES.md "Things you
+ * misheard": it opens [MisheardSheet]; [misheardFrom] = "list" | "round"); 🔁 New audio when [newAudio] is given (docs/AUDIO.md "Pick the voice and speed":
  * it opens [SentenceAudioPickerSheet]); then "Stop showing this sentence" — four reason chips, a chip hides it at once.
  */
 @Composable
-fun SentenceHideSheet(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null) {
+fun SentenceHideSheet(
+    hanzi: String,
+    translation: String?,
+    onHide: (reason: String) -> Unit,
+    onDismiss: () -> Unit,
+    newAudio: NewAudioControl? = null,
+    misheard: MisheardSource? = null,
+    misheardFrom: String = "list",
+) {
+    // 👂 I heard something else → the comparison takes the sheet over.
+    val misheardHost = rememberMisheardHost()
+    var comparing by remember { mutableStateOf(false) }
+    if (comparing && misheard != null && misheardHost != null) {
+        MisheardSheet(misheardHost, misheard, misheardFrom, onDismiss)
+        return
+    }
+    val onMisheard: (() -> Unit)? = if (misheard != null && misheardHost != null) ({ comparing = true }) else null
     // 🔁 New audio → the voice + speed picker takes the sheet over (Back returns to this menu).
     newAudio?.picker?.let { args ->
         SentenceAudioPickerSheet(hanzi, translation, args, newAudio.offline, onDismiss)
         return
     }
-    LabBottomSheet(onDismiss = onDismiss, title = if (newAudio == null) "🙈 ${SentenceHistory.HIDE_TITLE}" else null) {
-        SentenceHideBody(hanzi, translation, onHide, onDismiss, newAudio)
+    LabBottomSheet(onDismiss = onDismiss, title = if (newAudio == null && onMisheard == null) "🙈 ${SentenceHistory.HIDE_TITLE}" else null) {
+        SentenceHideBody(hanzi, translation, onHide, onDismiss, newAudio, onMisheard)
     }
 }
 
 /** The sheet's body (screenshots draw it on its own). */
 @Composable
-fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null) {
+fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null, onMisheard: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(SentenceHideTags.SHEET), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(hanzi, color = Lab.colors.ink, fontSize = 20.sp)
         if (!translation.isNullOrBlank()) Text(translation, color = Lab.colors.muted, fontSize = 15.sp)
+        if (onMisheard != null) {
+            Spacer(Modifier.height(4.dp))
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(14.dp))
+                    .bouncyClickable(true, 0.97f, role = Role.Button, onClick = onMisheard)
+                    .testTag(MisheardTags.MENU),
+                contentAlignment = Alignment.Center,
+            ) { Text(MisheardCopy.MENU, color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+        }
         if (newAudio != null) NewAudioRow(newAudio)
+        // Alone, "Stop showing this sentence" is the sheet's title; under other actions it is a section of its own.
+        if (newAudio != null || onMisheard != null) {
+            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Lab.colors.cardBorder)
+            Text("🙈 ${SentenceHistory.HIDE_TITLE}", color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        }
         Text(SentenceHistory.HIDE_HINT, color = Lab.colors.muted, fontSize = 14.sp)
         SentenceHistory.HIDE_REASONS.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,7 +137,7 @@ fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: Strin
     }
 }
 
-/** 🔁 New audio (with its spinner while it works), its line, then the hide section's heading. */
+/** 🔁 New audio (with its spinner while it works) and its line. */
 @Composable
 private fun NewAudioRow(c: NewAudioControl) {
     val enabled = !c.making && !c.offline
@@ -132,16 +172,14 @@ private fun NewAudioRow(c: NewAudioControl) {
         fontSize = 14.sp,
         modifier = Modifier.testTag(SentenceHideTags.NEW_AUDIO_NOTE),
     )
-    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Lab.colors.cardBorder)
-    Text("🙈 ${SentenceHistory.HIDE_TITLE}", color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
 }
 
 /** "Sentence hidden · Undo" at the bottom, gone by itself after a few seconds. */
 @Composable
-fun SentenceUndoToast(text: String, onUndo: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun SentenceUndoToast(text: String, onUndo: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, ms: Long = 4500) {
     val done by rememberUpdatedState(onDone)
     LaunchedEffect(text) {
-        delay(4500)
+        delay(ms)
         done()
     }
     Row(

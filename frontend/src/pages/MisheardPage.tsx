@@ -24,7 +24,8 @@ export function MisheardPage() {
   const [pairs, setPairs] = useState<MisheardPair[] | null>(null);
   const [answers, setAnswers] = useState<MisheardAnswer[]>([]);
   const [ready, setReady] = useState<MisheardPair[]>([]);
-  const [fetching, setFetching] = useState(false);
+  // True until the first look is over, so "didn't come" never shows before it was tried.
+  const [fetching, setFetching] = useState(true);
   const [open, setOpen] = useState<MisheardPair | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [round, setRound] = useState<{ questions: MisheardQuestion[]; pairs: MisheardPair[] } | null>(null);
@@ -43,7 +44,10 @@ export function MisheardPage() {
     const here = await readyMisheard(list, false);
     if (!alive.current) return;
     setReady(here);
-    if (here.length === list.length || !misheardOnline()) return;
+    if (here.length === list.length || !misheardOnline()) {
+      setFetching(false);
+      return;
+    }
     setFetching(true);
     const all = await readyMisheard(list);
     if (!alive.current) return;
@@ -72,7 +76,9 @@ export function MisheardPage() {
     waiting.current = null;
     if (id) void removeMisheard(id, true).then(flushMisheard);
   }, []);
-  useEffect(() => settle, [settle]);
+  useEffect(() => {
+    return () => settle();
+  }, [settle]);
   const settled = useCallback(() => {
     settle();
     setPairs((ps) => ps?.filter((p) => p.id !== removing) ?? null);
@@ -138,8 +144,8 @@ export function MisheardPage() {
       ) : (
         <p className="te-blurb">What it was, and what you heard instead, in the same voice.</p>
       )}
-      {shown.length > 0 && askable.length === 0 && (
-        <p className="te-note" role="status">{fetching || misheardOnline() ? 'Getting the audio…' : 'The audio needs a connection once. After that it works offline.'}</p>
+      {shown.some((p) => !misheardSameSound(p.said_pinyin, p.heard_pinyin)) && askable.length === 0 && (
+        <p className="te-note" role="status">{fetching ? 'Getting the audio…' : misheardOnline() ? "The audio didn't come. Come back in a moment." : 'The audio needs a connection once. After that it works offline.'}</p>
       )}
       <ul className="mh-list">
         {shown.map((p) => {

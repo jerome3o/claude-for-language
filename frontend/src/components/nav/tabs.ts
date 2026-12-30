@@ -115,7 +115,7 @@ const IMMERSIVE = [
   // 🎉 Party games (docs/PARTY_GAMES.md): one party.
   /^\/party-games\/[^/]+\/?$/,
   // 🎧 Tone ear (docs/TONES.md): quick-fire listening — its own chrome.
-  /^\/practice\/tones\/?$/,
+  /^\/practice\/tones(\/misheard)?\/?$/,
   // 🗺️ China map (docs/GEOGRAPHY.md): the map + input — its own chrome.
   /^\/practice\/geography\/?$/,
   // 💬 Conversation helper: the live screen (dark, phone on the table).
