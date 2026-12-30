@@ -61,6 +61,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.buttonBorder
 import dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors
 import dev.jeromeswannack.chineselearning.lab.ui.study.resultSurface
 import dev.jeromeswannack.chineselearning.lab.ui.study.rightMoment
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardEntry
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -125,7 +126,7 @@ private val PROMPT = mapOf(
 
 /** The stateful drill: loading, the right answer's advance, storing answers. */
 @Composable
-fun ToneEarGame(state: ToneEarState, onBack: () -> Unit) {
+fun ToneEarGame(state: ToneEarState, onBack: () -> Unit, misheard: Int? = null, onMisheard: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         state.load()
@@ -158,13 +159,15 @@ fun ToneEarGame(state: ToneEarState, onBack: () -> Unit) {
             onChange = { state.toStart(); scope.launch { state.load() } },
         ),
         bestOf = { mode -> state.best(mode) },
+        misheard = misheard,
+        onMisheard = onMisheard,
     )
 }
 
 @Composable
-fun ToneEarScreen(ui: ToneEarUi, actions: ToneEarActions, bestOf: (String) -> ToneScore? = { ui.best }) {
+fun ToneEarScreen(ui: ToneEarUi, actions: ToneEarActions, bestOf: (String) -> ToneScore? = { ui.best }, misheard: Int? = null, onMisheard: (() -> Unit)? = null) {
     when (ui.phase) {
-        ToneEarPhase.START -> ToneEarStart(ui, actions)
+        ToneEarPhase.START -> ToneEarStart(ui, actions, misheard, onMisheard)
         ToneEarPhase.PLAY -> ToneEarPlay(ui, actions)
         ToneEarPhase.DONE -> ToneEarDone(ui, actions, bestOf(ui.roundMode))
     }
@@ -209,7 +212,7 @@ private fun Note(text: String, tag: String? = null, warn: Boolean = false) {
 private fun pinyinOf(c: ToneChoice, kind: String): String = if (kind == "tones") c.pinyin else ToneEar.line(c.pinyin).ifEmpty { c.pinyin }
 
 @Composable
-private fun ToneEarStart(ui: ToneEarUi, actions: ToneEarActions) {
+private fun ToneEarStart(ui: ToneEarUi, actions: ToneEarActions, misheard: Int?, onMisheard: (() -> Unit)?) {
     val notes = ui.notes
     val pools = ToneEar.pools(notes.orEmpty(), ui.sentences)
     val avail = ToneEar.availability(pools)
@@ -258,6 +261,8 @@ private fun ToneEarStart(ui: ToneEarUi, actions: ToneEarActions) {
             ModeRow(ui.settings.mode == m, !off && !loading, "tone-ear-mode-$m", { actions.onMode(m) }, info.icon, info.title, desc)
         }
         if (!loading && ui.settings.mode != eff) Muted("That mode has nothing to ask yet — playing ${MODE_INFO.getValue(eff).title}.")
+        // 👂 Things you misheard: the sentences he took for something else in study ([misheard] of them).
+        if (onMisheard != null) MisheardEntry(misheard, onMisheard)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Show pinyin on Which word? choices", Modifier.weight(1f), color = Lab.colors.ink, fontSize = 16.sp)
             Switch(ui.settings.showPinyin, onCheckedChange = actions.onShowPinyin, modifier = Modifier.testTag("tone-ear-show-pinyin"))

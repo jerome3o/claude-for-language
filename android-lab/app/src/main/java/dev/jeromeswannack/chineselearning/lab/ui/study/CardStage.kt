@@ -946,6 +946,7 @@ fun CardStage(
                         cachedTranslation = actions.sentences.cachedTranslation,
                         translate = actions.sentences.translate,
                         newAudio = actions.sentences.newAudio,
+                        noteId = note.id,
                         online = ui.aiAvailable,
                         // Hard mode's "Sentences by ear" (Settings → Cards & answers, on by default): listen exercises in the read slots.
                         byEar = sentencesByEar,

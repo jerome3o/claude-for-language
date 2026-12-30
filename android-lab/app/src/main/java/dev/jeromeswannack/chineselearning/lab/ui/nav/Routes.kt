@@ -144,6 +144,7 @@ object Routes {
     fun datesGame() = "/practice/dates"
     /** 🎧 Tone ear (docs/TONES.md): quick-fire tone listening from his own words. */
     fun toneEar() = "/practice/tones"
+    fun misheard() = "/practice/tones/misheard"
 
     /** 🗺️ China map (docs/GEOGRAPHY.md): name the provinces, then each province's cities. */
     fun geography() = "/practice/geography"

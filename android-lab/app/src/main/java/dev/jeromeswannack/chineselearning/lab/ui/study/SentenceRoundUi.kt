@@ -65,6 +65,7 @@ import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ConfirmDialog
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardSource
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.delay
@@ -249,6 +250,8 @@ fun SentenceRoundPage(
     initialListenTakes: Map<String, ListenTake> = emptyMap(),
     /** 🔁 New audio in the long-press / ⋯ menu ([SentenceActions.newAudio]); null = no action. */
     newAudio: SentencePickOps? = null,
+    /** The card's note (👂 "I heard something else" keeps it with the pair). */
+    noteId: String? = null,
 ) {
     // The listening round asks for English sentences: the card's own one, with no English on the note, is looked
     // up by the card while the question is up ([rememberRoundClueEnglish]) — never here: the round used to wait for
@@ -679,6 +682,8 @@ fun SentenceRoundPage(
             onHide = { reason -> hiding = null; onHide(ex.key, reason); undoKey = ex.key },
             onDismiss = { hiding = null; remake.reset() },
             newAudio = remake.controlFor(row.sentenceId),
+            misheard = MisheardSource(row.hanzi, row.pinyin, row.translation?.takeIf { it.isNotBlank() } ?: fetched[ex.key], noteId, row.sentenceId),
+            misheardFrom = "round",
         )
     }
 }

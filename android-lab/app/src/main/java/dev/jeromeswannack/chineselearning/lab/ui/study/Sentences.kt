@@ -78,6 +78,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
+import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardSource
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
@@ -494,6 +495,7 @@ fun SentenceList(
                 onHide = { reason -> hiding = null; history?.onHide?.invoke(row.key, reason); undoKey = row.key },
                 onDismiss = { hiding = null; newAudio.reset() },
                 newAudio = newAudio.controlFor(row.sentenceId),
+                misheard = MisheardSource(row.hanzi, row.pinyin, row.translation?.takeIf { it.isNotBlank() } ?: state.translations[row.key], note.id, row.sentenceId),
             )
         }
         Spacer(Modifier.height(8.dp))
