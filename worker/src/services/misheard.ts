@@ -1,12 +1,16 @@
 /**
  * 👂 Things you misheard on the server (migration 0204, shared/misheard; docs/TONES.md "Things you misheard"): stores the
  * pairs and answers the devices upload, reads them back, and prepares a new comparison (the voice the sentence was
- * spoken in, and what the misheard one would mean).
+ * spoken in, and what the misheard one would mean), and makes the new recordings its questions play.
  */
-import { MISHEARD_ANSWERS_KEPT, MISHEARD_MAX_CHARS, type MisheardAnswer, type MisheardPair } from '../../../shared/misheard';
+import { MISHEARD_ANSWERS_KEPT, MISHEARD_MAX_CHARS, MISHEARD_SPEED, type MisheardAnswer, type MisheardPair } from '../../../shared/misheard';
 import { PLAYABLE_LESSON_VOICE_IDS } from '../../../shared/lesson/voices';
 import { getNoteSentenceById } from '../db/queries';
+import { effectiveVoicePool, pickPoolVoice } from '../../../shared/tts/voicePool';
 import type { Env } from '../types';
+import { bytesToBase64, callMiniMaxTTS } from './audio';
+import { fakeClip } from './audio-lessons/fake';
+import { loadTtsConfig } from './tts/config';
 import { HAIKU_MODEL } from './models';
 import { structuredCall } from './structured-call';
 
@@ -150,4 +154,24 @@ export async function misheardEnglish(env: Env, heard: string, saidEnglish: stri
     console.error('[misheard] meaning failed', error instanceof Error ? error.message : error);
     return null;
   }
+}
+
+export type MisheardTakeResult =
+  | { ok: true; audio_base64: string; content_type: string; voice: string }
+  | { ok: false; busy: boolean };
+
+/**
+ * A NEW recording of a sentence, never a stored one: the voice drawn at random from the sentence voice pool
+ * (/admin/audio), not one of `avoid` while there is another — so nothing but the words tells the two sentences apart.
+ * Kept by the device only. `ahead` = made for later: it waits behind whoever is listening now.
+ */
+export async function makeMisheardTake(env: Env, sentence: string, avoid: readonly string[], ahead: boolean): Promise<MisheardTakeResult> {
+  const pool = effectiveVoicePool(await loadTtsConfig(env));
+  const others = pool.filter((v) => !avoid.includes(v.id));
+  const voice = pickPoolVoice(others.length ? others : pool, crypto.randomUUID())!;
+  if (env.E2E_TEST_MODE === 'true') return { ok: true, audio_base64: bytesToBase64(fakeClip(sentence, 1)), content_type: 'audio/mpeg', voice: voice.id };
+  const out = await callMiniMaxTTS(env, sentence, MISHEARD_SPEED * voice.speed_factor, voice.id, ahead ? { priority: 'batch', maxWaitMs: 4_000 } : { priority: 'interactive', maxWaitMs: 8_000 });
+  if (out.ok) return { ok: true, audio_base64: bytesToBase64(out.bytes), content_type: 'audio/mpeg', voice: voice.id };
+  console.warn('[misheard] recording failed', out.reason);
+  return { ok: false, busy: out.rateLimited };
 }

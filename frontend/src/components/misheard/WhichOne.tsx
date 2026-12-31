@@ -1,5 +1,6 @@
 /**
- * 👂 "Which one is it?" (docs/TONES.md "Things you misheard"): a clip plays, he taps the sentence he heard. Right → the
+ * 👂 "Which one is it?" (docs/TONES.md "Things you misheard"): a recording he has never heard plays (services/
+ * misheardTakes.ts: a new one per question, in a random voice, so only the words tell), he taps the sentence he heard. Right → the
  * tick, the right feel, and on by itself; wrong → which one it was, tap either to hear it again, Next. Used under a
  * comparison (one pair) and by the practice round (all pairs).
  */
@@ -7,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { misheardParts, type MisheardPair, type MisheardQuestion, type MisheardSide, type MisheardWhere } from '@shared/misheard';
 import type { useClipPlayer } from '../../hooks/useClipPlayer';
 import { flushMisheard, misheardClip, recordMisheardAnswer } from '../../services/misheard';
+import { claimMisheardTake, heardMisheardTake, releaseMisheardTake, stockMisheardTakes, type PlayedTake } from '../../services/misheardTakes';
 import { track } from '../../services/analytics';
 import { RightMoment } from '../study/RightMoment';
 import { MarkedLine } from './parts';
@@ -24,6 +26,12 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
 }) {
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<MisheardSide | null>(null);
+  /** Its recording is on its way. */
+  const [waiting, setWaiting] = useState(true);
+  /** What plays is really a new one (without a connection it may not be). */
+  const [fresh, setFresh] = useState(false);
+  const take = useRef<PlayedTake | null>(null);
+  const takes = useRef(new Map<number, Promise<PlayedTake | null>>());
   const right = useRef(0);
   const replays = useRef(0);
   const q = questions[index];
@@ -32,12 +40,45 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
   const { play, stop, playing } = clip;
   const hear = (side: MisheardSide, id: string, rate = 1) => void play(id, () => misheardClip(pair, side), rate);
 
+  /** Each question's own recording, another voice than the one before; the next one is got while this one is answered. */
+  const takeOf = (i: number): Promise<PlayedTake | null> => {
+    let got = takes.current.get(i);
+    if (!got) {
+      const { pairId, played } = questions[i];
+      got = (async () => claimMisheardTake(pairs.find((p) => p.id === pairId)!, played, i > 0 ? (await takeOf(i - 1))?.voice ?? null : null))();
+      takes.current.set(i, got);
+    }
+    return got;
+  };
   useEffect(() => {
+    let on = true;
     replays.current = 0;
-    void play('q', () => misheardClip(pair, q.played));
+    take.current = null;
+    setWaiting(true);
+    void takeOf(index).then((t) => {
+      if (!on) return;
+      take.current = t;
+      setFresh(!!t?.id && !t.heard_at);
+      setWaiting(false);
+      if (t) {
+        void play('q', async () => t.blob);
+        void heardMisheardTake(t);
+      }
+      if (index + 1 < questions.length) void takeOf(index + 1);
+    });
+    return () => {
+      on = false;
+    };
     // A new question only: the pair's English arriving later must not play it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
+
+  useEffect(() => {
+    const mine = takes.current;
+    return () => {
+      for (const t of mine.values()) void t.then(releaseMisheardTake);
+    };
+  }, []);
 
   const next = () => {
     if (index + 1 < questions.length) {
@@ -48,6 +89,8 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
     stop();
     track('misheard.round', { place, right: right.current, total: questions.length, pairs: new Set(questions.map((x) => x.pairId)).size });
     void flushMisheard();
+    const asked = new Set(questions.map((x) => x.pairId));
+    void stockMisheardTakes(pairs.filter((p) => asked.has(p.id)));
     onDone({ right: right.current, total: questions.length });
   };
   const nextRef = useRef(next);
@@ -60,6 +103,7 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
   }, [picked, correct]);
 
   const pick = (side: MisheardSide) => {
+    if (waiting) return;
     if (picked !== null) {
       if (!correct) hear(side, side);
       return;
@@ -70,18 +114,20 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
   };
   const again = (rate: number) => {
     if (picked === null) replays.current++;
-    hear(q.played, 'q', rate);
+    const t = take.current;
+    if (t) void play('q', async () => t.blob, rate);
+    else hear(q.played, 'q', rate);
   };
 
   return (
-    <div className="mh-quiz" data-testid="misheard-quiz" data-played={q.played} data-index={index}>
+    <div className="mh-quiz" data-testid="misheard-quiz" data-played={q.played} data-waiting={waiting} data-index={index}>
       <div className="mh-quiz-head">
         <strong>Which one is it?</strong>
         <span className="mh-quiz-n">{index + 1} / {questions.length}</span>
       </div>
       <div className="mh-listen">
-        <button type="button" className={`mh-play-big${playing === 'q' ? ' is-playing' : ''}`} onClick={() => again(1)} data-testid="misheard-replay">▶ Replay</button>
-        <button type="button" className="mh-slow" onClick={() => again(SLOW)} aria-label="Play slower">🐢</button>
+        <button type="button" className={`mh-play-big${playing === 'q' ? ' is-playing' : ''}`} onClick={() => again(1)} disabled={waiting} data-testid="misheard-replay">▶ Replay</button>
+        <button type="button" className="mh-slow" onClick={() => again(SLOW)} disabled={waiting} aria-label="Play slower">🐢</button>
       </div>
       <div className="mh-choices" role="group" aria-label="Choices">
         {q.order.map((side) => {
@@ -92,7 +138,7 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
               type="button"
               className={`mh-choice${state}${side === q.played && correct ? ' right-moment-host' : ''}${playing === side ? ' is-playing' : ''}`}
               onClick={() => pick(side)}
-              disabled={picked !== null && correct}
+              disabled={waiting || (picked !== null && correct)}
               data-testid={`misheard-choice-${side}`}
             >
               {correct && side === q.played && <RightMoment where="question" feel />}
@@ -105,6 +151,7 @@ export function WhichOne({ questions, pairs, place, clip, onDone }: {
         })}
       </div>
       <div className="mh-verdict" role="status">
+        {picked === null && <span className="mh-fresh">{waiting ? 'Making a new recording…' : fresh ? 'A new recording every time' : ''}</span>}
         {picked !== null && !correct && (
           <>
             <span>It was the one with the ✓. Tap either to hear it.</span>

@@ -10,6 +10,7 @@ import {
 } from '@shared/misheard';
 import { useClipPlayer } from '../../hooks/useClipPlayer';
 import { flushMisheard, keepMisheard, misheardClip, misheardMeaning, misheardOnline, type MisheardSentence } from '../../services/misheard';
+import { stockMisheardTakes } from '../../services/misheardTakes';
 import { track } from '../../services/analytics';
 import { MISHEARD_PROBLEM_TEXT, MarkedLine } from './parts';
 import { WhichOne } from './WhichOne';
@@ -61,7 +62,10 @@ function MisheardCompare({ sentence, pair: given, from, onClose }: {
     if (!alive.current) return;
     const ok = clips.every(Boolean);
     setAudio(ok ? 'ready' : misheardOnline() ? 'failed' : 'offline');
-    if (ok) void both(p, 1);
+    if (!ok) return;
+    void both(p, 1);
+    // The test plays recordings he hasn't heard: have some ready by the time he presses it.
+    if (!misheardSameSound(p.said_pinyin, p.heard_pinyin)) void stockMisheardTakes([p]);
   }, [both]);
 
   // Once per pair: its audio, and what the misheard one means.

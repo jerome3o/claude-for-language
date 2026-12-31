@@ -19,6 +19,8 @@ import { getTTSWithCache, ttsCacheKey } from './ttsCache';
 const PULL_EVERY_MS = 6 * 60 * 60 * 1000;
 const PULLED_KEY = 'misheard-pulled-at-v1';
 const BATCH = 150;
+/** The newest pairs whose new recordings are made ahead in the sync. */
+const STOCKED_PAIRS = 30;
 
 export function misheardOnline(): boolean {
   return navigator.onLine !== false && !isEffectivelyOffline();
@@ -32,18 +34,23 @@ function newId(): string {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T | null> {
+export async function misheardCall<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T | null> {
+  const abort = timeoutMs ? new AbortController() : null;
+  const timer = abort && setTimeout(() => abort.abort(), timeoutMs);
   try {
     const res = await fetch(`${API_BASE}/api/me/misheard${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(abort ? { signal: abort.signal } : {}),
     });
     if (res.status === 401) authEvents.onUnauthorized();
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -81,16 +88,18 @@ export async function keepMisheard(sentence: MisheardSentence, heardText: string
   if (found) return { pair: found, again: true };
   let voice: string | null = null;
   if (misheardOnline()) {
-    voice = (await call<{ voice: string | null }>('/prepare', { heard, sentence_id: sentence.sentenceId, only: 'voice' }))?.voice ?? null;
+    voice = (await misheardCall<{ voice: string | null }>('/prepare', { heard, sentence_id: sentence.sentenceId, only: 'voice' }))?.voice ?? null;
   }
   const saidDevice = devicePinyinLine(sentence.hanzi);
   const saidPinyin = sentence.pinyin?.trim() || saidDevice;
   const heardDevice = devicePinyinLine(heard);
+  // Written like the sentence's own line: a capital only where that has one.
+  const heardLine = /^\p{Lu}/u.test(saidPinyin) ? casedPinyinLine(heard, heardDevice) : heardDevice;
   const now = Date.now();
   const pair = await putPair({
     id: newId(), created_at: now, updated_at: now,
     said: sentence.hanzi, said_pinyin: saidPinyin, said_english: sentence.english?.trim() || null,
-    heard, heard_pinyin: misheardSameSound(saidDevice, heardDevice) ? saidPinyin : casedPinyinLine(heard, heardDevice), heard_english: null,
+    heard, heard_pinyin: misheardSameSound(saidDevice, heardDevice) ? saidPinyin : heardLine, heard_english: null,
     note_id: sentence.noteId, sentence_id: sentence.sentenceId, voice, deleted: false,
   });
   return { pair, again: false };
@@ -99,7 +108,7 @@ export async function keepMisheard(sentence: MisheardSentence, heardText: string
 /** What the misheard sentence means, fetched once and kept on the pair. Null = not now. */
 export async function misheardMeaning(pair: MisheardPair): Promise<MisheardPair | null> {
   if (pair.heard_english || !misheardOnline()) return null;
-  const english = (await call<{ english: string | null }>('/prepare', { heard: pair.heard, said_english: pair.said_english, only: 'english' }))?.english;
+  const english = (await misheardCall<{ english: string | null }>('/prepare', { heard: pair.heard, said_english: pair.said_english, only: 'english' }))?.english;
   const row = english ? await db.misheardPairs.get(pair.id) : null;
   return english && row ? putPair({ ...row, heard_english: english }) : null;
 }
@@ -151,7 +160,7 @@ export function flushMisheard(): Promise<void> {
         const answers = pairs.length ? [] : await db.misheardAnswers.where('unsent').equals(1).limit(BATCH).toArray();
         if (!pairs.length && !answers.length) break;
         const strip = <T extends { unsent: number }>({ unsent: _, ...rest }: T) => rest;
-        const res = await call<{ accepted: string[]; rejected: string[] }>('', { pairs: pairs.map(strip), answers: answers.map(strip) });
+        const res = await misheardCall<{ accepted: string[]; rejected: string[] }>('', { pairs: pairs.map(strip), answers: answers.map(strip) });
         if (!res) break;
         const done = new Set([...res.accepted, ...res.rejected]);
         await db.transaction('rw', db.misheardPairs, db.misheardAnswers, async () => {
@@ -175,7 +184,7 @@ export function flushMisheard(): Promise<void> {
 /** Takes the server's list: a change made here and not sent yet wins. */
 export async function pullMisheard(): Promise<boolean> {
   if (!misheardOnline()) return false;
-  const res = await call<{ pairs: MisheardPair[]; answers: MisheardAnswer[] }>('');
+  const res = await misheardCall<{ pairs: MisheardPair[]; answers: MisheardAnswer[] }>('');
   if (!res) return false;
   try {
     await db.transaction('rw', db.misheardPairs, db.misheardAnswers, async () => {
@@ -207,7 +216,14 @@ export async function syncMisheard(): Promise<void> {
     /* pull */
   }
   if (Date.now() - last < PULL_EVERY_MS) return;
-  if (await pullMisheard()) void loadMisheard().then(({ pairs }) => readyMisheard(pairs.slice(0, 100))).catch(() => undefined);
+  if (!(await pullMisheard())) return;
+  void (async () => {
+    const { pairs } = await loadMisheard();
+    const here = await readyMisheard(pairs.slice(0, 100));
+    const takes = await import('./misheardTakes');
+    await takes.dropOtherMisheardTakes(pairs);
+    await takes.stockMisheardTakes(here.slice(0, STOCKED_PAIRS));
+  })().catch((e) => console.warn('[misheard] clips not fetched', e));
 }
 
 export async function pendingMisheardCount(): Promise<number> {

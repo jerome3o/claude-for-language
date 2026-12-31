@@ -6,10 +6,12 @@
  *   POST /me/misheard/prepare { heard, said_english?, sentence_id?, only? } → { voice, english }   a new comparison: the
  *        voice of that sentence's clip and what the misheard one means (one small Haiku call; cost guard `ai`).
  *        only = 'voice' | 'english': just that one (the other is null), so the audio needn't wait for the English
+ *   POST /me/misheard/take { text, avoid?, ahead? } → { audio_base64, content_type, voice } · 503   a NEW recording of a
+ *        sentence for "Which one is it?" in a random pool voice; never stored here (cost guard `tts`)
  */
 import { Hono } from 'hono';
 import { MISHEARD_MAX_CHARS } from '../../../shared/misheard';
-import { MISHEARD_MAX_PER_REQUEST, addMisheard, listMisheard, misheardEnglish, misheardVoice } from '../services/misheard';
+import { MISHEARD_MAX_PER_REQUEST, addMisheard, listMisheard, makeMisheardTake, misheardEnglish, misheardVoice } from '../services/misheard';
 import type { Env } from '../types';
 
 const misheard = new Hono<{ Bindings: Env }>();
@@ -37,6 +39,16 @@ misheard.post('/me/misheard/prepare', async (c) => {
     body?.only === 'voice' ? null : misheardEnglish(c.env, heard, saidEnglish),
   ]);
   return c.json({ voice, english });
+});
+
+misheard.post('/me/misheard/take', async (c) => {
+  const body = await c.req.json<{ text?: unknown; avoid?: unknown; ahead?: unknown }>().catch(() => null);
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  if (!text || text.length > 400) return c.json({ error: 'text is required' }, 400);
+  const avoid = Array.isArray(body?.avoid) ? body.avoid.filter((v): v is string => typeof v === 'string').slice(0, 20) : [];
+  const take = await makeMisheardTake(c.env, text, avoid, body?.ahead === true);
+  if (!take.ok) return c.json({ error: 'No new recording just now — try again in a moment', retryable: true, busy: take.busy }, 503);
+  return c.json({ audio_base64: take.audio_base64, content_type: take.content_type, voice: take.voice });
 });
 
 export default misheard;

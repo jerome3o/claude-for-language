@@ -11,6 +11,10 @@ import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardAnswer
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardPair
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardQuestion
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardStats
+import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardTake
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +60,15 @@ interface MisheardHost {
     suspend fun play(pair: MisheardPair, side: String, rate: Float): Boolean
     fun stopAudio()
 
+    /** A recording of one sentence he has never heard, for one question ([Misheard.pickTake]); null = none to be had. */
+    suspend fun claimTake(pair: MisheardPair, side: String, lastVoice: String?): MisheardTake?
+    fun releaseTake(take: MisheardTake)
+    /** It played: never a new one again. */
+    suspend fun heardTake(take: MisheardTake)
+    suspend fun play(take: MisheardTake, rate: Float): Boolean
+    /** Makes the new recordings these pairs are short of, in the background. */
+    fun stockTakes(pairs: List<MisheardPair>)
+
     /** The phone's own pinyin line. */
     fun pinyin(text: String): String
     fun online(): Boolean
@@ -90,6 +103,8 @@ object MisheardCopy {
     const val NOT_KEPT = "Couldn't keep this on the device. Try again."
     const val KEPT = "Kept in Tone ear → Things you misheard."
     const val SAME_SOUND = "These two sound exactly the same, so there's nothing to test."
+    const val FRESH = "A new recording every time"
+    const val MAKING = "Making a new recording…"
     const val WRONG = "It was the one with the ✓. Tap either to hear it."
 
     fun label(side: String) = if (side == Misheard.SAID) "It was" else "You heard"
@@ -128,6 +143,16 @@ class MisheardPlayer(private val host: MisheardHost) {
                 playing = null
                 if (!ended) return@launch
             }
+        }
+    }
+
+    /** A question's own recording. */
+    fun play(take: MisheardTake, rate: Float) {
+        stop()
+        job = host.scope.launch {
+            playing = QUESTION
+            host.play(take, rate)
+            playing = null
         }
     }
 
@@ -172,8 +197,17 @@ class MisheardRoundState(
     /** Bumps with each question shown. */
     var showing by mutableIntStateOf(0)
         private set
+    /** The question's recording is on its way. */
+    var waiting by mutableStateOf(true)
+        private set
     private var answered = 0
     private var replays = 0
+    private var take by mutableStateOf<MisheardTake?>(null)
+    /** Under the choices before he answers; "" = it's the old recording (no new one could be had). */
+    val note: String get() = if (waiting) MisheardCopy.MAKING else if (take?.heard_at == 0L) MisheardCopy.FRESH else ""
+    /** Each question's own recording, by its place in the round. */
+    private var takes = HashMap<Int, Deferred<MisheardTake?>>()
+    private var left = false
 
     val current: MisheardQuestion? get() = questions.getOrNull(index)
     val pair: MisheardPair? get() = current?.let { q -> pairs.firstOrNull { it.id == q.pairId } }
@@ -185,6 +219,7 @@ class MisheardRoundState(
 
     /** A new round (↻ Again too: his answers so far steer it). */
     fun start() {
+        releaseTakes()
         questions = Misheard.buildRound(pairs, history, host.randomSeed(), size)
         index = 0
         right = 0
@@ -197,16 +232,46 @@ class MisheardRoundState(
         picked = null
         replays = 0
         showing += 1
-        playQuestion(1f)
+        take = null
+        waiting = true
+        val at = showing
+        val i = index
+        host.scope.launch {
+            val got = takeOf(i).await()
+            if (at != showing || left || done) return@launch
+            take = got
+            waiting = false
+            playQuestion(1f)
+            // The next one is got while this one is answered.
+            if (i + 1 < questions.size) takeOf(i + 1)
+            if (got != null) host.heardTake(got)
+        }
+    }
+
+    /** Another voice than the question before. */
+    private fun takeOf(i: Int): Deferred<MisheardTake?> = takes.getOrPut(i) {
+        val q = questions[i]
+        val before = takes[i - 1]
+        val of = pairs.first { it.id == q.pairId }
+        host.scope.async(start = CoroutineStart.LAZY) { host.claimTake(of, q.played, before?.await()?.voice) }
+    }.also { it.start() }
+
+    private fun releaseTakes() {
+        val old = takes
+        takes = HashMap()
+        for (t in old.values) host.scope.launch { t.await()?.let(host::releaseTake) }
     }
 
     private fun playQuestion(rate: Float) {
         val q = current ?: return
-        pair?.let { player.play(it, listOf(q.played), rate, MisheardPlayer.QUESTION) }
+        val own = take
+        if (own != null) player.play(own, rate)
+        else pair?.let { player.play(it, listOf(q.played), rate, MisheardPlayer.QUESTION) }
     }
 
     /** ▶ Replay / 🐢. */
     fun replay(slow: Boolean = false) {
+        if (waiting) return
         if (picked == null) replays += 1
         playQuestion(if (slow) MISHEARD_SLOW_RATE else 1f)
     }
@@ -214,7 +279,7 @@ class MisheardRoundState(
     /** The sentence he heard; after a miss a tap plays either one. */
     fun pick(side: String) {
         val q = current ?: return
-        if (done) return
+        if (done || waiting) return
         if (picked != null) {
             if (!isRight) pair?.let { player.play(it, listOf(side)) }
             return
@@ -240,6 +305,8 @@ class MisheardRoundState(
         }
         player.stop()
         done = true
+        val asked = questions.mapTo(HashSet()) { it.pairId }
+        host.stockTakes(pairs.filter { it.id in asked })
         host.track("misheard.round", mapOf("place" to where, "right" to right, "total" to questions.size, "pairs" to questions.map { it.pairId }.distinct().size))
         send()
         if (right * 2 >= questions.size) host.feelDone()
@@ -255,7 +322,9 @@ class MisheardRoundState(
 
     /** Left: the audio stops; what was answered of an unfinished round goes up too. */
     fun dispose() {
+        left = true
         player.stop()
+        releaseTakes()
         if (!done && answered > 0) send()
     }
 }
@@ -351,8 +420,9 @@ class MisheardSheetState(
         return MisheardPair(
             id = host.newId(), created_at = now, updated_at = now,
             said = source.said, said_pinyin = saidPinyin, said_english = source.english?.takeIf { it.isNotBlank() },
+            // Written like the sentence's own line: a capital only where that has one.
             // The card's pinyin and the phone's can write one reading in two ways: whether they differ is judged by the phone's for both.
-            heard = heard, heard_pinyin = if (Misheard.sameSound(saidDevice, heardDevice)) saidPinyin else LessonAnswerCheck.casedPinyinLine(heard, heardDevice),
+            heard = heard, heard_pinyin = if (Misheard.sameSound(saidDevice, heardDevice)) saidPinyin else if (saidPinyin.firstOrNull()?.isUpperCase() == true) LessonAnswerCheck.casedPinyinLine(heard, heardDevice) else heardDevice,
             note_id = source.noteId, sentence_id = source.sentenceId, voice = voice,
         )
     }
@@ -374,6 +444,8 @@ class MisheardSheetState(
             if (pair?.id != p.id) return@launch
             audio = if (ok) MisheardAudio.READY else if (host.online()) MisheardAudio.FAILED else MisheardAudio.OFFLINE
             if (ok && open && step == MisheardStep.HEAR) playBoth()
+            // The test plays recordings he hasn't heard: have some ready by the time he presses it.
+            if (ok && !p.sameSound) host.stockTakes(listOf(p))
         }
     }
 
@@ -443,6 +515,9 @@ class MisheardSheetState(
 
 // ---------------------------------------------------------------- the page
 
+/** The newest pairs whose new recordings are made when the page opens. */
+private const val STOCKED = 30
+
 class MisheardPageState(private val host: MisheardHost) {
     val player = MisheardPlayer(host)
     /** Null while they load. */
@@ -463,6 +538,7 @@ class MisheardPageState(private val host: MisheardHost) {
         private set
     var comparing by mutableStateOf<MisheardSheetState?>(null)
         private set
+    private var stocked = false
     private var gone by mutableStateOf<Set<String>>(emptySet())
 
     val shown: List<MisheardPair> get() = pairs.orEmpty().filter { it.id != removing?.id && it.id !in gone }
@@ -473,6 +549,10 @@ class MisheardPageState(private val host: MisheardHost) {
     suspend fun watchPairs() = host.pairs.collect { list ->
         ready = host.ready(list)
         pairs = list
+        if (!stocked && list.isNotEmpty()) {
+            stocked = true
+            host.stockTakes(askable.take(STOCKED))
+        }
         fetchMissing()
     }
 
@@ -499,6 +579,7 @@ class MisheardPageState(private val host: MisheardHost) {
                         failed = 0
                     } else failed++
                 }
+                host.stockTakes(askable.take(STOCKED))
             } finally {
                 fetching = false
             }

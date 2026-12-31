@@ -22,6 +22,18 @@ data class MisheardPrepareBody(val heard: String, val said_english: String? = nu
 @Serializable
 data class MisheardPreparedDto(val voice: String? = null, val english: String? = null)
 
+@Serializable
+data class MisheardTakeBody(val text: String, val avoid: List<String>, val ahead: Boolean)
+
+@Serializable
+data class MisheardTakeDto(val audio_base64: String, val voice: String)
+
+/** `POST /api/me/misheard/take` — a NEW recording of a sentence in a random voice (not one of `avoid` when there is another); null = not now. */
+suspend fun Api.misheardTake(body: MisheardTakeBody, maxMs: Long = 12_000): MisheardTakeDto? {
+    val res = send("POST", "$MISHEARD_PATH/take", json.encodeToString(MisheardTakeBody.serializer(), body), maxMs)
+    return if (res.ok) runCatching { json.decodeFromString(MisheardTakeDto.serializer(), res.body) }.getOrNull() else null
+}
+
 /** `POST /api/me/misheard/prepare` — [MisheardPrepareBody.only] "voice" (quick) or "english" (one small model call); null = none to be had. */
 suspend fun Api.prepareMisheard(body: MisheardPrepareBody, maxMs: Long): MisheardPreparedDto? {
     val res = send("POST", "$MISHEARD_PATH/prepare", json.encodeToString(MisheardPrepareBody.serializer(), body), maxMs)

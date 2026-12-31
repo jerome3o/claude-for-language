@@ -44,6 +44,8 @@
 .mh-choice-mark { position: absolute; top: 0.5rem; right: 0.75rem; font-weight: 800; font-size: 1.2rem; }
 .mh-verdict { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 1rem; }
 .mh-verdict .btn { min-height: 48px; min-width: 96px; }
+.mh-fresh { font-size: 0.875rem; color: var(--color-text-light); }
+.mh-play-big:disabled, .mh-slow:disabled { opacity: 0.45; cursor: default; }
 .mh-ok { color: var(--result-right-ink); font-weight: 700; }
 
 .mh-entry { display: flex; align-items: center; gap: 0.75rem; min-height: 60px; margin-top: 0.75rem; padding: 0.625rem 0.875rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); text-decoration: none; }

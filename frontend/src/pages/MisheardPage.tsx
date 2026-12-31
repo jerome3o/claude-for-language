@@ -16,6 +16,7 @@ import { WhichOne } from '../components/misheard/WhichOne';
 import { UndoToast } from '../components/upNext/UpNextBoard';
 import { useClipPlayer } from '../hooks/useClipPlayer';
 import { flushMisheard, loadMisheard, misheardClip, misheardOnline, pullMisheard, readyMisheard, removeMisheard } from '../services/misheard';
+import { stockMisheardTakes } from '../services/misheardTakes';
 import '../components/misheard/misheard.css';
 import './ToneEarPage.css';
 
@@ -44,6 +45,8 @@ export function MisheardPage() {
     const here = await readyMisheard(list, false);
     if (!alive.current) return;
     setReady(here);
+    const stock = (ps: MisheardPair[]) => void stockMisheardTakes(ps.filter((p) => !misheardSameSound(p.said_pinyin, p.heard_pinyin)).slice(0, 30));
+    stock(here);
     if (here.length === list.length || !misheardOnline()) {
       setFetching(false);
       return;
@@ -52,6 +55,7 @@ export function MisheardPage() {
     const all = await readyMisheard(list);
     if (!alive.current) return;
     setReady(all);
+    stock(all);
     setFetching(false);
   }, []);
   useEffect(() => {

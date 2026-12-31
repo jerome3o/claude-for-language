@@ -198,6 +198,8 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
+  // 👂 Things you misheard: a new recording per question (docs/TONES.md), always a real call; the TTS limiter paces it.
+  if (path === '/api/me/misheard/take') return 'tts';
   // 🎉 Party games: his phone speaks the family's command (the practice TTS, mostly R2 hits; docs/PARTY_GAMES.md).
   if (/^\/api\/party\/[^/]+\/speech$/.test(path)) return 'tts';
   if (isClipRemake(m, path)) return 'tts';

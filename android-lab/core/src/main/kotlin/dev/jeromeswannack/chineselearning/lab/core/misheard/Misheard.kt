@@ -49,6 +49,19 @@ data class MisheardAnswer(
     val where: String,
 )
 
+/** One recording of a sentence for "Which one is it?". */
+@Serializable
+data class MisheardTake(
+    val id: String,
+    val voice: String,
+    /** When it was made / last played (ms); [heard_at] 0 = never heard. */
+    val made_at: Long,
+    val heard_at: Long = 0,
+    /** Whose it is, for the phone's list. */
+    val pair_id: String = "",
+    val side: String = "",
+)
+
 @Serializable
 data class MisheardPart(val text: String, val changed: Boolean)
 
@@ -86,6 +99,9 @@ object Misheard {
     const val ROUND_SIZE = 10
     const val GOT_IT = 5
     const val ANSWERS_KEPT = 1000
+    /** New recordings of each sentence kept ready, and how many heard ones stay for when there is no connection. */
+    const val TAKES_READY = 3
+    const val TAKES_HEARD_KEPT = 3
 
     const val EMPTY = "empty"
     const val SAME = "same"
@@ -220,6 +236,15 @@ object Misheard {
             weight[pick.id] = max(1, weight.getValue(pick.id) - 1)
         }
         return out
+    }
+
+    /**
+     * Port of `pickMisheardTake`: one he has never heard, the oldest first, another voice than the question before when
+     * there is one; else the one heard longest ago. Null = none at all.
+     */
+    fun pickTake(takes: List<MisheardTake>, lastVoice: String?): MisheardTake? {
+        val fresh = takes.filter { it.heard_at == 0L }.sortedWith(compareBy({ it.made_at }, { it.id }))
+        return fresh.firstOrNull { it.voice != lastVoice } ?: fresh.firstOrNull() ?: takes.minWithOrNull(compareBy({ it.heard_at }, { it.id }))
     }
 
     /** Port of `findMisheardPair`: the pair already kept for these two sentences, or null. */

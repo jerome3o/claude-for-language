@@ -6,6 +6,7 @@ import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardAnswer
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardPair
+import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardTake
 import dev.jeromeswannack.chineselearning.lab.data.api.MisheardPrepareBody
 import dev.jeromeswannack.chineselearning.lab.data.api.misheard
 import dev.jeromeswannack.chineselearning.lab.data.api.prepareMisheard
@@ -32,6 +33,7 @@ import kotlin.random.Random
 class MisheardAppHost(private val app: LabApp) : MisheardHost, PlaybackBus.Member {
     private val store = MisheardStore(app.cache, app.outbox)
     private val clips = MisheardClips.of(app.filesDir, app.repo.api)
+    private val takes = MisheardTakes.of(app.cache, app.filesDir, app.repo.api, ::online)
     private var player: MediaPlayer? = null
     private var waiting: CancellableContinuation<Boolean>? = null
 
@@ -94,6 +96,14 @@ class MisheardAppHost(private val app: LabApp) : MisheardHost, PlaybackBus.Membe
         val file = clips.file(pair.text(side), pair.voice)
         if (!withContext(Dispatchers.IO) { file.exists() } && !(online() && clips.fetch(pair.text(side), pair.voice))) return false
         return withContext(Dispatchers.Main.immediate) { playFile(file, rate) }
+    }
+
+    override suspend fun claimTake(pair: MisheardPair, side: String, lastVoice: String?): MisheardTake? = attempt("a recording") { takes.claim(pair, side, lastVoice) }
+    override fun releaseTake(take: MisheardTake) = takes.release(take)
+    override suspend fun heardTake(take: MisheardTake) { attempt("marking a recording") { takes.heard(take) } }
+    override suspend fun play(take: MisheardTake, rate: Float): Boolean = withContext(Dispatchers.Main.immediate) { playFile(takes.file(take), rate) }
+    override fun stockTakes(pairs: List<MisheardPair>) {
+        if (online()) app.scope.launch { attempt("making recordings") { takes.stock(pairs) } }
     }
 
     private suspend fun playFile(file: File, rate: Float): Boolean {
