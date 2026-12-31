@@ -40,8 +40,8 @@ class MisheardParityTest {
         val c = data.getValue("constants").jsonObject
         assertEquals(c.getValue("speed").jsonPrimitive.double, Misheard.SPEED)
         assertEquals(
-            listOf("maxChars", "test", "round", "gotIt", "kept").map { c.getValue(it).jsonPrimitive.int },
-            listOf(Misheard.MAX_CHARS, Misheard.TEST_SIZE, Misheard.ROUND_SIZE, Misheard.GOT_IT, Misheard.ANSWERS_KEPT),
+            listOf("maxChars", "test", "round", "gotIt", "kept", "takesReady", "takesHeard").map { c.getValue(it).jsonPrimitive.int },
+            listOf(Misheard.MAX_CHARS, Misheard.TEST_SIZE, Misheard.ROUND_SIZE, Misheard.GOT_IT, Misheard.ANSWERS_KEPT, Misheard.TAKES_READY, Misheard.TAKES_HEARD_KEPT),
         )
     }
 
@@ -73,6 +73,14 @@ class MisheardParityTest {
             same(r.getValue("stats"), Misheard.stats(answers), MapSerializer(String.serializer(), MisheardStats.serializer()), "stats $k")
             val round = Misheard.buildRound(pairs, answers, r.getValue("seed").jsonPrimitive.int, r.getValue("size").jsonPrimitive.int)
             same(r.getValue("round"), round, ListSerializer(MisheardQuestion.serializer()), "round $k")
+        }
+    }
+
+    @Test
+    fun theRecordingAQuestionPlays() {
+        rows("takes").forEachIndexed { k, t ->
+            val list = json.decodeFromJsonElement(ListSerializer(MisheardTake.serializer()), t.getValue("list"))
+            assertEquals(t.str("pick"), Misheard.pickTake(list, t.str("last"))?.id, "take $k")
         }
     }
 

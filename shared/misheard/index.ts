@@ -50,6 +50,9 @@ export const MISHEARD_TEST_SIZE = 6;
 export const MISHEARD_ROUND_SIZE = 10;
 /** This many right in a row and a pair counts as told apart. */
 export const MISHEARD_GOT_IT = 5;
+/** New recordings of each sentence kept ready on the device, and how many heard ones stay for when there's no connection. */
+export const MISHEARD_TAKES_READY = 3;
+export const MISHEARD_TAKES_HEARD_KEPT = 3;
 /** The newest answers kept on a device. */
 export const MISHEARD_ANSWERS_KEPT = 1000;
 
@@ -202,6 +205,25 @@ export function buildMisheardRound(input: { pairs: readonly MisheardPair[]; answ
     weight.set(pick.id, Math.max(1, weight.get(pick.id)! - 1));
   }
   return out;
+}
+
+/** One recording of a sentence for "Which one is it?" (its audio is the device's own business). */
+export interface MisheardTake {
+  id: string;
+  voice: string;
+  /** When it was made / last played (ms); heard_at 0 = never heard. */
+  made_at: number;
+  heard_at: number;
+}
+
+/**
+ * The recording a question plays: one he has never heard, the oldest first, another voice than the question before when
+ * there is one — else (no connection, none could be made) the one heard longest ago. Null = none at all.
+ */
+export function pickMisheardTake<T extends MisheardTake>(takes: readonly T[], lastVoice: string | null): T | null {
+  const by = (key: (t: T) => number) => [...takes].sort((a, b) => key(a) - key(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const fresh = by((t) => t.made_at).filter((t) => t.heard_at === 0);
+  return fresh.find((t) => t.voice !== lastVoice) ?? fresh[0] ?? by((t) => t.heard_at)[0] ?? null;
 }
 
 /** The pair already kept for these two sentences (heard the same way again), or null. */

@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import misheard from '../misheard';
 import { DELETE_STEPS } from '../../services/admin/delete-user';
+import { clearTtsConfigCache } from '../../services/tts/config';
 import { costGroupFor } from '../../middleware/cost-guard';
 import type { MisheardAnswer, MisheardPair } from '../../../../shared/misheard';
 import type { Env } from '../../types';
@@ -85,6 +86,24 @@ describe('things you misheard', () => {
     expect((await me('POST', '/me/misheard/prepare', { heard: '好'.repeat(81) })).status).toBe(400);
     expect(costGroupFor('POST', '/api/me/misheard/prepare')).toBe('ai');
     expect(costGroupFor('POST', '/api/me/misheard')).toBeNull();
+  });
+
+  it('makes a new recording in one of the sentence voices, avoiding the ones named while there is another', async () => {
+    const pool = ['Chinese (Mandarin)_Radio_Host', 'Chinese (Mandarin)_Gentleman', 'Chinese (Mandarin)_Kind-hearted_Antie'];
+    await db.prepare('INSERT OR REPLACE INTO tts_settings (id, settings) VALUES (1, ?)').bind(JSON.stringify({ voice_pool: pool.map((id) => ({ id, speed_factor: 1 })) })).run();
+    clearTtsConfigCache();
+    const voices = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const r = await me('POST', '/me/misheard/take', { text: '他想卖书。', avoid: [pool[1]] });
+      expect(r.status).toBe(200);
+      expect(r.json.audio_base64.length).toBeGreaterThan(20);
+      voices.add(r.json.voice);
+    }
+    expect([...voices].sort()).toEqual([pool[2], pool[0]].sort());
+    expect((await me('POST', '/me/misheard/take', { text: '他想卖书。', avoid: pool })).status).toBe(200);
+    expect((await me('POST', '/me/misheard/take', { text: ' ' })).status).toBe(400);
+    expect(costGroupFor('POST', '/api/me/misheard/take')).toBe('tts');
+    clearTtsConfigCache();
   });
 
   it('goes with the account', () => {

@@ -846,6 +846,8 @@ export class ChineseLearningDB extends Dexie {
   toneEarOutbox!: Table<import('@shared/tones').ToneEarAnswer, string>;
   /** 👂 Things you misheard (services/misheard.ts): unsent = 1 until the server has this version. */
   misheardPairs!: Table<import('@shared/misheard').MisheardPair & { unsent: 0 | 1 }, string>;
+  /** New recordings for "Which one is it?" (services/misheardTakes.ts), this device's own. */
+  misheardTakes!: Table<import('../services/misheardTakes').LocalMisheardTake, string>;
   misheardAnswers!: Table<import('@shared/misheard').MisheardAnswer & { unsent: 0 | 1 }, string>;
 
   // Debug tables
@@ -1384,6 +1386,10 @@ export class ChineseLearningDB extends Dexie {
     this.version(43).stores({
       misheardPairs: 'id, unsent',
       misheardAnswers: 'id, answered_at, unsent',
+    });
+    // v44: the recordings "Which one is it?" plays, each heard once (docs/TONES.md).
+    this.version(44).stores({
+      misheardTakes: 'id, key',
     });
   }
 }

@@ -16,6 +16,7 @@ import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.study.SentenceHideSheet
 import dev.jeromeswannack.chineselearning.lab.ui.study.SentenceHideTags
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -109,6 +110,11 @@ class MisheardFlowTest : LabScreenshotTest() {
             step(MISHEARD_RIGHT_ADVANCE_MS + 300)
         }
         node(MisheardTags.SCORE).assertTextEquals("5 of 6 right")
+        // Every question had its own recording, another voice than the one before; ▶ Replay and 🐢 played the same one again.
+        assertEquals(listOf("take0", "take0", "take0", "take1", "take2", "take3", "take4", "take5"), h.takesPlayed)
+        assertEquals(h.takesPlayed.distinct(), h.heardTakes)
+        assertTrue(h.claimed.zipWithNext().all { (a, b) -> a.voice != b.voice })
+        assertEquals(listOf(listOf("id1"), listOf("id1")), h.stocked) // when the audio came, and after the round
         node("${MisheardTags.ROW}-${Misheard.SAID}").assertExists()
         assertEquals(6, h.answered.value.size)
         val miss = h.answered.value.first()
@@ -120,6 +126,33 @@ class MisheardFlowTest : LabScreenshotTest() {
         tap(MisheardTags.STOP)
         tap(MisheardTags.DONE)
         assertEquals(1, closed)
+    }
+
+    @Test fun aQuestionWaitsForItsRecordingAndWithoutOneTheOldClipPlays() {
+        val h = FakeMisheardHost(listOf(MisheardSamples.phone), clipsHere = true).apply { making = CompletableDeferred() }
+        val state = MisheardSheetState(h, MisheardSamples.phone.source(), null, kept = MisheardSamples.phone)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { LabTheme { Column { MisheardSheetBody(state) {} } } }
+        step()
+        h.played.clear()
+        tap(MisheardTags.TEST)
+        compose.onNodeWithText(MisheardCopy.MAKING, useUnmergedTree = true).assertExists()
+        node(MisheardTags.REPLAY).assertIsNotEnabled()
+        tap("${MisheardTags.CHOICE}-${Misheard.SAID}")
+        assertTrue(h.played.isEmpty() && h.answered.value.isEmpty()) // nothing heard, nothing answered
+        h.connected = false // it can't be made after all
+        h.making!!.complete(Unit)
+        step()
+        compose.onNodeWithText(MisheardCopy.FRESH, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(1, h.played.size)
+        assertTrue(h.takesPlayed.isEmpty())
+        h.connected = true
+        tap("${MisheardTags.CHOICE}-${h.played.last().second}")
+        step(MISHEARD_RIGHT_ADVANCE_MS + 300)
+        node(MisheardTags.PROGRESS).assertTextEquals("2 / 6")
+        tap(MisheardTags.STOP)
+        step()
+        assertEquals(h.claimed.map { it.id }.toSet(), h.released)
     }
 
     @Test fun comparingTheSameAgainKeepsOnePair() {

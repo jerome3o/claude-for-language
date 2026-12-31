@@ -173,6 +173,7 @@ class MisheardClips(filesDir: File, private val tts: suspend (text: String, voic
 object MisheardSync : FeatureSync {
     const val PULL_MS = 6 * 60 * 60 * 1000L
     const val CLIP_PAIRS = 20
+    const val STOCKED_PAIRS = 30
 
     @Serializable
     data class Pulled(val at: Long)
@@ -181,7 +182,12 @@ object MisheardSync : FeatureSync {
         val store = MisheardStore(ctx.cache, ctx.outbox)
         if (ctx.full || !ctx.cache.isFresh(MisheardStore.PULLED, PULL_MS)) pull(ctx.cache, store) { ctx.api.misheard() }
         val clips = MisheardClips.of(ctx.outbox.dir.parentFile ?: ctx.outbox.dir, ctx.api)
-        fetchMissing(store.pairs(), clips)
+        val pairs = store.pairs()
+        fetchMissing(pairs, clips)
+        // New recordings for the questions, made ahead for the newest pairs.
+        val takes = MisheardTakes.of(ctx.cache, ctx.outbox.dir.parentFile ?: ctx.outbox.dir, ctx.api) { true }
+        takes.keepOnly(pairs)
+        takes.stock(pairs.filter { clips.has(it) && !Misheard.sameSound(it.said_pinyin, it.heard_pinyin) }.take(STOCKED_PAIRS))
     }
 
     suspend fun pull(cache: JsonCache, store: MisheardStore, get: suspend () -> MisheardDto) {

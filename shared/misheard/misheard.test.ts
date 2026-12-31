@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMisheardRound, findMisheardPair, misheardParts, misheardProblem, misheardSameSound, misheardStats, type MisheardAnswer, type MisheardPair } from './index';
+import { buildMisheardRound, findMisheardPair, misheardParts, misheardProblem, misheardSameSound, misheardStats, pickMisheardTake, type MisheardAnswer, type MisheardPair } from './index';
 
 const pair = (id: string, over: Partial<MisheardPair> = {}): MisheardPair => ({
   id, created_at: 1, updated_at: 1, said: '他想买一本书。', said_pinyin: 'Tā xiǎng mǎi yì běn shū', said_english: null,
@@ -56,6 +56,14 @@ describe('things you misheard', () => {
   it('counts how a pair is going, in time order', () => {
     const s = misheardStats([ans('b', 'a', 2, true), ans('a', 'a', 1, false), ...[3, 4, 5, 6].map((n) => ans(`c${n}`, 'a', n, true))]);
     expect(s.get('a')).toEqual({ asked: 6, right: 5, streak: 5, gotIt: true });
+  });
+
+  it('plays a recording he has never heard, in another voice than the last; only then one heard long ago', () => {
+    const t = (id: string, voice: string, made_at: number, heard_at = 0) => ({ id, voice, made_at, heard_at });
+    expect(pickMisheardTake([t('a', 'v1', 1), t('b', 'v2', 2), t('c', 'v3', 0, 9)], 'v1')?.id).toBe('b');
+    expect(pickMisheardTake([t('a', 'v1', 2), t('b', 'v1', 1)], 'v1')?.id).toBe('b');
+    expect(pickMisheardTake([t('a', 'v1', 1, 50), t('b', 'v2', 2, 40)], null)?.id).toBe('b');
+    expect(pickMisheardTake([], null)).toBeNull();
   });
 
   it('finds the pair already kept', () => {

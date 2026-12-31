@@ -8,8 +8,8 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { datesRng } from '../../../shared/dates';
 import {
-  MISHEARD_ANSWERS_KEPT, MISHEARD_GOT_IT, MISHEARD_MAX_CHARS, MISHEARD_ROUND_SIZE, MISHEARD_SPEED, MISHEARD_TEST_SIZE,
-  buildMisheardRound, findMisheardPair, misheardParts, misheardProblem, misheardSameSound, misheardStats,
+  MISHEARD_ANSWERS_KEPT, MISHEARD_GOT_IT, MISHEARD_MAX_CHARS, MISHEARD_ROUND_SIZE, MISHEARD_SPEED, MISHEARD_TAKES_HEARD_KEPT, MISHEARD_TAKES_READY, MISHEARD_TEST_SIZE,
+  buildMisheardRound, findMisheardPair, misheardParts, misheardProblem, misheardSameSound, misheardStats, pickMisheardTake,
   type MisheardAnswer, type MisheardPair, type MisheardSide,
 } from '../../../shared/misheard';
 
@@ -79,9 +79,15 @@ const rounds = Array.from({ length: 360 }, (_, k) => {
 const kept: MisheardPair[] = TEXTS.slice(0, 60).map(([said, heard], i) => ({ ...pairOf(i), id: `k${i}`, said, heard }));
 const find = TEXTS.slice(0, 120).flatMap(([said, heard]) => [[said, heard], [`${said}！`, heard.toUpperCase()], [heard, said]]).map(([said, heard]) => ({ said, heard, id: findMisheardPair(kept, said, heard)?.id ?? null }));
 
+const takes = Array.from({ length: 200 }, () => {
+  const list = Array.from({ length: int(6) }, (_x, i) => ({ id: `t${int(20)}-${i}`, voice: `v${int(3)}`, made_at: int(4), heard_at: rnd() < 0.5 ? 0 : 1 + int(4) }));
+  const last = rnd() < 0.2 ? null : `v${int(3)}`;
+  return { list, last, pick: pickMisheardTake(list, last)?.id ?? null };
+});
+
 writeFileSync(join(OUT, 'misheard.json'), JSON.stringify({
-  constants: { speed: MISHEARD_SPEED, maxChars: MISHEARD_MAX_CHARS, test: MISHEARD_TEST_SIZE, round: MISHEARD_ROUND_SIZE, gotIt: MISHEARD_GOT_IT, kept: MISHEARD_ANSWERS_KEPT },
+  constants: { speed: MISHEARD_SPEED, maxChars: MISHEARD_MAX_CHARS, test: MISHEARD_TEST_SIZE, round: MISHEARD_ROUND_SIZE, gotIt: MISHEARD_GOT_IT, kept: MISHEARD_ANSWERS_KEPT, takesReady: MISHEARD_TAKES_READY, takesHeard: MISHEARD_TAKES_HEARD_KEPT },
   texts: TEXTS.map(([said, heard]) => ({ said, heard, problem: misheardProblem(said, heard), parts: misheardParts(said, heard) })),
   pinyin: PINYIN.map(([a, b]) => ({ a, b, same: misheardSameSound(a, b) })),
-  rounds, kept, find,
+  rounds, kept, find, takes,
 }));

@@ -311,17 +311,19 @@ fun WhichOne(round: MisheardRoundState, modifier: Modifier = Modifier) {
             Text("${round.index + 1} / ${round.questions.size}", Modifier.testTag(MisheardTags.PROGRESS), color = Lab.colors.muted, fontSize = 16.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryPill("▶ Replay", Modifier.weight(1f).height(60.dp).testTag(MisheardTags.REPLAY)) { round.replay() }
-            SecondaryPill("🐢", Modifier.height(60.dp).semantics { contentDescription = "Play slower" }.testTag(MisheardTags.SLOW)) { round.replay(slow = true) }
+            PrimaryPill("▶ Replay", Modifier.weight(1f).height(60.dp).testTag(MisheardTags.REPLAY), enabled = !round.waiting) { round.replay() }
+            SecondaryPill("🐢", Modifier.height(60.dp).semantics { contentDescription = "Play slower" }.testTag(MisheardTags.SLOW), enabled = !round.waiting) { round.replay(slow = true) }
         }
         val parts = Misheard.parts(pair.said, pair.heard)
         for (side in q.order) ChoiceTile(round, pair, side, if (side == Misheard.SAID) parts.said else parts.heard)
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag(MisheardTags.VERDICT), verticalAlignment = Alignment.CenterVertically) {
-            if (picked != null && !round.isRight) {
+            if (picked == null) {
+                Text(round.note, color = Lab.colors.muted, fontSize = 15.sp)
+            } else if (!round.isRight) {
                 Text(MisheardCopy.WRONG, Modifier.weight(1f), color = Lab.colors.ink, fontSize = 16.sp, lineHeight = 22.sp)
                 Spacer(Modifier.width(10.dp))
                 PrimaryPill("Next", Modifier.height(52.dp).testTag(MisheardTags.NEXT)) { round.next() }
-            } else if (picked != null) {
+            } else {
                 Text("✓ Right", color = ResultColors.ink(ResultState.RIGHT), fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -343,7 +345,7 @@ private fun ChoiceTile(round: MisheardRoundState, pair: MisheardPair, side: Stri
             .then(if (isAnswer && round.isRight) Modifier.rightMoment(RightMoment.QUESTION, key = round.showing, feel = true) else Modifier)
             .scale(pop)
             // After a miss either one can be heard again; after a right one it moves on.
-            .bouncyClickable(!round.isRight, 0.97f) {
+            .bouncyClickable(!round.isRight && !round.waiting, 0.97f) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 round.pick(side)
             }

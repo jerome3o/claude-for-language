@@ -205,7 +205,18 @@ the ones he tells apart less), then the list, newest first: both sentences with 
 "3 of 5 right" · "✓ You can tell them apart" after 5 right in a row), 👂 Compare (step 2 for that pair) and 🗑 with Undo
 (the removal is written only once the Undo has passed or he leaves: on the server a removed pair stays removed).
 
-**The same voice for both**, or the voice alone would give the answer away: `POST /api/me/misheard/prepare` returns the
+**A new recording every time** (Dec 2026, Jerome after his first drill: "I started recognizing other parts of the audio to
+tell me which one's which, because we're just using the same recordings"). In "Which one is it?" and the practice round
+every question plays a recording he has **never heard**, in a random voice of the sentence voice pool (`/admin/audio`),
+another voice than the question before (`pickMisheardTake`); which sentence it is stays random, so the count of each never
+gives it away. `POST /api/me/misheard/take { text, avoid, ahead }` makes one (always a real MiniMax call, stored nowhere on
+the server; `ahead` = batch priority). The device keeps `MISHEARD_TAKES_READY` (3) unheard ones of each sentence for the
+newest 30 pairs: filled when the comparison opens, after a round, on the list page and in the sync; the next question's is
+fetched while this one is answered. ▶ Replay plays the same one again. A heard one (3 kept) or the comparison's own clip plays
+only when no new one can be had (no connection, the voice busy). After a miss the two sentences play in the comparison's one
+voice.
+
+**The same voice for both** when comparing, or the voice alone would give the answer away: `POST /api/me/misheard/prepare` returns the
 voice his clip of that sentence was made in (null = the default) and an English line for the misheard one (one small Haiku
 call; null when it can't be had — the English line is just left out). The apps ask for the two at once, separately
 (`only: 'voice'` / `'english'`), so the audio never waits for the English.
@@ -223,6 +234,7 @@ round only asks pairs whose two clips are on the device. Pairs and answers uploa
 |---|---|---|
 | Pairs, answers (with an `unsent` mark) | Dexie `misheardPairs`, `misheardAnswers` (v43) | JsonCache `misheard/pairs`, `misheard/answers` + the outbox (kind `misheard`) |
 | Clips | the media cache, by text + voice + speed | `files/tone-ear-clips/` |
+| New recordings for the questions | Dexie `misheardTakes` (v44, `services/misheardTakes.ts`) | JsonCache `misheard/takes` + `files/misheard-takes/` |
 
 Rules: `shared/misheard/index.ts` (what changed, same sound, the rounds, how a pair is going; Lab `core/…/misheard/Misheard.kt`,
 parity-tested). Server: `routes/misheard.ts`, `services/misheard.ts`, migration 0204. Events: `misheard.compare`,

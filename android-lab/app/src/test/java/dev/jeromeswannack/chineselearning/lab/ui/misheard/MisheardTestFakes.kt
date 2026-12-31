@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.misheard
 import dev.jeromeswannack.chineselearning.lab.core.misheard.Misheard
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardAnswer
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardPair
+import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardTake
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,27 @@ class FakeMisheardHost(pairs: List<MisheardPair> = emptyList(), answers: List<Mi
         return (connected && ttsUp).also { if (it) clips += pair.id }
     }
     override suspend fun play(pair: MisheardPair, side: String, rate: Float): Boolean { played += Triple(pair.id, side, rate); return true }
+    /** What each question's recording was, as it played; a recording's id says its sentence. */
+    val takesPlayed = ArrayList<String>()
+    val claimed = ArrayList<MisheardTake>()
+    val released = HashSet<String>()
+    val heardTakes = ArrayList<String>()
+    val stocked = ArrayList<List<String>>()
+    /** Held back until completed: the recording is still being made. */
+    var making: CompletableDeferred<Unit>? = null
+    override suspend fun claimTake(pair: MisheardPair, side: String, lastVoice: String?): MisheardTake? {
+        making?.await()
+        if (!connected) return null
+        return MisheardTake("take${claimed.size}", if (lastVoice == "a") "b" else "a", 1, pair_id = pair.id, side = side).also { claimed += it }
+    }
+    override fun releaseTake(take: MisheardTake) { released += take.id }
+    override suspend fun heardTake(take: MisheardTake) { heardTakes += take.id }
+    override suspend fun play(take: MisheardTake, rate: Float): Boolean {
+        takesPlayed += take.id
+        played += Triple(take.pair_id, take.side, rate)
+        return true
+    }
+    override fun stockTakes(pairs: List<MisheardPair>) { stocked += pairs.map { it.id } }
     override fun stopAudio() {}
     override fun pinyin(text: String) = when (text) {
         "我想买一个手机。" -> "Wǒ xiǎng mǎi yí gè shǒujī"

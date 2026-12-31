@@ -52,10 +52,13 @@ async function longPress(page: Page, row: ReturnType<Page['locator']>) {
 }
 
 /** Answers the whole round; the questions in `miss` get the other sentence. */
-async function answerRound(page: Page, total: number, miss: number[], onMiss?: () => Promise<void>) {
+async function answerRound(page: Page, total: number, miss: number[], onMiss?: () => Promise<void>, onAsked?: () => Promise<void>) {
   const quiz = page.getByTestId('misheard-quiz');
   for (let i = 0; i < total; i++) {
     await expect(quiz).toHaveAttribute('data-index', String(i));
+    await expect(quiz).toHaveAttribute('data-waiting', 'false');
+    await expect(quiz).toContainText('A new recording every time');
+    if (i === 0) await onAsked?.();
     const played = await quiz.getAttribute('data-played');
     const wrong = miss.includes(i);
     await page.getByTestId(`misheard-choice-${(played === 'said') !== wrong ? 'said' : 'heard'}`).click();
@@ -80,6 +83,9 @@ test('long-press a sentence → what he heard → hear both → which one is it 
     spoken.push(route.request().postDataJSON());
     await route.fulfill({ json: { audio_base64: silentWav(0.4).toString('base64'), content_type: 'audio/wav' } });
   });
+  // Every question's own recording (the worker's E2E stand-in makes them).
+  const takes: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/me/misheard/take')) takes.push((r.postDataJSON() as { text: string }).text); });
   await page.route('**/api/sentences/top-up', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0,"note_ids":[]}' }));
 
   await page.goto(`/decks?session_token=${token}`);
@@ -115,8 +121,10 @@ test('long-press a sentence → what he heard → hear both → which one is it 
   await shot(page, '03-hear-both');
 
   await page.getByTestId('misheard-test').click();
-  await answerRound(page, 6, [1], () => shot(page, '04-which-one'));
+  await answerRound(page, 6, [1], () => shot(page, '04-which-one'), () => shot(page, '04-asked'));
   await expect(page.getByTestId('misheard-score')).toContainText('5 of 6');
+  expect(takes.length).toBeGreaterThanOrEqual(6);
+  expect(new Set(takes)).toEqual(new Set([SAID, HEARD]));
   await page.getByTestId('misheard-done').click();
   await expect(page.getByTestId('misheard-sheet')).toHaveCount(0);
 
