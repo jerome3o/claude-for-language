@@ -1,6 +1,9 @@
 package dev.jeromeswannack.chineselearning.lab.ui.geography
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -111,6 +114,30 @@ class GeographyExploreTest : LabScreenshotTest() {
         compose.waitForIdle()
         assertTrue(state.placeFull)
         assertEquals("geography.place_more", h.tracked.last().first)
+
+        // A fact is listened to first; each tap adds a line, one more hides them again.
+        val fact = GeographyExplore.card(state.place!!)!!.facts.first()
+        val row = compose.onNodeWithTag("geo-place-fact-${fact.id}").performScrollTo()
+        fun tapped(shown: List<String>, hidden: List<String>) {
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            for (t in shown) compose.onAllNodesWithText(t, useUnmergedTree = true).assertCountEquals(1)
+            for (t in hidden) compose.onAllNodesWithText(t, useUnmergedTree = true).assertCountEquals(0)
+        }
+        tapped(emptyList(), listOf(fact.zh, fact.pinyin, fact.en))
+        row.performClick()
+        tapped(listOf(fact.zh), listOf(fact.pinyin, fact.en))
+        assertEquals("geography.fact_reveal" to mapOf<String, Any?>("place" to state.place, "step" to 1, "all" to false, "from" to "end"), h.tracked.last())
+        row.performClick()
+        tapped(listOf(fact.zh, fact.pinyin), listOf(fact.en))
+        row.performClick()
+        tapped(listOf(fact.zh, fact.pinyin, fact.en), emptyList())
+        row.performClick()
+        tapped(emptyList(), listOf(fact.zh, fact.pinyin, fact.en))
+        compose.onNodeWithTag("geo-facts-all").performScrollTo().performClick()
+        tapped(GeographyExplore.card(state.place!!)!!.facts.map { it.en }, emptyList())
+        compose.onNodeWithTag("geo-facts-all").performClick()
+        tapped(emptyList(), listOf(fact.zh))
         compose.onNodeWithTag("geo-sheet-handle").performTouchInput { swipeDown(startY = centerY, endY = centerY + 120 * density) }
         compose.waitForIdle()
         assertFalse(state.placeFull)
@@ -138,6 +165,35 @@ class GeographyExploreTest : LabScreenshotTest() {
         compose.waitForIdle()
         assertNull(state.place)
         compose.onNodeWithTag("geo-zoom-reset").assertIsDisplayed()
+
+        // Tap, then press and slide, as in Google Maps: down zooms in, up zooms out, and no card is left open — on a dot too.
+        fun zoom() = compose.onNodeWithTag("geo-explore-map").fetchSemanticsNode().config[SemanticsProperties.StateDescription].removePrefix("zoom ").toDouble()
+        fun slide(at: Offset, dy: Float) {
+            compose.onNodeWithTag("geo-explore-map").performTouchInput {
+                click(at)
+                advanceEventTime(120)
+                down(at)
+                repeat(10) { moveBy(Offset(0f, dy * density / 10)) }
+                up()
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("geo-zoom-reset").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(1.0, zoom(), 0.02)
+        slide(sea, 100f)
+        assertEquals(2.0, zoom(), 0.25)
+        slide(sea, -60f)
+        assertEquals(1.3, zoom(), 0.25)
+        assertNull(state.place)
+        compose.onNodeWithTag("geo-zoom-reset").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        slide(dotAt("national", "major", "shandong.qingdao"), 100f)
+        assertNull(state.place)
+        assertEquals(2.0, zoom(), 0.25)
     }
 
     @Test

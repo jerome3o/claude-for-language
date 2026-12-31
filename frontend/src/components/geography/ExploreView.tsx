@@ -68,6 +68,9 @@ export function ExploreView({ kind, scope, round, marks, title, onClose, panel, 
     if (!full && selected) track('geography.place_more', { place: selected, from });
     setFull(true);
   }, [full, selected, from]);
+  const revealed = useCallback((lines: number, all: boolean) => {
+    if (selected) track('geography.fact_reveal', { place: selected, step: lines, all, from });
+  }, [selected, from]);
   const close = useCallback(() => choose(null, 'map'), [choose]);
   useBackLevels(selected ? (full ? 2 : 1) : 0, (level) => (level === 0 ? close() : setFull(false)), 'geography-place');
 
@@ -220,7 +223,7 @@ export function ExploreView({ kind, scope, round, marks, title, onClose, panel, 
             style={{ touchAction: scrolls ? 'pan-y' : 'none', overflowY: scrolls || wide ? 'auto' : 'hidden', transform: drag?.dx ? `translateX(${drag.dx * 0.55}px)` : undefined, opacity: drag?.dx ? 1 - Math.min(0.5, Math.abs(drag.dx) / 500) : undefined }}
           >
             {card
-              ? <PlaceCard card={card} round={round} full={full || wide} onCharacters={characters} onStep={step} onMore={more} onClose={close} />
+              ? <PlaceCard card={card} round={round} full={full || wide} onCharacters={characters} onStep={step} onMore={more} onReveal={revealed} onClose={close} />
               : panel((id) => choose(id, 'chip'))}
           </div>
         </section>

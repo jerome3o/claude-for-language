@@ -38,6 +38,8 @@ export const GEO_DOT_GAP_PX = 27;
 export const GEO_TAP_SLOP_PX = 28;
 /** One double-tap (or ＋). */
 export const GEO_ZOOM_STEP = 2.2;
+/** One-finger zoom (tap, then press and slide, as in Google Maps): the factor of a slide of `dy` px — down = in, ×2 per 100. */
+export const geoSlideZoom = (dy: number): number => Math.pow(2, dy / 100);
 
 /** √(dx² + dy²) — not Math.hypot, whose last digits differ from the Lab's. */
 function dist(dx: number, dy: number): number {

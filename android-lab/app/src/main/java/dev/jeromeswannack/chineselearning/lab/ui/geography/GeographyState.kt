@@ -122,6 +122,11 @@ class GeographyState(private val host: GeographyHost) {
         placeFull = full
     }
 
+    fun factRevealed(lines: Int, all: Boolean) {
+        val id = place ?: return
+        host.track("geography.fact_reveal", mapOf("place" to id, "step" to lines, "all" to all, "from" to if (screen == GeoScreen.END) "end" else "hub"))
+    }
+
     fun closePlace() {
         place = null
         placeFull = false

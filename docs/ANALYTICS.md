@@ -516,6 +516,7 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `geography.hint` | `round`, `level`, `another`, `revealed` | 💡 Hint in a China map round (`level` = characters shown; `another` = moved to another place; `revealed` = the whole name is showing now). |
 | `geography.explore_open` | `round`, `stage` | 🔎 Explore from the China map hub: a stage's map to look around without playing. |
 | `geography.place_open` | `round`, `stage`, `place`, `via`, `from`, `facts`, `photo` | A place's card on the explorable China map (`place` = its id in the map data; `via` = map / chip / step; `from` = end / hub; `facts` = how many it has). |
+| `geography.fact_reveal` | `place`, `step`, `all`, `from` | A place card's fact tapped one line further open (`step` = 1 characters / 2 pinyin / 3 English; `all` = Show all). |
 | `geography.place_more` | `place`, `from` | All of a place card's facts opened. |
 | `geography.fact_said` | `result`, `topic`, `first` | Round 3 Learn: a fact said back (`result` = the practise check's state; `first` = first time said right). |
 | `geography.fact_check` | `claims`, `accurate`, `inaccurate`, `unsure`, `facts`, `lang` | Round 3 Recall: one check of what he said (counts; `facts` = listed facts ticked off; `lang` = zh / en). |

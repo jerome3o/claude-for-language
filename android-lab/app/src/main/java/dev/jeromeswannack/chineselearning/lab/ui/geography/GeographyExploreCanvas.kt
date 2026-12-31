@@ -79,7 +79,8 @@ private class MapName(val box: GeoLabelBox, val main: TextLayoutResult, val sub:
 
 /**
  * 🗺️ The explorable map (docs/GEOGRAPHY.md "Explore") — the web's components/geography/ExploreMap.tsx on a Canvas: fills
- * its room; drag to pan (it glides on), pinch / double-tap / ＋ − to zoom, tap a dot (the nearest within reach) or a
+ * its room; drag to pan (it glides on), pinch / double-tap (hold and slide: down = in, up = out, as in
+ * Google Maps) / ＋ − to zoom, tap a dot (the nearest within reach) or a
  * province. Names appear as they fit, more as he zooms in; the chosen place glides to the middle of what the card leaves
  * open. The maths is core [GeographyExplore] (parity-tested with the web), in dp.
  *
@@ -132,6 +133,7 @@ fun GeoExploreCanvas(
     }
 
     val now by rememberUpdatedState(Triple(view, range, onSelect))
+    val chosen by rememberUpdatedState(selected)
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val halo by animateFloatAsState(if (selected != null) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "geo-halo")
 
@@ -160,6 +162,14 @@ fun GeoExploreCanvas(
                 .pointerInput(map) {
                     var lastTap: Pair<Offset, Long>? = null
                     var emptyTap: Job? = null
+                    // The first tap opened a card where none was: a double tap is for zooming, so it closes again.
+                    var opened = false
+                    fun doubled() {
+                        lastTap = null
+                        touched = true
+                        if (opened) now.third(null)
+                        opened = false
+                    }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         job[0]?.cancel()
@@ -169,6 +179,9 @@ fun GeoExploreCanvas(
                         var travelled = Offset.Zero
                         var fingers = 1
                         var end = down
+                        // The second press of a double tap: let go = zoom in, slide = zoom about where it went down.
+                        var second = lastTap?.let { (at, t) -> down.uptimeMillis - t < DOUBLE_MS && (down.position - at).getDistance() < DOUBLE_DP * density } == true
+                        if (second) emptyTap?.cancel()
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
@@ -178,8 +191,17 @@ fun GeoExploreCanvas(
                             val pan = event.calculatePan()
                             val zoom = event.calculateZoom()
                             travelled += pan
-                            if (!moved && (pressed.size > 1 || travelled.getDistance() > 8f * density)) moved = true
-                            if (moved) {
+                            if (pressed.size > 1) second = false
+                            if (!moved && (pressed.size > 1 || travelled.getDistance() > 8f * density)) {
+                                moved = true
+                                if (second) doubled()
+                            }
+                            if (moved && second) {
+                                job[0]?.cancel()
+                                val (v, r) = now
+                                cam = GeographyExplore.zoomAbout(cam, v, (down.position.x / density).toDouble(), (down.position.y / density).toDouble(), GeographyExplore.slideZoom((pan.y / density).toDouble()), r)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (moved) {
                                 val from = event.calculateCentroid(useCurrent = false)
                                 if (from != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
                                     touched = true
@@ -195,6 +217,7 @@ fun GeoExploreCanvas(
                             }
                         }
                         val (v, r, select) = now
+                        if (moved && second) return@awaitEachGesture
                         if (moved) {
                             // Let go while moving: it glides on.
                             val vel = velocity.calculateVelocity()
@@ -209,15 +232,14 @@ fun GeoExploreCanvas(
                         val x = (at.x / density).toDouble()
                         val y = (at.y / density).toDouble()
                         emptyTap?.cancel()
-                        val last = lastTap
-                        if (last != null && end.uptimeMillis - last.second < 320 && (at - last.first).getDistance() < 36 * density) {
-                            lastTap = null
-                            touched = true
+                        if (second) {
+                            doubled()
                             glide(GeographyExplore.zoomAbout(cam, v, x, y, GeographyExplore.ZOOM_STEP, r), 300)
                             return@awaitEachGesture
                         }
                         lastTap = at to end.uptimeMillis
                         val id = GeographyExplore.tap(map, x, y, cam, v)
+                        opened = id != null && chosen == null
                         if (id != null) select(id)
                         // The empty map closes the card — unless it is the first half of a double-tap.
                         else emptyTap = scope.launch { delay(280); select(null) }
@@ -329,6 +351,10 @@ fun GeoExploreCanvas(
         }
     }
 }
+
+/** A second tap this soon and this near makes it a double tap. */
+private const val DOUBLE_MS = 300L
+private const val DOUBLE_DP = 36f
 
 /** The part of a line's box its letters take up. */
 private const val LINE = 0.84f
