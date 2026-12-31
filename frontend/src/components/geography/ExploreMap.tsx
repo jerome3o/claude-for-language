@@ -1,6 +1,7 @@
 /**
  * 🗺️ The explorable map (docs/GEOGRAPHY.md "Explore") — after a round and from the hub: fills whatever room it is given,
- * drag to pan (it glides on), pinch / wheel / double-tap / ＋ − to zoom, tap a dot (the nearest one within reach wins) or
+ * drag to pan (it glides on), pinch / wheel / double-tap (hold and slide: down = in, up = out, as in Google
+ * Maps) / ＋ − to zoom, tap a dot (the nearest one within reach wins) or
  * a province. Names appear as they fit, more as he zooms in. The chosen place glides to the middle of what the card
  * leaves open (`cover`), close enough in to tell a cluster's dots apart.
  *
@@ -9,7 +10,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CHINA_MAP, GEO_ZOOM_STEP, geoCameraBetween, geoCameraFor, geoClampCamera, geoFitScale, geoHomeCamera, geoLabelCorner, geoPlace,
-  geoPlaceLabels, geoTapPlace, geoToScreen, geoZoomAbout, geoZoomRange, type GeoCamera, type GeoExploreMap, type GeoLabelBox,
+  geoPlaceLabels, geoSlideZoom, geoTapPlace, geoToScreen, geoZoomAbout, geoZoomRange, type GeoCamera, type GeoExploreMap, type GeoLabelBox,
   type GeoViewport,
 } from '@shared/geography';
 import type { GeoMark } from './ChinaMapView';
@@ -28,6 +29,9 @@ export interface ExploreMapProps {
 const FONT = 13;
 const SUB = 10.5;
 const ANIM_MS = 460;
+/** A second tap this soon and this near makes it a double tap. */
+const DOUBLE_MS = 300;
+const DOUBLE_PX = 36;
 
 /** A name's width: a character is as wide as the font, a letter about half. */
 function textWidth(text: string, font: number): number {
@@ -129,6 +133,16 @@ export function ExploreMap({ map, marks, selected, onSelect, cover }: ExploreMap
   const speed = useRef<{ vx: number; vy: number; at: number }>({ vx: 0, vy: 0, at: 0 });
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
   const emptyTap = useRef(0);
+  /** The second press of a double tap, where it went down: let go = zoom in, slide = zoom about it. */
+  const second = useRef<{ x: number; y: number } | null>(null);
+  /** The first tap opened a card where none was: a double tap is for zooming, so it closes again. */
+  const opened = useRef(false);
+  const doubled = () => {
+    lastTap.current = null;
+    touched.current = true;
+    if (opened.current) onSelect(null);
+    opened.current = false;
+  };
   useEffect(() => () => window.clearTimeout(emptyTap.current), []);
 
   const at = (e: { clientX: number; clientY: number }) => {
@@ -149,8 +163,15 @@ export function ExploreMap({ map, marks, selected, onSelect, cover }: ExploreMap
     const p = at(e);
     fingers.current.set(e.pointerId, p);
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    if (fingers.current.size === 1) start.current = { ...p, at: e.timeStamp, moved: false };
-    else if (start.current) start.current.moved = true;
+    if (fingers.current.size === 1) {
+      start.current = { ...p, at: e.timeStamp, moved: false };
+      const t = lastTap.current;
+      second.current = t && e.timeStamp - t.at < DOUBLE_MS && Math.hypot(p.x - t.x, p.y - t.y) < DOUBLE_PX ? p : null;
+      if (second.current) window.clearTimeout(emptyTap.current);
+    } else {
+      if (start.current) start.current.moved = true;
+      second.current = null;
+    }
     last.current = middle();
     speed.current = { vx: 0, vy: 0, at: e.timeStamp };
   };
@@ -162,11 +183,18 @@ export function ExploreMap({ map, marks, selected, onSelect, cover }: ExploreMap
     if (s && !s.moved) {
       if (Math.hypot(p.x - s.x, p.y - s.y) < 8) return;
       s.moved = true;
+      if (second.current) doubled();
       last.current = middle(); // no jump by the slop
       return;
     }
     touched.current = true;
     const m = middle();
+    if (second.current) {
+      stop();
+      put(geoZoomAbout(camRef.current, view, second.current.x, second.current.y, geoSlideZoom(m.y - last.current.y), range));
+      last.current = m;
+      return;
+    }
     const f = m.dist > 0 && last.current.dist > 0 ? m.dist / last.current.dist : 1;
     put(geoZoomAbout(camRef.current, view, last.current.x, last.current.y, f, range, m.x, m.y));
     const dt = Math.max(1, e.timeStamp - speed.current.at);
@@ -187,6 +215,7 @@ export function ExploreMap({ map, marks, selected, onSelect, cover }: ExploreMap
     last.current = null;
     if (e.type === 'pointercancel') return;
     if (s?.moved) {
+      if (second.current) return;
       // Let go while moving: it glides on.
       const v = speed.current;
       if (e.timeStamp - v.at < 60 && Math.hypot(v.vx, v.vy) > 0.25) {
@@ -197,16 +226,15 @@ export function ExploreMap({ map, marks, selected, onSelect, cover }: ExploreMap
     }
     if (!s) return;
     const p = at(e);
-    const t = lastTap.current;
     window.clearTimeout(emptyTap.current);
-    if (t && e.timeStamp - t.at < 320 && Math.hypot(p.x - t.x, p.y - t.y) < 36) {
-      lastTap.current = null;
-      touched.current = true;
+    if (second.current) {
+      doubled();
       glide(geoZoomAbout(camRef.current, view, p.x, p.y, GEO_ZOOM_STEP, range), 300);
       return;
     }
     lastTap.current = { ...p, at: e.timeStamp };
     const id = geoTapPlace(map, p.x, p.y, camRef.current, view);
+    opened.current = !!id && !selected;
     if (id) onSelect(id);
     // The empty map closes the card — unless it is the first half of a double-tap.
     else emptyTap.current = window.setTimeout(() => onSelect(null), 280);

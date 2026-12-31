@@ -129,6 +129,8 @@ data class GeographyActions(
     /** A place's card ([via] = map | chip | step). */
     val onOpenPlace: (id: String, via: String) -> Unit = { _, _ -> },
     val onPlaceFull: (Boolean) -> Unit = {},
+    /** A fact on the card opened to this many lines ([all] = Show all). */
+    val onFactReveal: (lines: Int, all: Boolean) -> Unit = { _, _ -> },
     val onClosePlace: () -> Unit = {},
     /** "Practise these N": a round of only these places, never kept. */
     val onPractise: (List<String>) -> Unit = {},
@@ -177,6 +179,7 @@ fun GeographyGame(state: GeographyState, onBack: () -> Unit, onSpeak: (String) -
             onExplore = state::openExplore,
             onOpenPlace = state::openPlace,
             onPlaceFull = state::showPlaceFull,
+            onFactReveal = state::factRevealed,
             onClosePlace = state::closePlace,
             onPractise = state::practise,
             onSpeak = onSpeak,

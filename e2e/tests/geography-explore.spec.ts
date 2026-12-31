@@ -12,6 +12,8 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
+/** Where the PR's pictures go (unset = none). */
+const SHOTS = process.env.SHOTS_DIR;
 
 test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, hasTouch: true });
 
@@ -116,6 +118,26 @@ test('finish a round → tap dots → the card → practise these', async ({ pag
   await page.getByTestId('geography-place-more').click();
   await expect(sheet).toHaveAttribute('data-full', 'true');
   expect(await page.getByTestId('geography-place-facts').locator('li').count()).toBeGreaterThanOrEqual(4);
+  // A fact is listened to first: a tap adds the characters, the next the pinyin, then the English; one more hides it.
+  const fact = page.getByTestId('geography-place-facts').locator('li').first();
+  await expect(fact).toHaveAttribute('data-lines', '0');
+  await expect(fact.locator('.gx-fact-zh, .gx-fact-py, .gx-fact-en')).toHaveCount(0);
+  await page.evaluate(() => getSelection()?.removeAllRanges());
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/01-listen-first.png` });
+  for (const n of [1, 2, 3]) {
+    await fact.locator('.gx-fact').click();
+    await expect(fact).toHaveAttribute('data-lines', String(n));
+    await expect(fact.locator('.gx-fact-zh, .gx-fact-py, .gx-fact-en')).toHaveCount(n);
+  }
+  const second = page.getByTestId('geography-place-facts').locator('li').nth(1);
+  await second.locator('.gx-fact').click();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/02-revealed.png` });
+  await fact.locator('.gx-fact').click();
+  await expect(fact).toHaveAttribute('data-lines', '0');
+  await page.getByTestId('geography-facts-all').click();
+  await expect(page.getByTestId('geography-place-facts').locator('li:not([data-lines="3"])')).toHaveCount(0);
+  await page.getByTestId('geography-facts-all').click();
+  await expect(page.getByTestId('geography-place-facts').locator('li:not([data-lines="0"])')).toHaveCount(0);
   await page.goBack();
   await expect(sheet).not.toHaveAttribute('data-full', 'true');
   await expect(card(page)).toBeVisible();
@@ -167,6 +189,28 @@ test('🔎 Explore from the hub: every name, a picture with its credit, nothing 
   await page.getByTestId('geography-explore-major').click();
   await expect(page.locator('[data-testid="geography-explore-map"] circle[data-city]')).toHaveCount(19);
   await expect(page.getByTestId('geography-places')).toContainText('佛山');
+  // Tap, then press and slide, as in Google Maps: down zooms in, up zooms out, and no card is left open — on a dot too.
+  const zoomed = async () => Number(await page.getByTestId('geography-explore-map').getAttribute('data-zoom'));
+  const slide = async (id: string, dy: number) => {
+    const p = await where(page, id);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.mouse.down();
+    await page.mouse.move(p.x, p.y + Math.sign(dy) * 9);
+    await page.mouse.move(p.x, p.y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  await slide('sichuan.chengdu', 110);
+  await expect.poll(zoomed).toBeGreaterThan(1.8);
+  expect(await zoomed()).toBeLessThan(2.3);
+  await expect(card(page)).toHaveCount(0);
+  await slide('sichuan.chengdu', -70);
+  await expect.poll(zoomed).toBeLessThan(1.5);
+  await expect(card(page)).toHaveCount(0);
+  await page.getByTestId('geography-zoom-reset').click();
+  await expect.poll(zoomed).toBe(1);
+  await page.waitForTimeout(400); // not the second tap of another double
   await tap(page, 'sichuan.chengdu');
   await expect(card(page)).toHaveAttribute('data-place', 'sichuan.chengdu');
   await expect(page.getByTestId('geography-place-outcome')).toHaveCount(0);
@@ -200,6 +244,7 @@ test('a picture that will not load leaves the card with its words', async ({ pag
   await page.route('**/geography/photos/**', (route) => route.abort());
   await page.goto('/practice/geography?explore=major');
   await page.getByTestId('geography-place-shaanxi.xian').click();
+  await page.getByTestId('geography-place-facts').locator('.gx-fact').first().click();
   await expect(page.getByTestId('geography-place-facts')).toContainText('西安');
   await expect(page.getByTestId('geography-photo')).toHaveCount(0);
 });

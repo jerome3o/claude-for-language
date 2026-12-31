@@ -135,7 +135,8 @@ some of the facts, maybe some pictures? a mini google maps style ux ig just for 
 national dots, a province's cities) and from the hub.
 
 - **The map fills the screen**, a sheet covers its lower part (the summary, or the list of places from the hub). One
-  finger pans, two pinch, a double tap / ＋ zooms ×2.2, ⤢ shows it all again; on the web also the wheel. Pull the sheet
+  finger pans, two pinch, a double tap / ＋ zooms ×2.2, a double tap **held and slid** zooms with one finger (down = in, up
+  = out, ×2 per 100 px, about the tapped spot, `geoSlideZoom`; a double tap that began on a dot closes the card it opened), ⤢ shows it all again; on the web also the wheel. Pull the sheet
   down for a full-screen map.
 - **Tap a dot (or its name)** → its **card** slides up in the sheet; the dot is ringed and the map glides so it stands in
   the middle of what the card leaves free (`geoCameraFor`). Another dot changes the card in place. ‹ › or a sideways
@@ -145,7 +146,11 @@ national dots, a province's cities) and from the hub.
 - **The card** (`geoPlaceCard`): 汉字 (tap it, or "字 Characters", for the word explorer: characters, meanings, stroke
   order, + Add as card — source `geography`), pinyin, English, ▶, "Capital of 湖北 Húběi" / "City in …", how he did
   ("Named on your own" / "with a hint" / "Missed — the hint showed the whole name"), a picture with its credit, two facts
-  (`geoBriefFacts`: not "X is the capital of Y", which the line above says), all of them with ▶ when it is up.
+  (`geoBriefFacts`: not "X is the capital of Y", which the line above says), all of them when it is up.
+- **The facts are listened to first** (Jerome, Dec 2026: "nothing, just audio, and then reveal the hanzi and then the pinyin
+  and so forth"): a fact starts as its ▶ and "Tap to reveal"; each tap adds a line — 汉字, pinyin, English — and one more
+  hides it again, like an example sentence. **Show all** / **Hide all** over the list when the card is up. Open lines stay
+  while the card is up (‹ › and back too); closing it hides them again.
 - **Tapping** (`geoTapPlace`): the nearest dot within 28 px of the finger, or the province under it. Close dots are kept
   apart by zooming: opening a place zooms until its nearest neighbour is ≥ 27 px away (`GEO_DOT_GAP_PX`), so 广州 / 佛山 /
   东莞 / 深圳 and 上海 / 苏州 are each one tap from the other; `geoZoomRange` lets a pinch go at least that far.
@@ -343,7 +348,7 @@ practise check's, `topic`, `first`), `geography.fact_check` (`claims`, `accurate
 `hinted`, `revealed`, `hints`, `gave_up`, `perfect`, `known` = this made the stage known), `geography.hint` (`round`, `level`, `another`,
 `revealed`); round start / end also `practice`. The explorable map: `geography.explore_open` (`round`, `stage`),
 `geography.place_open` (`round`, `stage`, `place` = its id, `via` = map | chip | step, `from` = end | hub, `facts`, `photo`),
-`geography.place_more` (`place`, `from`). Server
+`geography.place_more` (`place`, `from`), `geography.fact_reveal` (`place`, `step` = 1 characters | 2 pinyin | 3 English, `all`, `from`). Server
 `geography.results_uploaded` (`count`, `rejected`). Ids, counts and enums only — never what he typed. The input box records
 `voice_input.used` with `surface` = `geography`.
 

@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.core.geography
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.pow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -80,6 +81,9 @@ object GeographyExplore {
     const val DOT_GAP = 27.0
     const val TAP_SLOP = 28.0
     const val ZOOM_STEP = 2.2
+
+    /** Port of geoSlideZoom: tap, then press and slide — down = in, ×2 per 100. */
+    fun slideZoom(dy: Double): Double = 2.0.pow(dy / 100)
     const val PHOTO_PATH = "/geography/photos/"
 
     private fun dist(dx: Double, dy: Double): Double = sqrt(dx * dx + dy * dy)

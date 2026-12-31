@@ -359,12 +359,35 @@
 }
 
 .gx-facts li:last-child { border-bottom: none; }
-.gx-facts li > div { display: flex; flex-direction: column; min-width: 0; }
+.gx-fact {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gx-facts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+  color: var(--color-text-light);
+}
 
 .gx-fact-play {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: none;
   background: color-mix(in srgb, var(--result-pending) 12%, var(--color-surface));
@@ -384,6 +407,8 @@
 .gx-fact-zh { font-size: 1.12rem; line-height: 1.45; }
 .gx-fact-py { font-size: 0.9rem; color: var(--color-text-light); }
 .gx-fact-en { font-size: 0.95rem; }
+.gx-fact-next { font-size: 0.9rem; color: var(--color-text-light); opacity: 0.8; }
+.gx-fact-zh ~ .gx-fact-next { font-size: 0.8rem; }
 .gx-offline { margin: 0; font-size: 0.85rem; color: var(--color-text-light); }
 
 /* At half height the card is cut off: "More" stays in reach over a fade. */

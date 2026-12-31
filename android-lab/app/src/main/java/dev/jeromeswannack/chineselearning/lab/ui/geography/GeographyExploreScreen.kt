@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.geography
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -98,6 +100,10 @@ import kotlin.math.roundToInt
 private val HANDLE = 22.dp
 private val PEEK = 46.dp
 private val SIDE = 356.dp
+
+/** A fact's lines: 汉字, pinyin, English. */
+private const val FACT_LINES = 3
+private val NEXT_LINE = listOf("Tap to reveal", "Tap for pinyin", "Tap for English")
 
 @Composable
 internal fun GeoExploreFrame(
@@ -270,20 +276,48 @@ private fun PlaceCardBody(card: GeoPlaceCard, round: GeoRound?, full: Boolean, u
     }
     card.photo?.let { Picture(it, full, ui.photo) }
     val facts = if (full) card.facts else GeographyExplore.brief(card.facts)
+    // Listened to first: each tap adds a line, one more hides them again. Kept while the card is up, whichever place it shows.
+    val lines = remember { mutableStateMapOf<String, Int>() }
+    if (full && facts.isNotEmpty()) {
+        val allOpen = facts.all { lines[it.id] == FACT_LINES }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Listen first, then tap", Modifier.weight(1f), color = Lab.colors.muted, fontSize = 15.sp)
+            Box(
+                Modifier.heightIn(min = 40.dp).clip(CircleShape).border(1.dp, Lab.colors.cardBorder, CircleShape)
+                    .bouncyClickable {
+                        val to = if (allOpen) 0 else FACT_LINES
+                        for (f in facts) lines[f.id] = to
+                        if (to > 0) actions.onFactReveal(to, true)
+                    }.testTag("geo-facts-all").padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(if (allOpen) "Hide all" else "Show all", color = Lab.colors.ink, fontSize = 15.sp) }
+        }
+    }
     Column(Modifier.testTag("geo-place-facts")) {
         for ((i, f) in facts.withIndex()) {
+            val n = lines[f.id] ?: 0
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Lab.colors.cardBorder))
-            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp).testTag("geo-place-fact-${f.id}"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(lerp(Lab.colors.card, ResultColors.tone(ResultState.PENDING), 0.14f)).bouncyClickable { actions.onSpeak(f.zh) }
-                        .semantics { contentDescription = "Play: ${f.en}" },
+                    Modifier.size(44.dp).clip(CircleShape).background(lerp(Lab.colors.card, ResultColors.tone(ResultState.PENDING), 0.14f)).bouncyClickable { actions.onSpeak(f.zh) }
+                        .testTag("geo-place-fact-play-${f.id}").semantics { contentDescription = "Play fact ${i + 1}" },
                     contentAlignment = Alignment.Center,
-                ) { Text("▶", color = ResultColors.ink(ResultState.PENDING), fontSize = 14.sp) }
-                Column(Modifier.weight(1f)) {
+                ) { Text("▶", color = ResultColors.ink(ResultState.PENDING), fontSize = 15.sp) }
+                Column(
+                    Modifier.weight(1f).heightIn(min = 44.dp)
+                        .bouncyClickable(pressedScale = 1f) {
+                            val next = (n + 1) % (FACT_LINES + 1)
+                            lines[f.id] = next
+                            if (next > 0) actions.onFactReveal(next, false)
+                        }
+                        .testTag("geo-place-fact-${f.id}").semantics(mergeDescendants = true) {}.animateContentSize(),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     if (full) Text((GeographyFacts.TOPIC_LABEL[f.topic] ?: f.topic).uppercase(), color = Lab.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                    Text(f.zh, color = Lab.colors.ink, fontSize = 18.sp, lineHeight = 26.sp)
-                    Text(f.pinyin, color = Lab.colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
-                    Text(f.en, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 21.sp)
+                    if (n >= 1) Text(f.zh, color = Lab.colors.ink, fontSize = 18.sp, lineHeight = 26.sp)
+                    if (n >= 2) Text(f.pinyin, color = Lab.colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
+                    if (n >= 3) Text(f.en, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 21.sp)
+                    NEXT_LINE.getOrNull(n)?.let { Text(it, color = Lab.colors.muted.copy(alpha = 0.8f), fontSize = if (n == 0) 15.sp else 13.sp) }
                 }
             }
         }

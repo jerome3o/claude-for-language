@@ -5,7 +5,7 @@ import {
   CHINA_MAP, GEO_CITY_FACTS, GEO_NATIONAL_STAGE_IDS, GEO_PHOTOS, GEO_TAP_SLOP_PX, answerGeoRound, endGeoRound, geoBriefFacts,
   geoCameraBetween, geoCameraFor, geoClampCamera, geoEndHeadline, geoExploreMap, geoExploreOrder, geoHomeCamera, geoMatchLine,
   geoNextHintReveals, geoPhotoCredit, geoPlace, geoPlaceCard, geoPlaceLabels, geoPlaceOutcome, geoPracticeIds, geoRevealNote,
-  geoRoundMarks, geoRoundResult, geoRoundSummary, geoStageDots, geoStepPlace, geoTapPlace, geoToScreen, geoZoomAbout,
+  geoRoundMarks, geoRoundResult, geoRoundSummary, geoSlideZoom, geoStageDots, geoStepPlace, geoTapPlace, geoToScreen, geoZoomAbout,
   geoZoomRange, hintGeoRound, isPerfectGeoResult, practiseGeoRound, startGeoRound, type GeoRound, type GeoViewport,
 } from './index';
 import { CITY_FACT_SOURCES } from './city-facts-source';
@@ -302,5 +302,13 @@ describe('the pictures', () => {
     for (const stage of GEO_NATIONAL_STAGE_IDS) for (const d of geoStageDots(stage)) expect(geoPlaceCard(d.id)!.photo, d.id).not.toBeNull();
     expect(geoPlaceCard('guangdong')!.photo!.shows).toBe('广州 Guangzhou: the Canton Tower and the Haixin Bridge');
     expect(CHINA_MAP.regions.filter((r) => !geoPlaceCard(r.id)!.photo).map((r) => r.id)).toEqual(['taiwan']);
+  });
+});
+
+describe('one-finger zoom', () => {
+  it('down zooms in, up zooms out, and a slide back undoes itself', () => {
+    expect(geoSlideZoom(100)).toBeCloseTo(2);
+    expect(geoSlideZoom(-100)).toBeCloseTo(0.5);
+    expect(geoSlideZoom(37) * geoSlideZoom(-37)).toBeCloseTo(1);
   });
 });
