@@ -54,6 +54,8 @@ class HomeworkParityTest {
             assertEquals(o["valid"]!!.jsonPrimitive.boolean, Homework.isDateString(date), "due[$i] valid $date")
             assertDue(o["label"]!!.jsonObject, Homework.dueLabel(date, today), "due[$i] $date")
             if (date != null) assertEquals(o["short"]!!.str, Homework.shortDay(date), "due[$i] short")
+            if (date != null) assertEquals(o["sent"]!!.str, Homework.sentLabel(date, today), "due[$i] sent")
+            if (date != null) assertEquals(o["added"]!!.str, Homework.sentLabel(date, today, self = true), "due[$i] added")
         }
         for ((i, c) in f["arithmetic"]!!.jsonArray.withIndex()) {
             val o = c.jsonObject

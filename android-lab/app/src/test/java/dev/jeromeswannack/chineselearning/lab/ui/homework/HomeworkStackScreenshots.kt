@@ -41,7 +41,16 @@ class HomeworkStackScreenshots : LabScreenshotTest() {
 
     @Test fun homeEntry() = shoot("homework-stack-01-home-entry") {
         val todo = Homework.sortHomeworkItems(Homework.toHomeworkItems(HomeworkScreenshots.assignments, emptyList(), HomeworkScreenshots.TODAY)).todo
-        LabScreen("Home") { item { HomeHomeworkSection(HomeHomeworkUi(card = HomeHomework.build(todo, emptyList()), stackCount = 9), HomeHomeworkActions()) } }
+        LabScreen("Home") { item { HomeHomeworkSection(HomeHomeworkUi(card = HomeHomework.build(todo, emptyList()), stack = HomeworkStack.Summary(9)), HomeHomeworkActions()) } }
+    }
+
+    /** What matters first: the important count and what is set aside, "Bring back", and when each homework was sent. */
+    @Test fun whatMattersFirst() = shoot("homework-stack-13-what-matters-first") {
+        val sorted = Homework.sortHomeworkItems(Homework.toHomeworkItems(HomeworkScreenshots.assignments, emptyList(), HomeworkScreenshots.TODAY))
+        HomeworkListScreen(
+            HomeworkListUi(true, sorted.todo, sorted.done, HomeworkScreenshots.TODAY, stack = HomeworkStack.Summary(count = 382, high = 190, setAside = 258)),
+            onBack = {}, onOpen = {},
+        )
     }
 
     @Test fun card() = shoot("homework-stack-02-card") {

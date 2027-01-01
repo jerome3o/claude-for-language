@@ -196,4 +196,37 @@ describe('self-set homework', () => {
     expect(lib.every((i) => i.kind !== 'deck' || i.target_id !== 'my-deck')).toBe(true);
     expect(lib.filter((i) => i.kind === 'lesson')).toHaveLength(1);
   });
+
+  describe('what matters first', () => {
+    const put = (lessons: unknown) => call('PUT', '/api/me/homework/priorities', { lessons });
+    const mine = async () => ((await (await call('GET', '/api/me/homework')).json()) as { assignments: Array<{ target_id: string; exercise_priorities: unknown; status: string }> }).assignments;
+    beforeEach(async () => {
+      await call('POST', '/api/me/homework', { items: [{ kind: 'lesson', target_id: 'my-lesson' }], today: TODAY });
+    });
+
+    it('stores the levels on his own open lesson, and the sync carries them', async () => {
+      const res = await put([{ lesson_id: 'my-lesson', priorities: { all: 'later', s0e1: 'high' } }, { lesson_id: 'nope', priorities: { all: 'low' } }]);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ not_found: ['nope'], assignments: [{ target_id: 'my-lesson' }] });
+      expect((await mine())[0].exercise_priorities).toEqual({ all: 'later', s0e1: 'high' });
+    });
+
+    it('brings back what was set aside, and deletes or finishes nothing', async () => {
+      await put([{ lesson_id: 'my-lesson', priorities: { all: 'later', s0e1: 'high' } }]);
+      const res = await call('POST', '/api/me/homework/priorities/bring-back');
+      expect(((await res.json()) as { assignments: unknown[] }).assignments).toHaveLength(1);
+      expect(await mine()).toMatchObject([{ exercise_priorities: { all: 'low', s0e1: 'high' }, status: 'active' }]);
+      await put([{ lesson_id: 'my-lesson', priorities: null }]);
+      expect((await mine())[0].exercise_priorities).toBeNull();
+    });
+
+    it('refuses unknown levels, and nobody can set them on someone else\'s homework', async () => {
+      expect((await put([{ lesson_id: 'my-lesson', priorities: { all: 'urgent' } }])).status).toBe(400);
+      expect((await put([])).status).toBe(400);
+      me = OTHER;
+      expect(await (await put([{ lesson_id: 'my-lesson', priorities: { all: 'later' } }])).json()).toEqual({ assignments: [], not_found: ['my-lesson'] });
+      me = STUDENT;
+      expect((await mine())[0].exercise_priorities).toBeNull();
+    });
+  });
 });

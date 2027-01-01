@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { homeworkRowDetail, itemStatus, LIBRARY_STATUS_LABELS, statusTone, startedBar, WORD_UNIT, type DueLabel, type RetryBar } from '@shared/homework';
+import { homeworkRowDetail, isSelfAssignment, itemStatus, localDate, sentLabel, LIBRARY_STATUS_LABELS, statusTone, startedBar, WORD_UNIT, type DueLabel, type RetryBar } from '@shared/homework';
+import { parseServerTime } from '@shared/decks/ghosts';
 import { studyToday } from '../../services/studyDay';
 import { EXERCISE_UNIT } from '@shared/study/lessonRun';
 import { RetryProgressBar } from './RetryProgressBar';
@@ -48,6 +49,7 @@ export function HomeworkRow({ item, showTutor = false, runBar = null, onMenu, ac
           <span className="hw-row-meta">
             <StudentStatus item={item} />
             {homeworkRowDetail(item, showTutor)}
+            {showTutor && <Sent at={a.created_at} self={isSelfAssignment(a)} />}
           </span>
           {bar && <RetryProgressBar bar={bar} unit={a.kind === 'deck' ? WORD_UNIT : EXERCISE_UNIT} className="hw-slim-retry-bar" testId="hw-row-bar" />}
         </span>
@@ -57,6 +59,13 @@ export function HomeworkRow({ item, showTutor = false, runBar = null, onMenu, ac
       {onMenu && !action && <RowMenuButton onClick={() => onMenu(item)} label={base} />}
     </div>
   );
+}
+
+/** " · sent Mon 14 Dec": the day it arrived, here (his own: "added"). */
+function Sent({ at, self }: { at: string; self: boolean }) {
+  const ms = parseServerTime(at);
+  if (!ms) return null;
+  return <span data-testid="hw-sent">{` · ${sentLabel(localDate(new Date(ms)), studyToday(), self)}`}</span>;
 }
 
 /** Completed / In progress / Overdue / Not started — the same words and colours the tutor's library uses. */

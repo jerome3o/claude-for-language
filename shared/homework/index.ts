@@ -19,3 +19,4 @@ export * from './row-actions';
 export * from './pass-bump';
 export * from './self';
 export * from './stack';
+export * from './priorities';

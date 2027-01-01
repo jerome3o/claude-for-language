@@ -4,11 +4,16 @@
  * like a tutor's homework (a lesson they made with Claude otherwise only sits on the Mini Lessons
  * page). Calls POST /api/me/homework as the user.
  *
+ * get_my_homework_stack / set_my_homework_priorities: what matters first in the user's 📚 homework stack
+ * (shared/homework/priorities.ts). Their own account only, nothing sent or deleted.
+ *
  * Tool: add_to_my_homework. `create_custom_lesson { as_homework: true }` (index.ts) uses the same
  * `addToMyHomework`. These write only the user's OWN account and send nothing to anyone — they are
  * NOT send tools ("Create, then send") and need no confirm.
  */
 import { z } from 'zod';
+import type { HomeworkAssignment } from '../../../shared/homework/types';
+import { PRIORITY_LEVELS } from '../../../shared/homework/priorities';
 import type { ApiClient } from '../api.js';
 import { ApiError } from '../api.js';
 import type { ToolContext } from './context.js';
@@ -101,6 +106,36 @@ export function registerSelfHomeworkTools(ctx: ToolContext): void {
         if (err instanceof ApiError) return errorResult(`Not added: ${err.message}`);
         throw err;
       }
+    }),
+  );
+
+  server.tool(
+    'get_my_homework_stack',
+    "The signed-in user's OWN open homework mini lessons, the ones whose exercises fill their 📚 Homework stack: lesson id, title, when it was sent, due date, and the priorities set on it (high / medium / low / later = set aside). Read a lesson's exercises with get_custom_lesson. Use it before set_my_homework_priorities.",
+    {},
+    async () => guard(async () => {
+      const { assignments } = await api.get<{ assignments: HomeworkAssignment[] }>('/api/me/homework');
+      const lessons = assignments.filter((a) => a.kind === 'lesson' && a.status === 'active' && !a.skipped_at);
+      return jsonResult({
+        count: lessons.length,
+        lessons: lessons.map((a) => ({ lesson_id: a.target_id, title: a.title, sent: a.created_at, due_date: a.due_date, priorities: a.exercise_priorities ?? null })),
+      });
+    }),
+  );
+
+  const LEVEL = z.enum(PRIORITY_LEVELS);
+  server.tool(
+    'set_my_homework_priorities',
+    "Order the signed-in user's OWN 📚 Homework stack by what matters to them: each open homework lesson gets levels per exercise. The stack then serves high, then medium (also anything without a level), then low; 'later' sets an exercise aside: it leaves the stack but is NOT deleted, its lesson isn't finished without it, and the user can bring it back. Only set things aside when the user agreed to it. Each lesson's map REPLACES its previous one; null clears it. Changes only the user's own account and sends nothing to anyone.",
+    {
+      lessons: z.array(z.object({
+        lesson_id: z.string().describe('From get_my_homework_stack.'),
+        priorities: z.record(z.string(), LEVEL).nullable().describe('Keys, the most exact wins: "s1e2" = exercise 2 of section 1, "s1" = the whole section, "all" = the lesson. Sections and exercises are counted from 0 as in get_custom_lesson\'s spec. E.g. {"all":"medium","s1":"high","s3e2":"later"}.'),
+      })).min(1).max(100),
+    },
+    async ({ lessons }) => guard(async () => {
+      const r = await api.put<{ assignments: HomeworkAssignment[]; not_found: string[] }>('/api/me/homework/priorities', { lessons });
+      return jsonResult({ updated: r.assignments.length, lessons: r.assignments.map((a) => a.title), ...(r.not_found.length ? { not_open_homework: r.not_found } : {}) });
     }),
   );
 }

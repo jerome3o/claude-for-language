@@ -100,7 +100,7 @@ data class HomeworkListUi(
     /** The retry bar of each lesson with a run in progress here (a lesson homework row's bar). */
     val runBars: Map<String, RetryBar?> = emptyMap(),
     /** 📚 Exercises in the homework stack (0 = no entry). */
-    val stackCount: Int = 0,
+    val stack: dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.Summary = dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.Summary(),
 )
 
 /** The /homework list's row menus and "Bring back". */
@@ -108,6 +108,8 @@ class HomeworkListMenus(
     val onItemMenu: ((HomeworkItemView) -> Unit)? = null,
     val onRowMenu: ((dev.jeromeswannack.chineselearning.lab.core.HomeHomeworkRow) -> Unit)? = null,
     val onBringBack: (HomeworkItemView) -> Unit = {},
+    /** The set-aside exercises back into the 📚 stack; true when it worked (it needs a connection). */
+    val onBringBackSetAside: suspend () -> Boolean = { true },
 )
 
 private const val DONE_LIMIT = 10
@@ -134,7 +136,8 @@ fun HomeworkListScreen(ui: HomeworkListUi, onBack: (() -> Unit)?, onOpen: (Strin
             return@LabScreen
         }
         // 📚 The homework stack (experimental): the lessons below as one pile of cards.
-        if (ui.stackCount > 0) item { HomeworkStackEntry(ui.stackCount, onOpen = { onOpenRoute("${dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.ROUTE}?from=homework") }) }
+        if (ui.stack.count > 0) item { HomeworkStackEntry(ui.stack, onOpen = { onOpenRoute("${dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.ROUTE}?from=homework") }) }
+        if (ui.stack.setAside > 0) item { BringBackSetAside(ui.stack.setAside, menus.onBringBackSetAside) }
         item { SectionHeader("To do") }
         item {
             if (ui.todo.isEmpty()) {

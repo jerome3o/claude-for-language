@@ -80,19 +80,19 @@ object HomeworkStackData {
     ): Pool {
         val lessons = entries.associateBy { it.id }
         val bySource = LinkedHashMap<String, HomeworkStack.Source>()
-        fun add(lessonId: String, assignmentId: String?, due: String?, created: String) {
+        fun add(lessonId: String, assignmentId: String?, due: String?, created: String, priorities: Map<String, String>? = null) {
             val e = lessons[lessonId] ?: return
             if (e.locked) return
             val prev = bySource[lessonId]
             // Two assignments on one lesson: one source, the earliest due date.
             if (prev != null && (prev.dueDate ?: "9999") <= (due ?: "9999")) return
-            bySource[lessonId] = HomeworkStack.Source(lessonId, assignmentId, due, created, HomeworkStack.exercises(e.lesson.spec, skipHandwriting))
+            bySource[lessonId] = HomeworkStack.Source(lessonId, assignmentId, due, created, HomeworkStack.exercises(e.lesson.spec, skipHandwriting), priorities = priorities)
         }
         // Open homework lessons (the tutor's and self-set): the To do list.
         val todo = Homework.sortHomeworkItems(Homework.toHomeworkItems(assignments, events, today)).todo
         for (item in todo) {
             val a = item.assignment
-            if (a.kind == "lesson") add(a.target_id, a.id, a.due_date, a.created_at)
+            if (a.kind == "lesson") add(a.target_id, a.id, a.due_date, a.created_at, a.exercise_priorities)
         }
         // New lessons a tutor sent for long-term review (Home's "🎓 … new" rows), never done yet.
         for (a in assignments) {
@@ -100,7 +100,7 @@ object HomeworkStackData {
             if (Homework.isSkipped(events.filter { it.assignment_id == a.id }, a.skipped_at)) continue
             val e = lessons[a.target_id] ?: continue
             if (!e.isNew) continue
-            add(a.target_id, a.id, null, a.created_at)
+            add(a.target_id, a.id, null, a.created_at, a.exercise_priorities)
         }
         val sources = bySource.values.toList()
         val (revSources, revKeys) = revisions?.let { revisionSources(it, skipHandwriting) } ?: (emptyList<HomeworkStack.Source>() to emptyMap())
@@ -114,9 +114,9 @@ object HomeworkStackData {
             .map { it.assignment.target_id }
             .toSet()
 
-    /** Exercises in the stack now (the entry's count). [revisions] = a day's revision cards, [day] = the study day. */
-    fun count(pool: Pool, saved: Saved?, revisions: Int = HomeworkStack.REVISIONS_DEFAULT, day: String = ""): Int =
-        HomeworkStack.reconcile(pool.items, saved?.state, revisions, day).queue.size
+    /** What the stack holds now (the entry's count, what comes first, what is set aside). [revisions] = a day's revision cards, [day] = the study day. */
+    fun summary(pool: Pool, saved: Saved?, revisions: Int = HomeworkStack.REVISIONS_DEFAULT, day: String = ""): HomeworkStack.Summary =
+        HomeworkStack.summary(HomeworkStack.reconcile(pool.items, saved?.state, revisions, day), pool.items)
 
     /** The saved stack against the pool: its state reconciled, rows kept for sources still in it. */
     fun reconcile(pool: Pool, saved: Saved?, revisions: Int = HomeworkStack.REVISIONS_DEFAULT, day: String = ""): Saved {

@@ -623,8 +623,8 @@ private fun ExplainOverlay(explain: StackExplainUi, env: ExerciseEnv, onClose: (
 
 /** "📚 Homework stack · 9 exercises" — the entry on Home's homework card and /homework (web HomeworkStackEntry). */
 @Composable
-fun HomeworkStackEntry(count: Int, onOpen: () -> Unit, onByAssignment: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    if (count <= 0) return
+fun HomeworkStackEntry(stack: HomeworkStack.Summary, onOpen: () -> Unit, onByAssignment: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    if (stack.count <= 0) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -634,8 +634,8 @@ fun HomeworkStackEntry(count: Int, onOpen: () -> Unit, onByAssignment: (() -> Un
         ) {
             Text(HomeworkStack.ICON, fontSize = 24.sp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(HomeworkStack.entryLabel(count), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("All your homework lessons, one card at a time · experimental", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                Text(HomeworkStack.entryLabel(stack.count), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(HomeworkStack.priorityLine(stack) ?: "All your homework lessons, one card at a time · experimental", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
             }
             Text("›", color = Color.White, fontSize = 24.sp)
         }
@@ -648,6 +648,25 @@ fun HomeworkStackEntry(count: Int, onOpen: () -> Unit, onByAssignment: (() -> Un
     }
 }
 
+/** "Bring back N set-aside exercises" under the entry on /homework: they go to the end of the stack. */
+@Composable
+fun BringBackSetAside(count: Int, onBringBack: suspend () -> Boolean) {
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Text(
+            if (busy) "Bringing them back…" else HomeworkStack.bringBackLabel(count),
+            color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                .bouncyClickable { if (!busy) scope.launch { busy = true; failed = !onBringBack(); busy = false } }
+                .heightIn(min = 44.dp).padding(horizontal = 8.dp, vertical = 12.dp).testTag(STACK_BRING_BACK_TAG),
+        )
+        if (failed) Text("Couldn’t bring them back. Check your connection and try again.", color = Lab.colors.muted, fontSize = 14.sp)
+    }
+}
+
+const val STACK_BRING_BACK_TAG = "hw-stack-bring-back"
 const val STACK_TAG = "homework-stack"
 const val STACK_LEFT_TAG = "hw-stack-left"
 const val STACK_CLOSE_TAG = "hw-stack-close"

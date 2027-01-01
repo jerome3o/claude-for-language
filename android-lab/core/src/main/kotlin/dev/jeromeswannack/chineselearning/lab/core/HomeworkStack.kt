@@ -39,6 +39,8 @@ object HomeworkStack {
         val exercises: List<Exercise>,
         val lessonId: String? = null,
         val revision: Boolean = false,
+        /** Its assignment's levels (HomeworkPriorities). */
+        val priorities: Map<String, String>? = null,
     )
 
     /** Port of StackItem. */
@@ -51,10 +53,12 @@ object HomeworkStack {
         val type: String,
         val lessonId: String = sourceId,
         val revision: Boolean = false,
+        /** How much it matters (null = no level set: as medium). */
+        val level: String? = null,
     )
 
     private fun itemOf(s: Source, ex: Exercise, revision: Boolean = s.revision) =
-        Item(itemKey(s.id, ex.section, ex.index), s.id, s.assignmentId, ex.section, ex.index, ex.type, s.lessonId ?: s.id, revision)
+        Item(itemKey(s.id, ex.section, ex.index), s.id, s.assignmentId, ex.section, ex.index, ex.type, s.lessonId ?: s.id, revision, if (revision) null else HomeworkPriorities.of(s.priorities, ex.section, ex.index))
 
     /** Port of stackHides. */
     fun hides(type: String): Boolean = type in HIDDEN_TYPES
@@ -187,6 +191,35 @@ object HomeworkStack {
 
     private fun uniq(list: List<String>): List<String> = LinkedHashSet(list).toList()
 
+    /** Port of prioritiseQueue: new homework cards high → medium → low; missed and revision cards keep their places; set-aside ones leave. */
+    fun prioritise(queue: List<String>, items: List<Item>, missed: List<String>): List<String> {
+        val byKey = items.associateBy { it.key }
+        val held = missed.toHashSet()
+        val left = queue.filter { byKey[it]?.level != HomeworkPriorities.LATER }
+        fun moves(k: String) = k !in held && byKey[k]?.revision != true
+        val sorted = left.filter(::moves).sortedBy { HomeworkPriorities.rank(byKey[it]?.level) }.iterator()
+        return left.map { if (moves(it)) sorted.next() else it }
+    }
+
+    /** Port of StackSummary: cards to do, how many of them matter most, how many are set aside. */
+    data class Summary(val count: Int = 0, val high: Int = 0, val setAside: Int = 0)
+
+    /** Port of stackSummary. */
+    fun summary(state: State, items: List<Item>): Summary {
+        val queued = state.queue.toHashSet()
+        val done = state.done.toHashSet()
+        return Summary(state.queue.size, items.count { it.level == HomeworkPriorities.HIGH && it.key in queued }, items.count { it.level == HomeworkPriorities.LATER && it.key !in done })
+    }
+
+    /** Port of stackPriorityLine; null when no levels are set. */
+    fun priorityLine(s: Summary): String? = listOfNotNull(
+        if (s.high > 0) "⭐ ${s.high} important ${if (s.high == 1) "one" else "ones"} first" else null,
+        if (s.setAside > 0) "${s.setAside} set aside" else null,
+    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    /** Port of stackBringBackLabel. */
+    fun bringBackLabel(n: Int): String = "Bring back $n set-aside ${if (n == 1) "exercise" else "exercises"}"
+
     /** Port of reconcileStack ([revisions] = "Revisions in the homework stack a day", [day] = the study day). */
     fun reconcile(items: List<Item>, saved: State?, revisions: Int = REVISIONS_DEFAULT, day: String = ""): State {
         val cap = Math.max(0, Math.min(REVISIONS_MAX, revisions))
@@ -200,10 +233,11 @@ object HomeworkStack {
         for (it in pool) if (!it.revision && it.key !in inQueue && it.key !in doneSet) queue += it.key
         val revKeys = pool.filter { it.revision }.map { it.key }.toHashSet()
         val taken = if (s.rev_day == day) Math.max(0, s.rev_taken) else 0
-        val waiting = queue.count { it in revKeys }
+        val ordered = prioritise(queue, pool, s.missed)
+        val waiting = ordered.count { it in revKeys }
         val room = Math.max(0, Math.min(cap - taken, cap - waiting))
         val fresh = pool.filter { it.revision && it.key !in inQueue && it.key !in doneSet }.take(room).map { it.key }
-        val merged = spreadIn(queue, fresh)
+        val merged = spreadIn(ordered, fresh)
         val queued = merged.toHashSet()
         return State(
             queue = merged,

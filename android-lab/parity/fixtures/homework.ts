@@ -11,6 +11,7 @@ import {
   dueLabel,
   isDateString,
   shortDay,
+  sentLabel,
   passProgress,
   passSummary,
   lastPassAnswer,
@@ -50,7 +51,7 @@ const TODAY = '2026-09-27';
 // ---- dates ----
 const dates = ['2026-09-27', '2026-09-26', '2026-09-28', '2026-09-29', '2026-09-30', '2026-10-05', '2025-12-31', '2024-02-29', '2026-02-29', '2026-13-01', 'abc', '', '2026-9-27', '2026-09-27T00:00:00Z', '2027-01-01', '2026-03-29', '2026-10-25'];
 for (let i = 0; i < 40; i++) dates.push(addDays(TODAY, int(-400, 400)));
-const due = dates.map((d) => ({ date: d, valid: isDateString(d), label: dueLabel(d, TODAY), short: shortDay(d) }));
+const due = dates.map((d) => ({ date: d, valid: isDateString(d), label: dueLabel(d, TODAY), short: shortDay(d), sent: sentLabel(d ?? '', TODAY), added: sentLabel(d ?? '', TODAY, true) }));
 due.push({ date: null as unknown as string, valid: false, label: dueLabel(null, TODAY), short: '' });
 const arithmetic = Array.from({ length: 60 }, () => {
   const from = addDays(TODAY, int(-900, 900));

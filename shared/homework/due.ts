@@ -67,3 +67,10 @@ export function shortDay(date: string): string {
   const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()];
   return `${day} ${d.getUTCDate()} ${month}`;
 }
+
+/** When a homework was sent (or added by the learner himself), from its local day: "sent today" · "sent yesterday" · "sent Mon 14 Dec". */
+export function sentLabel(day: string, today: string, self = false): string {
+  if (!isDateString(day)) return '';
+  const ago = isDateString(today) ? daysBetween(day, today) : 99;
+  return `${self ? 'added' : 'sent'} ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : shortDay(day)}`;
+}

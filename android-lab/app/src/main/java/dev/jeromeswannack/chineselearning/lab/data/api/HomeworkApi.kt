@@ -33,6 +33,12 @@ data class SelfHomeworkDto(val assignments: List<HomeworkAssignment> = emptyList
 /** POST /api/me/homework → the new self-set assignments (none + `skipped` when it was already on). */
 suspend fun Api.addSelfHomework(body: SelfHomeworkBody): SelfHomeworkDto = post("/api/me/homework", body)
 
+@Serializable
+data class BroughtBackDto(val assignments: List<HomeworkAssignment> = emptyList())
+
+/** POST /api/me/homework/priorities/bring-back → the assignments whose set-aside exercises are back in the stack. */
+suspend fun Api.bringBackSetAside(): BroughtBackDto = post("/api/me/homework/priorities/bring-back", emptyMap<String, String>())
+
 /** PUT /api/decks/:id/settings — "Add to my daily review" (caps back to DEFAULT_DECK_SETTINGS, 3 + 6). */
 @Serializable
 data class DeckCapsBody(val new_cards_per_day: Int, val secondary_cards_per_day: Int)

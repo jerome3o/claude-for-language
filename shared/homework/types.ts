@@ -2,6 +2,8 @@
  * Homework assignments — the shapes both the worker and the app use.
  * See docs/HOMEWORK.md for the model.
  */
+import type { ExercisePriorities } from './priorities';
+
 
 /**
  * What is assigned. Free text so a future kind needs no migration; these five exist today. `audio_lesson` =
@@ -69,6 +71,8 @@ export interface HomeworkAssignment {
    * event; null / absent = not skipped. The tutor sees "Skipped by <student>". Never deletes anything.
    */
   skipped_at?: string | null;
+  /** How much each exercise matters in the 📚 stack (lessons; shared/homework/priorities.ts); null / absent = not set. */
+  exercise_priorities?: ExercisePriorities | null;
   created_at: string;
   updated_at: string;
   /** Joined for display. */
