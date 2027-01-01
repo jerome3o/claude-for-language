@@ -323,12 +323,18 @@ fun CardStage(
             }
         }
     }
+    // 💬 Context mode (ContextSceneUi.kt): the card's conversation instead of the sentences, when it has one.
+    val contextCard = rememberContextCard(view, ui, playingKey, regular = pass == null && ui.practice == null, revealed = revealed, flipped = flipped, autoplay = autoplay, onAutoplayWord = { actions.onPlayWord(false) })
     LaunchedEffect(view.presentation) {
         if (!autoplay) return@LaunchedEffect
         if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !revealed) {
             delay(250)
+            // A conversation plays itself (rememberContextCard); without one the sentences go on as ever.
+            kotlinx.coroutines.withTimeoutOrNull(2_000) { androidx.compose.runtime.snapshotFlow { contextCard.playing != null || !contextCard.hidesSentences }.first { it } }
+            if (contextCard.hidesSentences) return@LaunchedEffect
             // The showing's sentences are picked once the heard history is read (below; a moment at most).
             kotlinx.coroutines.withTimeoutOrNull(2_000) { androidx.compose.runtime.snapshotFlow { listen.shownKeys }.first { it != null } }
+            if (contextCard.hidesSentences) return@LaunchedEffect // switched on meanwhile
             // Never a real row: they sit under the sentences, his to tap.
             val rows = listenShown(currentView, listen)
             val states = listenStates(rows, currentView, currentUi.aiAvailable)
@@ -385,8 +391,10 @@ fun CardStage(
     SideEffect {
         listen.onHeard = if (labApp == null) null else { key -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.recordHeard(labApp, note.id, key) }
     }
-    LaunchedEffect(view.presentation, noteStats != null, listen.realRows != null) {
+    LaunchedEffect(view.presentation, noteStats != null, listen.realRows != null, contextCard.hidesSentences) {
         val stats = noteStats ?: return@LaunchedEffect
+        // Sentences nobody sees are not this showing's (💬 Context mode plays a conversation).
+        if (contextCard.hidesSentences) return@LaunchedEffect
         if (view.card.cardType != CardTypes.AUDIO_TO_HANZI) return@LaunchedEffect
         // The real rows read first (the phone's search, at once), so the showing's event counts them.
         if (listen.realRows == null) return@LaunchedEffect
@@ -576,7 +584,9 @@ fun CardStage(
         verdict = v
         revealed = true
         flipped = true
-        if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !listen.tracked) {
+        contextCard.stop()
+        contextCard.trackAnswered()
+        if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !listen.tracked && contextCard.playing == null) {
             listen.tracked = true
             actions.onListenContext(listen.playedCount, listen.promptShown, listen.anyway, listen.realPlayed.size)
         }
@@ -599,6 +609,7 @@ fun CardStage(
         if (SentenceRound.opens(gateEnabled, view.card.cardType, sentenceCount)) {
             if (!roundOpen) {
                 roundOpen = true
+                contextCard.stop()
                 dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_round", mapOf("action" to "shown", "got" to 0, "needed" to minOf(SentencePractise.GATE_TARGET, sentenceCount)))
             }
             return
@@ -987,6 +998,7 @@ fun CardStage(
                     CardFront(
                         view, ui, playingKey, actions, start.showClue, revealed,
                         listen = listen,
+                        contextCard = contextCard,
                         isCurrent = isCurrent,
                         sayAgainDraft = sayAgainDraft,
                         onSayAgainDraft = { sayAgainDraft = it },
@@ -1028,6 +1040,7 @@ fun CardStage(
                         CardBack(view, ui, typed, verdict, mcSlots, playingKey, actions, wide, canSayAgain = typing && mcSlots == null && answerIsSpoken(answer),
                             productionExample = chosenExample,
                             productionPreview = view.instantPreview,
+                            contextCard = contextCard,
                             onPlayExample = { ex -> actions.onPlay(productionRows.firstOrNull { it.key == ex.key }?.audioUrl, ex.hanzi) },
                             sentenceCheck = sentenceCheck, localVerdict = localVerdict, readChecking = readChecking, readClaude = readClaude,
                             celebrated = questionResult == "right",
@@ -1399,6 +1412,7 @@ private fun CardFront(
     startShowClue: Boolean,
     revealed: Boolean,
     listen: ListenState = remember(view.presentation) { ListenState() },
+    contextCard: ContextCard = remember(view.presentation) { ContextCard() },
     isCurrent: () -> Boolean = { true },
     sayAgainDraft: androidx.compose.ui.text.input.TextFieldValue = androidx.compose.ui.text.input.TextFieldValue(""),
     onSayAgainDraft: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = {},
@@ -1450,7 +1464,7 @@ private fun CardFront(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lab.colors.faint).padding(10.dp).heightIn(max = 80.dp),
             )
         }
-        if (!scrolls) Spacer(Modifier.weight(1f)) else if (listening && !short) Spacer(Modifier.height(STUDY_TOP_ROOM))
+        if (!scrolls) Spacer(Modifier.weight(1f)) else if (listening && !short) Spacer(Modifier.height(if (contextCard.playing != null) 4.dp else STUDY_TOP_ROOM))
         when (view.card.cardType) {
             CardTypes.HANZI_TO_MEANING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FrontHanzi(note.hanzi, rememberShimmerChars(view.newChars))
@@ -1468,22 +1482,35 @@ private fun CardFront(
                 )
                 ProductionSentencePicker(examples, chosenExampleKey, onPickExample)
             }
-            // Listen in context: the sentences (audio only), then ▶ The word (ListenContextUi.kt).
-            else -> ListenContextPanel(
-                view, ui, playingKey, actions, listen, listenScope, isCurrent,
-                wordPlaying = isWordPlaying(playingKey, view, ui),
-                wordGenerating = ui.cardAudio.word == ClipState.GENERATING,
-            ) {
-                val voices = ui.extras.voices
-                if (voices.size > 1) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Voice ${ui.extras.voiceIndex + 1}/${voices.size} · tap for the next", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
+            else -> {
+                val wordNotes: @Composable () -> Unit = {
+                    val voices = ui.extras.voices
+                    if (voices.size > 1) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Voice ${ui.extras.voiceIndex + 1}/${voices.size} · tap for the next", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
+                    }
+                    OfflineAudioNote(view, ui)
+                    // "Audio coming…" only while there is no other voice to play (web: recordings.length === 0).
+                    if (ui.cardAudio.word != ClipState.READY && !(ui.cardAudio.word == ClipState.COMING && voices.isNotEmpty())) {
+                        Spacer(Modifier.height(8.dp))
+                        AudioStatusLine(ui.cardAudio.word, actions.onRetryAudio)
+                    }
                 }
-                OfflineAudioNote(view, ui)
-                // "Audio coming…" only while there is no other voice to play (web: recordings.length === 0).
-                if (ui.cardAudio.word != ClipState.READY && !(ui.cardAudio.word == ClipState.COMING && voices.isNotEmpty())) {
-                    Spacer(Modifier.height(8.dp))
-                    AudioStatusLine(ui.cardAudio.word, actions.onRetryAudio)
+                val scene = contextCard.playing
+                when {
+                    // 💬 Context mode: its conversation (ContextSceneUi.kt); nothing for the moment it is looked up.
+                    scene != null -> ContextSceneQuestion(contextCard, scene, note.hanzi, onPlayWord = { actions.onPlayWord(true) }, pictureSize = minOf(200.dp, frontHeight * 0.28f), picture = view.picturePreview, wordNote = wordNotes)
+                    contextCard.hidesSentences -> Unit
+                    // Listen in context: the sentences (audio only), then ▶ The word (ListenContextUi.kt).
+                    else -> {
+                        ListenContextPanel(
+                            view, ui, playingKey, actions, listen, listenScope, isCurrent,
+                            wordPlaying = isWordPlaying(playingKey, view, ui),
+                            wordGenerating = ui.cardAudio.word == ClipState.GENERATING,
+                            wordFooter = wordNotes,
+                        )
+                        contextCard.missing?.let { ContextMissingLine(it) }
+                    }
                 }
             }
         }
@@ -1595,6 +1622,8 @@ private fun CardBack(
     listHistory: SentenceListHistory? = null,
     /** The sentences of this showing's Sentence round: on top, opened, outlined (core SentenceRound.rowMarks). */
     roundMarks: List<SentenceRound.RowMark> = emptyList(),
+    /** 💬 Context mode: the conversation the question played, now with its text, above the sentences. */
+    contextCard: ContextCard? = null,
     /** The rows the question side showed on this showing, in its order ("Listen in context"): the list starts with them (core AnswerOrder). */
     questionOrder: List<String> = emptyList(),
     /** 🎧 The real rows the listening question played (match ids): the answer's "Heard in your audio" leads with them, open. */
@@ -1876,6 +1905,10 @@ private fun CardBack(
             // answer is out; lessons first (docs/REAL_VOICES.md). Under the example sentences and collapsed until tapped
             // (Dec 2026: he reaches for the sentences first); the lines a listening question just played lead inside it.
             val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+            contextCard?.playing?.let { scene ->
+                ContextSceneAnswer(contextCard, scene, note.hanzi, Modifier.keepTaps(), picture = view.picturePreview)
+                Spacer(Modifier.height(12.dp))
+            }
             if (pass != null) {
                 // The pass keeps its calm rows: the Chinese up, the generated set behind "+ N more".
                 dev.jeromeswannack.chineselearning.lab.ui.homework.PassSentences(

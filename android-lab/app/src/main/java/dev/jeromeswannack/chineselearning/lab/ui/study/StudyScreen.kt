@@ -533,6 +533,9 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { StudyPrefs.get(ctx) }
     val hardMode by prefs.hardMode.collectAsState()
+    val contextMode by prefs.contextMode.collectAsState()
+    // 💬 Context mode: only an account that has conversations sees the switch (the regular session only).
+    val contextChip = ui.practice == null && rememberContextStatus()?.available == true
     val showTodayLeft = ui.todayLeft.any && (ui.phase is StudyPhase.Showing || ui.phase is StudyPhase.Loading)
     val (offlineLabel, _) = offlinePillLabel(ui.online, ui.forcedOffline)
     val offlineSuffix = if ((ui.forcedOffline || !ui.online) && pendingReviews > 0) " ($pendingReviews)" else ""
@@ -544,6 +547,7 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
                 todayLeft = if (showTodayLeft) ui.todayLeft.chip else null,
                 hardModeLabel = if (ui.practice == null) dev.jeromeswannack.chineselearning.lab.core.HardMode.CHIP.getValue(hardMode) else null,
                 offlineLabel = offlineLabel + offlineSuffix,
+                contextLabel = if (contextChip) CONTEXT_CHIP_TEXT else null,
             ),
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -558,6 +562,10 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
                         prefs.setHardMode(next)
                         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "set", "mode" to next, "where" to "header"))
                     })
+                    Spacer(Modifier.width(if (fit.compactChips) 2.dp else 6.dp))
+                }
+                if (contextChip) {
+                    ContextModeChip(contextMode, compact = fit.compactChips, onChange = { setContextMode(prefs, it) })
                     Spacer(Modifier.width(if (fit.compactChips) 2.dp else 6.dp))
                 }
                 OfflinePill(ui.online, ui.forcedOffline, pendingReviews, actions.onToggleOffline, compact = fit.compactChips)

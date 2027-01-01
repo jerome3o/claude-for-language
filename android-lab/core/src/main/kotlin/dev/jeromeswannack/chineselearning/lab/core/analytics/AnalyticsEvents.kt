@@ -103,6 +103,8 @@ object AnalyticsEvents {
         ev("study.sentence_audio_pick", "study", listOf("action", "outcome", "where", "voice_index", "speed_pct", "takes", "ms")),
         ev("study.listening_speed_step", "study", listOf("target_pct")),
         ev("study.sentence_topup_requested", "study", listOf("why", "count", "queued")),
+        ev("study.context_mode", "study", listOf("on", "where")),
+        ev("study.context_scene", "study", listOf("had", "plays", "line_taps", "word_plays", "picture")),
         ev("study.listen_context", "study", listOf("sentences_played", "word_first_prompt_shown", "played_word_anyway", "real_played")),
         ev("study.listen_context_shown", "study", listOf("shown", "fresh", "heard_before", "real", "flagged", "flagged_not_added")),
         ev("study.listen_more_sentences", "study", listOf("before", "after")),

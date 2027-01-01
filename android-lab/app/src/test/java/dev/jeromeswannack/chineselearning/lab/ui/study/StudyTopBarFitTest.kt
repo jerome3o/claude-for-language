@@ -32,7 +32,27 @@ import kotlin.test.assertTrue
 class StudyTopBarFitTest : LabScreenshotTest() {
     private val prefs get() = StudyPrefs.get(ApplicationProvider.getApplicationContext())
 
-    @After fun off() = prefs.setHardMode(HardMode.OFF)
+    @After fun off() {
+        prefs.setHardMode(HardMode.OFF)
+        prefs.setContextMode(false)
+        dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore.preview = null
+    }
+
+    /** 💬 Context mode's chip beside 🎯 (an account that has conversations). */
+    private fun withContextChip() {
+        dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore.preview = emptyMap()
+        prefs.setContextMode(true)
+    }
+
+    /** ≥ 44 dp wide, between the counts and ↺, inside the screen. */
+    private fun assertContextChipFits() {
+        val chip = compose.onNodeWithTag(ContextTags.CHIP, useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(chip.size.width >= with(compose.density) { 44.0f * density } - 1, "≥ 44 dp")
+        val bar = compose.onNodeWithTag(STUDY_TOP_BAR_TAG).fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag(OFFLINE_PILL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(chip.boundsInRoot.right <= pill.left + 1f, "💬 before ✈")
+        assertTrue(pill.right + with(compose.density) { 48f * density } <= bar.right + 1f, "↺ still fits")
+    }
 
     private fun view(): CardView {
         val now = Js.parseDate("2026-10-24T08:00:00.000Z")
@@ -97,6 +117,21 @@ class StudyTopBarFitTest : LabScreenshotTest() {
         assertCountsFit(long)
     }
 
+    @Test fun foldedCountsFitWithTheContextChipToo() {
+        withContextChip()
+        show(long)
+        assertCountsFit(long)
+        assertContextChipFits()
+    }
+
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @Test fun narrowCountsFitWithTheContextChipToo() {
+        withContextChip()
+        show(long)
+        assertCountsFit(long)
+        assertContextChipFits()
+    }
+
     @Config(qualifiers = UNFOLDED)
     @Test fun unfoldedKeepsTheFullChips() {
         show(long)
@@ -117,6 +152,19 @@ class StudyTopBarFitTest : LabScreenshotTest() {
     @Test fun shotFolded() {
         show(jerome)
         shot("round-polish-01-header-412-jerome")
+    }
+
+    @Test fun shotFoldedContext() {
+        withContextChip()
+        show(jerome)
+        shot("study-context-06-header-412")
+    }
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun shotUnfoldedContext() {
+        withContextChip()
+        show(jerome)
+        shot("study-context-07-header-unfolded")
     }
 
     @Test fun shotFoldedLong() {

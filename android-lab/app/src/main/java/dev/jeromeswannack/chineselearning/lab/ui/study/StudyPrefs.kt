@@ -98,6 +98,19 @@ class StudyPrefs private constructor(context: Context) {
         _hardMode.value = m
     }
 
+    private val _contextMode = MutableStateFlow(sp.getBoolean(CONTEXT_MODE, false))
+
+    /**
+     * 💬 Context mode (core ContextScenes; the web's services/contextScenes.ts): listening cards play a short conversation with
+     * a picture. OFF by default; the study session's 💬 chip, shown once the account has conversations.
+     */
+    val contextMode: StateFlow<Boolean> = _contextMode
+
+    fun setContextMode(on: Boolean) {
+        sp.edit().putBoolean(CONTEXT_MODE, on).apply()
+        _contextMode.value = on
+    }
+
     private val _sentencesByEar = MutableStateFlow(dev.jeromeswannack.chineselearning.lab.core.SentenceRound.parseByEar(sp.getString(SENTENCES_BY_EAR, null)))
 
     /**
@@ -141,6 +154,7 @@ class StudyPrefs private constructor(context: Context) {
     }
 
     companion object {
+        private const val CONTEXT_MODE = "context_mode"
         private const val SENTENCES_BY_EAR = "sentences_by_ear"
         private const val SENTENCE_GATE = "sentence_gate"
         private const val PASS_HARD_MODE = "pass_hard_mode"
