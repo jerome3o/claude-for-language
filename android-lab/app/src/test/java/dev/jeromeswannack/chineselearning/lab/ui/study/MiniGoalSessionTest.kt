@@ -158,7 +158,7 @@ class MiniGoalSessionTest {
         showing(vm)
         repeat(9) { rate(vm) }
         vm.rate(Rating.GOOD, 2_000, null)
-        val end = awaitUi(vm, "the end") { it.phase is StudyPhase.Done || it.phase is StudyPhase.Extras }
+        val end = awaitUi(vm, "the end") { it.phase is StudyPhase.Done }
         assertNull(end.miniGoalMoment, "no double celebration")
         assertEquals(MiniGoal.Progress(0, 10, 1, 20), end.miniGoal)
     }

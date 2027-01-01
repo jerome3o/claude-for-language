@@ -54,3 +54,9 @@ Web: `services/dailyPlan.ts` (plan, day, pop-up state), `components/plan/` (`Pla
 `pages/PlanPage.tsx`, `components/settings/DailyPlanSetting.tsx`. Tests: `shared/study/dailyPlan.test.ts`,
 `components/plan/plan.test.tsx`, worker `routes/__tests__/daily-plan.test.ts`, mcp `tools/daily-plan.test.ts`,
 E2E `daily-plan.spec.ts`, `readers-listen-first.spec.ts`.
+
+Lab: core `DailyPlan.kt` (parity-tested, `android-lab/parity/fixtures/daily-plan.ts`), `data/study/DailyPlanStore.kt` (plan in
+Prefs + Outbox, the day, the pop-up; fed by `Analytics.onTracked`), `ui/plan/` (`PlanScreen`, `PlanList`, `PlanHomeRow`,
+`PlanPopupHost` at the app's root), `ui/settings/DailyPlanSettings.kt`. Tests: `DailyPlanParityTest`, `DailyPlanStoreTest`,
+`PlanTest`, `StoryNotInSessionTest`, `NavLaunchTest`. The pop-up waits while a voice take or an incoming call has the top of
+the screen, and never shows on a call or the conversation helper.

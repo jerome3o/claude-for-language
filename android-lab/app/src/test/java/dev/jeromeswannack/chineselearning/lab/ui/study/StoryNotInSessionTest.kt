@@ -1,4 +1,4 @@
-package dev.jeromeswannack.chineselearning.lab.ui.today
+package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import androidx.test.core.app.ApplicationProvider
 import dev.jeromeswannack.chineselearning.lab.LabApp
@@ -22,10 +22,6 @@ import dev.jeromeswannack.chineselearning.lab.data.readers.ReaderStore
 import dev.jeromeswannack.chineselearning.lab.data.study.StudyDayStore
 import dev.jeromeswannack.chineselearning.lab.ui.lessons.LessonResult
 import dev.jeromeswannack.chineselearning.lab.ui.lessons.LessonSamples
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyUi
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyViewModel
-import dev.jeromeswannack.chineselearning.lab.ui.study.TodayLeft
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import org.junit.Before
@@ -37,18 +33,15 @@ import org.robolectric.annotation.Config
 import java.time.ZoneId
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * The Lab "today split" in the real session: flashcards only, then the "Flashcards done" pause,
- * then today's story. Mini lessons are never part of the session any more (Oct 2026) — even with
- * new lessons on the phone; they are done from Home's homework card and the Mini Lessons page.
- * The story read from Home is not offered again and the session just ends.
+ * The day's story is a step of Today's plan, not part of the session (docs/DAILY_PLAN.md): with a story and new mini
+ * lessons on the phone the session is flashcards only, celebrates them and ends.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = LabApp::class)
-class TodaySplitStudyTest {
+class StoryNotInSessionTest {
     private lateinit var app: LabApp
     private val now = System.currentTimeMillis()
     private val day = 86_400_000L
@@ -91,81 +84,35 @@ class TodaySplitStudyTest {
     private fun result() = LessonResult(1, 1, LessonAttemptData(Js.toIsoString(now), 1_000, emptyList()), emptyList())
 
     @Test
-    fun flashcardsOnlyThenThePauseThenTheStoryNeverALesson() {
-        val vm = StudyViewModel(app, null)
-        var rated = 0
-        while (true) {
-            val u = awaitUi(vm, "a card or the pause") { it.phase is StudyPhase.Showing || it.phase is StudyPhase.Extras }
-            if (u.phase is StudyPhase.Extras) break
-            assertEquals(TodayLeft(0, true), u.todayLeft) // the top bar's 📖1 — no 📘
-            val presentation = (u.phase as StudyPhase.Showing).view.presentation
-            vm.rate(Rating.GOOD, 2_000, null)
-            rated++
-            awaitUi(vm, "the next item") { n ->
-                assertFalse(n.phase is StudyPhase.Reader, "no reader between the cards")
-                (n.phase as? StudyPhase.Showing)?.view?.presentation != presentation
-            }
-        }
-        assertEquals(12, rated)
-        val pause = awaitUi(vm, "the pause with today's numbers") { it.phase is StudyPhase.Extras && it.today != null }
-        val extras = pause.phase as StudyPhase.Extras
-        assertEquals(0, extras.lessons)
-        assertTrue(extras.reader)
-        assertEquals(listOf("📖 小明在巴黎"), extras.titles)
-        assertTrue(pause.today!!.celebrate) // the cards' celebration, once a day
-
-        // Continue: the story, then done.
-        vm.continueToExtras()
-        awaitUi(vm, "the story") { it.phase is StudyPhase.Reader }
-        vm.finishReader(30_000)
-        val done = awaitUi(vm, "done with today's numbers") { it.phase is StudyPhase.Done && it.today != null }
-        assertTrue(done.today!!.readerDone)
-        assertTrue(done.today!!.allClear) // the second, smaller celebration
-        assertFalse(done.today!!.celebrate)
-        runBlocking { assertTrue(app.outbox.all().any { it.path == "/api/reader-reviews" }) }
-    }
-
-    @Test
-    fun theStoryReadFromHomeIsNotOfferedAgain() {
-        runBlocking {
-            TodayData(app).finishReader("R1", 20_000)
-            val home = TodayHomeLoader.load(app)
-            assertEquals(TodayReaderRow.State.READ, home.reader.state)
-            assertEquals(12, home.cardsDue)
-        }
+    fun flashcardsOnlyThenDone() {
         val vm = StudyViewModel(app, null)
         repeat(12) {
             val u = awaitUi(vm, "a card") { it.phase is StudyPhase.Showing }
-            assertEquals(TodayLeft(), u.todayLeft)
             val presentation = (u.phase as StudyPhase.Showing).view.presentation
             vm.rate(Rating.GOOD, 2_000, null)
-            awaitUi(vm, "next") { n -> (n.phase as? StudyPhase.Showing)?.view?.presentation != presentation }
+            awaitUi(vm, "the next item") { n -> (n.phase as? StudyPhase.Showing)?.view?.presentation != presentation }
         }
-        // No pause: the session just ends, with the usual celebration.
-        val done = awaitUi(vm, "done") { it.phase is StudyPhase.Done && it.today != null }
+        val done = awaitUi(vm, "done with today's numbers") { it.phase is StudyPhase.Done && it.today != null }
         assertTrue(done.today!!.celebrate)
-        assertTrue(done.today!!.readerDone)
+        assertEquals(12, done.today!!.reviews)
+        // The story waits: still today's, nothing read.
+        runBlocking {
+            val cutoff = dev.jeromeswannack.chineselearning.lab.core.StudyQueue.cutoff(now, ZoneId.systemDefault(), 4)
+            assertEquals("R1", dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app).readers.todaysReader(now, cutoff, ZoneId.systemDefault())?.id)
+        }
     }
 
+    /** No story waiting: starting a session asks for the day's (the server is out of reach here, the ask is what counts). */
     @Test
-    fun noCardsDueOpensOnThePauseWithTheStory() {
-        runBlocking {
-            // Every card reviewed today already: nothing due.
-            val dao = app.repo.dao
-            dao.cards().forEach { c ->
-                val events = listOf(
-                    ReviewEventInput("e-${c.id}", c.id, Rating.GOOD, Js.toIsoString(now - 40 * day)),
-                    ReviewEventInput("t-${c.id}", c.id, Rating.EASY, Js.toIsoString(now - 60_000)),
-                )
-                dao.insertEvents(listOf(ReviewEventEntity("t-${c.id}", c.id, Rating.EASY, Js.toIsoString(now - 60_000), 1000, null, synced = true)))
-                dao.upsertCards(listOf(c.withState(CardScheduler.computeCardState(events))))
-            }
-        }
+    fun aSessionStillAsksForTheDaysStory() {
+        runBlocking { app.cache.put(ReaderStore.LIST, ReaderStore.KIND, emptyList(), ListSerializer(GradedReaderDto.serializer())) }
+        @Suppress("UNCHECKED_CAST")
+        (LabApp::class.java.getDeclaredField("_online").apply { isAccessible = true }.get(app) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>).value = true
+        fun asked() = runBlocking { app.cache.get<String>("readers/daily-attempt") }
+        assertEquals(null, asked())
         val vm = StudyViewModel(app, null)
-        val u = awaitUi(vm, "the pause") { it.phase is StudyPhase.Extras }
-        assertIs<StudyPhase.Extras>(u.phase)
-        assertEquals(0, (u.phase as StudyPhase.Extras).lessons)
-        assertTrue((u.phase as StudyPhase.Extras).reader)
+        awaitUi(vm, "a card") { it.phase is StudyPhase.Showing }
+        awaitUi(vm, "the day's story asked for") { asked() != null }
     }
 
     @Test
@@ -177,7 +124,7 @@ class TodaySplitStudyTest {
             progress.save(dev.jeromeswannack.chineselearning.lab.data.lessons.SavedLessonRun("L1", shape, state = dev.jeromeswannack.chineselearning.lab.core.LessonRun.State(pos = 1), startedAt = now, savedAt = now))
             assertTrue(progress.has("L1"))
             assertEquals(setOf("L1"), progress.inProgress().keys)
-            TodayData(app).completeLesson("L1", result())
+            dev.jeromeswannack.chineselearning.lab.ui.today.TodayData(app).completeLesson("L1", result())
             assertFalse(progress.has("L1"))
         }
     }

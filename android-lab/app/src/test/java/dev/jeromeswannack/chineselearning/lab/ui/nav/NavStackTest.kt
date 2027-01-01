@@ -58,7 +58,6 @@ class NavStackTest {
             composable(Routes.route("/homework")) {}
             composable(Routes.route("/homework/{id}")) {}
             composable(Routes.route("/readers/{id}")) {}
-            composable(Routes.route("/today/reader")) {}
             composable(Routes.route("/calls/{id}")) {}
             composable(Routes.route("/connections/{relId}/chat/{convId}")) {}
             composable(
@@ -140,9 +139,9 @@ class NavStackTest {
         val before = stack()
         nav.handle(NavRequest(Routes.homework(), soft = true), seenAt = now - hour, now = now)
         assertEquals(before, stack())
-        nav.open(Routes.todayReader())
+        nav.open(Routes.reader("r1"))
         nav.handle(NavRequest(Routes.homeworkPass("hw2"), soft = true), seenAt = now, now = now)
-        assertEquals("/today/reader", nav.currentFullPath())
+        assertEquals("/readers/r1", nav.currentFullPath())
     }
 
     @Test fun aReminderTapOpensStudyWhenNothingResumableIsGoingOn() {
@@ -263,7 +262,7 @@ class NavStackTest {
     }
 
     @Test fun resumableActivities() {
-        listOf("/homework/hw1", "/readers/r1", "/today/reader", "/today/lessons/l1", "/picture-hunt/p1", "/quests/q1", "/library/x/try")
+        listOf("/homework/hw1", "/readers/r1", "/picture-hunt/p1", "/quests/q1", "/library/x/try")
             .forEach { assertTrue(it, NavResume.isResumable(it)) }
         listOf("/", "/homework", "/readers", "/readers/generate", "/study", "/decks/abc", "/connections/r/chat/c")
             .forEach { assertFalse(it, NavResume.isResumable(it)) }

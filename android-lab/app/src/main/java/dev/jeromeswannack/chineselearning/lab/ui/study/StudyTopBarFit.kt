@@ -16,20 +16,20 @@ data class CountsStyle(val fontSp: Float, val padDp: Float, val plusSp: Float, v
 
 /**
  * How the study top bar fits on this width (Jerome, Pixel Fold folded, 412 dp: "132" broke onto two
- * lines once another chip joined 📖 1 and ✈ Auto). The counts NEVER wrap: the chips give way first
+ * lines beside other chips). The counts NEVER wrap: the chips give way first
  * (✈ becomes a 44 dp icon button with the state as a dot / colour, the label in their content
- * description), then the numbers get smaller, then the "📖 1" chip steps aside. The widest level that
+ * description), then the numbers get smaller. The widest level that
  * fits wins; the last one is used whatever (and the numbers are single-line text regardless).
  */
 object StudyTopBarFit {
-    data class Level(val compactChips: Boolean, val counts: CountsStyle, val showTodayLeft: Boolean)
+    data class Level(val compactChips: Boolean, val counts: CountsStyle)
 
-    val FULL = Level(false, CountsStyle(17f, 7f, 13f, 1f), true)
+    val FULL = Level(false, CountsStyle(17f, 7f, 13f, 1f))
     val LEVELS = listOf(
         FULL,
-        Level(true, CountsStyle(17f, 5f, 13f, 1f), true),
-        Level(true, CountsStyle(15f, 3f, 12f, 0.5f), true),
-        Level(true, CountsStyle(14f, 2f, 11f, 0f), false),
+        Level(true, CountsStyle(17f, 5f, 13f, 1f)),
+        Level(true, CountsStyle(15f, 3f, 12f, 0.5f)),
+        Level(true, CountsStyle(14f, 2f, 11f, 0f)),
     )
 
     /** The icon buttons (✕, ↺): Material's 48 dp. */
@@ -41,14 +41,14 @@ object StudyTopBarFit {
 
     /**
      * The first level whose widths fit [availableDp] (the bar's whole width). [countsDp] = the numbers' row at
-     * that level, [chipsDp] = everything else on the right at that level (today chip, ✈ and their gaps).
+     * that level, [chipsDp] = everything else on the right at that level (✈ and its gap).
      */
     fun choose(availableDp: Float, countsDp: (Level) -> Float, chipsDp: (Level) -> Float): Level =
         LEVELS.firstOrNull { level -> SLACK_DP + 2 * ICON_BUTTON_DP + countsDp(level) + chipsDp(level) <= availableDp } ?: LEVELS.last()
 }
 
-/** What the top bar's right-hand chips say, for measuring (null = not shown). */
-data class TopBarChips(val todayLeft: String?, val offlineLabel: String)
+/** What the top bar's right-hand chip says, for measuring. */
+data class TopBarChips(val offlineLabel: String)
 
 /** [StudyTopBarFit.choose] with the real text widths of this device (font scale included). */
 @Composable
@@ -69,9 +69,7 @@ fun rememberTopBarLevel(maxWidth: Dp, counts: QueueCounts, chips: TopBarChips): 
                     3 * (widthDp("+", s.plusSp, bold = false) + 2 * s.plusPadDp) + 4f
             },
             chipsDp = { level ->
-                val today = if (chips.todayLeft != null && level.showTodayLeft) widthDp(chips.todayLeft, 12f, bold = false) + 20f else 0f
-                val offline = if (level.compactChips) StudyTopBarFit.COMPACT_CHIP_DP else widthDp("✈", 13f, bold = false) + 4f + widthDp(chips.offlineLabel, 13f, bold = false) + 20f
-                today + offline
+                if (level.compactChips) StudyTopBarFit.COMPACT_CHIP_DP else widthDp("✈", 13f, bold = false) + 4f + widthDp(chips.offlineLabel, 13f, bold = false) + 20f
             },
         )
     }

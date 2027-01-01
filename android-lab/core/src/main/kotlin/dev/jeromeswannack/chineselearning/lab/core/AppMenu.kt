@@ -106,7 +106,7 @@ object AppMenu {
 
     /** Settings, in order; each opens `/settings/<id>`. */
     val CATEGORIES: List<Category> = listOf(
-        Category("study", "📆", "Study", "New cards a day · Order · Mini goal"),
+        Category("study", "📆", "Study", "New cards a day · Order · Today’s plan"),
         Category("cards", "🃏", "Cards & answers", "Spoken answers · Tones · Sentences"),
         Category("lessons", "📒", "Lessons & homework", "Revision · Stack · Handwriting"),
         Category("listening", "🔊", "Listening & voices", "Speed · Voices · Podcast feed"),
@@ -121,6 +121,7 @@ object AppMenu {
         Setting("new-cards", "study", "New cards a day", show = Rule.STUDIES, keywords = "budget limit load daily pause heavy days reviews 每天新卡"),
         Setting("new-card-order", "study", "Order new cards by", show = Rule.STUDIES, keywords = "sort priority everyday formal first"),
         Setting("day-start", "study", "New day starts at", show = Rule.STUDIES, keywords = "rollover midnight 4 am late night hour"),
+        Setting("daily-plan", "study", "Today’s plan", show = Rule.STUDIES, keywords = "queue next steps routine exercises after flashcards order todo"),
         Setting("mini-goal", "study", "Mini goal", show = Rule.STUDIES, keywords = "celebrate milestone confetti chunk"),
         Setting("bury-siblings", "study", "One card type per word a day", show = Rule.STUDIES, keywords = "bury siblings same word other card types"),
 

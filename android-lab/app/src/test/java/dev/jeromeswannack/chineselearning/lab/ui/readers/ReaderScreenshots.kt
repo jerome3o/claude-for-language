@@ -26,18 +26,14 @@ import dev.jeromeswannack.chineselearning.lab.data.api.ReaderWordDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ReaderWordExplanationDto
 import dev.jeromeswannack.chineselearning.lab.data.api.VocabItemDto
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
-import dev.jeromeswannack.chineselearning.lab.testing.Samples
-import dev.jeromeswannack.chineselearning.lab.ui.study.SessionStats
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyActions
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyScreen
-import dev.jeromeswannack.chineselearning.lab.ui.study.StudyUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import org.junit.Test
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
@@ -111,12 +107,7 @@ class ReaderScreenshots : LabScreenshotTest() {
         ReaderScreen(reader, null, env(speed = 0.5), onBack = {}, onEdit = {}, onFinish = { _, _ -> })
     }) { tap("Tap to reveal Chinese") }
     @Test fun speedChipSession() = shoot("readers-30-session-speed", content = {
-        StudyScreen(
-            StudyUi(phase = StudyPhase.Reader(SessionReader(reader, 1)), counts = Samples.counts.copy(new = 0, secondaryNew = 0, learning = 0, review = 0), stats = SessionStats(reviews = 24, correct = 21)),
-            playingKey = null,
-            actions = StudyActions(readerEnv = { env(speed = 0.75) }),
-            autoplay = false,
-        )
+        page { StudyReaderView(SessionReader(reader, 1), env(speed = 0.75), onFinish = { _, _ -> }) }
     })
     @Test fun phraseBlocksDark() = shoot("readers-16-phrase-blocks-dark", dark = true) {
         Column(Modifier.fillMaxWidth().background(Lab.colors.background).padding(16.dp)) { ReaderScrubber(pages[0], env(), BlockPlayback.State(anchorMs = 5940.0)) }
@@ -133,13 +124,12 @@ class ReaderScreenshots : LabScreenshotTest() {
         "ready", null, "2026-09-26T08:00:00Z", pages,
     )
 
+    /** The reading view as its callers frame it (the page's own bars are theirs). */
+    @Composable
+    private fun page(content: @Composable () -> Unit) = androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Lab.colors.background).safeDrawingPadding()) { content() }
+
     private fun session(content: @Composable () -> Unit = {}): @Composable () -> Unit = {
-        StudyScreen(
-            StudyUi(phase = StudyPhase.Reader(SessionReader(reader, 1)), counts = Samples.counts.copy(new = 0, secondaryNew = 0, learning = 0, review = 0), stats = SessionStats(reviews = 24, correct = 21)),
-            playingKey = null,
-            actions = StudyActions(readerEnv = { env() }),
-            autoplay = false,
-        )
+        page { StudyReaderView(SessionReader(reader, 1), env(), onFinish = { _, _ -> }) }
         content()
     }
 
@@ -338,14 +328,9 @@ class ReaderScreenshots : LabScreenshotTest() {
     @Test fun wordSheetKnown() = shoot("readers-25-word-sheet-known", dark = true) {
         ReaderWordSheet(words[1], "小明今天第一次去巴黎。", known = true, actions = sheetActions, onDismiss = {})
     }
-    /** The in-session reader has the chips too (it used to be plain text). */
+    /** The reading view has the chips too (it used to be plain text). */
     @Test fun sessionWords() = shootAfter("readers-26-session-words", {
-        StudyScreen(
-            StudyUi(phase = StudyPhase.Reader(SessionReader(reader, 1)), counts = Samples.counts.copy(new = 0, secondaryNew = 0, learning = 0, review = 0), stats = SessionStats(reviews = 24, correct = 21)),
-            playingKey = null,
-            actions = StudyActions(readerEnv = { wordsEnv }),
-            autoplay = false,
-        )
+        page { StudyReaderView(SessionReader(reader, 1), wordsEnv, onFinish = { _, _ -> }) }
     }) { tap("Tap to reveal Chinese") }
     @Test fun dialogueWords() = shootAfter("readers-27-dialogue-words", {
         ReaderScreen(reader.copy(pages = listOf(dialogue)), null, ReaderEnv(image = { picture }, cachedImage = { picture }), onBack = {}, onEdit = {}, onFinish = { _, _ -> })

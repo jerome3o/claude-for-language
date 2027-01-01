@@ -62,8 +62,7 @@ object NavRules {
 
     // ---------------- tabs ----------------
 
-    // "/today" = the Lab-only "today split" screens (today's lessons / reader; no web route).
-    val STUDY = TabSpec(TabId.STUDY, "Study", "/", listOf("/", "/study", "/today", "/find"))
+    val STUDY = TabSpec(TabId.STUDY, "Study", "/", listOf("/", "/study", "/find"))
     /** The Chats inbox (every conversation, Signal style) — took the Decks tab's place. */
     val CHATS = TabSpec(TabId.CHATS, "Chats", "/chats", listOf("/chats"))
     /** Tutor accounts only (Minghui asked for Decks one tap away); everyone else finds Decks first in More. */
@@ -88,7 +87,7 @@ object NavRules {
             "/quests", "/picture-hunt", "/idioms", "/meme-review", "/clips", "/audio-lessons", "/podcasts", "/library", "/duplicate-finder", "/admin",
             // Decks live under More since the Chats tab took their tab — except for a tutor
             // account, whose Decks tab comes first in tabsFor and wins the tie.
-            "/decks", "/generate", "/search",
+            "/decks", "/up-next", "/plan", "/cards/held", "/generate", "/search",
         ),
     )
 
@@ -156,7 +155,6 @@ object NavRules {
         Regex("^/homework/[^/]+/?$"),
         Regex("^/tutor-notes/practice/?$"),
         Regex("^/clips(/[^/]+)?/?$"),
-        Regex("^/today/(lessons/[^/]+|reader)/?$"), // Lab-only "today split": a lesson / the story from Home
     )
 
     fun isImmersiveRoute(path: String): Boolean {

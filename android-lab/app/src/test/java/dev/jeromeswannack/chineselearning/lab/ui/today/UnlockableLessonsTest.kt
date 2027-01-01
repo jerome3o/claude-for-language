@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 class UnlockableLessonsTest {
     @get:Rule val compose = createComposeRule()
 
-    /** Render on a manual clock (animations never hold up idling — TodayComposeTest's way). */
+    /** Render on a manual clock (animations never hold up idling). */
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent { LabTheme { content() } }
@@ -36,7 +36,7 @@ class UnlockableLessonsTest {
         show {
             // The Mini Lessons page's "🔒 Ready to unlock" rows.
             androidx.compose.foundation.layout.Column {
-                for (row in UnlockSamples.withLocked.locked) {
+                for (row in UnlockSamples.locked) {
                     LockedLessonRow(row, onUnlock = { unlocked += row.id }, onListen = row.unlock.audioLessonId?.takeIf { row.unlock.isAudio }?.let { id -> { listened += id } })
                 }
             }
@@ -90,14 +90,9 @@ object UnlockSamples {
     val audioUnlock = LessonUnlock(LessonUnlock.AUDIO_LESSON, audioLessonId = "al1")
     val manualUnlock = LessonUnlock(LessonUnlock.MANUAL, prompt = "Go to a restaurant and order 打包")
 
-    val withLocked = TodaySamples.midDay.copy(
-        locked = listOf(
-            TodayLockedRow("C1", COMPANION, audioUnlock, audioTitle = PODCAST),
-            TodayLockedRow("M1", "打包 · Taking food home", manualUnlock),
-        ),
-    )
-    val withLockedListened = withLocked.copy(
-        locked = listOf(TodayLockedRow("C1", COMPANION, audioUnlock, audioTitle = PODCAST, listened = true), withLocked.locked[1]),
+    val locked = listOf(
+        TodayLockedRow("C1", COMPANION, audioUnlock, audioTitle = PODCAST),
+        TodayLockedRow("M1", "打包 · Taking food home", manualUnlock),
     )
     val lockedCompanion = CompanionView("locked", "C1", COMPANION, audioUnlock)
     val unlockedCompanion = CompanionView("unlocked", "C1", COMPANION, audioUnlock)

@@ -64,6 +64,8 @@ data class MeDto(
     val stack_revisions_a_day: Int? = null,
     /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (core MiniGoal; NULL = 20). */
     val mini_goal: Int? = null,
+    /** 🗒️ Today's plan: { steps, set_by } (core DailyPlan.readSteps; data/study/DailyPlanStore.kt); null from an older server. */
+    val daily_plan: kotlinx.serialization.json.JsonObject? = null,
     /** "🎧 Real voices (experimental)": what applies (docs/REAL_VOICES.md); null from an older server. */
     val real_voices: Boolean? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
@@ -177,6 +179,8 @@ data class ChangesDto(
     val stack_revisions_a_day: Int? = null,
     /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (core MiniGoal; NULL = 20). */
     val mini_goal: Int? = null,
+    /** 🗒️ Today's plan: { steps, set_by } (core DailyPlan.readSteps; data/study/DailyPlanStore.kt); null from an older server. */
+    val daily_plan: kotlinx.serialization.json.JsonObject? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
     val day_rollover_hour: Int? = null,
     /** "Example sentence style" (standard | everyday | casual; core SentenceStyle); null from an older server. */

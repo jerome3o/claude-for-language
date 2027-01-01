@@ -29,7 +29,6 @@ object NavResume {
     private val RESUMABLE = listOf(
         Regex("^/homework/[^/]+/?$"), // the one-off homework pass
         Regex("^/readers/(?!generate$)[^/]+/?$"),
-        Regex("^/today/(lessons/[^/]+|reader)/?$"), // today's lesson / story from Home
         Regex("^/picture-hunt/[^/]+/?$"),
         Regex("^/quests/[^/]+/?$"),
         Regex("^/tutor-notes/practice/?$"),
@@ -37,8 +36,8 @@ object NavResume {
         Regex("^/library/catalogue/[^/]+/?$"),
     )
 
-    /** Never rebuilt on a cold start: a live call (rejoining by itself would be wrong), an invite. */
-    private val NEVER_RESTORE = listOf(Regex("^/calls/[^/]+/?$"), Regex("^/join/"))
+    /** Never rebuilt on a cold start: a live call (rejoining by itself would be wrong), an invite, a screen that is gone. */
+    private val NEVER_RESTORE = listOf(Regex("^/calls/[^/]+/?$"), Regex("^/join/"), Regex("^/today/"))
 
     fun pathname(path: String) = path.substringBefore('?')
 

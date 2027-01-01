@@ -1837,12 +1837,12 @@ parity-tested by `parity/fixtures/daily-reader.ts`):
   Readers list ("✓ Read 3 Oct") and open by hand there. No reader scheduling, no Done for good /
   Bring back for readers, nothing about readers in Settings.
 - **One reading view everywhere** (Jerome, Oct 2026: "why is the graded reader, when read from my graded
-  reader folders, looking different?"): the session's reader, a homework pass and a story opened from the
-  Readers list / a folder (`/readers/:id`) are the SAME view — web `components/reader/ReaderView.tsx`
-  (wrapped by `StudyReader` and `pages/ReaderPage.tsx`), Lab `StudyReaderView` (wrapped by the session,
-  Today's story, homework and `ReaderScreen`): listen-first pages, the phrase-block scrubber with the speed
+  reader folders, looking different?"): a homework pass and a story opened from the Readers list / a folder / Today's plan
+  (`/readers/:id`) are the SAME view — web `components/reader/ReaderView.tsx`
+  (wrapped by `StudyReader` and `pages/ReaderPage.tsx`), Lab `StudyReaderView` (wrapped by homework
+  and `ReaderScreen`): listen-first pages, the phrase-block scrubber with the speed
   chip, ▶ Play whole story, word chips → the explorer, Finish ✓. Only the top bar differs (the reader
-  page's ← · Edit · ⬇ Anki · difficulty). Finishing from the list is a read exactly like the session's —
+  page's ← · Edit · ⬇ Anki · difficulty). Finishing it anywhere is a read —
   the reader-review event (the daily rule never offers it again), homework done, the day's reader mark
   (before, the list only marked the day). The reader page reads the copy on the device first (offline),
   the server's otherwise.
@@ -2026,8 +2026,8 @@ Done never see them; a word both tapped and read wrong shows as tapped only. Old
 said-wrong-only word is just left out, a kept switch on one is ignored). A chat's recap (below) is unchanged — its
 🎤 Read it back IS the exercise.
 
-- **What is collected** — per READING RUN (one reading of one reader, in any reading view: the session's reader,
-  a homework pass, `/readers/:id`, the Lab's Today's story — they share `ReaderView` / `StudyReaderView`):
+- **What is collected** — per READING RUN (one reading of one reader, in any reading view: a homework pass,
+  `/readers/:id` — they share `ReaderView` / `StudyReaderView`):
   every word chip opened in the explorer (its text, the chip's pinyin + gloss, the sentence, the page and place) —
   the recap — and, for Ask Claude only, every word a 🎤 Read it aloud take got WRONG — a word of `readAloudDifferences` with a character read as
   another character, a tone slip or a missed one (never a homophone that "sounded right", never extra words),

@@ -93,8 +93,8 @@ const val READER_FINISH_TAG = "reader-finish"
 
 /**
  * THE reading view of a graded reader (the web's components/reader/ReaderView.tsx) — the
- * same look and behaviour wherever a story is read: the study session's reader, Today's
- * story, a homework pass and `/readers/:id` from the Readers list / a folder ([ReaderScreen]);
+ * same look and behaviour wherever a story is read: a homework pass and `/readers/:id` from the
+ * Readers list / a folder / Today's plan ([ReaderScreen]);
  * the callers only add their own top bar and decide what a finish does. Page through, then
  * Finish on the last page — a story is read ONCE and never comes back (core [DailyReader]).
  * Listen-first: "▶ Play whole story" plays every page's narration one after another, turning
@@ -314,10 +314,10 @@ private fun NavFooter(page: Int, count: Int, onPrev: () -> Unit, onNext: () -> U
 
 /**
  * `/readers/:id` — a story opened from the Readers list (or a folder): the SAME reading view
- * as the session's reader ([StudyReaderView]: listen-first pages, the phrase-block scrubber,
+ * as a homework pass ([StudyReaderView]: listen-first pages, the phrase-block scrubber,
  * ▶ Play whole story, the speed chip, word chips → the explorer, Finish ✓). Only the top bar
  * is its own: ← back, Edit, ⬇ Anki and the difficulty. [onFinish] (Finish, or listened to the
- * end) records the read exactly like the session does. A reader still being generated shows a
+ * end) records the read. A reader still being generated shows a
  * waiting state (the screen polls).
  */
 @Composable

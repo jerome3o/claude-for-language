@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 
 /**
  * The study top bar on a tight width (Jerome's Pixel Fold, folded: "132" broke onto two lines once
- * another chip joined 📖 1 and ✈ Auto). Every count stays ONE line and fully visible, at 360 / 412 dp and
+ * another chip joined ✈ Auto). Every count stays ONE line and fully visible, at 360 / 412 dp and
  * unfolded, with long counts; the chips go icon-only (44 dp, labelled) only when they must.
  */
 class StudyTopBarFitTest : LabScreenshotTest() {
@@ -35,8 +35,8 @@ class StudyTopBarFitTest : LabScreenshotTest() {
         return CardView(QueueCard("c1", Samples.note.id, "d1", CardTypes.HANZI_TO_MEANING, state), Samples.note, Samples.sentences, CardScheduler.intervalPreviews(state, now), emptyList(), 1, "HSK 3", true)
     }
 
-    private fun show(counts: QueueCounts, online: Boolean = true, pending: Int = 0, todayLeft: TodayLeft = TodayLeft(reader = true)) {
-        val ui = StudyUi(StudyPhase.Showing(view()), counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = online, todayLeft = todayLeft)
+    private fun show(counts: QueueCounts, online: Boolean = true, pending: Int = 0) {
+        val ui = StudyUi(StudyPhase.Showing(view()), counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = online)
         compose.setContent { LabTheme { StudyScreen(ui, playingKey = null, actions = StudyActions(), autoplay = false, pendingReviews = pending) } }
         compose.mainClock.advanceTimeBy(1_500)
     }
@@ -75,7 +75,13 @@ class StudyTopBarFitTest : LabScreenshotTest() {
     }
 
     @Test fun foldedLongCountsFit() {
-        // "✈ Offline (12)" beside "📖 1": tight.
+        show(long, online = false, pending = 12)
+        assertCountsFit(long)
+    }
+
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @Test fun narrowOfflineGoesIconOnly() {
+        // "✈ Offline (12)" beside long counts: tight.
         show(long, online = false, pending = 12)
         assertCountsFit(long)
         // ✈ is a labelled icon (a 44 dp target).
