@@ -10,6 +10,8 @@ import { writeSkipHandwriting } from './skipHandwriting';
 import { writeRevisionBoxMinutes } from './revisionBox';
 import { writeStackRevisions } from './stackRevisions';
 import { writeMiniGoal } from './miniGoal';
+import { pushDailyPlan, writeDailyPlan } from './dailyPlan';
+import type { DailyPlan } from '@shared/study/dailyPlan';
 import type { ApiCardHold } from '../api/cardHolds';
 import { replaceLocalRevisitEvents, uploadRevisitEvents } from './lessonLearn';
 import { uploadLessonDeletes } from './lessonDeletes';
@@ -155,6 +157,8 @@ interface SyncChangesResponse {
   stack_revisions_a_day?: number | null;
   /** 🎯 "Mini goal": every 10 / 20 / 30 cards, 0 = Off (shared/study/miniGoal.ts). */
   mini_goal?: number | null;
+  /** 🗒️ Today's plan (shared/study/dailyPlan.ts). */
+  daily_plan?: DailyPlan | null;
   /** The old "Done for good" / "Bring back" marks on lessons (a retire = done forever, shared/study/lessonRevision.ts). */
   revisit_events?: Array<{ id: string; item_kind: 'lesson' | 'reader'; item_id: string; action: 'retire' | 'restore'; created_at: string }> | null;
 }
@@ -806,6 +810,7 @@ class SyncService {
     await uploadPendingHolds();
     await uploadPendingForgets();
     await uploadPendingUpNext();
+    await pushDailyPlan();
     // Practice per example sentence (offline events, both ways); never holds the sync up.
     void syncSentencePractice().catch(err => console.warn('[Sync] Sentence practice failed:', err));
     const response = await fetch(`${API_PATH}/sync/changes?since=${since}`, {
@@ -844,6 +849,7 @@ class SyncService {
     if (typeof changes.revision_box_minutes === 'number') writeRevisionBoxMinutes(changes.revision_box_minutes);
     if (typeof changes.stack_revisions_a_day === 'number') writeStackRevisions(changes.stack_revisions_a_day);
     if (typeof changes.mini_goal === 'number') writeMiniGoal(changes.mini_goal);
+    writeDailyPlan(changes);
     // "Forget this card": the server's forgets, this device's pending ones on top; changed cards replayed.
     if (Array.isArray(changes.card_forgets)) await replaceLocalForgets(changes.card_forgets).catch(err => console.error('[Sync] Forgets failed:', err));
     // "Up next": the server's list, unless a change made here is still waiting.

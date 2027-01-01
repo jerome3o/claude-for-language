@@ -116,7 +116,6 @@ import { useCardPicturesEnabled } from '../services/noteImages';
 import { showNoteImage } from '@shared/cards/note-image';
 import { QueueCountsHeader } from '../components/QueueCountsHeader';
 import { PassAnswerButtons } from '../components/homework/PassAnswerButtons';
-import { StudyReader } from '../components/StudyReader';
 import { StudyGrammar } from '../components/StudyGrammar';
 import { SentenceSet } from '../components/SentenceSet';
 import { copyTextToClipboard } from '../utils/clipboard';
@@ -139,6 +138,8 @@ import {
 import { activeMsToday, reportStudyTimeIfDue } from '../services/studyTime';
 import { useActiveStudyTime } from '../hooks/useActiveStudyTime';
 import { track } from '../services/analytics';
+import { usePlanView } from '../components/plan/usePlanView';
+import { PlanList, PlanNext } from '../components/plan/PlanList';
 import { guardTake } from '../services/takeLock';
 import { useReportTake } from '../components/voice/TakeLock';
 import { takePhase } from '@shared/voice/takeLock';
@@ -4168,14 +4169,12 @@ export function StudyPage() {
   const {
     isLoading,
     currentCard,
-    currentReader,
     currentGrammar,
     currentCardIsSecondaryNew,
     bumpedCardIds,
     queueCardIds,
     cardVersion,
     counts,
-    dailyReaderPending,
     grammarPending,
     intervalPreviews,
     hasMoreNewCards,
@@ -4184,7 +4183,6 @@ export function StudyPage() {
     flushWrites,
     canUndo,
     rateCard,
-    finishReader,
     completeGrammar,
     undoLastReview,
     reloadQueue,
@@ -4197,6 +4195,8 @@ export function StudyPage() {
     deckId,
     bonusNewCards,
     enabled: studyStarted,
+    // The day's story is a step of Today's plan (docs/DAILY_PLAN.md), not the end of the session.
+    readers: false,
   });
   // Bumped notes (for the ⚡ badge's "from <tutor>").
   const bumps = useBumps();
@@ -4209,7 +4209,8 @@ export function StudyPage() {
   useActiveStudyTime(studyStarted);
 
   // Today is the session: the queue is always today's, so there is nothing to "end".
-  const isAllDone = !isLoading && !currentCard && !currentReader && !currentGrammar && counts.new === 0 && counts.secondaryNew === 0 && counts.learning === 0 && counts.review === 0;
+  const planAfter = usePlanView(deckId ? undefined : 0);
+  const isAllDone = !isLoading && !currentCard && !currentGrammar && counts.new === 0 && counts.secondaryNew === 0 && counts.learning === 0 && counts.review === 0;
 
   // Today's numbers for the All done screen, and the celebration: once a day, again only
   // when more cards became due and were cleared too (shared/study/celebration.ts).
@@ -4437,6 +4438,11 @@ export function StudyPage() {
                 🎧 {today.speedNote}
               </p>
             )}
+            {/* 🗒️ What's next (docs/DAILY_PLAN.md). */}
+            <div className="study-done-plan mt-4">
+              <PlanList view={planAfter} from="done" />
+              <PlanNext view={planAfter} from="done" />
+            </div>
             <div className="flex flex-col gap-3 items-center mt-4">
               {canUndo && (
                 <button
@@ -4448,7 +4454,7 @@ export function StudyPage() {
               )}
               {hasMoreNewCards ? (
                 <button
-                  className="btn btn-primary btn-block"
+                  className="btn btn-secondary btn-block"
                   onClick={handleStudyMoreNewCards}
                 >
                   Study {BONUS_NEW_CARDS_INCREMENT} More New Cards
@@ -4459,7 +4465,7 @@ export function StudyPage() {
                 </p>
               )}
               <button
-                className={hasMoreNewCards ? "btn btn-secondary btn-block" : "btn btn-primary btn-block"}
+                className={planAfter.next ? 'btn btn-secondary btn-block' : 'btn btn-primary btn-block'}
                 onClick={leaveStudy}
               >
                 Done
@@ -4484,15 +4490,6 @@ export function StudyPage() {
           lesson={currentGrammar}
           counts={counts}
           onComplete={completeGrammar}
-          onEnd={leaveStudy}
-        />
-      ) : currentReader ? (
-        <StudyReader
-          key={`${currentReader.id}-${cardVersion}`}
-          reader={currentReader}
-          counts={counts}
-          isFinishing={false}
-          onFinish={finishReader}
           onEnd={leaveStudy}
         />
       ) : currentCard && intervalPreviews ? (
@@ -4528,16 +4525,13 @@ export function StudyPage() {
           onCardsReleased={(ids) => void restoreCardsToSession(ids)}
           miniGoal={miniGoalCount != null ? miniGoalProgress(miniGoalCount, miniGoalChunk) : null}
         />
-      ) : dailyReaderPending || grammarPending ? (
-        // Cards are done but today's story/lesson is still being generated —
-        // hold the session open; polling swaps this in when it's ready.
+      ) : grammarPending ? (
+        // Cards are done but today's lesson is still being generated — polling swaps it in when it's ready.
         <div className="container" style={{ textAlign: 'center', paddingTop: '3rem' }}>
-          <div style={{ fontSize: '3rem' }}>{dailyReaderPending ? '✍️' : '🧩'}</div>
-          <h2 className="mt-2">{dailyReaderPending ? "Writing today's story…" : "Preparing today's grammar lesson…"}</h2>
+          <div style={{ fontSize: '3rem' }}>🧩</div>
+          <h2 className="mt-2">Preparing today's grammar lesson…</h2>
           <p className="text-light mt-1" style={{ fontSize: '0.875rem' }}>
-            {dailyReaderPending
-              ? 'Your graded reader is being generated and will appear here in a minute or two.'
-              : 'Exercises are being generated and will appear here in a minute or two.'}
+            Exercises are being generated and will appear here in a minute or two.
           </p>
           <span className="spinner" style={{ width: '28px', height: '28px', marginTop: '1rem' }} />
           <div className="mt-4">

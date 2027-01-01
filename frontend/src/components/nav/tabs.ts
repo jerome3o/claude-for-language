@@ -35,7 +35,7 @@ const MORE: TabSpec = {
     // The learner's Tutor tab is gone (Nov 2026): their tutor page is reached from the chat, and
     // connections from More → Lessons & homework → "Tutors & connections", so /connections lights More — except where
     // a Students tab comes first in tabsFor and wins the tie.
-    '/more', '/connections', '/decks', '/up-next', '/cards/held', '/generate', '/search', '/settings', '/profile', '/coach', '/analyze', '/readers', '/lessons', '/lesson-notes',
+    '/more', '/connections', '/decks', '/up-next', '/plan', '/cards/held', '/generate', '/search', '/settings', '/profile', '/coach', '/analyze', '/readers', '/lessons', '/lesson-notes',
     '/quests', '/picture-hunt', '/idioms', '/meme-review', '/clips', '/audio-lessons', '/watch', '/library', '/duplicate-finder', '/admin',
   ],
 };

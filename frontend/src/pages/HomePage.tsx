@@ -4,7 +4,6 @@ import { NextLessonLine } from '../components/lessons/NextLessonLine';
 import { CalendarHomeCards } from '../components/calendar/CalendarCard';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { getDecks } from '../api/client';
 import { Loading } from '../components/Loading';
 import { StudyStreak } from '../components/StudyStreak';
@@ -23,13 +22,13 @@ import { useDeckOverview } from '../components/home/useDeckOverview';
 import { totalDue as sumDue } from '../components/home/studyEstimate';
 import { FirstOpenScreen } from '../components/onboarding/FirstOpenScreen';
 import { useOnboarding } from '../components/onboarding/useOnboarding';
-import { QueueCounts, CardQueue } from '../types';
+import { QueueCounts } from '../types';
 import { useRawQueueCounts, useOfflineDecks } from '../hooks/useOfflineData';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useNetwork } from '../contexts/NetworkContext';
 import { useAuth } from '../contexts/AuthContext';
 import { allocateQueueCounts, sumQueueCounts, DeckQueueCounts, EMPTY_QUEUE_COUNTS } from '../db/database';
-import { getDueReaders } from '../services/reader-study';
+import { PlanHomeRow } from '../components/plan/PlanList';
 import { readBonus, writeBonus } from '../utils/bonusNewCards';
 import { track } from '../services/analytics';
 import { useSessionCounts } from '../services/sessionCounts';
@@ -119,18 +118,12 @@ function StudyHome() {
     } catch { /* storage unavailable: track anyway */ }
     track('study.new_cards_paused', { load: reviewLoad.load, limit: reviewLoad.threshold });
   }, [reviewLoad?.paused, reviewLoad?.load, reviewLoad?.threshold]);
-  const dueReaders = useLiveQuery(() => getDueReaders(), []) ?? [];
 
   const { perDeck: computedPerDeck, liveTotal } = useMemo(() => {
     const perDeck: Map<string, DeckQueueCounts> = allocateQueueCounts(rawByDeck, 0);
     const liveTotal = sumQueueCounts(allocateQueueCounts(rawByDeck, bonusAll).values());
-    for (const reader of dueReaders) {
-      if (reader.queue === CardQueue.NEW) liveTotal.new++;
-      else if (reader.queue === CardQueue.LEARNING || reader.queue === CardQueue.RELEARNING) liveTotal.learning++;
-      else liveTotal.review++;
-    }
     return { perDeck, liveTotal };
-  }, [rawByDeck, bonusAll, dueReaders]);
+  }, [rawByDeck, bonusAll]);
 
   // Last-known totals from localStorage until this page load has worked any out.
   const cached = useState(readCountsCache)[0];
@@ -217,6 +210,9 @@ function StudyHome() {
           onMoreNew={bumpBonus}
           reviewLoad={countsLoading ? null : reviewLoad}
         />
+
+        {/* 🗒️ What to do after the flashcards (docs/DAILY_PLAN.md). */}
+        {hasSyncedOnce && <PlanHomeRow cardsLeft={showStudyLoading ? null : totalDue} />}
 
         {/* 📅 Next lesson with my tutor (docs/VIDEO_CALLS.md "Scheduled lessons"). */}
         <NextLessonLine role="student" variant="home" showName />

@@ -200,7 +200,21 @@ async function trimQueue(): Promise<void> {
  * Records one catalogue event. Unknown names are ignored. Props are filtered by
  * the privacy rule before anything is stored. Never throws, never awaits.
  */
+const trackedListeners = new Set<(event: AnalyticsEventName) => void>();
+/** Told the NAME of every event as it happens, on this device only, also with usage sharing off (🗒️ Today's plan ticks its steps with it). */
+export function onTracked(listener: (event: AnalyticsEventName) => void): () => void {
+  trackedListeners.add(listener);
+  return () => void trackedListeners.delete(listener);
+}
+
 export function track(event: AnalyticsEventName, props?: Record<string, unknown>): void {
+  trackedListeners.forEach((l) => {
+    try {
+      l(event);
+    } catch {
+      // never
+    }
+  });
   try {
     if (!isSharingUsage() || !isClientEvent(event)) return;
     recent.push(event);
