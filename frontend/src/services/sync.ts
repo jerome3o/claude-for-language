@@ -59,6 +59,7 @@ import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushToneEarOutbox } from './toneEar';
 import { syncMisheard } from './misheard';
+import { syncContextScenes } from './contextScenes';
 import { flushGeographyOutbox } from './geography';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
@@ -807,6 +808,8 @@ class SyncService {
     await uploadPendingForgets();
     await uploadPendingUpNext();
     // Practice per example sentence (offline events, both ways); never holds the sync up.
+    // 💬 Context mode's conversations, pictures and clips (docs/STUDY_SESSION.md "Context mode").
+    void syncContextScenes().catch(err => console.warn('[Sync] Context scenes failed:', err));
     void syncSentencePractice().catch(err => console.warn('[Sync] Sentence practice failed:', err));
     const response = await fetch(`${API_PATH}/sync/changes?since=${since}`, {
       headers: getAuthHeaders(),

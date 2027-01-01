@@ -72,36 +72,31 @@ const defaultEnsure: EnsureClip = (env, clip) =>
     ? ensurePracticeClip(env, clip.text, { voiceId: clip.voice, conversation: { speed: clip.speed, delivery: clip.delivery }, maxWaitMs: LESSON_AUDIO_SLOT_WAIT_MS })
     : ensurePracticeClip(env, clip.text, { maxWaitMs: LESSON_AUDIO_SLOT_WAIT_MS });
 
-export interface LessonAudioRun {
+export interface ClipsRun {
   clips: number;
   made: number;
   cached: number;
   failed: number;
   next: 'done' | 'continue' | 'rate_limited' | 'gave_up' | 'gone';
 }
+export type LessonAudioRun = ClipsRun;
 
-export async function runLessonAudioJob(
+/**
+ * Make these clips for about LESSON_AUDIO_TICK_MS; `again` puts the message back for the rest (at once), or after a rate
+ * limit (with a delay, at most LESSON_AUDIO_MAX_ATTEMPTS times). Shared by lessons and context scenes.
+ */
+export async function makeClips(
   env: Env,
-  msg: LessonAudioMessage,
-  deps: { ensure?: EnsureClip; now?: () => number; clipsFor?: typeof lessonClipsForUser } = {},
-): Promise<LessonAudioRun> {
-  const ensure = deps.ensure ?? defaultEnsure;
-  const now = deps.now ?? (() => Date.now());
-  const run: LessonAudioRun = { clips: 0, made: 0, cached: 0, failed: 0, next: 'done' };
-  const row = await env.DB.prepare('SELECT user_id, spec FROM custom_lessons WHERE id = ?').bind(msg.lesson_id).first<{ user_id: string; spec: string }>();
-  if (!row) return { ...run, next: 'gone' };
-  let spec: CustomLessonSpec;
-  try {
-    spec = JSON.parse(row.spec) as CustomLessonSpec;
-  } catch {
-    return { ...run, next: 'gone' };
-  }
-  const clips = await (deps.clipsFor ?? lessonClipsForUser)(env, row.user_id, spec);
-  run.clips = clips.length;
+  clips: readonly LessonAudioClip[],
+  o: { attempt?: number; again: (opts: { attempt?: number; delaySeconds?: number }) => Promise<unknown>; ensure?: EnsureClip; now?: () => number },
+): Promise<ClipsRun> {
+  const ensure = o.ensure ?? defaultEnsure;
+  const now = o.now ?? (() => Date.now());
+  const run: ClipsRun = { clips: clips.length, made: 0, cached: 0, failed: 0, next: 'done' };
   const started = now();
   for (const clip of clips) {
     if (now() - started > LESSON_AUDIO_TICK_MS) {
-      await queueLessonAudio(env, msg.lesson_id, { attempt: msg.attempt });
+      await o.again({ attempt: o.attempt });
       return { ...run, next: 'continue' };
     }
     const out = await ensure(env, clip).catch((err): PracticeClipStatus => ({ status: 'failed', reason: err instanceof Error ? err.message : String(err) }));
@@ -109,11 +104,29 @@ export async function runLessonAudioJob(
     else if (out.status === 'made') run.made++;
     else if (out.status === 'failed') run.failed++;
     else if (out.status === 'rate_limited') {
-      const attempt = (msg.attempt ?? 0) + 1;
+      const attempt = (o.attempt ?? 0) + 1;
       if (attempt > LESSON_AUDIO_MAX_ATTEMPTS) return { ...run, next: 'gave_up' };
-      await queueLessonAudio(env, msg.lesson_id, { attempt, delaySeconds: Math.min(300, Math.max(60, Math.ceil(out.retryAfterMs / 1000))) });
+      await o.again({ attempt, delaySeconds: Math.min(300, Math.max(60, Math.ceil(out.retryAfterMs / 1000))) });
       return { ...run, next: 'rate_limited' };
     }
   }
   return run;
+}
+
+export async function runLessonAudioJob(
+  env: Env,
+  msg: LessonAudioMessage,
+  deps: { ensure?: EnsureClip; now?: () => number; clipsFor?: typeof lessonClipsForUser } = {},
+): Promise<LessonAudioRun> {
+  const gone: LessonAudioRun = { clips: 0, made: 0, cached: 0, failed: 0, next: 'gone' };
+  const row = await env.DB.prepare('SELECT user_id, spec FROM custom_lessons WHERE id = ?').bind(msg.lesson_id).first<{ user_id: string; spec: string }>();
+  if (!row) return gone;
+  let spec: CustomLessonSpec;
+  try {
+    spec = JSON.parse(row.spec) as CustomLessonSpec;
+  } catch {
+    return gone;
+  }
+  const clips = await (deps.clipsFor ?? lessonClipsForUser)(env, row.user_id, spec);
+  return makeClips(env, clips, { attempt: msg.attempt, again: (o) => queueLessonAudio(env, msg.lesson_id, o), ensure: deps.ensure, now: deps.now });
 }

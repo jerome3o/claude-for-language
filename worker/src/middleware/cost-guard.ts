@@ -89,6 +89,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/tone-ear\/sentences$/,
   // 👂 Things you misheard (docs/TONES.md): what the misheard sentence means, one small call per comparison.
   /^\/api\/me\/misheard\/prepare$/,
+  // 💬 Context mode (docs/STUDY_SESSION.md): a conversation written for a listening card that has none.
+  /^\/api\/me\/context-scenes\/ensure$/,
   // 🗺️ China map Round 3 (docs/GEOGRAPHY.md): one small check of what he said about a place.
   /^\/api\/geography\/fact-check$/,
   /^\/api\/lessons\/answer-check(\/|$)/,

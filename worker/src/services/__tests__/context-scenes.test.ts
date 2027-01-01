@@ -1,0 +1,135 @@
+/** 💬 Context mode's scenes against a real SQLite: who gets them, which cards, one job's life, and what devices receive. */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
+import { contextTrial, ensureScenes, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
+import { loadStudyQueueInputs } from '../study-queue';
+import type { Env } from '../../types';
+
+const NOW = Date.now();
+const DAY = 86_400_000;
+let db: SqliteD1;
+let env: Env;
+let scenes: ContextSceneMessage[];
+let pictures: unknown[];
+let clips: unknown[];
+
+const run = (sql: string, ...params: unknown[]) => {
+  const stmt = db.raw.prepare(sql);
+  stmt.run(params as never);
+  stmt.free();
+};
+const queue = (into: unknown[]) => ({ send: async (m: unknown) => void into.push(m) });
+
+function addNote(id: string, hanzi: string, cards: Array<[type: string, queue: number, dueMs: number | null]>, deck = 'd1') {
+  run('INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES (?, ?, ?, ?, ?)', id, deck, hanzi, 'pīnyīn', `meaning of ${id}`);
+  for (const [type, q, due] of cards) {
+    run('INSERT INTO cards (id, note_id, card_type, queue, next_review_at, due_timestamp, stability) VALUES (?, ?, ?, ?, ?, ?, 3)',
+      `${id}-${type}`, id, type, q, due === null ? null : new Date(due).toISOString(), due);
+  }
+}
+
+const good = (hanzi: string) => ({
+  situation: 'Two flatmates in the kitchen',
+  speakers: [{ name: 'Woman', voice: 'female' }, { name: 'Man', voice: 'male' }],
+  lines: [
+    { speaker: 0, hanzi: `你要${hanzi}吗？`, pinyin: 'Nǐ yào ma?', english: 'Do you want it?' },
+    { speaker: 1, hanzi: '好啊，谢谢。', pinyin: 'Hǎo a, xièxie.', english: 'Sure, thanks.' },
+    { speaker: 0, hanzi: '不客气。', pinyin: 'Bú kèqi.', english: 'No problem.' },
+  ],
+  image_prompt: 'A woman and a man in a small kitchen, she offers him something.',
+});
+const write: WriteScene = async (_env, note) => readScene(good(note.hanzi), note);
+
+beforeEach(async () => {
+  db = await createSqliteD1();
+  scenes = []; pictures = []; clips = [];
+  env = { DB: db, ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g', SENTENCE_SET_QUEUE: queue(scenes), IMAGE_QUEUE: queue(pictures), TTS_QUEUE: queue(clips) } as unknown as Env;
+  run("INSERT INTO users (id, email, is_admin) VALUES ('u1', 'a@example.com', 0), ('u2', 'b@example.com', 0)");
+  run("INSERT INTO decks (id, user_id, name, new_cards_per_day, secondary_cards_per_day) VALUES ('d1', 'u1', 'Words', 0, 0), ('d2', 'u2', 'Other', 3, 6)");
+  run("INSERT INTO context_mode_trials (user_id, ends_at) VALUES ('u1', datetime('now', '+6 days'))");
+});
+
+describe('context scenes', () => {
+  it('picks the listening cards due in the next days, soonest first, and none of the others', async () => {
+    addNote('later', '饮料', [['audio_to_hanzi', 2, NOW + 3 * DAY]]);
+    addNote('now', '锁', [['audio_to_hanzi', 2, NOW - DAY], ['hanzi_to_meaning', 2, NOW - DAY]]);
+    addNote('far', '导游', [['audio_to_hanzi', 2, NOW + 20 * DAY]]);
+    addNote('reading', '顾客', [['hanzi_to_meaning', 2, NOW]]);
+    addNote('held', '评论', [['audio_to_hanzi', 2, NOW]]);
+    run("INSERT INTO card_holds (id, user_id, card_id, kind, created_at) VALUES ('h1', 'u1', 'held-audio_to_hanzi', 'suspend', '2026-12-01T00:00:00Z')");
+    const inputs = await loadStudyQueueInputs(db, 'u1', { nowMs: NOW });
+    // The cached card state is replayed from the (absent) events first: put the rows back as set up.
+    inputs.cards.forEach((c) => {
+      const due: Record<string, number> = { later: NOW + 3 * DAY, now: NOW - DAY, far: NOW + 20 * DAY, reading: NOW, held: NOW };
+      c.queue = 2;
+      c.due_ms = due[c.note_id];
+    });
+    expect(upcomingListeningNotes(inputs, NOW + 5 * DAY)).toEqual(['now', 'later']);
+  });
+
+  it('counts on the new cards the budget brings in over those days', async () => {
+    run("UPDATE decks SET new_cards_per_day = 1, secondary_cards_per_day = 0 WHERE id = 'd1'");
+    run("UPDATE users SET new_cards_per_day = 1, secondary_cards_per_day = 0 WHERE id = 'u1'");
+    for (let i = 0; i < 9; i++) addNote(`n${i}`, `词${i}`, [['audio_to_hanzi', 0, null]]);
+    const inputs = await loadStudyQueueInputs(db, 'u1', { nowMs: NOW });
+    expect(upcomingListeningNotes(inputs, NOW + 5 * DAY)).toHaveLength(5);
+  });
+
+  it('only accounts with a running trial', async () => {
+    expect((await contextTrial(env, 'u1')).active).toBe(true);
+    expect((await contextTrial(env, 'u2')).active).toBe(false);
+    run("UPDATE context_mode_trials SET ends_at = datetime('now', '-1 hour')");
+    expect((await contextTrial(env, 'u1')).active).toBe(false);
+    expect(await runContextSceneCron(env)).toEqual({ users: 0, upcoming: 0, queued: 0 });
+  });
+
+  it('queues a card once, writes its scene, then its picture and clips, and the devices get it', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
+    addNote('theirs', '锁', [['audio_to_hanzi', 2, NOW]], 'd2');
+    expect(await ensureScenes(env, 'u1', ['a', 'a', 'theirs', 'nope'])).toBe(1);
+    expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);
+    expect(scenes).toEqual([{ kind: 'context_scene', noteId: 'a' }]);
+    expect((await listScenes(env, 'u1', null)).scenes).toEqual([]);
+
+    expect(await runSceneJob(env, scenes[0], write)).toBe('ready');
+    expect(await runSceneJob(env, scenes[0], write)).toBe('current');
+    expect(pictures).toHaveLength(1);
+    expect(clips).toEqual([{ kind: 'scene_audio', note_id: 'a' }]);
+
+    const first = await listScenes(env, 'u1', null);
+    expect(first.scenes).toMatchObject([{ note_id: 'a', word: '锁', image_key: null, situation: 'Two flatmates in the kitchen' }]);
+    expect(first.scenes![0].lines).toHaveLength(3);
+    expect((await listScenes(env, 'u1', first.version)).scenes).toBeNull();
+    // The picture arriving is a change; another account sees nothing.
+    run("UPDATE lesson_images SET status = 'ready', image_key = 'lesson-images/x.png'");
+    expect((await listScenes(env, 'u1', first.version)).scenes?.[0].image_key).toBe('lesson-images/x.png');
+    expect((await listScenes(env, 'u2', null)).scenes).toEqual([]);
+
+    const made: string[] = [];
+    const audio = await runSceneAudioJob(env, { kind: 'scene_audio', note_id: 'a' }, { ensure: async (_e, c) => { made.push(`${c.voice}|${c.text}`); return { status: 'made' }; } });
+    expect(audio).toMatchObject({ clips: 3, made: 3, next: 'done' });
+    expect(new Set(made.map((m) => m.split('|')[0])).size).toBe(2);
+  });
+
+  it('an edited card gets a new one; a deleted card takes its scene along', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
+    await ensureScenes(env, 'u1', ['a']);
+    await runSceneJob(env, scenes[0], write);
+    run("UPDATE notes SET hanzi = '锁门' WHERE id = 'a'");
+    expect(await ensureScenes(env, 'u1', ['a'])).toBe(1);
+    expect(await runSceneJob(env, scenes[1], write)).toBe('ready');
+    expect((await listScenes(env, 'u1', null)).scenes?.[0].word).toBe('锁门');
+    run("DELETE FROM notes WHERE id = 'a'");
+    expect(db.rows('SELECT * FROM context_scenes')).toEqual([]);
+  });
+
+  it('gives up after three failures', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
+    await ensureScenes(env, 'u1', ['a']);
+    const bad: WriteScene = async (_e, note) => readScene({ ...good('关'), situation: 'x' }, note);
+    for (let i = 0; i < 3; i++) expect(await runSceneJob(env, scenes[0], bad)).toBe('failed');
+    expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'failed', attempts: 3 }]);
+    expect(db.rows<{ error: string }>('SELECT error FROM context_scenes')[0].error).toMatch(/no line contains 锁/);
+    expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);
+  });
+});
