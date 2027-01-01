@@ -227,7 +227,7 @@ ALTER TABLE messages ADD COLUMN correction TEXT;   -- JSON { text, note, by, at 
   cut off) behind `POST /api/messages/:id/translate-segmented`, which still answers with the translation and a
   chunk-less stand-in when only the breakdown fails. (Until 7 Oct 2026 both came from one free-text JSON call capped
   at 2000 tokens: a long tutor message was cut off after ~17 s and Translate always failed.)
-- **Tap a word** (chips when words exist) → the reader word sheet (hanzi · pinyin · gloss · ▶ · the sentence ·
+- **Tap a word** (chips when words exist; also in the caption of a photo, an album, a video or a file) → the reader word sheet (hanzi · pinyin · gloss · ▶ · the sentence ·
   "More about this word" via `/api/reader-words/explain` · **+ Add as card**).
 - **Make flashcards from this chat**: header ⋯ → select messages (or "Today" / "Last 50 messages") →
   `POST /api/conversations/:id/flashcards/propose { message_ids?, since?, focus?: 'correction' }` →

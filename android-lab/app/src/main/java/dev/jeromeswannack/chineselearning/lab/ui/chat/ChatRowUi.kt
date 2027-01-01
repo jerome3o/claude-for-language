@@ -142,5 +142,9 @@ private fun ChatUi.pendingUi(p: PendingBubble, original: (String) -> ChatMessage
 private fun ChatUi.albumUi(row: ChatRow.Album, original: (String) -> ChatMessageDto?): RowUi = RowUi(
     myId = myId.orEmpty(), selecting = selection != null, timeShown = row.layout.id in timeShown,
     highlighted = row.messages.any { it.id == highlightId },
+    // The caption's words, like a single photo's.
+    words = if (selection != null) null else row.caption?.message?.let { words(it) },
+    pinyin = selection == null && row.caption?.message?.let { aids.pinyin(it.id) } == true,
+    known = known,
     quote = quoteOf(row.photos.first().message, original),
 )

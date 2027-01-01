@@ -147,6 +147,12 @@ function MessageBody({ msg, isMe, p, suppressTap }: { msg: ChatMessage; isMe: bo
   const { actions, pinyinOn, translateOn, translation, known, isOnline } = p;
   if (msg.deleted_at) return <span className="chat-deleted-text">Message deleted</span>;
   const att = msg.attachment;
+  // Under a picture, a video or a file: word chips like any message's.
+  const caption = att && att.kind !== 'voice' && msg.content && (
+    <div className="chat-photo-caption">
+      <ChatWordsText text={msg.content} words={usableWords(msg)} showPinyin={pinyinOn} known={known} onTapWord={actions.tapWord} suppressTap={suppressTap} chipTabIndex={-1} />
+    </div>
+  );
   if (att?.kind === 'image') {
     return (
       <>
@@ -158,11 +164,7 @@ function MessageBody({ msg, isMe, p, suppressTap }: { msg: ChatMessage; isMe: bo
           localBlob={msg.outbox?.blob}
           onOpen={(url) => actions.openPhoto(url, msg.content || null)}
         />
-        {msg.content && (
-          <div className="chat-photo-caption">
-            <ChatWordsText text={msg.content} words={usableWords(msg)} showPinyin={pinyinOn} known={known} onTapWord={actions.tapWord} suppressTap={suppressTap} chipTabIndex={-1} />
-          </div>
-        )}
+        {caption}
       </>
     );
   }
@@ -170,7 +172,7 @@ function MessageBody({ msg, isMe, p, suppressTap }: { msg: ChatMessage; isMe: bo
     return (
       <>
         <FileBubble messageId={msg.id} mediaUrl={msg.media_url} name={att.name} bytes={att.bytes} mime={att.mime} localBlob={msg.outbox?.blob} />
-        {msg.content && <div className="chat-photo-caption">{msg.content}</div>}
+        {caption}
       </>
     );
   }
@@ -178,7 +180,7 @@ function MessageBody({ msg, isMe, p, suppressTap }: { msg: ChatMessage; isMe: bo
     return (
       <>
         <VideoBubble messageId={msg.id} mediaUrl={msg.media_url} width={att.width} height={att.height} durationMs={att.duration_ms} localBlob={msg.outbox?.blob} />
-        {msg.content && <div className="chat-photo-caption">{msg.content}</div>}
+        {caption}
       </>
     );
   }
