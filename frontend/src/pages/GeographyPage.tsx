@@ -34,7 +34,7 @@ import { studyFeel } from '../services/studyFeel';
 import { playFanfare } from '../utils/fanfare';
 import { track } from '../services/analytics';
 import { studyToday } from '../services/studyDay';
-import { flushGeographyOutbox, loadGeoFactsResults, loadGeoResults, pullGeoResults, recordGeoFactsResult, recordGeoResult } from '../services/geography';
+import { flushGeographyOutbox, loadGeoFactsResults, loadGeoResults, prefetchGeoAudio, pullGeoResults, recordGeoFactsResult, recordGeoResult } from '../services/geography';
 import './GeographyPage.css';
 
 type Screen =
@@ -79,6 +79,12 @@ export function GeographyPage() {
   const [factResults, setFactResults] = useState<GeoFactsResult[]>([]);
   const [screen, setScreen] = useState<Screen>({ name: 'hub' });
   const today = studyToday();
+
+  // Every ▶ ready before it is tapped: the open province's clips first, then the rest (goes on after leaving).
+  const place = screen.name === 'facts' ? screen.region : screen.name === 'explore' ? screen.scope : screen.name === 'hub' ? null : screen.round.scope;
+  useEffect(() => {
+    void prefetchGeoAudio(place);
+  }, [place]);
 
   useEffect(() => {
     let alive = true;
