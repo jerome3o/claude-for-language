@@ -13,7 +13,10 @@ const STAYS_MS = 15_000;
  * the plan was just done; going on with the next exercise, or 15 seconds, takes it away.
  */
 export function PlanPopup() {
-  useEffect(() => onTracked(planEvent), []);
+  useEffect(() => {
+    const stop = onTracked(planEvent);
+    return () => stop();
+  }, []);
   const moment = usePlanMoment();
   const navigate = useNavigate();
   const { pathname } = useLocation();
