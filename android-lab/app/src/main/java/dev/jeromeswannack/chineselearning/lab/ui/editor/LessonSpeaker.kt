@@ -2,16 +2,12 @@ package dev.jeromeswannack.chineselearning.lab.ui.editor
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.util.Base64
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.data.api.practiceTts
+import dev.jeromeswannack.chineselearning.lab.data.lessons.LessonMedia
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * The editors' 🔊: cache-first lesson TTS, the same clip the learner's lesson plays
@@ -29,12 +25,8 @@ class LessonSpeaker(private val app: LabApp, private val scope: CoroutineScope) 
     }
 
     override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) = stop()
-    private val dir: File by lazy { File(app.filesDir, "lesson-tts").apply { mkdirs() } }
-
-    private fun fileFor(text: String): File {
-        val hash = MessageDigest.getInstance("SHA-1").digest("$text|0.6".toByteArray()).joinToString("") { "%02x".format(it) }
-        return File(dir, "$hash.mp3")
-    }
+    /** The lessons' own clips: what a lesson, a reader or the China map downloaded plays at once, and the other way round. */
+    private val media by lazy { LessonMedia(app.filesDir, app.repo.api) }
 
     fun speak(text: String) {
         val t = text.trim()
@@ -42,14 +34,8 @@ class LessonSpeaker(private val app: LabApp, private val scope: CoroutineScope) 
         stop()
         app.haptics.tick()
         job = scope.launch {
-            val file = fileFor(t)
-            val ready = file.exists() || (app.online.value && withContext(Dispatchers.IO) {
-                runCatching {
-                    val tts = app.repo.api.practiceTts(t)
-                    file.writeBytes(Base64.decode(tts.audio_base64, Base64.DEFAULT))
-                }.isSuccess
-            })
-            if (ready) play(file) else app.audio.play(null, t, online = false)
+            val file = media.tts(t, online = app.online.value)
+            if (file != null) play(file) else app.audio.play(null, t, online = false)
         }
     }
 

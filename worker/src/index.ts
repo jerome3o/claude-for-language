@@ -47,7 +47,8 @@ const SENTENCE_KNOWN_TOPUP_COUNT = 4;
 const SENTENCE_SET_MAX_TOTAL = 120;
 import { DEFAULT_STUDY_BUDGET, pickStudyBudgetUpdate, pickNewCardOrderUpdate, daysToIntroduce, isSourceDeckKey, SOURCE_DECK_KEYS } from '@shared/decks';
 import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@shared/chats';
-import { cachedConversationTTS } from './services/tts-cache';
+import { cachedConversationTTS, practiceClipStored } from './services/tts-cache';
+import { geographyClipsCron } from './services/geography-clips';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
 import { discardSentencePreview, previewSentenceClip, remakeSentenceClip, sentenceAudioChoices, useSentencePreview } from './services/tts/remake';
@@ -6163,6 +6164,14 @@ export default {
         if (checked) console.log(JSON.stringify({ type: 'cron', job: 'sentence_pinyin', checked, fixed }));
       } catch (err) {
         console.error('[cron] sentence pinyin check failed:', err);
+      }
+      // 🗺️ The China map's clips, made ahead for everyone (docs/GEOGRAPHY.md "Audio").
+      if (event.cron === '17 3 * * *' || event.cron === REAL_VOICES_BACKFILL_CRON) {
+        try {
+          if (await geographyClipsCron(env, event.cron === '17 3 * * *', practiceClipStored)) console.log(JSON.stringify({ type: 'cron', job: 'geography_clips' }));
+        } catch (err) {
+          console.error('[cron] geography clips failed:', err);
+        }
       }
       // 🎧 Real voices (docs/REAL_VOICES.md "Backfill"): hourly, a few ready sources with no current index
       // (older podcasts / videos / lessons, or after an index version bump) queued for indexing; guarded

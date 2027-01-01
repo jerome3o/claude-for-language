@@ -24,6 +24,7 @@ import { LIMITER_NAME } from './limiter';
 import { storedClipPolicy, upgradeClipPolicy } from './config';
 import { runLessonAudioJob, type LessonAudioMessage } from '../lesson-audio';
 import { runSceneAudioJob, type SceneAudioMessage } from '../context-scenes';
+import { runGeographyClips, type GeographyClipsMessage } from '../geography-clips';
 
 export type TtsQueueMessage =
   | {
@@ -35,7 +36,9 @@ export type TtsQueueMessage =
   /** A mini lesson's practice clips into R2 tts-cache/ (services/lesson-audio.ts). */
   | LessonAudioMessage
   /** A Context mode conversation's clips, the same way (services/context-scenes.ts). */
-  | SceneAudioMessage;
+  | SceneAudioMessage
+  /** The China map's clips, for everyone (services/geography-clips.ts). */
+  | GeographyClipsMessage;
 
 /** A clip rate-limited this many times is left to the backfill. */
 export const MAX_CLIP_REQUEUES = 60;
@@ -248,6 +251,9 @@ export async function handleTtsBatch(batch: MessageBatch<TtsQueueMessage>, env: 
       } else if (body.kind === 'pump') {
         await runPumpTick(env, body);
         bump('pump');
+      } else if (body.kind === 'geography_clips') {
+        const run = await runGeographyClips(env, body);
+        bump(`geography_clips_${run.next}`);
       } else if (body.kind === 'lesson_audio') {
         const run = await runLessonAudioJob(env, body);
         bump(`lesson_audio_${run.next}`);

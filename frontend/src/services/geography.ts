@@ -7,10 +7,11 @@
  * network.
  */
 import {
-  GEO_RESULTS_MAX_PER_REQUEST, mergeGeoFactsResults, mergeGeoResults, type GeoFactCheck, type GeoFactCheckSummary, type GeoFactsResult,
+  GEO_RESULTS_MAX_PER_REQUEST, geoClipTexts, mergeGeoFactsResults, mergeGeoResults, type GeoFactCheck, type GeoFactCheckSummary, type GeoFactsResult,
   type GeoRoundResult,
 } from '@shared/geography';
 import { db } from '../db/database';
+import { prefetchTTS } from './ttsCache';
 import { API_BASE, authEvents, getAuthHeaders } from '../api/client';
 
 export async function loadGeoResults(): Promise<GeoRoundResult[]> {
@@ -165,4 +166,21 @@ export async function pendingGeographyCount(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+// ---------------------------------------------------------------- the audio
+
+let audioTurn = 0;
+/**
+ * Puts every clip the map can play on the device (docs/GEOGRAPHY.md "Audio"), the open province's first; what is there
+ * already is skipped. Two at a time: about 1,000 small clips the first time. Another province opened = a new order.
+ */
+export async function prefetchGeoAudio(region?: string | null): Promise<void> {
+  const turn = ++audioTurn;
+  const texts = geoClipTexts(region);
+  let next = 0;
+  const worker = async () => {
+    while (turn === audioTurn && online() && next < texts.length) await prefetchTTS([texts[next++]]);
+  };
+  await Promise.all([worker(), worker()]);
 }
