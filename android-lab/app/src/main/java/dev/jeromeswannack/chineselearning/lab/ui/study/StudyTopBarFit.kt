@@ -30,6 +30,8 @@ object StudyTopBarFit {
         Level(true, CountsStyle(17f, 5f, 13f, 1f)),
         Level(true, CountsStyle(15f, 3f, 12f, 0.5f)),
         Level(true, CountsStyle(14f, 2f, 11f, 0f)),
+        // 💬 up on a 360 dp phone with long counts.
+        Level(true, CountsStyle(12f, 1f, 10f, 0f)),
     )
 
     /** The icon buttons (✕, ↺): Material's 48 dp. */
@@ -47,8 +49,8 @@ object StudyTopBarFit {
         LEVELS.firstOrNull { level -> SLACK_DP + 2 * ICON_BUTTON_DP + countsDp(level) + chipsDp(level) <= availableDp } ?: LEVELS.last()
 }
 
-/** What the top bar's right-hand chip says, for measuring. */
-data class TopBarChips(val offlineLabel: String)
+/** What the top bar's right-hand chips say, for measuring (null = not shown). */
+data class TopBarChips(val offlineLabel: String, val contextLabel: String? = null)
 
 /** [StudyTopBarFit.choose] with the real text widths of this device (font scale included). */
 @Composable
@@ -69,7 +71,13 @@ fun rememberTopBarLevel(maxWidth: Dp, counts: QueueCounts, chips: TopBarChips): 
                     3 * (widthDp("+", s.plusSp, bold = false) + 2 * s.plusPadDp) + 4f
             },
             chipsDp = { level ->
-                if (level.compactChips) StudyTopBarFit.COMPACT_CHIP_DP else widthDp("✈", 13f, bold = false) + 4f + widthDp(chips.offlineLabel, 13f, bold = false) + 20f
+                val context = when {
+                    chips.contextLabel == null -> 0f
+                    level.compactChips -> StudyTopBarFit.COMPACT_CHIP_DP + 2f
+                    else -> widthDp(chips.contextLabel, 13f, bold = false) + 20f + 6f
+                }
+                val offline = if (level.compactChips) StudyTopBarFit.COMPACT_CHIP_DP else widthDp("✈", 13f, bold = false) + 4f + widthDp(chips.offlineLabel, 13f, bold = false) + 20f
+                context + offline
             },
         )
     }

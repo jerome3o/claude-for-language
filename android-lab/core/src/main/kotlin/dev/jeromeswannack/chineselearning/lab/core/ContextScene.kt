@@ -1,0 +1,113 @@
+package dev.jeromeswannack.chineselearning.lab.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Who speaks in a scene: [name] is English ("Receptionist"), [voice] "female" | "male". */
+@Serializable
+data class SceneSpeaker(val name: String = "", val voice: String? = null)
+
+/** One line; [speaker] = 0 | 1, its place in [ContextScene.speakers]. */
+@Serializable
+data class SceneLine(val speaker: Int = 0, val hanzi: String = "", val pinyin: String = "", val english: String = "")
+
+/** One note's scene as a device gets it (`GET /api/me/context-scenes`). */
+@Serializable
+data class ContextScene(
+    @SerialName("note_id") val noteId: String,
+    /** The note's hanzi the scene was written for: once the card's text was edited, the scene no longer fits. */
+    val word: String,
+    /** One short English line that sets the scene, shown before the answer. */
+    val situation: String = "",
+    val speakers: List<SceneSpeaker> = emptyList(),
+    val lines: List<SceneLine> = emptyList(),
+    /** The picture (an R2 key, public); null while it is being drawn or when it couldn't be. */
+    @SerialName("image_key") val imageKey: String? = null,
+)
+
+/**
+ * 💬 Context mode on listening cards — port of shared/context-scene (docs/STUDY_SESSION.md "Context mode"), parity-tested
+ * by parity/fixtures/context-scene.ts: an audio → hanzi card shows a picture of a situation and plays a short conversation
+ * in which its word is said. The checks the server runs on what the model wrote (`sceneProblems`) stay on the server.
+ */
+object ContextScenes {
+    const val MIN_LINES = 3
+    const val MAX_LINES = 6
+    const val LINE_MAX_HAN = 20
+    /** The pause between the conversation and the word on its own. */
+    const val WORD_GAP_MS = 600L
+    const val DAYS_AHEAD = 5
+
+    /** `CONTEXT_MODE_COPY`. */
+    object Copy {
+        const val CHIP = "Context"
+        const val TITLE = "Context mode"
+        const val HINT = "Listening cards play a short conversation with a picture, so you hear the word where people say it."
+        const val ON = "Context mode is on"
+        const val OFF = "Context mode is off"
+        const val PLAY = "▶ Play the conversation"
+        const val AGAIN = "↻ Play again"
+        const val STOP = "■ Stop"
+        const val WORD = "▶ The word"
+        const val WORD_LINE = "The word is in this line"
+        const val MISSING = "No conversation for this word yet. One is on its way."
+        const val MISSING_OFFLINE = "No conversation for this word on this phone yet."
+        const val ANSWER = "The conversation"
+        const val ENGLISH = "English"
+
+        /** By their web names, for the parity test. */
+        val ALL: Map<String, String> = mapOf(
+            "chip" to CHIP, "title" to TITLE, "hint" to HINT, "on" to ON, "off" to OFF, "play" to PLAY, "again" to AGAIN, "stop" to STOP,
+            "word" to WORD, "wordLine" to WORD_LINE, "missing" to MISSING, "missingOffline" to MISSING_OFFLINE, "answer" to ANSWER, "english" to ENGLISH,
+        )
+    }
+
+    private const val CLOSING = "。！？!?，,；;、"
+
+    /** `sceneWordOf`: the card's text as it is looked for inside a line (a sentence card loses its closing punctuation). */
+    fun wordOf(hanzi: String): String =
+        NoteSearch.jsTrim(hanzi).trimEnd { it in CLOSING || NoteSearch.isJsWhitespace(it) }
+
+    /** `sceneWordLines`: the lines the word is said in (indexes). */
+    fun wordLines(lines: List<SceneLine>, word: String): List<Int> {
+        val w = wordOf(word)
+        if (w.isEmpty()) return emptyList()
+        return lines.indices.filter { w in lines[it].hanzi }
+    }
+
+    /** A piece of a line: [start] = where it begins (UTF-16), [word] = it is the card's word. */
+    data class Part(val text: String, val start: Int, val word: Boolean)
+
+    /** `sceneLineParts`: a line cut at the card's word, for marking it on the answer side. */
+    fun lineParts(hanzi: String, word: String): List<Part> {
+        val w = wordOf(word)
+        if (w.isEmpty()) return if (hanzi.isEmpty()) emptyList() else listOf(Part(hanzi, 0, false))
+        val out = ArrayList<Part>()
+        var from = 0
+        while (true) {
+            val at = hanzi.indexOf(w, from)
+            if (at < 0) break
+            if (at > from) out += Part(hanzi.substring(from, at), from, false)
+            out += Part(w, at, true)
+            from = at + w.length
+        }
+        if (from < hanzi.length) out += Part(hanzi.substring(from), from, false)
+        return out
+    }
+
+    /** `sceneFits`: does this scene still belong to the card (its text wasn't edited since)? */
+    fun fits(scene: ContextScene?, hanzi: String): Boolean =
+        scene != null && wordOf(scene.word) == wordOf(hanzi) && wordLines(scene.lines, hanzi).isNotEmpty()
+
+    /** `sceneConversation`: the scene as a mini lesson's conversation — its voices, speed and clips are resolved exactly like one. */
+    fun conversation(scene: ContextScene): ConversationExercise = ConversationExercise(
+        situation = scene.situation,
+        speakers = scene.speakers.map { ConversationSpeaker(it.name, it.voice) },
+        lines = scene.lines.map { ConversationLine(it.speaker, it.hanzi, it.pinyin, it.english) },
+        questions = emptyList(),
+    )
+
+    /** One flag per code point of [hanzi]: true where the card's word is (the answer side's marks). */
+    fun wordMarks(hanzi: String, word: String): List<Boolean> =
+        lineParts(hanzi, word).flatMap { p -> List(p.text.codePointCount(0, p.text.length)) { p.word } }
+}

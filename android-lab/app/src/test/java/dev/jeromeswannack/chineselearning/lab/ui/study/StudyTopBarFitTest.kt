@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
@@ -17,10 +18,11 @@ import dev.jeromeswannack.chineselearning.lab.core.QueueCounts
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
-import org.junit.Test
-import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Test
+import org.robolectric.annotation.Config
 
 /**
  * The study top bar on a tight width (Jerome's Pixel Fold, folded: "132" broke onto two lines once
@@ -28,6 +30,29 @@ import kotlin.test.assertTrue
  * unfolded, with long counts; the chips go icon-only (44 dp, labelled) only when they must.
  */
 class StudyTopBarFitTest : LabScreenshotTest() {
+    private val prefs get() = StudyPrefs.get(ApplicationProvider.getApplicationContext())
+
+    @After fun off() {
+        prefs.setContextMode(false)
+        dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore.preview = null
+    }
+
+    /** 💬 Context mode's chip (an account that has conversations). */
+    private fun withContextChip() {
+        dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore.preview = emptyMap()
+        prefs.setContextMode(true)
+    }
+
+    /** ≥ 44 dp wide, between the counts and ↺, inside the screen. */
+    private fun assertContextChipFits() {
+        val chip = compose.onNodeWithTag(ContextTags.CHIP, useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(chip.size.width >= with(compose.density) { 44.0f * density } - 1, "≥ 44 dp")
+        val bar = compose.onNodeWithTag(STUDY_TOP_BAR_TAG).fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag(OFFLINE_PILL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(chip.boundsInRoot.right <= pill.left + 1f, "💬 before ✈")
+        assertTrue(pill.right + with(compose.density) { 48f * density } <= bar.right + 1f, "↺ still fits")
+    }
+
     private fun view(): CardView {
         val now = Js.parseDate("2026-10-24T08:00:00.000Z")
         var state = CardScheduler.initialCardState()
@@ -96,6 +121,21 @@ class StudyTopBarFitTest : LabScreenshotTest() {
         assertCountsFit(long)
     }
 
+    @Test fun foldedCountsFitWithTheContextChipToo() {
+        withContextChip()
+        show(long)
+        assertCountsFit(long)
+        assertContextChipFits()
+    }
+
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @Test fun narrowCountsFitWithTheContextChipToo() {
+        withContextChip()
+        show(long)
+        assertCountsFit(long)
+        assertContextChipFits()
+    }
+
     @Config(qualifiers = UNFOLDED)
     @Test fun unfoldedKeepsTheFullChips() {
         show(long)
@@ -116,6 +156,19 @@ class StudyTopBarFitTest : LabScreenshotTest() {
     @Test fun shotFolded() {
         show(jerome)
         shot("round-polish-01-header-412-jerome")
+    }
+
+    @Test fun shotFoldedContext() {
+        withContextChip()
+        show(jerome)
+        shot("study-context-06-header-412")
+    }
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun shotUnfoldedContext() {
+        withContextChip()
+        show(jerome)
+        shot("study-context-07-header-unfolded")
     }
 
     @Test fun shotFoldedLong() {

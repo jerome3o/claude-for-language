@@ -61,6 +61,7 @@ import { registerCardHoldTools } from './tools/card-holds.js';
 import { registerMyClaudeChatTools } from './tools/my-claude-chats.js';
 import { registerToneEarTools } from './tools/tone-ear.js';
 import { registerDailyPlanTools } from './tools/daily-plan.js';
+import { registerContextSceneTools } from './tools/context-scenes.js';
 import { registerSelfHomeworkTools, addToMyHomework, selfHomeworkSummary } from './tools/self-homework.js';
 import { registerLessonCalendarTools } from './tools/lesson-calendar.js';
 import { registerNoteImageTools } from './tools/note-images.js';
@@ -1445,6 +1446,7 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     // 🎧 Tone ear: the user's OWN tone-listening answers, analysed (which tones / words they mishear; docs/TONES.md).
     registerToneEarTools(ctx);
     registerDailyPlanTools(ctx);
+    registerContextSceneTools(ctx);
     // Self-set homework: the user's OWN lessons / readers / decks on their Home homework card (docs/HOMEWORK.md).
     registerSelfHomeworkTools(ctx);
     registerLessonCalendarTools(ctx);
