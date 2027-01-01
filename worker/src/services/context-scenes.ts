@@ -12,6 +12,7 @@ import {
   SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_MAX_LINES, SCENE_MIN_LINES, sceneLessonSpec, sceneProblems, sceneWordOf,
   type ContextScene, type SceneText,
 } from '@shared/context-scene';
+import { chinesePunctuation } from '@shared/chinese/punctuation';
 import { lessonImageHash, ensureLessonImages, normalizeImagePrompt } from './lesson-images';
 import { fakeNoteImage } from './note-images';
 import { lessonClipsForUser, makeClips, type ClipsRun, type EnsureClip } from './lesson-audio';
@@ -19,7 +20,7 @@ import { checkGeneratedSentencesPinyin } from './sentence-pinyin';
 import { pinyinSources } from './pinyin-check';
 import { sampleKnownWords } from './claude-agent/learner';
 import { computeStudyQueue, loadStudyQueueInputs, type StudyQueueInputs } from './study-queue';
-import { structuredCall } from './structured-call';
+import { structuredCall, type StructuredCallOptions } from './structured-call';
 import { SONNET_MODEL } from './models';
 import type { Env } from '../types';
 
@@ -171,6 +172,36 @@ THE PICTURE
 
 Return it with the write_scene tool.`;
 
+const EDIT_PROMPT = `You are a native Mandarin speaker from China who edits very short spoken conversations before learners hear them. Someone else wrote the draft. Read it aloud in your head as two real people in that situation, line by line, and fix what a native speaker would stumble over:
+
+- A line that doesn't follow from the one before it, a reason that isn't a reason, an answer to something nobody asked ("The shop is so busy today." "Maybe because we're bargaining.").
+- A wrong or stiff word, verb + object, measure word or 把 / 得 / 到 pattern: something people understand but nobody says (行程太紧张 → 行程太赶; 投资在公司上 → 投资了一家公司; 三个照片 → 三张照片).
+- A line said by the wrong person, or two people talking past each other.
+- The card's word used in another meaning than the card's, or forced in where people would leave it out.
+
+Keep what is already good, word for word; most drafts need nothing or one line changed. Keep the two speakers, the situation and the number of lines within ${SCENE_MIN_LINES} to ${SCENE_MAX_LINES}. The card's word stays EXACTLY as written in at least one line, and the other lines still point to it. Short everyday lines, at most ${SCENE_LINE_MAX_HAN} characters, each ending with its punctuation. pinyin has tone marks and is joined by word; english is what an English speaker would say.
+
+Return every line, changed or not, with the edit_scene tool.`;
+
+const LINES_SCHEMA = {
+  type: 'array', minItems: SCENE_MIN_LINES, maxItems: SCENE_MAX_LINES,
+  items: {
+    type: 'object',
+    properties: { speaker: { type: 'integer', enum: [0, 1] }, hanzi: { type: 'string' }, pinyin: { type: 'string' }, english: { type: 'string' } },
+    required: ['speaker', 'hanzi', 'pinyin', 'english'],
+  },
+};
+
+const EDIT_TOOL = {
+  name: 'edit_scene',
+  description: 'What was wrong (empty when nothing was) and every line as it should be said.',
+  input_schema: {
+    type: 'object' as const,
+    properties: { problems: { type: 'array', items: { type: 'string' } }, lines: LINES_SCHEMA },
+    required: ['problems', 'lines'],
+  },
+};
+
 const TOOL = {
   name: 'write_scene',
   description: 'The situation, the two speakers, their lines and the picture.',
@@ -182,20 +213,18 @@ const TOOL = {
         type: 'array', minItems: 2, maxItems: 2,
         items: { type: 'object', properties: { name: { type: 'string' }, voice: { type: 'string', enum: ['female', 'male'] } }, required: ['name', 'voice'] },
       },
-      lines: {
-        type: 'array', minItems: SCENE_MIN_LINES, maxItems: SCENE_MAX_LINES,
-        items: {
-          type: 'object',
-          properties: { speaker: { type: 'integer', enum: [0, 1] }, hanzi: { type: 'string' }, pinyin: { type: 'string' }, english: { type: 'string' } },
-          required: ['speaker', 'hanzi', 'pinyin', 'english'],
-        },
-      },
+      lines: LINES_SCHEMA,
       image_prompt: { type: 'string' },
     },
     required: ['situation', 'speakers', 'lines', 'image_prompt'],
   },
 };
 
+/** A spoken line with Chinese marks, and one at its end. */
+const spoken = (v: unknown) => {
+  const t = chinesePunctuation(str(v));
+  return /\p{Script=Han}$/u.test(t) ? `${t}。` : t;
+};
 const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 /** Now and then a tool call brings an array as a JSON string. */
 function list(v: unknown): Array<Record<string, unknown>> {
@@ -216,7 +245,7 @@ export function readScene(input: unknown, card: { hanzi: string; english: string
   const scene: SceneText = {
     situation: str(o.situation),
     speakers: list(o.speakers).map((s) => ({ name: str(s.name), voice: s.voice === 'male' ? 'male' : 'female' })),
-    lines: list(o.lines).map((l) => ({ speaker: Number(l.speaker), hanzi: str(l.hanzi), pinyin: str(l.pinyin), english: str(l.english) })),
+    lines: list(o.lines).map((l) => ({ speaker: Number(l.speaker), hanzi: spoken(l.hanzi), pinyin: str(l.pinyin), english: str(l.english) })),
   };
   const image_prompt = str(o.image_prompt).slice(0, 1200);
   const problems = sceneProblems(scene, card);
@@ -247,10 +276,39 @@ export function sceneUserPrompt(note: SceneNote, known: string[], wish?: string)
 
 export type WriteScene = (env: Env, note: SceneNote, wish?: string) => Promise<SceneText & { image_prompt: string }>;
 
+type Draft = SceneText & { image_prompt: string };
+
+/** The draft read once more by a native speaker; the draft itself when the edit fails or breaks a rule. */
+export async function editScene(env: Pick<Env, 'ANTHROPIC_API_KEY'>, note: SceneNote, draft: Draft, client?: StructuredCallOptions<Draft>['client']): Promise<Draft> {
+  try {
+    return await structuredCall<Draft>({
+      apiKey: env.ANTHROPIC_API_KEY,
+      model: SONNET_MODEL,
+      fallbackModel: null,
+      system: EDIT_PROMPT,
+      user: [
+        `The card's word: ${sceneWordOf(note.hanzi)} (${note.pinyin}), meaning "${note.english}".`,
+        `The situation: ${draft.situation}`,
+        draft.lines.map((l) => `${l.speaker} (${draft.speakers[l.speaker]?.name}, ${draft.speakers[l.speaker]?.voice}): ${l.hanzi} | ${l.english}`).join('\n'),
+      ].join('\n\n'),
+      tool: EDIT_TOOL,
+      maxTokens: 1500,
+      attempts: 2,
+      timeoutMs: 60_000,
+      client,
+      validate: (input) => readScene({ ...draft, lines: (input as { lines?: unknown } | null)?.lines }, note),
+      repair: (error) => `That can't be used: ${error instanceof Error ? error.message : String(error)}. Return the lines again with that fixed.`,
+    });
+  } catch (error) {
+    console.warn('[context-scenes] edit failed, keeping the draft:', error instanceof Error ? error.message : error);
+    return draft;
+  }
+}
+
 const writeScene: WriteScene = async (env, note, wish) => {
   if (env.E2E_TEST_MODE === 'true') return fakeScene(note);
   const known = await sampleKnownWords(env.DB, note.user_id, 120);
-  const scene = await structuredCall({
+  const draft = await structuredCall({
     apiKey: env.ANTHROPIC_API_KEY,
     model: SONNET_MODEL,
     fallbackModel: null,
@@ -263,6 +321,7 @@ const writeScene: WriteScene = async (env, note, wish) => {
     validate: (input) => readScene(input, note),
     repair: (error) => `That can't be used: ${error instanceof Error ? error.message : String(error)}. Write it again with that fixed.`,
   });
+  const scene = await editScene(env, note, draft);
   return { ...scene, lines: await checkGeneratedSentencesPinyin(scene.lines, pinyinSources(env)) };
 };
 

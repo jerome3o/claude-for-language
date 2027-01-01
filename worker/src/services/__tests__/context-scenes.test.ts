@@ -1,7 +1,7 @@
 /** 💬 Context mode's scenes against a real SQLite: who gets them, which cards, one job's life, and what devices receive. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
-import { contextTrial, ensureScenes, prepareScenes, sceneStatus, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
+import { contextTrial, editScene, ensureScenes, prepareScenes, sceneStatus, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
 import { loadStudyQueueInputs } from '../study-queue';
 import type { Env } from '../../types';
 
@@ -145,5 +145,34 @@ describe('context scenes', () => {
     expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'failed', attempts: 3 }]);
     expect(db.rows<{ error: string }>('SELECT error FROM context_scenes')[0].error).toMatch(/no line contains 锁/);
     expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);
+  });
+});
+
+describe('the native speaker’s second read', () => {
+  const note = { id: 'n1', user_id: 'u1', hanzi: '顾客', pinyin: 'gùkè', english: 'customer', fun_facts: null, sentence_clue: null };
+  const draft = readScene({
+    ...good('x'), lines: [
+      { speaker: 0, hanzi: '今天顾客怎么这么多啊', pinyin: 'jīntiān gùkè zěnme zhème duō a', english: 'So busy today!' },
+      { speaker: 1, hanzi: '可能是因为我们在讲价,你看', pinyin: 'kěnéng shì yīnwèi wǒmen zài jiǎngjià, nǐ kàn', english: 'Maybe because we are bargaining.' },
+      { speaker: 0, hanzi: '那你快去帮忙吧！', pinyin: 'nà nǐ kuài qù bāngmáng ba!', english: 'Then go and help!' },
+    ],
+  }, note);
+  const client = (lines: unknown, calls: unknown[] = []) => ({
+    messages: { create: async (req: unknown) => { calls.push(req); return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'edit_scene', input: { problems: ['x'], lines } }] }; } },
+  }) as never;
+
+  it('gives every line Chinese marks and one at its end', () => {
+    expect(draft.lines.map((l) => l.hanzi)).toEqual(['今天顾客怎么这么多啊。', '可能是因为我们在讲价，你看。', '那你快去帮忙吧！']);
+  });
+
+  it('takes the edited lines and keeps the situation, the people and the picture', async () => {
+    const lines = draft.lines.map((l, i) => (i === 1 ? { ...l, hanzi: '可能是因为我们在打折吧。', english: 'Maybe because of our sale.' } : l));
+    const out = await editScene(env, note, draft, client(lines));
+    expect(out).toEqual({ ...draft, lines });
+  });
+
+  it('keeps the draft when the edit loses the word', async () => {
+    const lines = draft.lines.map((l) => ({ ...l, hanzi: l.hanzi.replace('顾客', '客人') }));
+    expect(await editScene(env, note, draft, client(lines))).toEqual(draft);
   });
 });
