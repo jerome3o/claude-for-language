@@ -739,6 +739,8 @@ class SyncService {
     prefetchMcOptionsIfDue().catch(err =>
       console.error('[Sync] Multiple-choice prefetch failed:', err)
     );
+    // 💬 Context mode's conversations, pictures and clips (docs/STUDY_SESSION.md "Context mode").
+    void syncContextScenes().catch(err => console.warn('[Sync] Context scenes failed:', err));
     // 🎧 Real voices of the coming cards and the active homework: searches + the listening cards' question
     // clips kept on the device (services/realVoicesPrefetch.ts; only with the setting on).
     prefetchRealVoicesIfDue().catch(err =>
@@ -808,8 +810,6 @@ class SyncService {
     await uploadPendingForgets();
     await uploadPendingUpNext();
     // Practice per example sentence (offline events, both ways); never holds the sync up.
-    // 💬 Context mode's conversations, pictures and clips (docs/STUDY_SESSION.md "Context mode").
-    void syncContextScenes().catch(err => console.warn('[Sync] Context scenes failed:', err));
     void syncSentencePractice().catch(err => console.warn('[Sync] Sentence practice failed:', err));
     const response = await fetch(`${API_PATH}/sync/changes?since=${since}`, {
       headers: getAuthHeaders(),

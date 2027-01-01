@@ -153,6 +153,8 @@ const AI_PATHS: RegExp[] = [
 ];
 
 const JOB_PATHS: RegExp[] = [
+  // 💬 Context mode: the next days' conversations now, or some written again (services/context-scenes.ts).
+  /^\/api\/me\/context-scenes\/prepare$/,
   /^\/api\/audio-lessons$/,
   /^\/api\/audio-lessons\/[^/]+\/(companion-lesson|retry)$/,
   /^\/api\/readers\/generate$/,

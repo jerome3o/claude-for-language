@@ -1,7 +1,7 @@
 /** 💬 Context mode's scenes against a real SQLite: who gets them, which cards, one job's life, and what devices receive. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
-import { contextTrial, ensureScenes, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
+import { contextTrial, ensureScenes, prepareScenes, sceneStatus, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
 import { loadStudyQueueInputs } from '../study-queue';
 import type { Env } from '../../types';
 
@@ -121,6 +121,20 @@ describe('context scenes', () => {
     expect((await listScenes(env, 'u1', null)).scenes?.[0].word).toBe('锁门');
     run("DELETE FROM notes WHERE id = 'a'");
     expect(db.rows('SELECT * FROM context_scenes')).toEqual([]);
+  });
+
+  it('written again on request, with what was wrong; prepared at once for the next days', async () => {
+    run("UPDATE decks SET new_cards_per_day = 1 WHERE id = 'd1'");
+    addNote('a', '锁', [['audio_to_hanzi', 0, null]]);
+    expect(await prepareScenes(env, 'u1', NOW)).toEqual({ upcoming: 1, queued: 1 });
+    await runSceneJob(env, scenes[0], write);
+    expect(await prepareScenes(env, 'u1', NOW)).toEqual({ upcoming: 1, queued: 0 });
+    expect(await prepareScenes(env, 'u2', NOW)).toEqual({ upcoming: 0, queued: 0 });
+    expect(await ensureScenes(env, 'u1', ['a'], 20, { wish: 'too stiff' })).toBe(1);
+    const wishes: Array<string | undefined> = [];
+    expect(await runSceneJob(env, scenes[1], async (e, n, wish) => { wishes.push(wish); return write(e, n); })).toBe('ready');
+    expect(wishes).toEqual(['too stiff']);
+    expect(await sceneStatus(env, 'u1')).toMatchObject({ counts: { ready: 1 }, pictures: { pending: 1 }, failed: [] });
   });
 
   it('gives up after three failures', async () => {

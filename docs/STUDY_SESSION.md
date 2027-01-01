@@ -2205,6 +2205,35 @@ word plays at once. The answer box / multiple choice / voice-first controls belo
 old "Use in Sentence" button is gone from this card. The answer side's sentence list **starts with the rows this
 question showed, in the same order** (below).
 
+### 💬 Context mode (experiment, Jan 2027)
+
+Many Chinese words sound alike, so a listening card on its own is often only a guess. With **💬 Context** on (one tap in
+the study session's header, per device) a listening card shows **a picture, one English line that sets the scene, and a
+short conversation (3–6 lines) in which its word is said**, instead of Listen in context's sentences. Only
+`audio_to_hanzi` cards, only the daily session (not the homework pass).
+
+- **Question** (`ContextSceneQuestion`): the lines are sound only, one bubble each with the speaker's name; ★ marks the
+  line(s) with the word. It plays through by itself as the card shows, then the word alone (`SCENE_WORD_GAP_MS`).
+  Tap a bubble = that line; ↻ = the whole; ▶ The word = the card's clip. No Chinese, pinyin or line English on screen
+  or in labels; the situation line and the picture must not name the word either (`sceneGiveaways`).
+- **Answer** (`ContextSceneAnswer`, above the sentences): the lines with the word marked, pinyin, English (toggle), ▶.
+- **No conversation yet** → Listen in context as usual + one quiet line; the card asks for its own
+  (`POST /api/me/context-scenes/ensure`, once per visit). Offline a scene counts only when all its clips are here.
+- **Rules** `shared/context-scene` (Lab `ContextScene.kt`, parity-tested): `sceneProblems` (the word in a line exactly,
+  both people speak, lengths) decides whether what Claude wrote is kept; `sceneFits` drops a scene once the card's
+  hanzi was edited.
+- **Who gets it**: accounts with a row in `context_mode_trials` whose `ends_at` is ahead (migration 0205 gives the admin
+  six days). `worker/src/services/context-scenes.ts` runs hourly (`37 * * * *`): every listening card due within
+  `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 60 a run and 250 an account.
+  One Claude call per card (`sentence-set-queue`, `kind: 'context_scene'`), the picture through `lesson_images`, the
+  lines' clips as a mini lesson conversation's (`tts-queue`, `kind: 'scene_audio'`). After the trial nothing new is
+  written; the scenes made stay usable. Extend: a new `ends_at`.
+- **On the device**: Dexie `contextScenes` / the Lab store, pulled in each sync (a version string, `scenes: null` =
+  unchanged), then pictures and clips downloaded ahead.
+- **Checking them**: MCP `get_my_context_scenes`, `prepare_context_scenes` (now instead of within the hour, or named
+  cards again with what was wrong).
+- Analytics: `study.context_mode`, `study.context_scene`.
+
 ### The answer side keeps the question's order
 
 Jerome, Nov 2026 (the Lab app, 结婚): *"When I do the sentence cards now with the adjusted order, I struggle to
