@@ -11,7 +11,7 @@ export interface Env {
   IMAGE_QUEUE: Queue<ImageGenerationMessage | CustomLessonImageMessage | import('./services/lesson-images').LessonImageMessage | import('./services/note-images').NoteImageMessage>;
   STORY_QUEUE: Queue<StoryGenerationMessage>;
   /** Sentence sets, and 🎧 Tone ear's sentence frames (`{ kind: 'tone_ear' }`, services/tone-ear.ts). */
-  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage | import('./services/tone-ear').ToneEarJobMessage>;
+  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage | import('./services/tone-ear').ToneEarJobMessage | import('./services/context-scenes').ContextSceneMessage>;
   QUEST_QUEUE: Queue<QuestGenerationMessage>;
   /** Picture hunts: picture → objects found → named (services/picture-hunt.ts). */
   PICTURE_HUNT_QUEUE: Queue<PictureHuntJobMessage>;

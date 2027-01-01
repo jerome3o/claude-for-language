@@ -26,6 +26,7 @@ import { clearAccountData } from '../db/database';
 import { clearInPersonData } from '../services/inPerson/recording';
 import { clearGameHistoryData } from '../services/gameHistory';
 import { clearCalendarCopies } from '../services/calendarCopies';
+import { forgetContextScenes } from '../services/contextScenes';
 import { clearStoredThreads, startChatThreadSync } from '../services/chatThreadStore';
 import { forgetPushSync, releasePushForSignOut } from '../services/push';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
@@ -193,6 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
             await clearStoredThreads();
             clearCalendarCopies();
+            forgetContextScenes();
           }
         }
         writeOwner(userData);

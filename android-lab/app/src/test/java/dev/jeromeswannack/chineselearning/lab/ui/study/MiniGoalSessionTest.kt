@@ -20,7 +20,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.ZoneId
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -46,7 +47,8 @@ class MiniGoalSessionTest {
         app.prefs.sessionToken = null
         app.prefs.budget = StudyBudget(0, 0)
         app.prefs.miniGoal = chunk
-        StudyDayStore.forTest(app, ZoneId.systemDefault())
+        // A zone where it is midday now: reviews from minutes ago are always in today's study day (it starts at 4 am).
+        StudyDayStore.forTest(app, ZoneOffset.ofHours(12 - Instant.now().atOffset(ZoneOffset.UTC).hour))
         val dao = app.repo.dao
         dao.upsertDecks(listOf(DeckEntity("d1", "HSK 3", null, 20, 20, 1, "2026-01-01T00:00:00.000Z")))
         val ws = words.take(dueCards)

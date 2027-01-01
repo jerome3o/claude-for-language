@@ -6,6 +6,8 @@ import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
 import toneEarRoutes from './routes/tone-ear';
 import misheardRoutes from './routes/misheard';
+import contextSceneRoutes from './routes/context-scenes';
+import { runContextSceneCron, runSceneJob, type ContextSceneMessage } from './services/context-scenes';
 import geographyRoutes from './routes/geography';
 import { runToneSentenceJob, type ToneEarJobMessage } from './services/tone-ear';
 import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
@@ -758,6 +760,7 @@ app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clip
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words
 app.route('/api', phoneRoutes); // 📱 Phone practice (docs/PHONE_PRACTICE.md): POST /api/phone/persona-reply
 app.route('/api', geographyRoutes); // 🗺️ China map (docs/GEOGRAPHY.md): GET|POST /api/me/geography/results — round results (both apps' progress)
+app.route('/api', contextSceneRoutes); // 💬 Context mode (docs/STUDY_SESSION.md): /api/me/context-scenes
 app.route('/api', misheardRoutes); // 👂 Things you misheard (docs/TONES.md): /api/me/misheard, /api/me/misheard/prepare
 app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /api/tone-ear/sentences — In a sentence frames for his tone mates
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
@@ -6181,6 +6184,15 @@ export default {
           console.error('[cron] real voices backfill failed:', err);
         }
       }
+      // 💬 Context mode (docs/STUDY_SESSION.md): hourly, the conversations of the listening cards coming up.
+      if (event.cron === REAL_VOICES_BACKFILL_CRON) {
+        try {
+          const scenes = await runContextSceneCron(env, event.scheduledTime || Date.now());
+          if (scenes.queued) console.log(JSON.stringify({ type: 'cron', job: 'context_scenes', ...scenes }));
+        } catch (err) {
+          console.error('[cron] context scenes failed:', err);
+        }
+      }
       // Video calls (docs/VIDEO_CALLS.md "Processing"): calls whose uploads never finished (a closed tab that
       // never came back) — after a few hours, close what arrived and write the lesson report anyway.
       try {
@@ -6839,6 +6851,17 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             console.log('[Queue] tone ear', await runToneSentenceJob(env, message.body as unknown as ToneEarJobMessage));
           } catch (err) {
             console.error('[Queue] tone ear crashed', err);
+          }
+          message.ack();
+          continue;
+        }
+        // 💬 Context mode: one card's conversation (services/context-scenes.ts).
+        if ((message.body as { kind?: string }).kind === 'context_scene') {
+          try {
+            const scene = message.body as unknown as ContextSceneMessage;
+            console.log('[Queue] context scene', scene.noteId, await runSceneJob(env, scene));
+          } catch (err) {
+            console.error('[Queue] context scene crashed', err);
           }
           message.ack();
           continue;

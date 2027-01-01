@@ -23,6 +23,7 @@ import { priorityUserIds, selectBackfill, upgradeWindowFor } from './backfill';
 import { LIMITER_NAME } from './limiter';
 import { storedClipPolicy, upgradeClipPolicy } from './config';
 import { runLessonAudioJob, type LessonAudioMessage } from '../lesson-audio';
+import { runSceneAudioJob, type SceneAudioMessage } from '../context-scenes';
 import { runGeographyClips, type GeographyClipsMessage } from '../geography-clips';
 
 export type TtsQueueMessage =
@@ -34,6 +35,8 @@ export type TtsQueueMessage =
   | { kind: 'pump'; token: string; night?: boolean }
   /** A mini lesson's practice clips into R2 tts-cache/ (services/lesson-audio.ts). */
   | LessonAudioMessage
+  /** A Context mode conversation's clips, the same way (services/context-scenes.ts). */
+  | SceneAudioMessage
   /** The China map's clips, for everyone (services/geography-clips.ts). */
   | GeographyClipsMessage;
 
@@ -255,6 +258,9 @@ export async function handleTtsBatch(batch: MessageBatch<TtsQueueMessage>, env: 
         const run = await runLessonAudioJob(env, body);
         bump(`lesson_audio_${run.next}`);
         if (run.made > 0 || run.failed > 0) console.log('[tts-queue] lesson audio', body.lesson_id, JSON.stringify(run));
+      } else if (body.kind === 'scene_audio') {
+        // 💬 Context mode's conversations (services/context-scenes.ts).
+        bump(`scene_audio_${(await runSceneAudioJob(env, body)).next}`);
       }
       message.ack();
     } catch (err) {
@@ -263,7 +269,7 @@ export async function handleTtsBatch(batch: MessageBatch<TtsQueueMessage>, env: 
       message.retry({ delaySeconds: 30 });
     }
   }
-  const quiet = Object.keys(counts).every((k) => k === 'current' || k === 'pump' || k.startsWith('rate_limited_') || k === 'lesson_audio_rate_limited' || k === 'lesson_audio_continue');
+  const quiet = Object.keys(counts).every((k) => k === 'current' || k === 'pump' || k.startsWith('rate_limited_') || k === 'lesson_audio_rate_limited' || k === 'lesson_audio_continue' || k.startsWith('scene_audio_'));
   // Only the batches that did something worth reading; the rest are counted by the limiter's minute log.
   if (!quiet) console.log(JSON.stringify({ type: 'tts_queue', ...counts }));
 }

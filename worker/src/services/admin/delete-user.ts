@@ -119,6 +119,9 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   // 👂 Things you misheard (migration 0204).
   { label: 'misheard_answers', sql: `DELETE FROM misheard_answers WHERE user_id = ?1` },
   { label: 'misheard_pairs', sql: `DELETE FROM misheard_pairs WHERE user_id = ?1` },
+  // 💬 Context mode's conversations and trial (migration 0205).
+  { label: 'context_scenes', sql: `DELETE FROM context_scenes WHERE user_id = ?1` },
+  { label: 'context_mode_trials', sql: `DELETE FROM context_mode_trials WHERE user_id = ?1` },
   // 🗺️ China map round results (migration 0197).
   { label: 'geography_results', sql: `DELETE FROM geography_results WHERE user_id = ?1` },
 
