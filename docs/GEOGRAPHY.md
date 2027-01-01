@@ -323,6 +323,19 @@ dots carry no ids. The map
 data's `neighbours` (each region's bordering regions, from shared outline vertices in `build-china-map.ts`, 澳门 ↔ 广东
 added by hand) feeds the neighbours clue.
 
+## Audio
+
+Every ▶ on the map says a place's name or a fact (practice TTS, one voice, one speed): about 1,050 texts, the same for
+everyone — `geoClipTexts(region?)` (`shared/geography/clips.ts`, Lab `GeographyClips`, parity-tested) lists them, the open
+province's first.
+
+- **Made ahead**: `worker/src/services/geography-clips.ts` — a chain of `tts-queue` messages makes what R2 lacks, at batch
+  priority. The cron starts it every night (new facts) and every hour until the last one is there.
+- **On the device**: opening the map downloads them all, two at a time, in the background, also after the map is left; the
+  open province's first (web `prefetchGeoAudio`, Lab `data/geography/GeoAudio`). Then ▶ is instant and works offline.
+- The Lab's `LessonSpeaker` keeps its clips in the same place as lessons and readers (`LessonMedia`), so either's download
+  serves both.
+
 ## Screens
 
 - **Web** `pages/GeographyPage.tsx` (+ `.css`), the map `components/geography/ChinaMapView.tsx` (SVG; pinch / ctrl-wheel

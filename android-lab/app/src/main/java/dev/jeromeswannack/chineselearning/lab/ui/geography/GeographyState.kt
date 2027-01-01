@@ -92,6 +92,14 @@ class GeographyState(private val host: GeographyHost) {
 
     val today: String get() = host.studyDay()
 
+    /** The stage on screen (a province's id, or the whole map's): its clips are fetched first (data/geography/GeoAudio). */
+    val audioPlace: String? get() = when (screen) {
+        GeoScreen.HUB -> null
+        GeoScreen.FACTS -> factsRegion
+        GeoScreen.EXPLORE -> explore?.second
+        GeoScreen.PLAY, GeoScreen.END -> round?.scope
+    }
+
     /** 🔎 A stage's map to look around: nothing is played, nothing counts. */
     fun openExplore(kind: String, scope: String) {
         explore = kind to scope
