@@ -63,7 +63,7 @@ test('Up next lists unread stories in queue order and Move to top reorders them'
   await rows.nth(2).getByTestId('queue-position').click();
   await page.getByRole('menuitem', { name: '⤒ Move to top' }).click();
   await expect(rows.nth(0)).toContainText('旧故事');
-  await expect(rows.nth(0)).toContainText('Next in your session');
+  await expect(rows.nth(0)).toContainText('Next up');
 
   await expect.poll(async () => (await api<{ queue: Array<{ id: string }> }>(request, '/api/readers/queue', { token })).queue.map(r => r.id), { timeout: 15_000 })
     .toEqual([ids[0], ids[2], ids[1]]);

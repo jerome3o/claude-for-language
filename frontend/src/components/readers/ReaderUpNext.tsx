@@ -111,7 +111,7 @@ function UpNextRow({ reader, position, total, drag, onMove }: {
       <Link to={`/readers/${reader.id}`} onClick={drag.onLinkClick} draggable={false} className="reader-up-next-link">
         <span className="reader-up-next-title" lang="zh-CN">{reader.title_chinese}</span>
         <span className="reader-up-next-sub">
-          {first ? <span className="reader-up-next-next">Next in your session · </span> : null}
+          {first ? <span className="reader-up-next-next">Next up · </span> : null}
           {reader.title_english}
         </span>
       </Link>
