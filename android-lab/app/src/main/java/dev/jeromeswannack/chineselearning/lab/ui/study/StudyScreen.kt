@@ -519,6 +519,11 @@ private fun cardTransition(lastRating: Int?): ContentTransform = studyCardTransi
 
 @Composable
 private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int, onCountsCopied: (CountsCopy) -> Unit, onClose: () -> Unit = actions.onClose, onMiniGoalTap: () -> Unit = {}) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { StudyPrefs.get(ctx) }
+    val contextMode by prefs.contextMode.collectAsState()
+    // 💬 Context mode: only an account that has conversations sees the switch (the regular session only).
+    val contextChip = ui.practice == null && rememberContextStatus()?.available == true
     val showTodayLeft = ui.todayLeft.any && (ui.phase is StudyPhase.Showing || ui.phase is StudyPhase.Loading)
     val (offlineLabel, _) = offlinePillLabel(ui.online, ui.forcedOffline)
     val offlineSuffix = if ((ui.forcedOffline || !ui.online) && pendingReviews > 0) " ($pendingReviews)" else ""
@@ -529,6 +534,7 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
             TopBarChips(
                 todayLeft = if (showTodayLeft) ui.todayLeft.chip else null,
                 offlineLabel = offlineLabel + offlineSuffix,
+                contextLabel = if (contextChip) CONTEXT_CHIP_TEXT else null,
             ),
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -537,6 +543,10 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
                 QueueCountsBar(ui.counts, ui.activeBucket, Modifier.weight(1f), onCountsCopied, style = fit.counts)
                 // Lab today split: what's waiting after the cards ("📘2 📖1").
                 if (showTodayLeft && fit.showTodayLeft) TodayLeftChip(ui.todayLeft)
+                if (contextChip) {
+                    ContextModeChip(contextMode, compact = fit.compactChips, onChange = { setContextMode(prefs, it) })
+                    Spacer(Modifier.width(if (fit.compactChips) 2.dp else 6.dp))
+                }
                 OfflinePill(ui.online, ui.forcedOffline, pendingReviews, actions.onToggleOffline, compact = fit.compactChips)
                 IconButton(onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onUndo), enabled = ui.canUndo) {
                     Icon(Icons.AutoMirrored.Filled.Undo, "Undo last review", tint = if (ui.canUndo) Lab.colors.ink else Lab.colors.muted.copy(alpha = 0.3f))

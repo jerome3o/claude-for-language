@@ -166,7 +166,7 @@ import { Toast, useToast } from '../components/Toast';
 import { noteCharactersSeen, useNewCharacters } from '../services/newCharacters';
 import { ContextModeChip } from '../components/study/ContextModeChip';
 import { ContextSceneAnswer, ContextSceneQuestion, type ContextSceneStats } from '../components/study/ContextSceneView';
-import { useContextMode, useContextModeAvailable, useContextScene } from '../services/contextScenes';
+import { useContextMode, useContextModeAvailable, useContextScene, useContextScenesActive } from '../services/contextScenes';
 import { CONTEXT_MODE_COPY } from '@shared/context-scene';
 import { useTopbarFit } from '../components/study/useTopbarFit';
 import { ANSWER_DIFF_YOUR_ANSWER } from '@shared/cards/answer-diff';
@@ -1085,7 +1085,9 @@ export function StudyCard({
     listenStatsRef.current = { cardId: card.id, stats };
   }, [card.id]);
   // 💬 Context mode (docs/STUDY_SESSION.md "Context mode"): a conversation with a picture instead of the sentences.
-  const contextOn = useContextMode() && !!inStudySession && !pass && card.card_type === 'audio_to_hanzi';
+  const contextHere = useContextModeAvailable();
+  const contextComing = useContextScenesActive();
+  const contextOn = useContextMode() && contextHere && !!inStudySession && !pass && card.card_type === 'audio_to_hanzi';
   const contextScene = useContextScene(contextOn ? { noteId: card.note.id, hanzi: card.note.hanzi } : null, aiAvailable);
   // Switched on over an open card: its conversation starts by itself, like on a new card.
   useEffect(() => {
@@ -1093,8 +1095,11 @@ export function StudyCard({
   }, [contextOn]);
   const contextStatsRef = useRef<{ cardId: string; stats: ContextSceneStats } | null>(null);
   const contextTrackedRef = useRef<string | null>(null);
+  // The card whose QUESTION was asked this way (switched on over an answer: not this card's).
+  const contextAskedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!flipped || !contextOn || contextScene === undefined || contextTrackedRef.current === card.id) return;
+    if (contextOn && !flipped) contextAskedRef.current = card.id;
+    if (!flipped || !contextOn || contextAskedRef.current !== card.id || contextScene === undefined || contextTrackedRef.current === card.id) return;
     contextTrackedRef.current = card.id;
     const s = contextStatsRef.current?.cardId === card.id ? contextStatsRef.current.stats : null;
     track('study.context_scene', {
@@ -1789,7 +1794,7 @@ export function StudyCard({
                 />
                 {contextOn && (
                   <p className="context-scene-note" data-testid="context-missing">
-                    {aiAvailable ? CONTEXT_MODE_COPY.missing : CONTEXT_MODE_COPY.missingOffline}
+                    {aiAvailable && contextComing ? CONTEXT_MODE_COPY.missing : CONTEXT_MODE_COPY.missingOffline}
                   </p>
                 )}
               </>

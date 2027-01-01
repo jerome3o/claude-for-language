@@ -80,9 +80,17 @@ export function writeContextMode(on: boolean): void {
 
 export const useContextMode = (): boolean => useStored(readContextMode);
 
+/** The server is writing conversations for this account (a card without one is getting it). */
+export const useContextScenesActive = (): boolean => useStored(() => readState().active);
+
+/** Someone else signs in: what the last account had is not theirs (the conversations themselves go with the database). */
+export function forgetContextScenes(): void {
+  store(STATE_KEY, '{}');
+}
+
 /** Only an account that has (or is getting) conversations sees the switch. */
 export function useContextModeAvailable(): boolean {
-  const active = useStored(() => readState().active);
+  const active = useContextScenesActive();
   const count = useLiveQuery(() => db.contextScenes.count(), [], 0);
   return active || count > 0;
 }
