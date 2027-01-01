@@ -116,6 +116,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Model calls (Claude / Gemini), the Claude agent harness in full, Ask Claude, pinyin check, word checks, AI word tags | [docs/AI.md](./docs/AI.md) | `worker/src/services/claude-agent/`, `worker/src/services/structured-call.ts` |
 | TTS providers, limiter, stored clips, private media, conversation voices | [docs/AUDIO.md](./docs/AUDIO.md) | `worker/src/services/audio.ts`, `worker/src/services/tts/` |
 | Chat (people + Claude threads), Chats tab, Coach, live delivery, push, listening mode, read-aloud voice | [docs/CHAT.md](./docs/CHAT.md) | `worker/src/services/chat/`, `worker/src/durable/chat-hub.ts`, `shared/chats/`, `shared/claude/` |
+| 🗒️ Today's plan: what to do after the flashcards, the "Nice, you did 20" pop-up; a new activity = one line in its catalogue | [docs/DAILY_PLAN.md](./docs/DAILY_PLAN.md) | `shared/study/dailyPlan.ts`, `frontend/src/components/plan/` |
 | ＋ Add tab | [docs/ADD_TAB.md](./docs/ADD_TAB.md) | `frontend/src/pages/AddPage.tsx`, `shared/add/` |
 | Language explorer, character sheet, word chips without an LLM | [docs/LANGUAGE_EXPLORER.md](./docs/LANGUAGE_EXPLORER.md) | `shared/explorer/`, `shared/chars/`, `shared/chinese/segment.ts` |
 | Mini lessons, exercise types, lesson library & editor, Anki export | [docs/LESSONS.md](./docs/LESSONS.md) | `shared/lesson/`, `worker/src/routes/lesson-editor.ts` |

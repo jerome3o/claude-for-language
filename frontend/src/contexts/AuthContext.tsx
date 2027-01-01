@@ -10,6 +10,7 @@ import { writeSkipHandwriting } from '../services/skipHandwriting';
 import { writeRevisionBoxMinutes } from '../services/revisionBox';
 import { writeStackRevisions } from '../services/stackRevisions';
 import { writeMiniGoal } from '../services/miniGoal';
+import { clearDailyPlan, writeDailyPlan } from '../services/dailyPlan';
 import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
       writeStackRevisions(userData as { stack_revisions_a_day?: unknown });
       writeMiniGoal(userData as { mini_goal?: unknown });
+      writeDailyPlan(userData as { daily_plan?: null });
       writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
@@ -194,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
             await clearStoredThreads();
             clearCalendarCopies();
+            clearDailyPlan();
             forgetContextScenes();
           }
         }
@@ -215,6 +218,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
         writeStackRevisions(userData as { stack_revisions_a_day?: unknown });
         writeMiniGoal(userData as { mini_goal?: unknown });
+        writeDailyPlan(userData as { daily_plan?: null });
         writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);

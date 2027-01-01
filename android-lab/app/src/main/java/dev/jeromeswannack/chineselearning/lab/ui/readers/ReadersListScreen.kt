@@ -478,7 +478,7 @@ private fun UpNextRow(
         Column(Modifier.weight(1f)) {
             Text(r.titleChinese, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = if (first) Lab.colors.accent else Lab.colors.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(
-                (if (first) "Next in your session · " else "") + r.titleEnglish,
+                (if (first) "Next up · " else "") + r.titleEnglish,
                 fontSize = 13.sp, color = Lab.colors.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }

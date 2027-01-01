@@ -27,12 +27,10 @@ object Routes {
     fun study(deckId: String? = null) = "/study" + query("deck" to deckId)
     fun homework() = "/homework"
     fun homeworkPass(id: String) = "/homework/${seg(id)}"
-    /** Lab-only "today split" (no web route): today's mini lessons, one of them, today's story. */
     /** Mini lessons are no longer today's study (Oct 2026): the Mini Lessons page. */
     fun todayLessons() = "/lessons"
     /** Mini lessons are no longer today's study (Oct 2026): a lesson opens its run. */
     fun todayLesson(id: String) = lessonPlay(id, "home")
-    fun todayReader() = "/today/reader"
     fun tutorNotes() = "/tutor-notes"
     /** Practise the cards a tutor left notes on (a focused mini session; ids comma-separated). */
     fun tutorNotesPractice(cardIds: List<String>, noteIds: List<String>) =
@@ -48,6 +46,8 @@ object Routes {
     fun generate() = "/generate"
     fun cardHub(noteId: String) = "/cards/${seg(noteId)}"
     const val UP_NEXT = "/up-next"
+    /** 🗒️ Today's plan (docs/DAILY_PLAN.md). */
+    const val PLAN = dev.jeromeswannack.chineselearning.lab.core.DailyPlan.ROUTE
     const val HELD_CARDS = "/cards/held"
     /** The tutor's view of a student's Up next list ([name] shown in the title). */
     fun studentUpNext(relId: String, name: String?) = "/connections/${seg(relId)}/up-next" + (name?.let { "?name=" + java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") } ?: "")

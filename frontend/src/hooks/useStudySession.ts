@@ -402,6 +402,8 @@ interface UseStudySessionOptions {
   deckId?: string;
   bonusNewCards?: number;
   enabled?: boolean;
+  /** false = the day's graded reader is not part of the session (the app's own study page: it is a step of Today's plan, docs/DAILY_PLAN.md). */
+  readers?: boolean;
 }
 
 // Combined state for the current study item to ensure atomic updates.
@@ -433,7 +435,7 @@ interface UndoSnapshot {
 }
 
 export function useStudySession(options: UseStudySessionOptions = {}) {
-  const { deckId, bonusNewCards = 0, enabled = true } = options;
+  const { deckId, bonusNewCards = 0, enabled = true, readers = true } = options;
 
   // Local queue state
   const [queue, setQueue] = useState<LocalCard[]>([]);
@@ -541,7 +543,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       const load = () => Promise.all([
         // One pass over the cards table for due cards, counts and reviewed notes.
         getStudyQueue(deckId, bonusNewCards),
-        deckId ? Promise.resolve([]) : getDueReaders(),
+        deckId || !readers ? Promise.resolve([]) : getDueReaders(),
         deckId || !GRAMMAR_LESSONS_ENABLED ? Promise.resolve(null) : getTodaysGrammarLesson(),
         // The pocket as the queue saw it: bumps made from now on are "during the session" (bump-next.ts).
         db.studyBumps.toArray(),
@@ -597,6 +599,8 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
 
         ensureDailyReader()
           .then(async pending => {
+            // Written for later: Today's plan offers it.
+            if (!readers) return;
             setDailyReaderPending(pending);
             if (!pending) {
               // ensureDailyReader may have synced a ready-but-not-local
@@ -612,7 +616,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     } finally {
       setIsLoading(false);
     }
-  }, [deckId, bonusNewCards, enabled]);
+  }, [deckId, bonusNewCards, enabled, readers]);
 
   // Initialize on mount or when deckId/bonusNewCards changes
   useEffect(() => {

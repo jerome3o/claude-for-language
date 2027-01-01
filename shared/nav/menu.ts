@@ -143,7 +143,7 @@ export interface SettingsCategory {
 
 /** Settings, in order; each opens `/settings/<id>`. */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
-  { id: 'study', icon: '📆', label: 'Study', hint: 'New cards a day · Order · Mini goal' },
+  { id: 'study', icon: '📆', label: 'Study', hint: 'New cards a day · Order · Today’s plan' },
   { id: 'cards', icon: '🃏', label: 'Cards & answers', hint: 'Spoken answers · Tones · Sentences' },
   { id: 'lessons', icon: '📒', label: 'Lessons & homework', hint: 'Revision · Stack · Handwriting' },
   { id: 'listening', icon: '🔊', label: 'Listening & voices', hint: 'Speed · Voices · Podcast feed' },
@@ -169,6 +169,7 @@ export const SETTINGS = [
   setting({ id: 'new-cards', category: 'study', label: 'New cards a day', show: 'studies', keywords: 'budget limit load daily pause heavy days reviews 每天新卡' }),
   setting({ id: 'new-card-order', category: 'study', label: 'Order new cards by', show: 'studies', keywords: 'sort priority everyday formal first' }),
   setting({ id: 'day-start', category: 'study', label: 'New day starts at', show: 'studies', keywords: 'rollover midnight 4 am late night hour' }),
+  setting({ id: 'daily-plan', category: 'study', label: 'Today’s plan', show: 'studies', keywords: 'queue next steps routine exercises after flashcards order todo' }),
   setting({ id: 'mini-goal', category: 'study', label: 'Mini goal', show: 'studies', keywords: 'celebrate milestone confetti chunk' }),
   setting({ id: 'bury-siblings', category: 'study', label: 'One card type per word a day', show: 'studies', keywords: 'bury siblings same word other card types' }),
 

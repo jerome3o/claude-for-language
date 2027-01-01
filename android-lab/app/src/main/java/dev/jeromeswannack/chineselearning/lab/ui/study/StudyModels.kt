@@ -53,10 +53,6 @@ data class TodaySummary(
     val reviews: Int,
     val correct: Int,
     val celebrate: Boolean,
-    /** Lab "today split": the story read today (the Done screen's "Today's story ✓"). */
-    val readerDone: Boolean = false,
-    /** Lab "today split": everything for today is done and this is the moment (the second, smaller celebration). */
-    val allClear: Boolean = false,
     /** "Speed up slowly" moved the listening speed since he last saw it: "Audio is now 63% …" (core ListeningSpeed). */
     val speedNote: String? = null,
 ) {
@@ -77,13 +73,6 @@ data class SessionStats(
 sealed interface StudyPhase {
     data object Loading : StudyPhase
     data class Showing(val view: CardView) : StudyPhase
-    // ---- Package B: a mini lesson in the card flow (ui/lessons/StudyExtras.kt) ----
-    data class Reader(val reader: dev.jeromeswannack.chineselearning.lab.ui.readers.SessionReader) : StudyPhase
-    /**
-     * Lab "today split": the flashcards ran out and mini lessons / today's story are left —
-     * "Flashcards done ✓ · Today's story left · Continue / Later".
-     */
-    data class Extras(val lessons: Int, val reader: Boolean, val titles: List<String>) : StudyPhase
     data object Done : StudyPhase
 }
 
@@ -166,8 +155,6 @@ data class StudyUi(
     val practice: PracticeUi? = null,
     /** The card's clips being made (auto-audio: Generating… / made when online / retry). */
     val cardAudio: CardAudio = CardAudio(),
-    /** Lab "today split": mini lessons / today's story still to do (the top bar's "📘2 📖1"). */
-    val todayLeft: TodayLeft = TodayLeft(),
     /** Suspend… / Snooze… in the ⋯ menu (core CardHolds): the regular session only, never a homework pass / practice. */
     val cardControls: Boolean = false,
     /** A short confirmation at the bottom ("Snoozed until tomorrow."), cleared after a few seconds. */
@@ -189,12 +176,6 @@ data class StudyUi(
         val total = stats.reviews + counts.total
         return if (total == 0) 1f else stats.reviews.toFloat() / total
     }
-}
-
-/** Lab "today split": today's extras still to do (all-decks sessions only). */
-data class TodayLeft(val lessons: Int = 0, val reader: Boolean = false) {
-    val any: Boolean get() = lessons > 0 || reader
-    val chip: String get() = dev.jeromeswannack.chineselearning.lab.core.TodayPlan.chip(lessons, reader)
 }
 
 /** Card-back actions that are running (the web's per-item `busy` flags in the ⋯ menu). */

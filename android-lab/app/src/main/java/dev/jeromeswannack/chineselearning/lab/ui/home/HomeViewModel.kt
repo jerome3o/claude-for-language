@@ -18,8 +18,6 @@ import dev.jeromeswannack.chineselearning.lab.core.StudyQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -33,8 +31,6 @@ data class HomeUi(
     val due: QueueCounts = QueueCounts(0, 0, 0, 0),
     val decks: List<DeckSummary> = emptyList(),
     val reviewedToday: Int = 0,
-    /** Lab "today split": flashcards, mini lessons and the graded reader side by side (null until loaded). */
-    val today: dev.jeromeswannack.chineselearning.lab.ui.today.TodayHome? = null,
     /** "⚡ Study it today": bumped notes with cards still in today's pocket (core Bumps.bumpedLabel). */
     val bumped: Int = 0,
     /** "Up next": the list's size and its first words ("↑ 4 up next: 银行、学生…"; core UpNext.label). */
@@ -46,7 +42,7 @@ data class HomeUi(
 
 /**
  * Home's numbers with a newer study session's on top (core HomeCounts — port of shared/study/homeCounts.ts):
- * the total, every deck row, the ⚡ line and today's "cards due".
+ * the total, every deck row and the ⚡ line.
  */
 internal fun withSession(base: HomeUi, session: SessionCounts): HomeUi {
     val rows = base.decks.associate { it.id to it.due }
@@ -55,7 +51,6 @@ internal fun withSession(base: HomeUi, session: SessionCounts): HomeUi {
         due = due,
         decks = base.decks.map { it.copy(due = HomeCounts.deckAfterSession(it.due, session, it.id)) },
         bumped = HomeCounts.bumpedAfterSession(base.bumped, session),
-        today = base.today?.copy(cardsDue = due.total),
     )
 }
 
@@ -75,14 +70,6 @@ class HomeViewModel(private val app: LabApp) : ViewModel() {
         // Back from Study: the session's numbers at once while they are newer than Home's own
         // (0 after "All done"), never the counts from before the session (core HomeCounts).
         viewModelScope.launch { SessionCountsBus.latest.collect { present() } }
-        // Today's lessons / story change when one is completed or a sync brings new ones.
-        val runtime = dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app)
-        viewModelScope.launch {
-            // Guarded: a failing cache read (e.g. a document too big for a CursorWindow) must never take Home down.
-            app.safely("home lessons / readers watch") {
-                kotlinx.coroutines.flow.merge(runtime.store.observe().map { }, runtime.readers.observe().map { }).drop(2).collect { refresh() }
-            }
-        }
     }
 
     fun refresh() {
@@ -101,7 +88,7 @@ class HomeViewModel(private val app: LabApp) : ViewModel() {
 
     /**
      * Home is on screen again (back from Study). The session's numbers, when newer than Home's
-     * own, are already shown — work the exact ones out now (today's reviews, the story, …).
+     * own, are already shown — work the exact ones out now (today's reviews …).
      */
     fun onShown() {
         // No counts yet: the first load is already under way (init).
@@ -116,7 +103,7 @@ class HomeViewModel(private val app: LabApp) : ViewModel() {
             }
             val base = computed
             if (reviewed != null && base != null) {
-                computed = base.copy(reviewedToday = reviewed, today = base.today?.copy(cardsReviewed = reviewed))
+                computed = base.copy(reviewedToday = reviewed)
                 present()
             }
         }
@@ -159,12 +146,11 @@ class HomeViewModel(private val app: LabApp) : ViewModel() {
             val q = StudyQueue.build(queueDecks, cards, todays.budget, app.prefs.bonus(d.id, today), introduced, cutoff, d.id, longTerm = longTerm, bumps = bumps, upNext = upNext, holds = holds)
             DeckSummary(d.id, d.name, noteCounts[d.id] ?: 0, StudyQueue.counts(q.dueCards, q.reviewedNoteIds))
         }
-        val snapshot = runCatching { todayData.snapshot(now, zone) }.getOrDefault(dev.jeromeswannack.chineselearning.lab.ui.today.TodaySnapshot.EMPTY)
-        // No story yet today: ask for one (once a local day, like the session does).
-        if (!askedForStory && snapshot.readerEntry == null && snapshot.reader == dev.jeromeswannack.chineselearning.lab.core.TodayPlan.Reader.None && app.online.value) {
+        // The day's story for Today's plan is asked for here too (once; ensureDaily checks whether one is needed).
+        if (!askedForStory && app.online.value) {
             askedForStory = true
             val dueNotes = all.dueCards.map { it.noteId }.distinct()
-            app.scope.launch { if (todayData.ensureDailyReader(dueNotes)) refresh() }
+            app.scope.launch { todayData.ensureDailyReader(dueNotes) }
         }
         val reviewedToday = dao.reviewsSince(Js.toIsoString(dayStart))
         val due = StudyQueue.counts(all.dueCards, all.reviewedNoteIds)
@@ -175,8 +161,6 @@ class HomeViewModel(private val app: LabApp) : ViewModel() {
             due = due,
             decks = ordered,
             reviewedToday = reviewedToday,
-            today = dev.jeromeswannack.chineselearning.lab.ui.today.TodayHome.from(snapshot, due.total, reviewedToday)
-                .also { dev.jeromeswannack.chineselearning.lab.ui.today.TodayHomeLoader.last.value = it },
             bumped = all.bumpedNoteIds.size,
             upNextCount = upNext?.size ?: 0,
             upNextFirst = upNext.orEmpty().take(3).let { ids -> dao.notes(ids).associateBy { it.id }.let { m -> ids.mapNotNull { m[it]?.hanzi } } },

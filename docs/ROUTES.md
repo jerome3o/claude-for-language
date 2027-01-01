@@ -48,6 +48,7 @@ paths (`android-lab/app/…/ui/nav`).
 - `/connections/:relId/homework/:jobId` - Review a homework draft made from lesson notes (tutor): load gauge, words / skipped, modes, split, Claude chat, Assign
 - `/homework`, `/homework/:id` - The student's one-off homework (to do / done) and the pass (immersive)
 - `/cards/held` - "Suspended & snoozed cards" (More → Decks & words): search, All / Suspended / Snoozed, Unsuspend / Wake now per row and in bulk, Undo — offline (`pages/HeldCardsPage.tsx`, Lab `ui/cardcontrols/HeldCardsScreen.kt`)
+- `/plan` - 🗒️ Today's plan: what is done today and what's next (docs/DAILY_PLAN.md). Home's line, the flashcards' end screen, the pop-up's "What's next"
 - `/up-next`, `/connections/:relId/up-next` - "Up next" (docs/STUDY_SESSION.md "Up next"): ⚡ Today + search (＋ Top / ＋ Bottom / press-and-hold a result and drag it into place) + the ordered list (drag, ↑, ⚡, ✕ with Undo) — offline-first (`services/upNext.ts`, IndexedDB `upNext` / `upNextOps`); the tutor's view of a student's list (online). More → Decks & words → Up next, Home's "↑ N up next" line, "↑" on deck rows / the card hub
 - `/tutor-notes`, `/tutor-notes/practice?cards=&notes=` - Notes from your tutor (More → Lessons & homework, Home row) / practising those cards in the study card (immersive; a rating counts only when due)
 - `/audio-lessons`, `/audio-lessons/:id` - Audio lessons: list + New audio lesson (Dialogue / Sleep / Story; More → Watch & listen), the player (immersive; offline once opened)

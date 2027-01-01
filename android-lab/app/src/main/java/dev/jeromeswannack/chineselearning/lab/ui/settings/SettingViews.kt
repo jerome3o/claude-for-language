@@ -83,6 +83,7 @@ internal val SETTING_VIEWS: Map<String, @Composable (SettingScope) -> Unit> = ma
 internal val APP_SETTING_VIEWS: Map<String, @Composable (LabApp) -> Unit> = mapOf(
     "new-card-order" to { NewCardOrderSettingsCard(it) },
     "day-start" to { DayRolloverSettingsCard(it) },
+    "daily-plan" to { DailyPlanSettingsCard(it) },
     "mini-goal" to { MiniGoalSettingsCard(it) },
     "bury-siblings" to { CardControlsSettingsCard(it) },
 

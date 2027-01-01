@@ -74,8 +74,6 @@ class HomeActions(
     val onAllDecks: () -> Unit = {},
     /** "↑ 4 up next" → the Up next screen. */
     val onUpNext: () -> Unit = {},
-    /** Lab "today split": today's mini lessons (`/today/lessons`) and today's story (`/today/reader`). */
-    val onTodayReader: () -> Unit = {},
     /** 🔍 Find a card (`/find`): from = home_icon (the header) | home_bar (the bar at the bottom). */
     val onFindCard: (from: String) -> Unit = {},
 )
@@ -90,6 +88,8 @@ fun HomeScreen(
     nowMs: Long = System.currentTimeMillis(),
     /** Package E: the Homework card + "From <tutor>" card, under the Study button (web HomePage order). */
     homework: (@Composable () -> Unit)? = null,
+    /** 🗒️ Today's plan in one line, under the Study button (ui/plan PlanHomeRow). */
+    plan: (@Composable () -> Unit)? = null,
     /** Package J: "📹 王老师 is calling — Join" at the very top while a call is live. */
     callBanner: (@Composable () -> Unit)? = null,
 ) {
@@ -117,15 +117,7 @@ fun HomeScreen(
             }
             // Signed out: the shell's banner on every screen (ui/kit/AccountDialogs.kt SignedOutBanner).
             item { StudyHero(ui, sync, actions.onStudyAll, actions.onUpNext) }
-            // Lab "today split": the three kinds of today's work, separately.
-            ui.today?.let { t ->
-                item(key = "today") {
-                    dev.jeromeswannack.chineselearning.lab.ui.today.TodaySection(
-                        t,
-                        dev.jeromeswannack.chineselearning.lab.ui.today.TodayActions(onFlashcards = actions.onStudyAll, onReader = actions.onTodayReader),
-                    )
-                }
-            }
+            if (plan != null) item(key = "plan") { plan() }
             if (homework != null) item { homework() }
             if (ui.decks.isNotEmpty()) {
                 item {
@@ -223,8 +215,6 @@ private fun StudyHero(ui: HomeUi, sync: SyncStatus, onStudy: () -> Unit, onBumpe
     // the upload after a session must not turn "All caught up" into "Getting your cards…".
     val firstSync = sync.running && sync.lastSyncAt == 0L
     val empty = ui.loaded && due.total == 0 && !firstSync
-    // Lab "today split": cards done but the story left → the hero says so (Study → Continue).
-    val extras = ui.today?.let { dev.jeromeswannack.chineselearning.lab.core.TodayPlan.extrasPhrase(0, it.readerLeft) }.orEmpty()
     Column(
         Modifier
             .fillMaxWidth()
@@ -234,15 +224,13 @@ private fun StudyHero(ui: HomeUi, sync: SyncStatus, onStudy: () -> Unit, onBumpe
             .clickable(interactionSource = source, indication = null, enabled = ui.loaded, onClick = onStudy)
             .padding(24.dp),
     ) {
-        Text(if (empty && extras.isNotEmpty()) "Flashcards done ✓" else if (empty) "All caught up" else "Study today's cards", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(if (empty) "All caught up" else "Study today's cards", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         val minutes = Math.max(1, Math.round(due.total * 20 / 60f))
         Text(
             when {
                 !ui.loaded || (firstSync && due.total == 0) ->"Getting your cards…" + (sync.progress?.let { "\n${sync.phase} · $it" } ?: "")
-                empty && extras.isNotEmpty() -> extras.replaceFirstChar { it.uppercase() } + " left"
                 empty -> "Nothing due. ${ui.reviewedToday} reviews today — 很好！"
-                extras.isNotEmpty() -> "${due.total} card${if (due.total == 1) "" else "s"} due · about $minutes min\nthen $extras"
                 else -> "${due.total} card${if (due.total == 1) "" else "s"} due · about $minutes min"
             },
             color = Color.White.copy(alpha = 0.9f),
@@ -272,16 +260,13 @@ private fun StudyHero(ui: HomeUi, sync: SyncStatus, onStudy: () -> Unit, onBumpe
                 Text(dev.jeromeswannack.chineselearning.lab.core.ReviewLoad.PAUSED_DETAIL, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
             }
         }
-        // Four zero chips say nothing once the cards are done (Lab today split: the Today card says what's left).
-        if (!(empty && extras.isNotEmpty())) {
-            Spacer(Modifier.height(16.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroChip(due.new, "new", Palette.New)
-                HeroChip(due.secondaryNew, "more", Palette.Secondary)
-                HeroChip(due.learning, "learning", Palette.Learning)
-                HeroChip(due.review, "review", Palette.Review)
-                if (ui.bumped > 0) HeroChip(ui.bumped, "bumped ⚡", BUMP_COLOR)
-            }
+        Spacer(Modifier.height(16.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroChip(due.new, "new", Palette.New)
+            HeroChip(due.secondaryNew, "more", Palette.Secondary)
+            HeroChip(due.learning, "learning", Palette.Learning)
+            HeroChip(due.review, "review", Palette.Review)
+            if (ui.bumped > 0) HeroChip(ui.bumped, "bumped ⚡", BUMP_COLOR)
         }
     }
 }

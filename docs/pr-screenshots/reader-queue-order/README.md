@@ -9,7 +9,7 @@ The Readers list opens with **Up next**: unread stories in the order the study s
 Tap **#N** → Move to top / up / down / bottom (press and hold a row to drag it instead).
 
 ![After Move to top](03-moved-to-top.png)
-小明在巴黎 moved to the top: it is now "Next in your session"; the card below says "Up next · #2" for 周末的早饭.
+小明在巴黎 moved to the top: it is now "Next up"; the card below says "Up next · #2" for 周末的早饭.
 
 Lab app (Roborazzi):
 

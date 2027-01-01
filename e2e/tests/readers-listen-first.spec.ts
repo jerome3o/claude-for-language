@@ -2,7 +2,7 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
 
 /**
  * Graded readers are read ONCE, and listened to first (shared/study/daily-reader.ts):
- * - an unread daily reader is offered again in the next session and no new story is
+ * - an unread daily reader is offered again by Today's plan (docs/DAILY_PLAN.md) and no new story is
  *   generated while it waits;
  * - "▶ Play whole story" plays page after page, turning the pages, and listening to the
  *   end finishes the story (it is never offered again).
@@ -76,6 +76,12 @@ async function openAndSyncReader(page: Page, user: SeededUser, readerId: string)
   }), readerId), { timeout: 45_000 }).toBe(true);
 }
 
+/** The flashcards are done (there are none): the plan's reader step is today's story. */
+async function openTodaysStory(page: Page) {
+  await page.goto('/study?autostart=true');
+  await page.getByTestId('study-done').getByTestId('plan-row-reader').getByRole('link', { name: /Xiaoming in Paris/ }).click({ timeout: 30_000 });
+}
+
 /** Page narration: no TTS key locally — answer every /api/practice/tts with the short clip. */
 async function mockNarration(page: Page) {
   await page.route('**/api/practice/tts', route => route.fulfill({ json: { audio_base64: CLIP.toString('base64'), content_type: 'audio/wav' } }));
@@ -91,11 +97,10 @@ test('an unread daily reader is offered again, and no new story is generated whi
   await openAndSyncReader(page, user, readerId);
 
   for (let visit = 0; visit < 2; visit++) {
-    await page.goto(`/study?autostart=true&session_token=${user.token}`);
+    await openTodaysStory(page);
     await expect(page.getByText('小明在巴黎').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('reader-play-story')).toBeVisible();
     // Leave without reading it: it is still today's story next time.
-    await page.getByRole('button', { name: 'End session' }).click();
   }
   expect(generateCalls).toEqual([]);
 });
@@ -107,7 +112,7 @@ test('▶ Play whole story turns the pages, and listening to the end finishes th
   await mockNarration(page);
   await openAndSyncReader(page, user, readerId);
 
-  await page.goto(`/study?autostart=true&session_token=${user.token}`);
+  await openTodaysStory(page);
   await expect(page.getByTestId('reader-play-story')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('study-reader-page-label')).toContainText('Page 1 of 3');
   // A small ▶ at the start of the "Graded Reader" row, named for screen readers.
@@ -125,9 +130,10 @@ test('▶ Play whole story turns the pages, and listening to the end finishes th
   }, { timeout: 30_000 }).toBe(1);
 
   // …and the story is never offered again.
-  await page.goto(`/study?autostart=true&session_token=${user.token}`);
-  await page.waitForTimeout(3000);
-  await expect(page.getByTestId('reader-play-story')).toHaveCount(0);
+  await page.goto('/plan');
+  const row = page.getByTestId('plan-row-reader');
+  await expect(row).toHaveAttribute('data-done', 'true', { timeout: 30_000 });
+  await expect(row.getByRole('link')).toHaveAttribute('href', '/readers');
 });
 
 test('a story opened from the Readers list is the same reading view, and Finish ✓ marks it read', async ({ page, request }) => {

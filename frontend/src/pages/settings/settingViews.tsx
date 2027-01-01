@@ -10,6 +10,7 @@ import { AskClaudeLanguageSection } from '../../components/settings/AskClaudeLan
 import { DayRolloverSetting } from '../../components/settings/DayRolloverSetting';
 import { FeedbackSettingsSection } from '../../components/settings/FeedbackSettingsSection';
 import { ListeningSpeedSetting } from '../../components/settings/ListeningSpeedSetting';
+import { DailyPlanSetting } from '../../components/settings/DailyPlanSetting';
 import { MiniGoalSetting } from '../../components/settings/MiniGoalSetting';
 import { NewCardOrderSection } from '../../components/settings/NewCardOrderSection';
 import { PodcastFeedSection } from '../../components/settings/PodcastFeedSection';
@@ -37,6 +38,7 @@ export const SETTING_VIEWS: Record<SettingIdOf<'web'>, SettingView> = {
   'new-cards': { View: DailyBudgetSection },
   'new-card-order': { View: NewCardOrderSection },
   'day-start': { View: DayRolloverSetting, card: true },
+  'daily-plan': { View: DailyPlanSetting, card: true },
   'mini-goal': { View: MiniGoalSetting, card: true },
   'bury-siblings': { View: CardControlsSettings, card: true },
 

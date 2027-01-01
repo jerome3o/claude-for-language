@@ -163,6 +163,8 @@ fun LabShell(
             featureGraphs(nav)
         }
         dev.jeromeswannack.chineselearning.lab.ui.calls.CallTopBar(nav, path)
+        // 🗒️ "Nice, you did 20!": a step of Today's plan was just done (docs/DAILY_PLAN.md).
+        dev.jeromeswannack.chineselearning.lab.ui.plan.PlanPopupHost(nav, path)
     }
     dev.jeromeswannack.chineselearning.lab.ui.explorer.ExplorerHost(explorer, explorerEnv)
     // 📝 Reader word recap: "Story finished ✓ — Recap N words" over whatever comes after a story.

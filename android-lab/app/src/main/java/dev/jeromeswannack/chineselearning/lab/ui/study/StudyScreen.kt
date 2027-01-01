@@ -201,12 +201,8 @@ class StudyActions(
     val siblings: SiblingActions = SiblingActions(),
     // tap a character on the back → the character sheet (ui/chars)
     val chars: dev.jeromeswannack.chineselearning.lab.ui.chars.CharSheetActions = dev.jeromeswannack.chineselearning.lab.ui.chars.CharSheetActions(),
-    // ---- Package B: mini lessons in the session ----
-    val readerEnv: @Composable (readerId: String) -> dev.jeromeswannack.chineselearning.lab.ui.readers.ReaderEnv = { dev.jeromeswannack.chineselearning.lab.ui.readers.ReaderEnv() },
-    /** Today's reader was finished (Finish, or listened to the end — `how` = finish | listened). */
-    val onReaderFinished: (timeSpentMs: Long, how: String) -> Unit = { _, _ -> },
-    /** Lab "today split": Continue on the "Flashcards done" pause. (Later = [onClose].) */
-    val onContinueExtras: () -> Unit = {},
+    /** 🗒️ Today's plan on the end screen: open a step, tick one (ui/plan). */
+    val plan: dev.jeromeswannack.chineselearning.lab.ui.plan.PlanActions = dev.jeromeswannack.chineselearning.lab.ui.plan.PlanActions(),
     /** 🎯 A mini goal's banner faded by itself (core MiniGoal; [MINI_GOAL_BANNER_MS]). */
     val onMiniGoalFaded: () -> Unit = {},
     /** 🎯 "Take a break" on a mini goal's banner: leave Study (the count carries on). */
@@ -277,6 +273,10 @@ fun StudyRoute(
     }
     // ✕ / back just leave: nothing to confirm, nothing ends.
     BackHandler(onBack = onExit)
+    // 🗒️ What's next, once today's cards are done (docs/DAILY_PLAN.md). One deck's session: what the others still have counts.
+    val plan = if (ui.phase is StudyPhase.Done && practice == null && pass == null) {
+        dev.jeromeswannack.chineselearning.lab.ui.plan.rememberPlanView(app, if (deckId == null) 0 else dev.jeromeswannack.chineselearning.lab.ui.plan.rememberCardsLeft(app))
+    } else null
     val tools = vm.tools
     val currentNote = { (vm.ui.value.phase as? StudyPhase.Showing)?.view?.note }
     StudyScreen(
@@ -413,9 +413,7 @@ fun StudyRoute(
                 move = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(tools, "add_chunk"),
             ),
             chars = dev.jeromeswannack.chineselearning.lab.ui.chars.rememberCharSheetActions(app, onOpenCard = { id -> onOpen(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.cardHub(id)) }),
-            readerEnv = { id -> dev.jeromeswannack.chineselearning.lab.ui.readers.rememberReaderEnv(app, id) }, // Package B
-            onReaderFinished = vm::finishReader, // Package B
-            onContinueExtras = vm::continueToExtras, // Lab today split
+            plan = dev.jeromeswannack.chineselearning.lab.ui.plan.PlanActions.of(app, "done", onOpen),
             onMiniGoalFaded = vm::miniGoalFaded,
             onMiniGoalBreak = { vm.miniGoalBreak(); onExit() },
             onPassAnswer = { right, answered, suggested ->
@@ -431,6 +429,7 @@ fun StudyRoute(
             answerCheck = { input -> app.repo.api.checkLessonAnswer(input, app.cache, app.online.value, instant = instantBodyOf(input) != null) },
         ),
         pass = pass,
+        plan = plan,
     )
 }
 
@@ -445,7 +444,7 @@ private fun android.content.Context.findViewModelStoreOwner(): androidx.lifecycl
 }
 
 @Composable
-fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardStart: CardStartState? = null, autoplay: Boolean = true, pendingReviews: Int = 0, initialCountsCopy: CountsCopy? = null, modifier: Modifier = Modifier, pass: PassCardUi? = null, sentencePractisePreview: SentencePractiseState? = null) {
+fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardStart: CardStartState? = null, autoplay: Boolean = true, pendingReviews: Int = 0, initialCountsCopy: CountsCopy? = null, modifier: Modifier = Modifier, pass: PassCardUi? = null, sentencePractisePreview: SentencePractiseState? = null, plan: dev.jeromeswannack.chineselearning.lab.core.DailyPlan.View? = null) {
     var countsCopy by remember { mutableStateOf(initialCountsCopy) }
     var copyTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(copyTick) { if (copyTick > 0) { kotlinx.coroutines.delay(2500); countsCopy = null } }
@@ -453,10 +452,8 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
     var miniGoalTip by remember { mutableIntStateOf(0) }
     LaunchedEffect(miniGoalTip) { if (miniGoalTip > 0) { kotlinx.coroutines.delay(2500); miniGoalTip = 0 } }
     val context = androidx.compose.ui.platform.LocalContext.current
-    // The session's reader: ✕ while a 🎤 Read it aloud take is under way stops the take first.
-    val readerTake = dev.jeromeswannack.chineselearning.lab.ui.readers.rememberReaderTakeLock()
     // ✕ / ↺ while any voice take is under way (the card's own, a sentence row, Read it again …) stop it first (the take lock).
-    val onClose = readerTake.guard(dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onClose))
+    val onClose = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onClose)
     Box(modifier.fillMaxSize().background(Lab.colors.background).safeDrawingPadding()) {
         Column(Modifier.fillMaxSize()) {
             if (pass != null) PassTopBar(pass, ui, actions, pendingReviews, onClose)
@@ -465,16 +462,14 @@ fun StudyScreen(ui: StudyUi, playingKey: String?, actions: StudyActions, cardSta
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
                     targetState = ui.phase,
-                    contentKey = { p -> when (p) { is StudyPhase.Showing -> p.view.presentation; is StudyPhase.Reader -> "reader-${p.reader.key}"; is StudyPhase.Extras -> "extras"; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading"; else -> "other" } },
+                    contentKey = { p -> when (p) { is StudyPhase.Showing -> p.view.presentation; StudyPhase.Done -> "done"; StudyPhase.Loading -> "loading"; else -> "other" } },
                     transitionSpec = { cardTransition(ui.lastRating) },
                     label = "card",
                 ) { phase ->
                     when (phase) {
                         StudyPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Lab.colors.accent) }
                         is StudyPhase.Showing -> CardStage(phase.view, ui, playingKey, actions, cardStart ?: phase.view.start, autoplay, pass = pass, practisePreview = sentencePractisePreview)
-                        is StudyPhase.Reader -> dev.jeromeswannack.chineselearning.lab.ui.readers.StudyReaderView(phase.reader, actions.readerEnv(phase.reader.reader.id), actions.onReaderFinished, readerTake) // Package B
-                        is StudyPhase.Extras -> ExtrasBreakView(phase, ui, actions) // Lab today split
-                        StudyPhase.Done -> DoneView(ui, actions)
+                        StudyPhase.Done -> DoneView(ui, actions, plan)
                         else -> Unit
                     }
                 }
@@ -524,25 +519,15 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
     val contextMode by prefs.contextMode.collectAsState()
     // 💬 Context mode: only an account that has conversations sees the switch (the regular session only).
     val contextChip = ui.practice == null && rememberContextStatus()?.available == true
-    val showTodayLeft = ui.todayLeft.any && (ui.phase is StudyPhase.Showing || ui.phase is StudyPhase.Loading)
     val (offlineLabel, _) = offlinePillLabel(ui.online, ui.forcedOffline)
     val offlineSuffix = if ((ui.forcedOffline || !ui.online) && pendingReviews > 0) " ($pendingReviews)" else ""
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().testTag(STUDY_TOP_BAR_TAG)) {
         // The counts never wrap: on a tight width the chips go icon-only, then the numbers get smaller (StudyTopBarFit).
-        val fit = rememberTopBarLevel(
-            maxWidth, ui.counts,
-            TopBarChips(
-                todayLeft = if (showTodayLeft) ui.todayLeft.chip else null,
-                offlineLabel = offlineLabel + offlineSuffix,
-                contextLabel = if (contextChip) CONTEXT_CHIP_TEXT else null,
-            ),
-        )
+        val fit = rememberTopBarLevel(maxWidth, ui.counts, TopBarChips(offlineLabel + offlineSuffix, if (contextChip) CONTEXT_CHIP_TEXT else null))
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Leave study (you can come back to this card)", tint = Lab.colors.muted) }
                 QueueCountsBar(ui.counts, ui.activeBucket, Modifier.weight(1f), onCountsCopied, style = fit.counts)
-                // Lab today split: what's waiting after the cards ("📘2 📖1").
-                if (showTodayLeft && fit.showTodayLeft) TodayLeftChip(ui.todayLeft)
                 if (contextChip) {
                     ContextModeChip(contextMode, compact = fit.compactChips, onChange = { setContextMode(prefs, it) })
                     Spacer(Modifier.width(if (fit.compactChips) 2.dp else 6.dp))
@@ -649,13 +634,13 @@ private fun PracticeBanner(counts: Boolean) {
 }
 
 @Composable
-private fun DoneView(ui: StudyUi, actions: StudyActions) {
+private fun DoneView(ui: StudyUi, actions: StudyActions, plan: dev.jeromeswannack.chineselearning.lab.core.DailyPlan.View? = null) {
     val today = ui.today
     val stats = ui.stats
     val practice = ui.practice
     // 🎉 + confetti only for the finish being celebrated now; quiet when today's finish was
     // already celebrated (back to Study later with nothing due). The practice keeps its own finish.
-    val quiet = practice == null && today?.celebrate != true && today?.allClear != true
+    val quiet = practice == null && today?.celebrate != true
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -665,7 +650,7 @@ private fun DoneView(ui: StudyUi, actions: StudyActions) {
             var shown by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { shown = true }
             val scale by animateFloatAsState(if (shown) 1f else 0.3f, spring(dampingRatio = 0.45f, stiffness = 200f), label = "trophy")
-            Text(if (quiet) "✅" else if (today?.allClear == true && today.celebrate != true) "🌟" else "🎉", fontSize = 84.sp, modifier = Modifier.scale(scale))
+            Text(if (quiet) "✅" else "🎉", fontSize = 84.sp, modifier = Modifier.scale(scale))
             Text(
                 when {
                     practice != null -> if (stats.reviews > 0) "Practised!" else "Nothing to practise"
@@ -706,7 +691,6 @@ private fun DoneView(ui: StudyUi, actions: StudyActions) {
                     dev.jeromeswannack.chineselearning.lab.core.ActiveTime.todayLine(today.activeMs, today.reviews),
                     style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted,
                 )
-                TodayDoneLine(today)
                 today.speedNote?.let {
                     Spacer(Modifier.height(8.dp))
                     Text("🎧 $it", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.testTag("listening-speed-step"))
@@ -716,104 +700,27 @@ private fun DoneView(ui: StudyUi, actions: StudyActions) {
                     Text("${ui.stats.leeches.size} word${if (ui.stats.leeches.size == 1) "" else "s"} needed several tries — they'll be back soon.", style = MaterialTheme.typography.bodyMedium, color = Palette.Again, textAlign = TextAlign.Center)
                 }
             }
-            Spacer(Modifier.height(28.dp))
-            if (ui.hasMoreNew && practice == null) {
-                PrimaryPill("Study 10 more new words", Modifier.fillMaxWidth().height(58.dp), onClick = actions.onStudyMore)
+            Spacer(Modifier.height(24.dp))
+            // 🗒️ What's next (docs/DAILY_PLAN.md): its button is the big one, the others step back.
+            if (plan != null) {
+                dev.jeromeswannack.chineselearning.lab.ui.plan.PlanList(plan, actions.plan)
+                Spacer(Modifier.height(16.dp))
+                dev.jeromeswannack.chineselearning.lab.ui.plan.PlanNext(plan, actions.plan)
                 Spacer(Modifier.height(10.dp))
             }
+            if (ui.hasMoreNew && practice == null) {
+                dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill("Study 10 more new words", Modifier.fillMaxWidth(), onClick = actions.onStudyMore)
+                Spacer(Modifier.height(10.dp))
+            }
+            val done = if (practice != null) "Back to notes" else "Done"
+            if (plan?.next == null) PrimaryPill(done, Modifier.fillMaxWidth().height(58.dp), onClick = actions.onClose)
+            else dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill(done, Modifier.fillMaxWidth(), onClick = actions.onClose)
             if (ui.canUndo) TextButton(onClick = actions.onUndo) { Text("↺ Undo last review", color = Lab.colors.muted) }
-            TextButton(onClick = actions.onClose) { Text(if (practice != null) "Back to notes" else "Done", color = Lab.colors.accent, fontWeight = FontWeight.SemiBold) }
         }
         if (practice != null && stats.reviews > 0) ConfettiRain(key = stats.reviews, colors = Palette.Confetti)
         else if (today?.celebrate == true) ConfettiRain(key = today.reviews, colors = Palette.Confetti)
-        // The second, smaller one: flashcards, lessons and today's story all done.
-        else if (today?.allClear == true) SparkBurst(trigger = 1, colors = Palette.Confetti, sparks = 34)
     }
 }
-
-/** "Flashcards ✓ · Today's story ✓" under today's numbers (Lab today split). */
-@Composable
-private fun TodayDoneLine(today: TodaySummary) {
-    if (!today.readerDone) return
-    Spacer(Modifier.height(8.dp))
-    val parts = listOfNotNull(
-        "Flashcards ✓",
-        if (today.readerDone) "Today's story ✓" else null,
-    )
-    Text(
-        if (today.allClear) "Everything for today ✓" else parts.joinToString(" · "),
-        style = MaterialTheme.typography.labelLarge,
-        color = Palette.Good,
-        fontWeight = FontWeight.SemiBold,
-        textAlign = TextAlign.Center,
-    )
-    if (today.allClear) Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, textAlign = TextAlign.Center)
-}
-
-/** The top bar's "📘2 📖1": mini lessons and today's story waiting after the cards. */
-@Composable
-private fun TodayLeftChip(left: TodayLeft) {
-    Text(
-        left.chip,
-        fontSize = 12.sp,
-        color = Lab.colors.muted,
-        maxLines = 1,
-        modifier = Modifier.padding(horizontal = 2.dp).clip(CircleShape).background(Lab.colors.faint.copy(alpha = 0.7f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-            .describedAs("After the cards: ${dev.jeromeswannack.chineselearning.lab.core.TodayPlan.extrasPhrase(left.lessons, left.reader)}"),
-    )
-}
-
-private fun Modifier.describedAs(label: String): Modifier =
-    this.then(Modifier.semantics { contentDescription = label })
-
-/**
- * Lab "today split": the flashcards are done and lessons / today's story are left — the
- * cards' celebration (once a day) and Continue / Later. Later just leaves: Home shows what's left.
- */
-@Composable
-private fun ExtrasBreakView(phase: StudyPhase.Extras, ui: StudyUi, actions: StudyActions) {
-    val today = ui.today
-    Box(Modifier.fillMaxSize().testTag(EXTRAS_BREAK_TAG)) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(20.dp))
-            var shown by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { shown = true }
-            val scale by animateFloatAsState(if (shown) 1f else 0.3f, spring(dampingRatio = 0.45f, stiffness = 200f), label = "cardsDone")
-            Text(if (today?.celebrate == true) "🎉" else "✅", fontSize = 72.sp, modifier = Modifier.scale(scale))
-            Text("Flashcards done ✓", style = MaterialTheme.typography.headlineMedium, color = Lab.colors.ink)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                dev.jeromeswannack.chineselearning.lab.core.TodayPlan.extrasPhrase(phase.lessons, phase.reader).replaceFirstChar { it.uppercase() } + " left",
-                style = MaterialTheme.typography.bodyLarge, color = Lab.colors.muted, textAlign = TextAlign.Center,
-            )
-            if (today != null && today.reviews > 0) {
-                Spacer(Modifier.height(6.dp))
-                Text(dev.jeromeswannack.chineselearning.lab.core.ActiveTime.todayLine(today.activeMs, today.reviews), style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
-            }
-            Spacer(Modifier.height(20.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Lab.colors.card).padding(vertical = 6.dp)) {
-                phase.titles.forEach { t ->
-                    Text(t, style = MaterialTheme.typography.bodyLarge, color = Lab.colors.ink, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-            PrimaryPill("Continue", Modifier.fillMaxWidth().height(58.dp).testTag(EXTRAS_CONTINUE_TAG), onClick = actions.onContinueExtras)
-            Spacer(Modifier.height(6.dp))
-            TextButton(onClick = actions.onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Later", color = Lab.colors.accent, fontWeight = FontWeight.SemiBold) }
-        }
-        if (today?.celebrate == true) ConfettiRain(key = today.reviews, colors = Palette.Confetti)
-    }
-}
-
-/** Test tags of the "Flashcards done" pause. */
-const val EXTRAS_BREAK_TAG = "study-extras-break"
-const val EXTRAS_CONTINUE_TAG = "study-extras-continue"
 
 @Composable
 private fun StatTile(label: String, value: Int, suffix: String, modifier: Modifier) {

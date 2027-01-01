@@ -46,7 +46,7 @@ test('a listening card plays a conversation with a picture, and the answer shows
   expect(await api(request, '/api/me/context-scenes/ensure', token, { note_ids: [note.id] })).toEqual({ queued: 1 });
 
   await page.goto(`/decks?session_token=${token}`);
-  await expect(page.getByText('Food')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.deck-card-title', { hasText: 'Food' })).toBeVisible({ timeout: 30_000 });
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
   await untilListeningCard(page);
 

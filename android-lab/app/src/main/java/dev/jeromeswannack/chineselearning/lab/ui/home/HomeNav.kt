@@ -48,6 +48,7 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
             val ui by vm.ui.collectAsStateWithLifecycle()
             val sync by app.repo.status.collectAsStateWithLifecycle()
             val online by app.online.collectAsStateWithLifecycle()
+            val plan = dev.jeromeswannack.chineselearning.lab.ui.plan.rememberPlanView(app, if (ui.loaded) ui.due.total else null)
             // Package E: an invited student's first open, then the homework cards under Study.
             OnboardingGate(nav, totalDue = ui.due.total) { HomeScreen(
                 ui = ui,
@@ -63,6 +64,7 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                         HomeHomeworkSlot(nav)
                     }
                 },
+                plan = plan.takeIf { ui.loaded && it.rows.size >= 2 }?.let { p -> { dev.jeromeswannack.chineselearning.lab.ui.plan.PlanHomeRow(p, onOpen = { nav.open(Routes.PLAN) }) } },
                 callBanner = { LiveCallBanner(nav, CallBannerVariant.CARD, Routes.HOME) },
                 actions = HomeActions(
                     onStudyAll = { nav.open(Routes.study()) },
@@ -74,10 +76,6 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                     onFindCard = { from ->
                         app.analytics.track("card_search.open", mapOf("from" to from))
                         nav.open(Routes.FIND)
-                    },
-                    onTodayReader = {
-                        // Today's story to read → read it; otherwise the readers list.
-                        if (ui.today?.readerLeft == true) nav.open(Routes.todayReader()) else nav.open(Routes.readers())
                     },
                 ),
             ) }

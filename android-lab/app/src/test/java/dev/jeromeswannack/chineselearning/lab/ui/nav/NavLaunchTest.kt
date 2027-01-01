@@ -126,6 +126,20 @@ class NavLaunchTest {
         c.pause().stop().destroy()
     }
 
+    /** 🗒️ Every step of Today's plan, and the plan itself, opens a screen of this app — never the "not native yet" one. */
+    @Test
+    fun everyStepOfThePlanIsNative() {
+        val c = launch()
+        val day = dev.jeromeswannack.chineselearning.lab.core.DailyPlan
+        for (to in listOf(day.ROUTE, "/study?autostart=true", "/readers/r1") + day.ACTIVITIES.map { it.to }) {
+            c.nav().open(to); settle()
+            val route = c.nav().controller.currentBackStackEntry?.destination?.route.orEmpty()
+            assertTrue("$to → $route", route.isNotEmpty() && !route.startsWith("lab-placeholder"))
+            c.nav().back(); settle()
+        }
+        c.pause().stop().destroy()
+    }
+
     /** (c) In a homework pass → the process dies (no saved state) → relaunch restores the pass, not Study. */
     @Test
     fun aColdStartRestoresTheHomeworkPass() {

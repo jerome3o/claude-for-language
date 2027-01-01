@@ -6,7 +6,6 @@ import dev.jeromeswannack.chineselearning.lab.core.QueueCounts
 import dev.jeromeswannack.chineselearning.lab.core.SessionCounts
 import dev.jeromeswannack.chineselearning.lab.data.SyncStatus
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
-import dev.jeromeswannack.chineselearning.lab.ui.today.TodayHome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,7 +24,6 @@ class HomeAfterStudyTest : LabScreenshotTest() {
             DeckSummary("d1", "HSK 3 · Plans & time", 120, QueueCounts(3, 2, 2, 18)),
             DeckSummary("d2", "Homework · 第八课", 24, QueueCounts(0, 0, 2, 8)),
         ),
-        today = TodayHome(cardsDue = 35),
     )
     private val allDone = SessionCounts("2026-11-16", 2_000, null, QueueCounts(0, 0, 0, 0), emptyMap(), 0)
 
@@ -35,7 +33,6 @@ class HomeAfterStudyTest : LabScreenshotTest() {
         assertEquals(0, after.due.total)
         assertTrue(after.decks.all { it.due.total == 0 })
         assertEquals(0, after.bumped)
-        assertEquals(0, after.today?.cardsDue)
     }
 
     @Test fun leftHalfwayFollowsTheSession() {
@@ -47,7 +44,6 @@ class HomeAfterStudyTest : LabScreenshotTest() {
         assertEquals(QueueCounts(1, 2, 3, 10), after.due)
         assertEquals(QueueCounts(1, 2, 1, 4), after.decks[0].due)
         assertEquals(QueueCounts(0, 0, 2, 6), after.decks[1].due)
-        assertEquals(16, after.today?.cardsDue)
     }
 
     @Test fun aRecountAfterTheSessionWins() {

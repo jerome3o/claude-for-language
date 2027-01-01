@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NetworkProvider } from './contexts/NetworkContext';
 import { ProtectedRoute, AdminRoute } from './components/ProtectedRoute';
 import { Header } from './components/Header';
+import { PlanPopup } from './components/plan/PlanPopup';
 import { OfflineBanner } from './components/OfflineBanner';
 import { FeedbackFAB } from './components/FeedbackFAB';
 import { UnknownAddress } from './components/UnknownAddress';
@@ -43,6 +44,7 @@ const HomeworkLibraryPage = lazy(() => import('./pages/tutor/HomeworkLibraryPage
 const HomeworkDraftPage = lazy(() => import('./pages/tutor/HomeworkDraftPage').then(m => ({ default: m.HomeworkDraftPage })));
 const HomeworkPage = lazy(() => import('./pages/HomeworkPage').then(m => ({ default: m.HomeworkPage })));
 const TutorNotesPage = lazy(() => import('./pages/TutorNotesPage').then(m => ({ default: m.TutorNotesPage })));
+const PlanPage = lazy(() => import('./pages/PlanPage').then(m => ({ default: m.PlanPage })));
 const UpNextPage = lazy(() => import('./pages/UpNextPage').then(m => ({ default: m.UpNextPage })));
 const HeldCardsPage = lazy(() => import('./pages/HeldCardsPage').then(m => ({ default: m.HeldCardsPage })));
 const StudentUpNextPage = lazy(() => import('./pages/tutor/StudentUpNextPage').then(m => ({ default: m.StudentUpNextPage })));
@@ -642,6 +644,7 @@ function AppRoutes() {
       />
       <Route path="/homework" element={<ProtectedRoute><Header /><HomeworkPage /></ProtectedRoute>} />
       <Route path="/tutor-notes" element={<ProtectedRoute><Header /><TutorNotesPage /></ProtectedRoute>} />
+      <Route path="/plan" element={<ProtectedRoute><Header /><PlanPage /></ProtectedRoute>} />
       <Route path="/up-next" element={<ProtectedRoute><Header /><UpNextPage /></ProtectedRoute>} />
       <Route path="/connections/:relId/up-next" element={<ProtectedRoute><Header /><StudentUpNextPage /></ProtectedRoute>} />
       <Route
@@ -904,6 +907,7 @@ function App() {
                 {/* "📞 Lesson with <name> now · Join" around a scheduled lesson (docs/VIDEO_CALLS.md "Scheduled lessons"). */}
                 <LessonBanner />
                 <AppRoutes />
+                <PlanPopup />
                 <OfflineBanner />
                 <FeedbackFAB />
                 <CallAlerts />

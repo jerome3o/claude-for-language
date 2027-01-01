@@ -210,6 +210,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     }
 
     private suspend fun refreshProfile() {
+        val plan = dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.ask(platform.outbox)
         val me = api.me()
         prefs.saveProfile(me)
         // Whose data this phone holds: a later sign-in as the same account resumes, another clears first.
@@ -226,6 +227,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         me.stack_revisions_a_day?.let { prefs.stackRevisionsADay = it }
         me.mini_goal?.let { prefs.miniGoal = it }
+        dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.fromServer(platform.outbox, plan, me.daily_plan)
         me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
@@ -350,6 +352,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
 
     /** `incrementalSync`: GET /api/sync/changes since the cursor, applied by [SyncChanges]. */
     private suspend fun incrementalSync(clock: Clock, dirty: Dirty) {
+        val plan = dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.ask(platform.outbox)
         val changes = clock.phase("Changes") { step ->
             api.changes(prefs.changesCursor).also { step.detail = "${it.notes.size} notes · ${it.cards.size} cards · ${it.deleted.note_ids.size + it.deleted.deck_ids.size} deleted" }
         }
@@ -373,6 +376,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         changes.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         changes.stack_revisions_a_day?.let { prefs.stackRevisionsADay = it }
         changes.mini_goal?.let { prefs.miniGoal = it }
+        dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.fromServer(platform.outbox, plan, changes.daily_plan)
         changes.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         changes.sentence_style?.let { prefs.sentenceStyle = it }
         changes.tone_check?.let { prefs.toneCheck = it }
