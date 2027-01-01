@@ -2225,7 +2225,8 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
 - **Who gets it**: accounts with a row in `context_mode_trials` whose `ends_at` is ahead (migration 0205 gives the admin
   six days). `worker/src/services/context-scenes.ts` runs hourly (`37 * * * *`): every listening card due within
   `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 60 a run and 250 an account.
-  One Claude call per card (`sentence-set-queue`, `kind: 'context_scene'`), the picture through `lesson_images`, the
+  Two Claude calls per card (`sentence-set-queue`, `kind: 'context_scene'`): one writes, the second reads it as a native
+  speaker and mends lines that don't follow or nobody says (`editScene`; the draft stays if the edit breaks a rule). The picture through `lesson_images`, the
   lines' clips as a mini lesson conversation's (`tts-queue`, `kind: 'scene_audio'`). After the trial nothing new is
   written; the scenes made stay usable. Extend: a new `ends_at`.
 - **On the device**: Dexie `contextScenes` / the Lab store, pulled in each sync (a version string, `scenes: null` =
