@@ -168,13 +168,6 @@ class StudyPolishScreenshots : LabScreenshotTest() {
         compose.onRoot().captureRoboImage("screenshots/$name.png")
     }
 
-    /** Hard mode's question, right: a frame mid-burst (the wash bright, the confetti flying). */
-    @Test fun hardRightMomentDark() = shootMidMoment("polish2-11-hard-right-moment-dark", 240) {
-        Box(Modifier.fillMaxSize().background(Lab.colors.background).padding(8.dp), contentAlignment = Alignment.BottomCenter) {
-            HardModeFeedbackPanel(result = "right", said = "虾饺", spoken = true, roundFollows = true, onTryAgain = {}, onShowAnswer = {}, onNext = {})
-        }
-    }
-
     /** A typed answer right on the back, mid-burst. */
     @Test fun typedRightMomentDark() = shootMidMoment("polish2-12-typed-right-moment-dark", 240) {
         study(ui(view(CardTypes.MEANING_TO_HANZI)), CardStartState(flipped = true, answer = "虾饺"))

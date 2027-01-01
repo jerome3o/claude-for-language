@@ -229,8 +229,7 @@ cards some confetti") so he can tell he has done a chunk of work — the most do
 - **In the session**: web — a 3 px amber bar along the bottom edge of the top bar fills toward the next milestone; it
   takes no room from the counts, a tap shows "Mini goal · 7 / 20" for a moment, and it reads "Mini goal: 7 of 20 cards"
   aloud (`components/study/MiniGoal.tsx` `MiniGoalBar`). Lab — the top bar already has a session progress bar, so a
-  small ring sits at its end; a tap on that row shows the same chip (`ui/study/MiniGoalUi.kt`). No 🎯 on the chip: the
-  Hard mode chip beside it already wears one.
+  small ring sits at its end; a tap on that row shows the same chip (`ui/study/MiniGoalUi.kt`). No 🎯 on the chip.
 - **The milestone moment never stops him**: the next card is up at once and behaves exactly as without a milestone
   (its clock, its audio autoplay). A small banner rides over the top bar — never over the card's prompt or its answer /
   rating buttons: a confetti burst (not the session-end rain), the success chime + haptic (web `studyFeel('success')`,
@@ -1402,8 +1401,8 @@ parity-tested by `parity/fixtures/lesson-feedback.ts`; web `components/lessons/L
 `ui/lessons/LessonFeedbackViews.kt`). Jerome (Nov 2026): a right answer should be felt; nothing should wait on
 Claude; and the answer screen should let him practise the right sentence before moving on.
 
-1. **Feel** — a right answer plays Hard mode's `StudyFeel` (`success`: the firm vibration + chime; web
-   `services/studyFeel.ts`, Lab `fx/StudyFeel.kt`) and a SMALL confetti burst at the verdict (web
+1. **Feel** — a right answer plays the study card's `StudyFeel` (`success`: the firm vibration + chime; rules
+   `shared/study/studyFeel.ts`, web `services/studyFeel.ts`, Lab `fx/StudyFeel.kt`; see "A right answer you can see") and a SMALL confetti burst at the verdict (web
    `components/ConfettiBurst.tsx`, Lab `ConfettiBurst` in `ui/fx/Effects.kt`) — never the full-screen rain.
    Moments (`lessonFeel`): an automatic check right (`checked_right`: every "✓ Correct" banner), a self-assessed
    answer the device matched (`matched_answer`: "✓ Exact match" / "✓ Sounds right"), Claude's verdict right
@@ -2241,17 +2240,14 @@ find the sentence in the answer side of a card. Do you think we could preserve t
 each time I view the card … Every time there's a new [order], the answer should match the question side."*
 
 The question side shows sentences in an order made for the showing — **Listen in context** (fresh first,
-shuffled per showing) and the **Sentence round**'s exercises (between question and answer, Hard mode) — while the
-answer side's "Example sentences" used to be in the canonical order (the card's own sentence, then the set). Now:
+shuffled per showing) — while the answer side's "Example sentences" used to be in the canonical order (the card's own sentence, then the set). Now:
 
 - **The sentences the question side showed come first, in exactly the order shown**: Listen in context's rows
-  (rows "+ More sentences" added included), then the round's sentences it hadn't shown (opened and labelled
-  "In the round · ✓ Right" as before). Then the rest in their usual order (natural before contrived).
+  (rows "+ More sentences" added included). Then the rest in their usual order (natural before contrived).
 - **"From the card"** keeps its badge and goes with its row: where it was on the question side when it was shown,
   else first of the rest (its usual place) — no row is ever pinned above what he just worked on.
-- **Nothing reorders on the answer side**; the order is the showing's: a peek back at the question, the round,
-  ⋯ → Sentence coach and back, leaving Study and resuming (`listen_shown` on the resume point, beside `round_log`)
-  all show the same rows in the same order. A new showing of the card (it comes back later) picks and shuffles
+- **Nothing reorders on the answer side**; the order is the showing's: a peek back at the question,
+  ⋯ → Sentence coach and back, leaving Study and resuming (`listen_shown` on the resume point) all show the same rows in the same order. A new showing of the card (it comes back later) picks and shuffles
   afresh, and the answer follows that.
   **↺ back to the card he just rated** is the same showing too (Jerome, Dec 2026: "I often go back to check what a
   sentence was and I have to go dig through"): it comes back unanswered with its sentences in the order they were
@@ -2262,10 +2258,8 @@ answer side's "Example sentences" used to be in the canonical order (the card's 
   context **again** — and, with that set as "previous", a different one; the showing's rows are now kept with the
   card (web `StudyPage` `listenShown` → `ListenContext shownKeys` / `onShown`; Lab `CardStartState.listenShown` →
   `ListenState`, `StudyActions.onCardListen`), and a kept set none of whose sentences is still there is picked anew.
-- Result markers: the round's rows keep their "In the round · ✓ / ≈ / ✗" labels; Listen in context's rows get no
-  extra marker (there is nothing to judge — he only heard them), their place at the top is the marker.
-- Rule: `answerSentenceOrder(keys, shown)` + `questionSentenceKeys(listenShown, roundKeys)`
-  (`shared/study/answerOrder.ts`; `orderKeysForRound` is now this rule; Lab core `AnswerOrder`, parity-tested by
+- Result markers: Listen in context's rows get no extra marker (there is nothing to judge — he only heard them), their place at the top is the marker.
+- Rule: `answerSentenceOrder(keys, shown)` (`shared/study/answerOrder.ts`; Lab core `AnswerOrder`, parity-tested by
   `parity/fixtures/answer-order.ts`); web `SentenceSet` `questionOrder`, Lab `SentenceList` / `PassSentences`
   `questionOrder`. The homework pass's calm list shows what the question showed before "+ N more".
 
@@ -2408,8 +2402,7 @@ a character no card has taught you", and the noise is kept down by the compound 
   words and the lists have all loaded nothing is flagged.
 - **Where**: the listening card's TTS rows ("Listen in context") and its answer-side sentence list. **Not** the 🎧 real
   rows (their ▶ plays a window of a longer segment — `questionClipWindow` — so the flagged word may not be in what
-  he hears; a "!" there would not be honest), and not the Sentence round's listening exercises (a different
-  component with its own reveal; a later step if he wants it there).
+  he hears; a "!" there would not be honest).
 - Analytics: `study.listen_context_shown.flagged` = rows of the showing with a "!", `flagged_not_added` = of them,
   rows with a word that isn't in his cards (both left out when the lists couldn't load); the event waits for the
   flags, never the pick.
@@ -2434,7 +2427,7 @@ sentence as a clue to the word … Variety and amount is key."*
   practice event `{ kind: 'heard', mode: 'listen_context' }` (`sentence_practice_events` — the columns have
   no CHECK, so no migration; the same offline outbox + sync as the 🎤 takes: web `recordSentenceHeard`,
   Lab `SentencePracticeStore.recordHeard`). `sentenceStats` folds them into `heard { count, last_at }` per
-  sentence on every device. Being heard is NOT practice: the Sentence round's "fresh" still counts takes only.
+  sentence on every device. Being heard is NOT practice (his own takes are counted apart).
 - **The pick** (`pickListenRows`): the candidates are the note's natural sentences that aren't hidden — the
   card's own sentence included, with **no fixed first slot** — (contrived look-alike rows only when nothing
   else exists). Ranked: **never heard in context first**, then fewest times heard; among equals a **simple**
@@ -2450,8 +2443,8 @@ sentence as a clue to the word … Variety and amount is key."*
   whose clip is ready.
 - **More sentences, always topped up**: a showing that leaves fewer than **four** unheard sentences
   (besides the ones it shows) asks for more in the background — `listenTopUpWant` →
-  `POST /api/sentences/top-up { note_ids, reason: 'fresh', counts }` (the Sentence round's fresh buffer:
-  3–8 ADDED to the set, clips made at interactive priority, at most one ask per word every ten minutes,
+  `POST /api/sentences/top-up { note_ids, reason: 'fresh', counts }`
+  (3–8 ADDED to the set, clips made at interactive priority, at most one ask per word every ten minutes,
   offline at the next sync; the new rows and clips are pulled ~45 s / 150 s later so the next showing has
   them offline). A word now holds up to **120** sentences (was 80).
 - **Simple sentences** (*"some of the sentences are too complicated — relatively simple sentences"*): the
@@ -2570,8 +2563,7 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   (`POST /api/lessons/answer-check`, `exercise_type: translate`, `input: spoken`, cached; its verdict
   shows compactly — chip, headline, what was said, the fix — and correct / acceptable count as
   right). Offline / no check: "You said" vs the sentence (the hanzi diff) and "Check online for other
-  ways to say it". After the take the row reveals its Chinese to compare. On the card's rows (not the
-  Sentence round) the instant read comes first — below.
+  ways to say it". After the take the row reveals its Chinese to compare. The instant read comes first — below.
 - **Instant read first** (Dec 2026; rules `sentenceRowStep` / `sentenceRowView` / `sentenceRowLine` in
   `shared/study/sentencePractise.ts`, Lab `SentencePractise.rowStep` …, parity-tested). Jerome, on an
   English-first row "Today I'm treating everyone to a meal", said 今天我请客 and the result ("✓ Also right ·
@@ -2582,7 +2574,7 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   and Claude's answer check, sent with **`skip_if_quiet: true`** (with `instant: true`). Whichever is final
   first decides, and never flips:
   - **a quiet read** (nothing wrong — `isQuietInstant`) → **✓ Natural · Worded differently** at once (~0.1–0.5 s),
-    his take against the sentence with what he left out greyed (吃饭), the row RIGHT (it counts for the gate).
+    his take against the sentence with what he left out greyed (吃饭), the row RIGHT.
     Claude's verdict, if one comes, is ignored. The server skips Claude itself when ITS read of the same answer
     is quiet (the reply `{ check: null, skipped: 'quiet', instant }`, `server.answer_check_skipped`), so a quiet
     take costs one Jev read (~$0.0001) and no Claude call. **Explain more ›** asks Claude on demand: the check on
@@ -2593,7 +2585,7 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
     answers: the Coach's issue questions were tuned on his own sentences with no model answer, and "Something
     missing?" would fire on a shorter natural translation) — and "Checking your translation…". Claude's verdict
     REPLACES the line when it lands (the Coach's hand-over: never an instant chip beside Claude's grade; the kept
-    pills only when Claude reviewed them). Yellow / red never count for the gate until Claude says correct /
+    pills only when Claude reviewed them). Yellow / red stay that way until Claude says correct /
     acceptable;
   - **Claude first** (a device-cached check) decides as before; a later quiet read doesn't turn it green;
   - **no Claude** (offline, a failure): once the read is in (or failed) the device's judgement stands, the
@@ -2605,24 +2597,23 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
     newer take is dropped by the same take-identity check as before.
   - Analytics: `feedback.instant_shown { …, where: sentence_row }`, `study.sentence_practise { via: instant |
     claude | offline }`, `study.answer_why_more { surface: sentence_row_instant }`. Web `SentenceRowOutcome` in
-    `components/study/SentencePractise.tsx` (`useSentencePractise({ instantFirst })`, `checkSentenceRowAnswer`
+    `components/study/SentencePractise.tsx` (`useSentencePractise`, `checkSentenceRowAnswer`
     in `services/answerCheck.ts`); Lab `SentenceRowOutcome` in `ui/study/SentencePractiseUi.kt`
-    (`SentenceMicButton(instantFirst = true)`, `Api.checkSentenceRowAnswer`). E2E
+    (`Api.checkSentenceRowAnswer`). E2E
     `e2e/tests/sentence-row-instant.spec.ts`; screenshots `docs/pr-screenshots/sentence-row-instant/`.
 - ONE microphone per list. **Stopping is intentional** (Jerome, Nov 2026: "when I tap anywhere on the screen
   it finishes the audio recording, which is bad — e.g. I scroll down because something popped up"): a tap or a
   scroll elsewhere NEVER stops the take — only the 🎤 again (it toggles off), Enter, or ONE big red
   **■ Stop recording** pinned at the bottom of the screen while a take is under way — the ONLY stop on screen: rows of
-  advancing buttons (the Sentence round's See the answer / Skip, the card's footer) are HELD (greyed, untappable, where
+  advancing buttons (the card's footer) are HELD (greyed, untappable, where
   they are) instead of becoming a second stop (`takeLockRow` in shared/voice/takeLock.ts: a pinned bar → `held`; web
   `usePinnedStop` / `TakeLockedActions`, Lab `PinnedStopBar` / `TakeLockedActions`; Jerome, Nov 2026, saw two) (then "Checking what you
   said…"; the graded reader's read-aloud footer reused — web `SentenceStopBar` → `ReadAloudStopFooter`, Lab
   `SentenceStopBar` → `ReadAloudStopFooter`, in the controls' slot; rule `sentenceStopBar`). The page keeps
   scrolling under it. There is no auto-stop on silence. A 🎤 on another row only stops the current take (its
-  result lands on its own row first). Same in the Sentence round and the listening round. Offline the 🎤 is
+  result lands on its own row first). Offline the 🎤 is
   off (transcription needs a connection). Hiding a row again (or EN) clears its result.
-- **Practice only**: nothing is recorded, no review event, the card's rating is never touched (except
-  through the gate below). The homework pass's calm rows have the read 🎤 too; the card editor's
+- **Practice only**: nothing is recorded, no review event, the card's rating is never touched. The homework pass's calm rows have the read 🎤 too; the card editor's
   list has none.
 - Web: `components/study/SentencePractise.tsx` (`useSentencePractise` on `useVoiceDictation`, surface
   `sentence_practise`) in `components/SentenceSet.tsx` (`practise`); Lab: `ui/study/SentencePractiseUi.kt`
@@ -2631,307 +2622,13 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   empty, via: local | claude | offline | instant }`. Tests: `SentenceSet.practise.test.tsx`, Lab
   `SentencePractiseUiTest`.
 
-### Hard mode (question → check → Sentence round → answer)
-
-Jerome: "I said the word, recorded it, clicked submit, and it took me straight to the round page. It's jarring:
-I don't know if my answer was right until after the next questions." **Hard mode** is the Worldle-like ladder on
-the **reading (hanzi → meaning), meaning (meaning → hanzi) and listening (audio → hanzi) cards** of the regular study
-session (the listening card's round below, "The listening card's round") and the reading / meaning cards of the
-**homework pass** (its own setting, default All words; Got it in place of Good / Easy, and a word got right comes back
-once more from another angle — docs/HOMEWORK.md §3e) — never the tutor-notes practice or the Try-it previews:
-
-1. **The question's own answer is checked AT ONCE, on the question** — with the checks the card already has: a
-   typed answer `checkTypedAnswer`, a spoken one `checkSpokenAnswer` (homophones by sound), a multiple-choice grid
-   all rows right, a read card's take its "You said" against the card (said as written, or inside a sentence —
-   the "✅ Match"). While the take is transcribed: "Checking what you said…" (with 👁 Show answer). Offline / a
-   failed transcription: "Couldn't check your answer" — 🔁 Try again or go on as before.
-2. **✗ Not quite / ≈ Nearly** (his own words under it — "You said: 音乐" / "Your answer: …", never the card's
-   answer): **🔁 Try again** asks the same question again (records again at once on a read card; the 🎤 again for a
-   spoken answer; an empty box for a typed one; the grid again) — as often as he likes — or **👁 Show answer**.
-3. **✓ Right** → a short beat (1.5 s, `HARD_MODE_RIGHT_BEAT_MS`, or **Next: harder questions →** at once) → the
-   **Sentence round** below (or the answer side when the card has no sentences). **Right in other characters** — a
-   spoken answer that "Sounded right — written 由", or a listed alternative — never goes on by itself: the check
-   stays with "You said" vs the card (below, "Right, but said differently") until **Next →**.
-4. **Giving up is a miss — and the answer shows IN PLACE** (Jerome, Nov 2026: "if I click Show answer it goes straight
-   to the end of the card from the first question. It should just show me the answer and then let me click through to
-   the next stage"): 👁 Show answer, Skip recording, or Check / Show with nothing typed before a right answer → the
-   answer on the question itself ("👁 The answer": hanzi + ▶, pinyin, meaning — an orange panel), then **Continue to the
-   sentences ›** → the round (`hardModeGiveUpInPlace`; no sentences → "See the full answer ›" — known to have none,
-   straight to the answer side as before). The round after giving up says so in its cheer ("🎉 2 / 2 — nice recovery"), and on the answer side **Good /
-   Easy are greyed on this showing** whatever the sentences say, Hard ringed as suggested (no bar above the ratings —
-   "You looked at the answer — Again or Hard suggested" is the buttons' accessible label only). Resume: `feedback_open` + `gave_up` = the answer in place.
-   **🎤 Read it again in the answer in place** (Jerome, Nov 2026: "when I get it wrong and show the answer, I'd still
-   like to read it here and see if I can get it right with the transcription"): under "You said", a **🎤 Read it
-   aloud** (then "Read it again") records him reading the answer aloud through the question's take pipeline (live
-   words as he speaks, the upload fallback, "Couldn't transcribe — tap to retry" with the same take; 🎤 / ⏹ Stop or
-   Enter stops) and judges it with the READ card's rule (`compareTranscription` → `hardModeReadAgainResult`: said as
-   written or inside a sentence = right, other tones = close) — **✓ Right this time / ≈ Nearly / ✗ Not quite** + the
-   "You said" row with its characters marked (`hardModeReadAgainVerdict`), felt like the question's check
-   (`hardModeQuestionFeel`). **Practice only**: the card stays a miss (Good / Easy and the pass's Got it stay greyed),
-   no review, no take kept, nothing unlocked ("Practice only — this card still counts as a miss."); **Continue to the
-   sentences ›** stays the primary way on. The panel is ONE component in the regular session and the homework pass
-   (`StudyCard` / Lab `CardStage`), so both get it, on every Hard-mode card type; offline the 🎤 is off with the reason.
-   Rules `shared/study/hardMode.ts` (Lab `HardMode.readAgain*`, parity-tested in `parity/fixtures/hard-mode.ts`); web
-   `components/study/HardModeReadAgain.tsx` (`useVoiceDictation`, surface `hard_mode_read_again`), Lab
-   `ui/study/HardModeReadAgain.kt` (`rememberVoiceDictation`); analytics **`study.hard_mode_read_again { result: right |
-   close | wrong | failed | empty, tries, via, card_type, where: session | homework }`**.
-5. **Greyed, never locked** (Jerome: "if I skip through the extra steps I should still be able to click Good, because
-   sometimes I'm just on the train … I don't like the locked answers. Maybe they should just be greyed and then need an
-   extra button press — guiding me towards the lower review scores, but I can still override it"): wherever Hard mode
-   used to LOCK Good / Easy (gave up, the round skipped, the gate not done), they are **greyed** (faded, "tap twice")
-   and **Hard is suggested** (ringed, "suggested"). The first tap on a greyed Good / Easy rates nothing: the button is
-   outlined and says **"tap again"** ("Tap again to rate Good anyway" is its accessible label); a **second tap on the
-   same rating within 3 s** (`HARD_MODE_OVERRIDE_MS`) rates it. The arm wears off after 3 s or when a sentence is said
-   right. Again and Hard always rate at once. The homework pass's Got it after giving up the same way ("Tap again to say
-   Got it anyway"). Rules `goodEasyGate` (state `open | suggest_lower`, reason `gave_up | sentences`),
-   `ratingNeedsOverride`, `suggestedRating`, `overrideTap`, `overridePrompt` (shared/study/hardMode.ts, Lab
-   `HardMode.goodEasy` / `overrideTap`, parity-tested); web `components/study/HardModeRatings.tsx` + `RatingButtons`
-   (`greyed` / `suggested` / `armed`), `PassAnswerButtons`; Lab `RatingBar(greyed, suggested, armed)`,
-   `SentenceGateLine(goodEasy, armed)`, `PassAnswerBar(gotItArmed)`. Analytics **`study.hard_mode_override { rating:
-   good | easy | got_it, reason: gave_up | sentences, card_type }`** (the second tap); `study.sentence_gate { action:
-   blocked }` = a first tap.
-6. **A right answer you can FEEL** (Jerome: "when I get it right on the very first page there's no satisfying
-   haptics — or it's very muted … I find myself quite dependent on it"). Why it was muted: the check of the
-   question's own answer fired **no haptic at all** — on the web the study card had none anywhere, in the Lab only
-   the spark burst; the first thing felt was the soft `LOW_TICK` flip (and on a typing card `correct()`) once the
-   answer side opened, after the round. Now (`StudyFeel`, shared/study/hardMode.ts): **success** (the question checked
-   right) — Lab `Haptics.success()` (CLICK 1.0 → QUICK_RISE → CLICK 1.0 on a capable actuator, else a full-amplitude
-   two-pulse waveform 40 / 70 / 60 ms, else the predefined double click) + the CORRECT chime; web
-   `navigator.vibrate([40, 70, 60])` (Android Chrome / the PWA; ≥ 35 ms pulses — the 10 ms ticks elsewhere are barely
-   felt) + a rising two-note chime (WebAudio); **round_right** (a round exercise / a sentence row said right) a touch
-   lighter; **round_done** (the one that opens Good / Easy) the celebrate pattern (Lab `Haptics.celebrate()` + MILESTONE;
-   web `[40, 60, 40, 60, 110]` + an arpeggio); **nearly** a short tick; **miss** a low double thud. `hardModeQuestionFeel`
-   / `roundTakeFeel` / `STUDY_FEEL_VIBRATION` (parity-tested); web `services/studyFeel.ts` (fired by `HardModeFeedback`,
-   `SentenceRound`'s `feel`, `useSentencePractise`'s default), Lab `fx/StudyFeel.kt` (`rememberStudyFeel`,
-   `LocalStudyFeel` for tests; fired by `HardModeFeedbackPanel`, `SentenceRoundPage`, the rows). Settings: web Settings
-   → Study → **"📳 Haptics and sounds on right answers"** (per device, on by default, `study-feel-v1`); Lab More /
-   Settings → App → Haptics (and the app's sound switch).
-
-**Three settings, per device** — web `services/hardModePrefs.ts` (localStorage, under the old switch's key: '1'
-reads as All cards), Lab `StudyPrefs.hardMode`: **Off** (the default: straight to the answer, no round, no lock) ·
-**Red cards only** · **All cards**. Switched from the session header's **🎯 chip** (next to the ✈ Auto pill: "🎯 Off /
-Red / All", a tap opens the three choices with a hint each — web `components/study/HardModeChip.tsx`, Lab
-`HardModeChip` in `ui/study/HardModeUi.kt`; **the header's counts never wrap or get cut**: on a tight width the
-🎯 and ✈ chips go icon-only — 44 px targets, the state as a dot / colour, the words in their accessible name —
-then the numbers get smaller, then the passing sync badge (web) / the "📖 1" chip (Lab) steps aside: web
-`components/study/useTopbarFit.ts` (measures the counts, `data-fit` 0–3), Lab `ui/study/StudyTopBarFit.kt`
-(measures the text, `StudyTopBarFitTest` at 360 / 412 dp and unfolded)). and **Settings → Cards & answers → 🎯 Hard mode**. The card on screen follows at
-once: switched off while the check or the round is up → the answer; on the answer side switching it ON never locks
-a card revealed without it, OFF frees Good / Easy. While the check is up on the question, the card shows no "Use in a
-sentence" / Multiple choice under it (both apps).
-
-**Red cards only**: Hard mode only for the cards he's struggling with right now — learning / relearning (the red
-count in the session header, `isRedCard`). Every card rated Again today is one of these (Again on a new card →
-learning, on a review card → relearning). Cards he's doing fine with (new, review) go straight to the answer.
-
-- Today is the session: the resume point carries `feedback_open`, `gave_up` and `round_log` (with `round_open` /
-  `sentences_right`), so leaving and coming back shows the check (recomputed from the answer / the take — a take
-  that didn't survive a reload goes back to the question), the round (the same exercises) or the answer as it was.
-  Undo / a new showing starts afresh.
-- Rules: `shared/study/hardMode.ts` (`parseHardMode`, `nextHardMode`, `isRedCard`, `hardModeApplies`,
-  `hardModeQuestionResult`, `hardModeRoundFollows`, `hardModeLock` + the words), Lab `core/…/HardMode.kt`,
-  parity-tested (`parity/fixtures/hard-mode.ts` → `HardModeParityTest`). Web `StudyCard` in `pages/StudyPage.tsx`
-  (`revealOrRound(attempted)`, `questionResult`, `hardTryAgain`, `giveUp`), `components/study/HardModeFeedback.tsx`;
-  Lab `ui/study/CardStage.kt` (`reveal`, `questionResult`, `hardTryAgain`, `giveUp`), `HardModeFeedbackPanel`.
-  Analytics `study.hard_mode { action: set | right | miss | retry | give_up | next, mode, where: header | settings,
-  result, card_type }`. Tests: `shared/study/hardMode.test.ts`, `components/study/HardMode.test.tsx`, E2E
-  `study-sentence-gate.spec.ts`, Lab `HardModeUiTest`.
-
-### Sentence round (between the question and the answer)
-
-In Hard mode (above), once the question was answered right, a **reading or meaning card** goes to the **Sentence
-round** before the answer — like Worldle, a ladder of harder questions about the same item.
-
-- **Up to four exercises** from the card's sentences (the card's own sentence first, then the set, easiest →
-  hardest): up to four different sentences spread over the list, modes alternating **📖 Read it aloud**
-  (the Chinese up) and **🔁 Say it in Chinese** (the English up) — so two of each. A translate slot whose
-  sentence has no English swaps with the nearest read one that has (the card's own sentence often has
-  none, so it is read). **A sentence is in AT MOST ONE exercise** — never read in one and translated in another
-  (Jerome: the answer to one exercise was the question to another): fewer than four sentences = fewer
-  exercises (3 → 3, 2 → one read + one translate when it can — a read slot leaves the only sentence with English
-  to the translate slot —, 1 → 1, 0 → no round), and the word asks for more sentences (top-up `reason: few`,
-  below). Deterministic — the same list gives the same round in both apps.
-- **Never the card's own text** (Nov 2026: a sentence card 你和你妈妈除了聊这个，还聊什么了？ whose clue was that same
-  sentence opened the round with "📖 Read it aloud" of the question he had just answered): a sentence whose Chinese
-  equals the card's hanzi — punctuation, spaces and case aside (`isCardHanziSentence`) — is left out of the round like
-  a hidden one, in both rounds (the listening card's too), and out of the count the round / gate use
-  (`roundSentenceCount`, `listenRoundSentenceCount`): only that sentence → no round. It stays on the answer side's
-  list. Lab core `SentenceRound.isCardHanziSentence` / `roundSentenceCount`, parity-tested.
-- **Any two right** (min(2, exercises)) — in any order. The counter
-  "0 / 2 → 1 / 2 → 2 / 2" with dots, a "🎉 Nice — 1 / 2" cheer, and confetti + "🎉 2 / 2 — Good and Easy
-  unlocked" when done; the answer side then opens by itself (≈1.4 s, or **See the answer →**) with Good and
-  Easy already unlocked: the round's exercise ids (`read:<key>` / `translate:<key>`) are the gate's count —
-  **unless the take that finished it was right in other words** (below): then the round stays on that exercise
-  with "Have a look at the difference, then go on." and **Continue →**.
-- Each exercise is a card with its own 🎤 (the rows' take: the live words, then "You said" / Claude's verdict
-  — `useSentencePractise` / `rememberSentencePractise`, judged by `sentenceTake` / `sentencePractiseResult`,
-  the translate take's online answer check). Result icon + words: **✓ Right**, **≈ Nearly**, **✗ Not quite**
-  (border solid / yellow / dashed). A miss offers **🔁 Try again**; he may also move on to another one.
-- What it never gives away: the card's own answer shows only as the sentences inevitably do. The question
-  stays small at the top (the hanzi on a reading card, the English on a meaning card). A translate
-  exercise's Chinese, pinyin and ▶ appear only once it's answered; a read exercise's ▶ and pinyin only after its
-  attempt. **A read exercise's English** (Jerome, Oct 2026: "there is no English version here, so I can't read what
-  the English is"): hidden before he reads it — a small **EN** beside 🎤 reveals it (like the rows' EN) — and shown
-  under the pinyin **once the take is judged, right or not**; EN hides it again (`roundEnglishShown`, Lab
-  `SentenceRound.englishShown`, parity-tested). A card sentence with no English on the note fetches it as it is
-  shown (the rows' `getClueTranslation` / Lab `SentenceActions.translate`, cached by text); offline and never
-  fetched: "Translation needs a connection".
-- **The take never repeats the sentence** (Jerome: "we've duplicated both the pinyin and the Chinese characters";
-  `roundTakeView` in shared/study/answerDifference.ts, Lab `AnswerDifference.roundTakeView`, parity-tested): the
-  exercise shows its sentence (hanzi + pinyin) and English once, then ONE compact row — a match is just
-  "You said ✓ Match"; a take that differs shows only what was said, smaller, with the differing characters marked
-  (and its pinyin when it sounded different: ≈ close / ✗ didn't match). Claude's check of a translate take keeps
-  "You said" vs "Model answer" (below) unless it was correct in the very same words — then the sentence shows
-  once with ▶ and the check's chip + headline. Web `YouSaidRow compact`, Lab `SpokenResultRow(compact)`.
-- **Tap a word to explore it** (Jerome, Nov 2026: tap 可靠 → "+ Add as card"): once an exercise is answered — a read
-  take judged, a translate answer shown, a 👂 listen exercise's reveal, the offline self-check's Show the Chinese — its
-  Chinese is tappable BY WORD (the device segmenter) into the language explorer, looking exactly as before (no chips).
-  Source `sentence_round` → the explorer's "+ Add as card" lands in **From example sentences**. Before that (the
-  sentence is the question) and while a take records it is plain text. A word tap never reaches the row (no hide
-  sheet); the tap that ends a long press on a word opens the row's menu, not the explorer. Web
-  `components/study/RoundChinese.tsx`, Lab `ui/study/RoundChinese.kt`; tests `SentenceRound.test.tsx` ("tapping a
-  word of an answered row"), Lab `SentenceRoundExplorerTest`, E2E `study-sentence-gate.spec.ts`.
-- **Skip to the answer** is always there but QUIET and asks first (Jerome, Nov 2026: "the button should be kind of
-  greyed out and not look clickable, but you can click it, and there should be a little pop up … instead of making it
-  easy to skip"): muted text, no outline (≥ 44 px to tap), and no line under it explaining the gate — the flow says it.
-  A tap opens a small "Skip this exercise?" with **Skip** / **Keep going** (Keep going, Escape, back or a tap outside
-  leave the round as it was); only Skip goes to the answer, where the answer side's gate (below) keeps the round's
-  count — Good / Easy greyed, never locked (a second tap rates), Again or Hard suggested. Same in the listening card's
-  round and the homework pass. Words `SENTENCE_ROUND_SKIP_CONFIRM` / `_YES` / `_NO` (Lab `SentenceRound.SKIP_CONFIRM…`,
-  parity-tested); web `SkipConfirm` in `SentenceRound.tsx`, Lab the kit's `ConfirmDialog`; analytics
-  `study.sentence_round { action: skip | skip_cancel }`.
-- **On the answer side, the round's sentences lead the list** (in the round's order), **opened** (hanzi, pinyin and
-  English up — he has seen them) with a **small label** in the row's line of controls: "In the round · ✓ Right"
-  (green), "· ≈ Nearly" (yellow), "· ✗ Not quite" (red), and a neutral "In the round" for ones he skipped — icon +
-  words, never colour alone, and **never an outline or a box** (nor does the card around them change colour) — so he
-  can find them and tap "What's going on here?" / Ask Claude about
-  them. Rule: `roundRowMarks` / `orderKeysForRound` (`shared/study/sentenceRound.ts`, Lab `SentenceRound.rowMarks` /
-  `orderKeys`, parity-tested; the order is `answerSentenceOrder`, "The answer side keeps the question's order"); web
-  `SentenceSet` `roundRows`, Lab `SentenceList` `roundMarks`. On a listening card Listen in context's rows come
-  first, then the round's.
-- Today is the session: the resume point carries `round_open`, `sentences_right` and `round_log` (the exercises as
-  shown + each one's last result: `exercisesFromLog` brings the same ones back), so leaving and coming back shows the
-  round (or the answer, with its marked rows) with what was already right; Undo / a new showing starts afresh.
-  Lab: back on the round returns to the question (its count kept).
-- Practice only: no review event, no recording kept. Offline the 🎤 is off (transcription needs a
-  connection) and the round says so — Skip is the way on.
-- **The round is ready at once** (Jerome, Nov 2026: "I get this blank page for a little while, and then after a
-  second, it loads"): everything the pick needs is on the device — the sentences and his practice history are read by
-  the card while the question is up — so the exercises are picked on the round's **first render** (web: the card's
-  `roundStats` passed as `stats`, picked in the state initialiser; Lab: picked in the first composition). The Lab's
-  listening round used to fetch the English of a card sentence that had none (`/api/sentences/:id/translate` — a
-  Claude call the first time, ~1 s; up to the HTTP timeout on a bad line) BEFORE picking, showing only "Get any 0 of
-  these 0 right" meanwhile; that lookup now runs on the question side. The intro line comes with the exercises —
-  **never "0 of these 0"**; still picking (the history not read yet — the first card of a run) shows quiet skeleton
-  rows only after 150 ms (`ROUND_LOADING_DELAY_MS`); no exercises at all → straight to the answer. Tests:
-  `SentenceRound.test.tsx` ("the round is ready at once"), Lab `SentenceRoundNoBlankTest`.
-- Rules: `shared/study/sentenceRound.ts` (`roundSentences`, `pickRoundExercises`, `sentenceRoundOpens`,
-  `sentenceRoundProgress` + the words), Lab `core/…/SentenceRound.kt`, parity-tested
-  (`parity/fixtures/sentence-round.ts`). Web `components/study/SentenceRound.tsx` (`useRoundSentences`,
-  `SentenceRound`) in `StudyCard` (`revealOrRound`); Lab `ui/study/SentenceRoundUi.kt` in `CardStage`
-  (`reveal()`). Analytics `study.sentence_round { action: shown | right | miss | retry | skip | done, index,
-  mode, got, needed }`. Tests: `SentenceRound.test.tsx`, E2E `study-sentence-gate.spec.ts`, Lab
-  `SentenceRoundUiTest`.
-
-### The listening card's round (say it in Chinese)
-
-Jerome: "For the cards where I listen to the sentence clues (the listening card), if they're red there are no extra
-steps for them. Maybe I should just get a few English sentences that I need to say." With Hard mode on for an
-**audio → hanzi** card, its typed / spoken / multiple-choice answer is checked on the question like the other cards
-(✓ Right / ✗ Not quite — 🔁 Try again / 👁 Show answer, in place), then a round of **"🔁 Say it in Chinese" only**:
-
-- **Up to three exercises** (`LISTEN_ROUND_SIZE`): the English of the card's own sentence and of the set's sentences
-  **that contain the word** (spaces ignored), each with English (it is the question) and not hidden — the ones he knows
-  LEAST in translate mode first (`compareLeastKnown`; ties: list order), shown easiest → harder
-  (`pickListenRoundExercises`, `listenRoundSentenceCount`, shared/study/sentenceRound.ts; Lab
-  `SentenceRound.pickListen`, parity-tested in `parity/fixtures/sentence-history.ts`). The card's own sentence with no
-  English on the note is looked up **while the question is up** (the device's copy, else fetched online, cached by
-  text — web `useRoundSentences(…, { fetchMissingEnglish })`, Lab `rememberRoundClueEnglish` in CardStage); the round
-  never waits for it — it picks with the English known when it opens (see "The round is ready at once").
-- He hears the sentences on the question (Listen in context), then says each English one in Chinese: the round's
-  translate take (live words, the device rule incl. homophones, then the lesson answer check online — correct /
-  acceptable count). **Any two right** (min(2, exercises)), the same counter, cheer, confetti and the answer side's
-  gate: Good / Easy open; otherwise greyed (above). Intro "You heard it — now say these in Chinese. Get any 2 of these
-  3 right". No English sentence with the word → no round (the check alone).
-- **Offline / no microphone: self-check** — "Say each one out loud, then show the Chinese and check yourself.": each
-  exercise has **Show the Chinese** (hanzi, pinyin, ▶), then **✓ I said it** (counts, recorded as right) / **✗ Not
-  quite** (recorded as a miss).
-- The homework pass keeps its two ladder types (its own angles, docs/HOMEWORK.md §3e).
-- Web `SentenceRound` `kind="listen"` + `word` (`useRoundSentences(note, on, { fetchClueEnglish })`); Lab
-  `SentenceRoundPage(listen = true, word)`. Tests: `SentenceRound.test.tsx` ("the listening card's round"), Lab
-  `SentenceRoundUiTest`.
-
-### Sentences by ear (listen exercises in the Sentence round)
-
-Jerome (Nov 2026): he is getting better at READING words than at understanding them by ear. So in Hard mode's
-Sentence round on a **reading or meaning card**, the read slots become **👂 What does it mean?** exercises whenever
-the sentence can be heard. Settings → Cards & answers → **"Sentences by ear in Hard mode"** (next to Hard mode; per device,
-**ON by default**; web `services/hardModePrefs.ts` `useSentencesByEar`, localStorage `sentences-by-ear-v1`; Lab
-`StudyPrefs.sentencesByEar`). Off = read / translate exactly as before. The listening card keeps its own round (above).
-
-- **Which exercises** (`pickRoundExercises(sentences, stats, { byEar, online })`, `canListenTo`; Lab
-  `SentenceRound.pick(byEar, online)`, parity-tested in `parity/fixtures/sentence-history.ts`): the same four slots
-  (read, translate, read, translate). A read slot is a **listen** exercise for a sentence that **can be heard** — a clip
-  (`audio_url`; offline only one already on the device) — **and** has English to check against online (offline the
-  English isn't needed: he checks himself); a read slot **prefers** such a sentence (after fresh-first, before
-  least-known — which then compares the sentence's LISTEN history). A sentence with no clip keeps its read exercise
-  (its clip is asked for in the background through the rows' ensure-audio path, so it can be heard next time).
-  Translate slots, hidden sentences, one exercise per sentence, any 2 right and the Good / Easy gate are unchanged;
-  listen ids are `listen:<key>` and count like the others (progress, resume `round_log`, the answer side's marks).
-- **The exercise**: **nothing plays by itself** (Jerome, Nov 2026: "the listening cards on the hard mode section
-  shouldn't autoplay. I actually think I should click the card to make it play"; `SENTENCE_LISTEN_AUTOPLAY` = false):
-  each listen exercise starts as one big **▶ Tap to listen** button, the row wide (`LISTEN_EX_TAP_TO_LISTEN`; testid
-  `sentence-listen-tap`), **no text on screen**; once tapped it plays and becomes **▶ Play again** and **🐢 0.75×**
-  (pitch kept). The exercise with the floor (the first unanswered one, or the one he tapped — `listenActiveId`; one
-  answer box at a time) shows the answer box. He gives the meaning **in English** in the voice-first box (🎤 Say it, ✏️ Type;
-  `VoiceTextInput lang="en"` / Lab `VoiceTextField(lang = "en")`); a quiet **👁 Show the answer** gives up.
-- **Checking**: online with English → the **lesson answer check** as a MEANING check — `POST /api/lessons/answer-check`
-  with `exercise_type: 'listen_translate'`, `prompt_en` = the Chinese heard, `model_answer` = the sentence's English,
-  `answer` = his English (`listenCheckInput`; `isMeaningCheck` in shared/lesson/answerCheck.ts: listen_translate with
-  English on both sides; its own Haiku prompt `MEANING_CHECK_SYSTEM`, judged on meaning only, tips quoting the Chinese
-  he missed; cached for everyone, device cache too, key `m3|…`). His English = the sentence's English (case /
-  punctuation aside) → right on the device with no call (`exactAnswerCheck`). correct / acceptable = **✓ Right**
-  (counts), almost = **≈ Nearly**, wrong = **✗ Not quite** (`listenVerdictResult`). Offline, no English, no check to be
-  had, or 👁 Show the answer → **self-check**: "Did you understand it?" **✗ Missed it** / **✓ Got it**.
-- **Said back in Chinese** (Jerome, Nov 2026, 虾饺: "You said: 虾饺我最喜欢的。 点心。" was marked ✗ for "fragments" —
-  "it interprets my pause as grammar"): an answer with Chinese in it is judged as a repeat of what he heard. First on the
-  device (`listenRepeatCheck` → `practiseSentence`, below "Spoken sentences are judged leniently"): heard right → **✓ Right
-  · You said it back right**, no call. Otherwise Claude checks it as "what they heard" (`listenCheckInput`: the English
-  as what it means, the Chinese as the model answer, a spoken take tidied), with the spoken rules below. "You said" shows
-  the tidied take.
-- **The reveal shows at once** — Chinese, pinyin, English, ▶ — and "You said: …"; the verdict lands in a **slim row
-  under it whose height is kept from the start** ("Checking what you understood…" → "≈ Nearly · <headline>"), so
-  nothing in the exercise moves.
-- **🔁 Try again — also after the answer was shown** (Jerome: "I'd love to be able to retry these cards, even though
-  I've seen the answer … say them again and then get it correct technically"): every answered exercise that isn't right
-  (✗ / ≈ / a 👁 Show the answer not yet self-checked) offers **🔁 Try again** (`roundRetryOffered`): a listen exercise's
-  box opens again (it gets the floor); a read / translate exercise records a new take; the listening round offline
-  (self-check) hides the Chinese again after **✗ Not quite**. A right retake **counts toward "any 2 right"** and the Good /
-  Easy gate. Honest history: a take after he has SEEN the answer (`roundTakeAfterReveal`: a listen exercise's reveal, a
-  translate exercise's Chinese once a take landed, the self-check's Show the Chinese; never a read exercise) is **not**
-  written to the sentence practice history (`roundTakeRecorded`) — the first try was. Analytics: `study.sentence_round`
-  `after_reveal`, `study.sentence_listen` `retry`.
-- **No clip after all** (gone, not on the device offline, won't play): the exercise becomes the sentence's **read**
-  exercise in place (`exerciseAsRead`) — never the device voice.
-- **History**: every judged listen take is a `sentence_practice_events` attempt with `mode: 'listen'` (the server
-  accepts it; no schema change — the column has no CHECK). `sentenceStats` folds a `listen` ModeStats; a sentence heard
-  once is no longer fresh (`isFreshSentence`), so the fresh buffer refills as before; `knownInAllModes` (read slot by
-  ear or by eye, plus translate when it has English).
-- Analytics `study.sentence_listen { result, checked_by: claude | exact | self, input: spoken | edited | typed | none,
-  replays, slow, fallback, where }`; `study.sentence_round` carries `mode: listen`.
-- Web `components/study/SentenceListenExercise.tsx` in `SentenceRound.tsx`; Lab `ui/study/SentenceListenUi.kt`
-  (`ListenExerciseCard`) in `SentenceRoundUi.kt`, clips through `WordAudio.playClip` (no voice fallback, speed via
-  `PlaybackParams`). Tests: `sentenceRound.test.ts` / `sentenceHistory.test.ts` / `answerCheck.test.ts`,
-  `SentenceRound.test.tsx` ("Sentences by ear"), worker `lesson-answer-check.test.ts` (meaning check),
-  E2E `study-sentences-by-ear.spec.ts`, Lab `SentenceListenUiTest` + the parity fixtures.
-
 ### What the ear can't tell
 
-Jerome (Nov 2026) heard 她责怪我 (tā zéguài wǒ, "She blamed me.") in "👂 What does it mean?", answered "He blames me."
+Jerome (Nov 2026) heard 她责怪我 (tā zéguài wǒ, "She blamed me.") in a "👂 What does it mean?" exercise, answered "He blames me."
 and got "≈ Nearly · Wrong subject: "he" instead of "she"" with a tip about 她 vs 他: "The gender of this is impossible
 for me to know if I'm just listening to it, so I think it should be more gracious with that." A check where he only
-HEARD the Chinese (`isHeardOnlyCheck`: `listen_translate` — this listen slot, said in English or back in Chinese, and a
-mini lesson's "Listen and translate") never counts against him what the audio can't carry:
+HEARD the Chinese (`isHeardOnlyCheck`: `listen_translate` — a mini lesson's "Listen and translate", answered in English or said back
+in Chinese) never counts against him what the audio can't carry:
 - **he / she / it** (him / her, his / her / its) wherever the Chinese has 他 / 她 / 它 (他们 / 她们 / 它们): one sound, tā;
   answered in Chinese, 他 / 她 / 它 are interchangeable;
 - **a tense or aspect the Chinese doesn't mark** — no 了 / 过 / 着 / 在 / 会 / 将 / 要 / 没 / 已 / 刚 / 正 or time word
@@ -2960,8 +2657,7 @@ served. Tests: `heardCheck.test.ts`, worker `lesson-answer-check.test.ts` ("what
 ### Spoken sentences are judged leniently (a pause is never grammar)
 
 Jerome (Nov 2026): "This seems to be grading me on like transcription errors when I pause for a bit, even though I
-said it correctly. It just interprets my pause as grammar." Every spoken SENTENCE take — the Sentence round's read /
-translate / listen-said-back, the answer side's 🎤 rows, the Coach's "Practise saying it", clips' speak scenes — is:
+said it correctly. It just interprets my pause as grammar." Every spoken SENTENCE take — the answer side's 🎤 rows, the Coach's "Practise saying it", clips' speak scenes — is:
 - **tidied** (`tidySpokenTranscript`, shared/cards/answer.ts; Lab `AnswerKey.tidySpokenTranscript`, parity-tested): when
   the sentence has no punctuation inside, the 。 / ， / spaces the recogniser put between two Chinese characters go
   (虾饺我最喜欢的。 点心。 → 虾饺我最喜欢的点心。) — in "You said" and in what Claude is sent;
@@ -2985,8 +2681,7 @@ know about the transcription issues, or we should just scrub out the grammar". B
   spoken / edited answers only; typed answers keep their punctuation. It is what the model is sent, what the cache key is
   made from, and what the lessons' "You said" shows: the lesson answer check (`pickAnswerCheckInput` scrubs every
   spoken / edited / read-aloud / free-speaking answer on the server, whatever app sent it), sentence_making
-  (`/sentence-feedback` + `/sentence-fix` take `input`), the Sentence round's checks (`listenCheckInput`,
-  `sentenceAnswerCheckInput`), a read card's check (`readTakeCheckInput`), translate / listen & translate in lessons.
+  (`/sentence-feedback` + `/sentence-fix` take `input`), a sentence row's check (`sentenceAnswerCheckInput`), a read card's check (`readTakeCheckInput`), translate / listen & translate in lessons.
 - Every spoken-check prompt says the transcript has its punctuation removed and is ONE continuous utterance; fillers,
   restarts and a near-sound misrecognition aren't the learner's when the meaning is clear (`SPOKEN_SENTENCE_RULE`,
   `ANSWER_CHECK_SYSTEM`, the speaking and read-aloud user turns). A misheard target word (有没有 → 有不有) is the model's
@@ -3002,7 +2697,7 @@ affects the answer. Maybe just prompt the model that does the grading to be awar
 transcript was gone through (tests: `shared/cards/spoken-punctuation.test.ts`, worker `__tests__/spoken-prompts.test.ts`):
 - **The answer key** (`hanziAnswerKey` / `stripAnswerPunctuation`, shared/text/numberHanzi.ts; Lab `AnswerKey`,
   parity-tested in `answers.json`) — behind `checkTypedAnswer`, `checkSpokenAnswer` (typing cards' "Say the answer", the
-  lessons' spoken check, the Coach's / Sentence round's `practiseSentence`), `spokenAnswerWithin`, `droppedFunctionChar`
+  lessons' spoken check, the Coach's / sentence rows' `practiseSentence`), `spokenAnswerWithin`, `droppedFunctionChar`
   and `sameAnswerWords` — stripped only a fixed list, so a recogniser's “curly quotes”, ～, ——, 『』, ⋯ or a small-form ﹐
   made a right answer "wrong" (or "Sounded right — written differently"). It now strips every Unicode punctuation mark
   (`\p{P}`) plus ～ ~ 〜 ⋯ < > — never a % (50% is not 50).
@@ -3041,8 +2736,8 @@ Only the 儿 itself is optional: 哪儿 ≡ 哪, never 哪里. Traditional 兒 c
 - `checkSpokenAnswer` (Lab `AnswerKey.checkSpoken`): a take judged wrong is checked again with the optional 儿s out of
   both sides (and the card's pinyin, `withoutOptionalErhuaPinyin`); only 儿 apart = `equivalent` ("Match"), a homophone
   on top keeps `sound`, tones off stays `close`. So the typing cards' 🎤 answer, "You said", 🎤 Say it again in mini
-  lessons, the Coach's Practise saying it, the Sentence round / sentence rows' 🎤 (`practiseSentence`), lesson spoken
-  answers (`lessonSpokenCheck`), Hard mode, the homework pass's Got it suggestion, clips' speak scenes and the VR study
+  lessons, the Coach's Practise saying it, the sentence rows' 🎤 (`practiseSentence`), lesson spoken
+  answers (`lessonSpokenCheck`), the homework pass's Got it suggestion, clips' speak scenes and the VR study
   panel all follow. `spokenAnswerWithin` (the answer said inside a sentence) only while the answer keeps two characters
   without its 儿 (一会儿 → 一会 inside 我等一会再走; 哪儿 → 哪 is never "found" in 哪个); `droppedFunctionChar` too (a
   swallowed 的 and a dropped 儿 together).
@@ -3058,8 +2753,8 @@ still say "Missing 儿".
 
 ### Answer feedback: one line and a diff (every "how your answer differs" surface)
 
-**Since Nov 2026 (second round): verdict line + diff + ONE why sentence + "Explain more ›".** Jerome, on the Sentence
-round's "✓ Right — said differently from the model" for 这是一个真实的故事 (the model 这是真实的故事) with no reason: "I
+**Since Nov 2026 (second round): verdict line + diff + ONE why sentence + "Explain more ›".** Jerome, on a
+"✓ Right — said differently from the model" for 这是一个真实的故事 (the model 这是真实的故事) with no reason: "I
 actually did like having the little explainer, one sentence as to why my answer is also okay or why it's wrong. So just
 like one sentence. Maybe have a little button that's like explain more or something." So under the diff of every judged
 answer there is now one short muted sentence (≤ 110 characters, English) and a small **Explain more ›**
@@ -3078,14 +2773,13 @@ answer there is now one short muted sentence (≤ 110 characters, English) and a
   Collapsed by default, open for that showing only. Analytics `study.answer_why_more { surface, action: open | close |
   ask }`.
 - Calm: muted text, no box, no list until he asks; the result-state colour stays on the verdict chip.
-- Where: every `AnswerDiff` / Lab `AnswerDiffView` (Hard mode's question check + 👁 Show answer, the sentence check, the
-  Sentence round incl. "Say it in Chinese" and listen exercises, the sentence rows' translate takes, the homework pass —
+- Where: every `AnswerDiff` / Lab `AnswerDiffView` (the sentence rows' translate takes, the typed answer on the back, a lesson's answers, the homework pass —
   its `check` prop; with only a `headline`, that is the why), the read take's "You said" box (`YouSaid` / Lab
   `YouSaidBox`), and a mini lesson's answer check (`AnswerCheckBody`: the chip + the why, then Explain more — translate,
   listen_translate, speaking; the word-order check and sentence making already end in one line of Claude's). Web
   `components/study/AnswerWhy.tsx`, Lab `ui/study/AnswerWhyLine.kt`.
 
-**His own pinyin under "You said" (Nov 2026).** Jerome, on the Lab's Sentence round (他侮辱了我 → he said 他捂住了我, the
+**His own pinyin under "You said" (Nov 2026).** Jerome, on a sentence in the Lab (他侮辱了我 → he said 他捂住了我, the
 model's pinyin shown but not his): "the stuff that I said that was incorrect also has pinyin, so I can see where my
 pronunciation was." Every "You said" row now carries HIS pinyin under his characters, in the answer pinyin's style and
 size, so wǔ zhù sits under wǔrǔ — the device's own automatic pinyin of what he said (+ 一 / 不), never a network call.
@@ -3093,7 +2787,7 @@ The syllables of his wrong / tone-off / extra characters take the same subtle co
 out has none; a homophone is unmarked (it counts). Rules: each diff part carries its syllables (`AnswerDiffPart.pinyin`,
 from the read-aloud judge's `heardPinyin`) and `answerDiffPinyin(diff)` is the line (`null` → the device's plain line);
 Lab `AnswerDiff.Part.pinyin` / `AnswerDiff.pinyinLine`, parity-tested in `parity/fixtures/answer-diff.ts`. Where: every
-`AnswerDiff` / Lab `AnswerDiffView` (Hard mode, the Sentence round, the homework pass), the read take's box (`YouSaid` /
+`AnswerDiff` / Lab `AnswerDiffView`, the read take's box (`YouSaid` /
 `YouSaidBox`), the typing card's compact row and the Coach's / sentence rows' practise row when close / didn't match
 (`YouSaidRow` / `SpokenResultRow`), a mini lesson's spoken answer (`MarkedAnswer spoken`). Web
 `components/study/AnswerDiffPinyin.tsx`, Lab `DiffPinyinLine` in ui/study/AnswerDiffView.kt. (The reader's 🎤 Read it
@@ -3105,14 +2799,14 @@ open — the feedback ends in ONE small muted text link, **💬 Ask Claude**, wh
 Ask Claude sheet) with the question already sent: "I was asked to say “He insulted me”. I said “他打了我” but the answer
 is “他侮辱了我”. What did I get wrong?" (`answerAskOffered` / `answerAskQuestion` in shared/cards/answer-why.ts; Lab
 `AnswerWhy.askOffered` / `askQuestion`, parity-tested). Never a new button row; never with a why line (its "Explain more
-›" asks the same question when it has nothing to open); never for a right answer, while Claude is still checking, while
-Hard mode's answer is still hidden (the question would give it away), or offline. The study card (session + homework
+›" asks the same question when it has nothing to open); never for a right answer, while Claude is still checking,
+while the answer is still hidden, or offline. The study card (session + homework
 pass) provides the thread: web `AnswerAskContext` (components/study/answerAsk.tsx) in `StudyCard`, Lab `LocalAnswerAsk`
 in `CardStage`. Analytics `study.answer_why_more { action: ask_fallback }`.
 
 The first round, below, took the explanations out; the rest of it stands.
 
-Jerome (Nov 2026, Pixel Fold, dark theme): "When I am on a hard mode card and I get it wrong, it pops up with the little
+Jerome (Nov 2026, Pixel Fold, dark theme): "When I … get it wrong, it pops up with the little
 'how I said it wrong' display. This is way too much information. In all of the different UIs where we have this style of
 UI, it's a bit much. Slim it down: no explanations, just one short sentence that summarises what the differences were.
 Then a diff view where it's clear what the issues with my answer were." So every surface that shows how his answer —
@@ -3151,27 +2845,20 @@ typed or spoken — differs from the expected one is now the same two things, an
    character has its own title (web) / the text its content description (Lab), and the "You said" row's sentence names
    them ("… Close. Tone off on 狼. Tone off: 朗.", `spokenResultLabel`).
 3. The **expected answer once**, clearly (hanzi, pinyin, ▶ where it already had one) — where it isn't already on screen
-   (the read card's hanzi is the question; a Sentence round row shows its sentence).
+   (the read card's hanzi is the question; a sentence row shows its sentence).
 
-Calm, not boxed: no bordered tinted panel around Hard mode's check any more — the line carries the verdict. Every
-action stays (🔁 Try again, ✏️ Type it, 👁 Show answer / Continue, 🎤 Say it again / Read it again, 💬 Ask Claude — the
-way to ask "why?"). Only the explanatory text went: verdicts, the Good / Easy gate, retry rounds, analytics and the stored
-attempt data are unchanged. **The surfaces**:
+Calm, not boxed: no bordered tinted panel — the line carries the verdict. Every action stays (🔁 Try again, ✏️ Type it,
+🎤 Say it again, 💬 Ask Claude — the way to ask "why?"). Only the explanatory text went: verdicts, retry rounds, analytics
+and the stored attempt data are unchanged. **The surfaces**:
 
-- **Hard mode's check on the question** (`HardModeFeedback` / Lab `HardModeFeedbackPanel`): a miss on the **read card**
-  (its hanzi is on screen) is the line + his take marked against it (`diffOnQuestion`); a typing card's miss stays
-  "✗ Not quite · You said: …" with no diff (the diff would give the answer away before 🔁 Try again); right in other
-  characters → the line + the card + his answer; **👁 Show answer** after an answer → the answer + his answer lined up.
-- **The sentence check** (`SentenceAnswerFirst`): the card's answer + his answer at once under the device's line, the
-  slim "Checking your sentence…" row, then Claude's verdict becomes the line's chip.
 - **The read take** ("You said" box on the read card, `YouSaid` `expected` / Lab `YouSaidBox(expected)`): a take that
   isn't a match is marked against the card, the reason line is the diff's one line (never Claude's tip).
 - **"You said" rows** (`YouSaidRow` / Lab `SpokenResultRow`: Say the answer, 🎤 Say it practice, the Coach's Practise
-  saying it, clips, 🎤 Read it again, the Sentence round's read takes, the sentence rows): close / didn't match show
+  saying it, clips, the sentence rows): close / didn't match show
   the diff's marks and the chip IS the one line ("Tone off on 狼"); "Sounded right — written 油" names the characters.
   Rules `shared/cards/spoken-result.ts` (marks `tone` / `extra` / `missing` added).
-- **The Sentence round + sentence rows' translate takes** (`SentencePractiseOutcome`): the model + his take under the
-  line with Claude's chip (no tips); a held "✓ Right — worded differently" round keeps its title as the line.
+- **The sentence rows' translate takes** (`SentenceRowOutcome`): the sentence + his take under the line with Claude's
+  chip (no tips).
 - **The typed answer on the back** (meaning → hanzi typed wrong): the one line above the Anki-style typed ↓ expected rows.
 - **A mini lesson's answer check** (`AnswerCheckBody` / Lab `AnswerCheckBody`, translate / listen-translate / speaking):
   the chip + the headline's first sentence, a speaking check's parts as small marks, 🔁 Try again · 💬 Ask Claude. The
@@ -3185,7 +2872,7 @@ attempt data are unchanged. **The surfaces**:
 Rules: `shared/cards/answer-diff.ts` (Lab `core/…/AnswerDiff.kt`, parity-tested `parity/fixtures/answer-diff.ts` →
 `AnswerDiffParityTest`; the spoken row's port `SpokenAnswerResult.kt` follows it, `SpokenAnswerParityTest`). Web
 `components/study/AnswerDiff.tsx` (+ `AnswerDiffChars`, `AnswerDiff.css`); Lab `ui/study/AnswerDiffView.kt`
-(`AnswerDiffView`, `DiffMarkedText`). `DifferenceCompare` (both apps) is now a thin wrapper over it. Tests:
+(`AnswerDiffView`, `DiffMarkedText`). Tests:
 `shared/cards/answer-diff.test.ts`, `spoken-result.test.ts`, the components' tests, Lab `AnswerDiffParityTest` + the UI tests.
 
 ### You said in English (Dec 2026)
@@ -3196,14 +2883,13 @@ getting across" — Chinese being contextual.
 
 - **Where**: every "You said" that can show a sentence in study — the read card's box (`YouSaid` / Lab `YouSaidBox`), the
   typing card's spoken answer and 🎤 Say it practice (`YouSaidRow` / `SpokenResultRow`, incl. "Or say a sentence" on the
-  English → 汉字 card), the listening card's 🎤 Say it (`SaySentence`, its sentence take) and the Sentence round's local
-  "You said" row (before Claude's check). A surface opts in with the `english` prop (web) / `english: YouSaidEnglishArgs`
+  English → 汉字 card), the listening card's 🎤 Say it (`SaySentence`, its sentence take). A surface opts in with the `english` prop (web) / `english: YouSaidEnglishArgs`
   (Lab); the Coach, clips, podcasts and shadowing don't.
 - **When** (`youSaidIsSentence`, shared/study/youSaidEnglish.ts; Lab core `YouSaidEnglish`, parity-tested by
   `parity/fixtures/you-said-english.ts`): the take has at least `SENTENCE_ATTEMPT_EXTRA_CHARS` (2) more Chinese characters
   than the card's word and at least 3 in all — the read card's sentence rule. The word said alone gets nothing (its
-  meaning is on the card). The Sentence round counts against no word (any take of 3+ characters), and a compact round
-  row that doesn't show the transcript (said exactly) has none.
+  meaning is on the card). A card whose answer is itself a sentence counts against no word
+  (any take of 3+ characters).
 - **The chip**: a small **EN** pill on the box's header (the row: beside its chip). A tap shows ONE line under the
   sentence — “the natural English of exactly what was heard” — and, only when the Chinese is genuinely ambiguous, a
   quieter **Could also mean: …**. Another tap hides it. The choice is **remembered per device** (web localStorage
@@ -3228,104 +2914,12 @@ getting across" — Chinese being contextual.
   type) and `server.you_said_english` (outcome, cached, alternative, ms) — never the text.
 - Tests: `shared/study/youSaidEnglish.test.ts`, `worker/src/routes/__tests__/you-said-english.test.ts`,
   `frontend/src/components/study/YouSaidEnglish.test.tsx`, `e2e/tests/you-said-english.spec.ts`, Lab
-  `YouSaidEnglishParityTest`. Follow-ups: the Sentence round's verdict after Claude's check (`DifferenceCompare` /
-  `AnswerCheckBody`) and Hard mode's 🎤 Read it again are other components — no EN there yet.
-
-### Right, but said differently (Hard mode holds it and shows the difference)
-
-Jerome: "If I submit my spoken version of a translation from English, sometimes I word it differently. It loads for a
-second and then goes through without explaining what the differences were. If there was a difference, hold it on that
-page and show me what was different." In Hard mode's ladder — the regular session and the homework pass alike — an
-answer that is **accepted but not the model / expected answer** never goes on by itself:
-
-- **Which answers** (`shared/study/answerDifference.ts`): a 🔁 Say it in Chinese take Claude's check called
-  **acceptable**, or **correct** in other words (after punctuation, spaces, numbers ↔ hanzi and 两 / 二 —
-  `hanziAnswerKey`) → `acceptable` / `reworded`; a translate take right on the device by SOUND only (other
-  characters, the same toned pinyin) → `homophone`; the question's spoken answer that "Sounded right — written 由"
-  (`checkSpokenAnswer` → `sound`) → `homophone`, a listed alternative → `alternative`. **Never**: a 📖 Read it aloud
-  take (he read the sentence on screen — other characters are the recogniser's), the answer said inside a longer
-  sentence (`contains`), exact / punctuation-only / equivalent answers — those keep the quick ✓ and go on by
-  themselves as before.
-- **What it shows** (since Nov 2026 the slim answer feedback — "Answer feedback: one line and a diff" above): ONE line
-  ("✓ Right — worded differently", "✓ Sounded right — written 由"; in the round the title "✓ Right — said differently
-  from the model" is that line), the model answer once (**The card** on the question) with ▶, and his answer lined up
-  with it, the differences in normal ink (it counts as right). No tips, no fix, no "Also natural". In the round
-  the comparison carries the model sentence (it isn't shown twice); a ≈ Almost / ✗ Wrong translate take shows the same
-  diff with Claude's chip on the line (his wrong characters rose, extra violet, missing grey — colour only) and
-  keeps 🔁 Try again.
-- **Holding**: the round finished by such a take stays on it — "Have a look at the difference, then go on." and
-  **Continue →** (the cheer and confetti still come; Good / Easy, or Got it, are unlocked: it counts as right); the
-  question's ✓ stays up with **Next: harder questions →**. A difference on the first of two never holds anything —
-  the round only ever went on by itself once done.
-- **🎤 Say it again** (Jerome: "Also right — correct meaning, but slightly wordy" → he wants another go): every
-  accepted round exercise — read or translate, held or not — has **🎤 Say it again** instead of a locked card. The
-  new take is judged exactly the same way (device rule, then Claude's check) and its result / comparison replaces the
-  one shown; it **never takes back a right already counted** (a worse retake shows its feedback, the exercise stays
-  ✓ and the count stays), and after a retake (or once held) the round never goes on by itself — Continue →.
-  Analytics `study.sentence_round { action: say_again }`.
-- Rules: `roundTakeDifference`, `questionDifference`, `differenceLines`, `sameAnswerWords` + the words, Lab
-  `core/…/AnswerDifference.kt`, parity-tested (`parity/fixtures/answer-difference.ts` → `AnswerDifferenceParityTest`).
-  Web `components/study/DifferenceCompare.tsx` (in `SentenceRound.tsx` via `SentencePractiseOutcome full`, and
-  `HardModeFeedback.tsx` `difference`); Lab `ui/study/DifferenceCompare.kt` (in `SentenceRoundUi.kt`,
-  `SentencePractiseOutcome(full = true)` and `HardModeFeedbackPanel(difference)`). Analytics
-  `study.round_difference_shown { kind: question | translate, reason, verdict, where: session | homework, held }`.
-  Tests: `shared/study/answerDifference.test.ts`, `SentenceRound.test.tsx`, `HardMode.test.tsx`, Lab
-  `SentenceRoundUiTest` / `HardModeUiTest`.
-
-### Sentence answers checked by Claude (Hard mode's question)
-
-Jerome (homework pass, Hard mode, "Second angle · English → Chinese"; the card 我早上喝咖啡是为了上班不困。, he said
-我早上喝咖啡，因为工作不困。): "I think I've said it reasonably well, but it's not great. I'd love to have the
-check-if-my-answer-is-okay logic, give me some advice, but then also allow me to retry, to be on this page."
-
-- **When**: Hard mode's check of the question (the regular session and the homework pass alike), a **meaning → hanzi**
-  card whose answer is a **sentence** (`noteKind`: more than 4 Han characters, or punctuated), answered by speaking or
-  typing (never the multiple-choice grid) in a way the device did **not** accept (`checkSpokenAnswer` /
-  `checkTypedAnswer` → wrong or close). Never the listening card (audio → hanzi is dictation: another wording isn't
-  right there), never a word card, never outside Hard mode (Off goes straight to the answer side, as its name says).
-- **How**: the lesson answer check (`POST /api/lessons/answer-check`, exercise_type `translate`, input spoken | typed,
-  prompt = the card's English, model = its hanzi + pinyin — "Claude checks your answer" above): the device cache
-  first, then the server's cache for everyone (`answerCheckCacheText`), so the same answer twice — or the same
-  sentence said by anyone — is one call; each new answer is at most one call (cost guard group `ai`).
-- **The answer first, the verdict after** (`sentenceCheckView`; Jerome, Nov 2026: "I'm not a fan of this loading
-  screen here. In other places, we see the correct answer straight away and we see the differences straight away,
-  and then it loads the delta and tells me whether or not it's okay" — and "it also corrects my sentence instead of
-  giving me the model answer, which I find kind of annoying"): the moment the answer is checked, with no network
-  wait, the question shows **the card's answer** — "The answer", the hanzi big with ▶, its pinyin and English — and
-  **"You said" against it, character by character** (`DifferenceCompare` answer-first; the "You said" marks: red
-  where his isn't in the answer, yellow once Claude accepts it). Under them one slim **"Checking your sentence…"**
-  row (no spinner, no blocking panel); Claude's verdict then lands as the chip of the ONE line above the diff ("≈ Almost
-  · 3 wrong characters, 1 missing" — "Answer feedback: one line and a diff"): no tips, no "Also natural", and Claude's
-  **fix of his own wording is never shown** (`sentenceCheckView().corrected` is no longer drawn). Since the answer is already on screen, 👁 Show answer becomes **Continue to the
-  sentences ›** (or See the full answer) — the same give-up (a miss: Good / Easy greyed, Got it locked), straight on
-  to the round with no second "👁 The answer" panel. Offline / failed: the same answer + diff with the device's
-  ✗ Not quite / ≈ Nearly. **🎤 Read it again** (#722's practice, `HardModeReadAgain`) sits right under "You said"
-  from the start — while Claude reads it, offline and on a miss — and goes only once Claude says it was right
-  (`sentenceCheckView().readAgain`): read the card's answer aloud and see whether it comes out right this time.
-  Practice only: the card stays a miss, nothing is recorded. What counts as right, Try again / Type it, the gating and the pass results are unchanged
-  and settle only when the verdict arrives.
-- **The verdict decides** (`sentenceCheckedVerdict` / `sentenceCheckOutcome`, `shared/study/sentenceAnswerCheck.ts`):
-  **correct / acceptable** → right (the card's verdict becomes `equivalent`: Hard mode's ✓, the Sentence round, Good /
-  Easy open; the pass suggests **Got it**), held first with "You said" vs the card under Claude's chip and headline
-  ("Right, but said differently", reason acceptable / reworded) and **Next: harder questions →**; **almost** → ≈ Nearly
-  (like a device `close`); **wrong** → ✗ Not quite. A miss shows Claude's verdict **on the question**, as the chip of the one line over
-  the card's answer and the diff — then **🔁 Try again** (a new take / answer replaces the old one and is checked afresh — as often as he likes),
-  **✏️ Type it** (a spoken answer: the box holding what was said, to fix by hand; checked as typed) and **👁 Show answer**
-  (giving up exactly as before: the answer in place, Good / Easy greyed, Got it locked).
-- **Offline / no check** (no key, declined, failed): the device's verdict, as before. The answer side keeps Claude's
-  card (compact) under the meaning, and a typed answer it accepted shows green with "Also accepted — canonical answer".
-- Rules: `shared/study/sentenceAnswerCheck.ts` (Lab `core/…/SentenceAnswerCheck.kt`, parity-tested
-  `parity/fixtures/sentence-answer-check.ts` → `SentenceAnswerCheckParityTest`). Web
-  `components/study/useSentenceAnswerCheck.ts` (`useSentenceQuestionCheck`) in `StudyPage.tsx`, the card in
-  `HardModeFeedback.tsx` (`check`, `onTypeInstead`, `sentenceView` → `SentenceAnswerFirst`); Lab `CardStage.kt`
-  (`StudyActions.answerCheck`, `sentenceMoveOn`) + `HardModeFeedbackPanel(check, sentenceView)`. Analytics `study.sentence_answer_check { verdict: correct | acceptable | almost | wrong
-  | offline | error, retry, input, cached, ms, card_type, where }`. Tests: `shared/study/sentenceAnswerCheck.test.ts`,
-  `components/study/SentenceAnswerCheck.test.tsx`, E2E `sentence-check-answer-first.spec.ts`, Lab `SentenceAnswerCheckUiTest`.
+  `YouSaidEnglishParityTest`.
 
 ### Sentence practice history (which sentences he knows; hide one; more sentences)
 
-Every 🎤 take on an example sentence — in the Sentence round or on the answer side's rows — is recorded:
-**sentence, mode (read | translate | listen — Sentences by ear, above), result (right | close | wrong), when**. "Stop showing this sentence"
+Every 🎤 take on an example sentence (the answer side's rows) is recorded: **sentence, mode (read | translate; listen =
+events from older apps), result (right | close | wrong), when**. "Stop showing this sentence"
 (hide + reason) and "Show again" (unhide) are recorded the same way. Like reviews these are EVENTS, the
 truth on every device: written on the device first (web: own IndexedDB `sentence-practice`; Lab: JsonCache
 `sentences/practice` + the Outbox), uploaded to `POST /api/me/sentence-practice` (idempotent by client id;
@@ -3336,33 +2930,19 @@ The sentence key is the row's id — the card's own sentence is the row `<note>-
 model"); events written before Nov 2026 carry `clue` for it and are folded into that id (`canonicalSentenceKey`), and so
 are a resume point's `listen_shown` keys and the last Listen-in-context set saved as `clue:<note>`.
 
-- **Fresh sentences first** (Nov 2026, Jerome: "I'm just memorizing new sentences"): each of the round's four
-  slots (read, translate, read, translate) takes a FRESH sentence first — never practised in EITHER mode, not
-  hidden (`isFreshSentence`), so a sentence read once never comes back as a translate exercise while fresh ones
-  wait; then the one he knows LEAST in that mode — never practised in it, then fewest rights, then most misses,
-  then the longest ago (`compareLeastKnown`); ties in the list's spread order (the easiest, the hardest and
-  evenly between), every slot a different sentence; shown easiest → harder. The listening round does the same
-  (fresh first, then least known in translate). Old sentences only fill in while new ones are still being made.
-  The picks are made once per showing, so a take never reshuffles the round; what was already right on this
-  showing still counts after a reload (`sentenceRoundProgress` with the sentences in rotation).
-- **Known** = right 3 times in a mode (`SENTENCE_KNOWN_RIGHTS`).
-- **The fresh buffer** (`moreSentencesWanted`): a word keeps about two rounds of fresh sentences waiting. Fewer
-  than `SENTENCE_FRESH_LOW` (6) fresh, or fewer than four in rotation, asks for more — checked when the round
-  opens and after every take — `POST /api/sentences/top-up { note_ids, reason: fresh | few, counts: { [noteId]: n } }`
-  with n = back up to `SENTENCE_FRESH_BUFFER` (8), 3–8 (`freshTopUpCount`). The server adds them to the set (no daily
-  limit; one job in flight per note; up to 80 sentences a word; the new sentences' clips made at interactive
-  priority) and the device asks at most every 10 minutes per word (`SENTENCE_TOPUP_RETRY_MS`), then pulls the new
-  rows + clips ~45 s and ~2.5 min later, so they play offline. The round shows "✨ New sentences coming for this
-  word" only when it is itself short (fewer fresh than a round asks, `sentencesComingShown`); a buffer refill is
-  silent. Offline the ask waits for the next sync. (Before Nov 2026 a round's top-up for a word that already had
-  five sentences was dropped by the queue — only once-a-day "all known" / "fewer than four" asks existed.)
-- **Stop showing this sentence**: long-press a sentence (or its ⋯ in the round; "🙈 Hide" in an open row's
-  tools on the answer side) → the sheet with reason chips **🤔 Weird · ❌ Wrong · 🗑 Not useful · 🦄 Too rare** →
-  hidden for him at once (never offered in the round, not listed on the answer side, not counted by the gate
-  or "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
+- **More sentences** (`POST /api/sentences/top-up { note_ids, reason, counts: { [noteId]: n } }`): "Listen in context"
+  asks when its showing leaves fewer than four unheard sentences (`listenTopUpWant`, reason `fresh`, back up to
+  `SENTENCE_FRESH_BUFFER` (8), 3–8: `freshTopUpCount`), "Or say a sentence" when the card has fewer than four English
+  examples (reason `production`); `few` is an older app's. The server adds them to the set (no daily limit; one job in
+  flight per note; the new sentences' clips made at interactive priority) and the device asks at most every 10 minutes
+  per word (`SENTENCE_TOPUP_RETRY_MS`), then pulls the new rows + clips ~45 s and ~2.5 min later, so they play offline.
+  Offline the ask waits for the next sync.
+- **Stop showing this sentence**: long-press a sentence on the answer side (or "🙈 Hide" in an open row's
+  tools) → the sheet with reason chips **🤔 Weird · ❌ Wrong · 🗑 Not useful · 🦄 Too rare** →
+  hidden for him at once (not in Listen in context, not listed on the answer side, not counted by
+  "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
   **Show again**. Never the homework pass.
-- **👂 I heard something else** (Dec 2026): the first entry of a sentence's long-press / ⋯ sheet, in the list and the Sentence
-  round: type what he heard, hear both in one voice, a short "which one is it?"; kept in Tone ear (docs/TONES.md "Things you misheard").
+- **👂 I heard something else** (Dec 2026): the first entry of a sentence's long-press sheet in the list: type what he heard, hear both in one voice, a short "which one is it?"; kept in Tone ear (docs/TONES.md "Things you misheard").
 - **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"; then "let me choose
   between a few voices and the speed with a slider, listen to it, regenerate if I want, and then confirm"): the same
   long-press / ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Pick a voice and a speed and make
@@ -3372,15 +2952,13 @@ are a resume point's `listen_shown` keys and the last Listen-in-context set save
   take), **✓ Use this** in the sheet's footer (that take becomes the clip; the sheet closes and it plays; later plays
   and offline use get it), Back. The pick sticks: the backfill never "fixes" it back. Offline the button is off with
   "Needs a connection"; a busy voice / failure / the hourly cap leaves a line in the panel. Both apps, the answer
-  side's list and the Sentence round (web `components/study/SentenceAudioPicker.tsx`, `useSentenceNewAudio.ts`; Lab
+  side's list (web `components/study/SentenceAudioPicker.tsx`, `useSentenceNewAudio.ts`; Lab
   `ui/study/SentenceAudioPicker.kt`, `SentenceNewAudio.kt`). Endpoints, the override, cost rules: docs/AUDIO.md
   "Pick the voice and speed". Analytics `study.sentence_audio_pick { action, outcome, where, voice_index, speed_pct,
   takes, ms }` (the older one-tap `study.sentence_new_audio` stays in the catalogue for older builds).
-- Rules: `shared/study/sentenceHistory.ts` (+ `pickRoundExercises` in `sentenceRound.ts`), Lab
+- Rules: `shared/study/sentenceHistory.ts`, Lab
   `core/…/SentenceHistory.kt`, parity-tested (`parity/fixtures/sentence-history.ts`). Web
-  `services/sentencePractice.ts`, `components/study/SentenceHideSheet.tsx`, `SentenceRound.tsx`,
-  `SentenceSet.tsx`; Lab `data/sentences/SentencePracticeStore.kt`, `ui/study/SentenceHideUi.kt`,
-  `SentenceRoundUi.kt`, `Sentences.kt`. Worker `routes/sentence-practice.ts`, `services/sentence-practice.ts`.
+  `services/sentencePractice.ts`, `components/study/SentenceHideSheet.tsx`, `SentenceSet.tsx`; Lab `data/sentences/SentencePracticeStore.kt`, `ui/study/SentenceHideUi.kt`, `Sentences.kt`. Worker `routes/sentence-practice.ts`, `services/sentence-practice.ts`.
   Analytics `study.sentence_hidden { reason, where, unhidden }`, `study.sentence_topup_requested { why,
   queued }`, `server.sentence_practice_events { count }`.
 
@@ -3393,8 +2971,7 @@ device can make the same row from a note it cached earlier), **`is_card = 1`**, 
 0..n), its clip the SAME R2 key the note had (nothing regenerated). Rules: `shared/study/cardSentence.ts` (Lab core
 `CardSentence.kt`, parity-tested `parity/fixtures/card-sentence.ts`).
 
-- **Every reader takes rows**: the answer side's list (`SentenceSet`, Lab `sentenceRows`), the Sentence round
-  (`roundSentences(rows)`), Listen in context (`listenContextRows(rows)`), the practice history (key = row id),
+- **Every reader takes rows**: the answer side's list (`SentenceSet`, Lab `sentenceRows`), Listen in context (`listenContextRows(rows)`), the practice history (key = row id),
   explanations (`/api/sentences/:id/explain`, cached on the row), the English of a row without one
   (`POST /api/sentences/:id/translate` — only the line is kept), ▶ with no clip (`/api/sentences/:id/ensure-audio`; the
   card row's clip is made through its note's), counts and top-ups. "From the card" is a badge drawn from `is_card`.
@@ -3427,20 +3004,17 @@ word … they make kind of contrived sentences." Until then the sentence-set gen
 one sentence around a different word sharing a character with it (focus `shared_character`) and one around an
 easily-confused / similar-sounding word or near-synonym (`contrast`). Now:
 
-- **Generation** (`worker/src/services/sentence-set.ts`, the first set, the listening / round top-ups and "+ more"):
+- **Generation** (`worker/src/services/sentence-set.ts`, the first set, the top-ups and "+ more"):
   every sentence must be something a native speaker would naturally say, the word in its common meanings and usual
   collocations, spread over different everyday situations, easiest → hardest; never a sentence built to squeeze in a
   look-alike, homophone, near-synonym or shared-character word. The tool's focus enum is `core` / `collocation` /
   `complex` only. (A contrast still belongs in a sentence's "What's going on here?" breakdown or the card's explanation.)
 - **Old rows are kept** (nothing deleted, nothing regenerated) but, by their focus (`isContrivedSentence`,
-  `shared/study/sentenceFocus.ts`; Lab `core/…/SentenceFocus.kt`, parity-tested in `parity/fixtures/sentence-round.ts`
-  `natural` and `listen-context.ts`):
-  - never a **Sentence round** or **listening round** exercise (`pickRoundExercises`, `pickListenRoundExercises`, a
-    resumed round's `exercisesFromLog` drops them) and not counted by `roundSentenceCount` / `listenRoundSentenceCount`;
+  `shared/study/sentenceFocus.ts`; Lab `core/…/SentenceFocus.kt`, parity-tested in `parity/fixtures/sentence-focus.ts`
+  and `listen-context.ts`):
   - listed **after the natural sentences** on the card's example list and in "Listen in context" (badge + note kept —
     hiding them would leave some words with too few sentences, and a few of them read fine);
-  - never count toward **"enough sentences"**: the round's fresh buffer (`moreSentencesWanted`), the homework pass's
-    "fewer than four", the listening card's "fewer than five" (device `listenNaturalCount` and the server's
+  - never count toward **"enough sentences"**: the listening card's "fewer than five" (device `listenNaturalCount` and the server's
     `getNotesForSentenceTopUp` / the queue's top-up check) count natural rows only — so a word that relied on them
     is topped up with natural ones. The 80-sentence cap still counts every row.
 
@@ -3480,7 +3054,7 @@ colloquial term, saying or usage, occasionally use it."
   shows it offline. Analytics `settings.sentence_style { style, from }`.
 - **The generator** (`worker/src/services/sentence-set.ts`) reads the note OWNER's style
   (`sentenceLearnerContext` → `style`) for every path that writes sentences — the first set, "+ More sentences" and the
-  listening / Sentence round top-ups — and adds `sentenceStylePrompt(style)` to the per-learner USER message (the system
+  top-ups — and adds `sentenceStylePrompt(style)` to the per-learner USER message (the system
   prompt stays the same for everyone). Every other rule holds: natural sentences only, the word exactly as written,
   short and simple, easiest → hardest. Everyday / Casual also ask for varied situations and speakers, explain a
   colloquialism briefly in `focus_note`, and rule out vulgarity, fleeting internet slang and regional dialect words.
@@ -3489,29 +3063,26 @@ colloquial term, saying or usage, occasionally use it."
 
 ### The study card's layout — one frame at the screen's edge, no boxes inside (Nov 2026)
 
-Jerome (Pixel Fold, folded): "this whole red card, hard mode experience is pretty broken … All the padding is pretty
+Jerome (Pixel Fold, folded): "this whole … experience is pretty broken … All the padding is pretty
 intense … I want lots of vertical space, no large areas taken up by borders. If you've got a border, it should be as
 close to the edge of the screen as possible … I think it's the boxes around stuff that makes things look kind of
 vibe-coded." And of the sentence rows: "the sides are way too fat, and it makes the whole thing feel crammed." So, on
-both apps, for the question, the Sentence round and the answer side (and the normal card — same component):
+both apps, for the question and the answer side:
 
 - **ONE border level**: the card's frame sits at the screen's edge (web: a 2px gutter, 1px border, 10px radius; Lab: a
   4dp gutter, 1dp border, 12dp radius, a light shadow). Its colour tells a typed answer's verdict on the question only —
-  the round's frame and the answer side's never change colour (no green box around the whole card after the round).
-- **No boxes inside it**: the Sentence round's exercises are separated by hairlines, their state is the small number
-  mark (✓ green when right, red while recording, amber when close / missed) plus their own controls — never a coloured
-  outline; Hard mode's check of the question (✓ Right / ✗ Not quite / 👁 The answer) is a coloured title, not a
-  panel; "You said" keeps its chip, hero text and round buttons but no tinted box; the explanation is plain text.
+  the answer side's never changes colour (no green box around the whole card).
+- **No boxes inside it**: "You said" keeps its chip, hero text and round buttons but no tinted box; the explanation is plain text.
 - **Sentence rows span the width**: the sentence takes the whole row with only a small ▶ at the end of its first line;
   EN · 🎤 · What's going on here? · + Add as card · 🙈 Hide are ONE quiet line under it (glyph buttons, 44px targets,
-  no outlined circles) with the row's small marks at its end ("In the round · ✓ Right", "From the card" — an inline
+  no outlined circles) with the row's small mark at its end ("From the card" — an inline
   label, no tab on a border). A hairline between rows.
 - **Lean padding** (body text ≥ 16px, targets ≥ 44px, no padding around them) and a **light footer row**: Ask Claude ·
   Edit card · ⋯ are borderless text buttons in one slim 44px row; the rating buttons keep their size.
 
 Web: `index.css` (`.study-page-fullscreen`, `.study-fullscreen`, `.sentence-set-row` / `-line` / `-actionline` /
-`-marks`), `components/study/SentenceRound.css`, `HardModeFeedback.css`, `pages/StudyPage.css`; Lab `ui/kit/StudyCard.kt`,
-`ui/study/CardStage.kt`, `Sentences.kt` (`SentenceRowView`), `SentenceRoundUi.kt`, `SentenceListenUi.kt`, `HardModeUi.kt`,
+`-marks`), `pages/StudyPage.css`; Lab `ui/kit/StudyCard.kt`,
+`ui/study/CardStage.kt`, `Sentences.kt` (`SentenceRowView`),
 `YouSaidBox.kt`, `CardExtrasUi.kt` (`StudyActionRow`).
 
 
@@ -3573,43 +3144,26 @@ hard-coded success / amber / orange in the result stylesheets), Lab `ResultColor
 
 "When I get things right, it's not super obvious … some indication that things are green — but not as fluorescent as
 before. Mini confetti." ONE "right" moment (`shared/study/rightMoment.ts`, Lab core `RightMoment`, parity-tested
-`moments`) wherever a study-card answer is judged right — Hard mode's question (a read take, a typed / spoken answer,
-Claude's sentence check), each Sentence round exercise (listen exercises too), a 🎤 take on a sentence row, a typed or
+`moments`) wherever a study-card answer is judged right — a 🎤 take on a sentence row, a typed or
 spoken answer judged right on the answer side, a read take that matched; the homework pass through the same card. The
 thing that was right wears the green result surface; a soft green wash flashes in over it and settles to that tint;
-its ✓ (the chip, the exercise's number, "✓ Right") is the mark; a SMALL confetti burst (a dozen pieces, ~0.7 s — the
-round's last right exercise, "2 / 2", 20 pieces / 0.85 s) flies from it; the StudyFeel haptic + sound play (web
+its ✓ (the chip) is the mark; a SMALL confetti burst (a dozen pieces, ~0.7 s) flies from it; the StudyFeel haptic + sound play (web
 `navigator.vibrate`, Lab the Vibrator + the view's CONFIRM haptic). Small each time so a run of right answers isn't
-noisy; once per showing (Claude agreeing after Hard mode celebrated adds only the tint). Reduce motion: no confetti, no
+noisy; once per showing (Claude agreeing after the device celebrated adds only the tint). Reduce motion: no confetti, no
 wash animation. Web `components/study/RightMoment.tsx`, Lab `ui/study/RightMomentUi.kt` (`Modifier.rightMoment`).
 
-### The gate — Good / Easy wait (greyed) for two sentences (part of Hard mode)
+**A right answer you can FEEL** (Jerome: "there's no satisfying haptics — or it's very muted … I find myself quite
+dependent on it"). `StudyFeel` (`shared/study/studyFeel.ts`, Lab core `StudyFeel`, parity-tested
+`parity/fixtures/study-feel.ts`): **success** — Lab `Haptics.success()` (CLICK 1.0 → QUICK_RISE → CLICK 1.0 on a capable
+actuator, else a full-amplitude two-pulse waveform 40 / 70 / 60 ms, else the predefined double click) + the CORRECT
+chime; web `navigator.vibrate([40, 70, 60])` (Android Chrome / the PWA; ≥ 35 ms pulses) + a rising two-note chime
+(WebAudio); **round_right** (a sentence row said right) a touch lighter; **round_done** the celebrate pattern (the
+geography rounds); **nearly** a short tick; **miss** a low double thud. `sentenceTakeFeel` picks a sentence take's; web
+`services/studyFeel.ts`, Lab `fx/StudyFeel.kt` (`rememberStudyFeel`, `LocalStudyFeel` for tests). Settings: web Settings →
+Study → **"📳 Haptics and sounds on right answers"** (per device, on by default, `study-feel-v1`); Lab More / Settings →
+App → Haptics (and the app's sound switch).
 
-Hard mode above (Settings → Cards & answers → 🎯 Hard mode / the header chip; was the switch "Sentence round before the answer
-(2 sentences)", before that "Get two sentences right before Good / Easy"; `settings.change { setting: hard_mode }`)
-also keeps the gate: the round's right exercises count here, so two right there arrive unlocked; after giving up
-Good / Easy stay greyed whatever (`goodEasyGate`). With Hard mode on for the card, the regular study session's **reading
-(hanzi → meaning), meaning (meaning → hanzi) and listening cards** keep **Good** and **Easy** GREYED (faded, "tap
-twice"; never locked — "Tap again to rate Good anyway", then a second tap rates, Hard suggested) until two example
-sentences were said right with the rows' 🎤 on this showing of the card (the listening card: as many as its round has,
-at most two) — read or
-translate mode both count; "right" = the device's exact / homophone match, an instant green "✓ Natural" on a card's
-row (a quiet Jev read — "Instant read first" above), or Claude's correct / acceptable; close / wrong don't count, nor
-does a yellow / red instant line until Claude says right (`sentenceRowCountsForGate`); each sentence counts once. **Again** and **Hard** are always
-there. **No bar above the ratings** (Jerome, Nov 2026: "I don't think we need that extra bar above the ratings at
-all" — the "✓ 2/2 right — Good and Easy unlocked" banner, "🎤 Try the sentences first · 1/2 right" and "👁 You looked at
-the answer" are gone): the greyed Good / Easy ("tap twice"), the ringed Hard and, once tapped, "tap again" say it on the
-buttons; where he stands ("Try the sentences first · 1/2 right", `sentenceGateLabel`, null once enough are right) and
-"Tap again to rate Good anyway" are the buttons' accessible labels (web `aria-label`, Lab `stateDescription`). A first
-tap on a greyed Good / Easy rates nothing (a second tap within 3 s rates it). A card with fewer than two sentences
-(the card's own + the set) asks for as many as exist; none → no gate. The count starts again on every
-showing (a new showing, Undo). Never the homework
-pass (Not yet / Got it: there only giving up greys Got it, docs/HOMEWORK.md §3e), the tutor-notes practice or the Try-it previews. Every way of rating goes
-through the same check (`handleRate` on the web, the RatingBar callback in the Lab; neither app has
-rating shortcuts or auto-advance). Rule: `sentenceGate` / `sentenceGateLabel` in
-`shared/study/sentencePractise.ts` (Lab `SentencePractise.gate` …). Analytics `study.sentence_gate
-{ action: rated | blocked | unlocked, unlocked, needed, got, card_type }`. E2E
-`study-sentence-gate.spec.ts`.
+### Only the buttons reveal, peeking, Record again
 
 On the unfolded Fold (≥ 700px) the whole card column is capped at 640px and centred.
 
@@ -3634,8 +3188,7 @@ running, and the action row stays up. **You can only rate from the answer side**
 Jerome: "I end up accidentally submitting my answer"): while the question is showing, Again /
 Hard / Good / Easy — and the homework pass's Not yet / Got it — stay in place with their
 intervals, dimmed, and don't rate; a tap on one (or Enter / Space on a focused one) turns the
-card back to the answer instead, where they work again at once (nothing armed either: Hard
-mode's "tap twice" starts over on the answer side). `study.rating_blocked_peek { card_type,
+card back to the answer instead, where they work again at once. `study.rating_blocked_peek { card_type,
 where }`. Record again / Say it again keep their own footer (the ratings aren't there at all).
 Anything
 with its own tap never peeks — buttons, links, tappable characters, the answer diff, the
@@ -4233,7 +3786,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   `YouSaidBox.kt`): green "✓ Match", the yellow "≈ Contains the answer", the same yellow **"≈ Close —
   tones off"** (Nov 2026, `compareTranscription` `tonesOff`: the same syllables with other tones — Jerome's
   他是我最喜欢的老板 heard as 她是我最喜欢的老伴, lǎobàn for lǎobǎn; 他 / 她 are one sound and never the
-  miss; Hard mode reads it as "≈ Nearly", not right), red "✕ Didn't match".
+  miss), red "✕ Didn't match".
   **Design** (Oct 2026, "less janky"): what he said is the hero — the
   hanzi (22 px) with the pinyin under it — and "You said" + the verdict chip (icon + short label in the
   tone's colour) sit small above it; a softly tinted 14 px rounded box in the theme's success / warning /
@@ -4253,11 +3806,11 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     the English meaning, "Or say a sentence:" and ≤ 5 of the note's example sentences **in English only** — never their
     Chinese or pinyin before the answer (`productionExamples`): the card's own sentence first, then the set in its order
     (easiest first), each with an English line (the row's own or its cached translation; a card sentence without one is
-    translated once when online, like the Sentence round's), whose Chinese holds the word (or a listed alternative) and
+    translated once when online), whose Chinese holds the word (or a listed alternative) and
     is longer than it, not hidden by him, not contrived (written around a look-alike), the same English / Chinese once,
     English ≤ 100 characters. A tap picks one — outlined in the accent with a ✓, the label "Say this in Chinese:" — and the
     🎤 then records his Chinese for it; a second tap clears it. Not picking = as before (the word, or any sentence of his
-    own). Shown while the 🎤 can be used (online), never under the multiple-choice grid or Hard mode's check; hidden when
+    own). Shown while the 🎤 can be used (online), never under the multiple-choice grid; hidden when
     the note has no usable English example. One full-width, left-aligned row per sentence (≥ 44 px, small gaps) so four or
     five fit a folded Pixel Fold above the Type / Show answer / Say it row; when they don't (a picture, long lines), the
     card scrolls under its footer. Device data only (the note's sentence rows in IndexedDB / Room). It was ≤ 2 until Nov
@@ -4292,8 +3845,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     by sound, the erhua 儿 optional (`checkSpokenAnswer` → `spokenAnswerWithin`) — and it has at least 2 more Chinese
     characters than the word (the read card's `SENTENCE_ATTEMPT_EXTRA_CHARS`). Then it is RIGHT: the "You said" row says
     green **"✓ Used in a sentence"** (the read card's words; his sentence in ink, no ✎) instead of "≈ Contains the answer" —
-    `contains` was already an accepted verdict, so Good / Easy, Hard mode and the homework pass's Got it suggestion follow
-    unchanged. A take without the word is judged as before (✕ Didn't match / ≈ Close). Jerome's case: "to ask for time
+    `contains` was already an accepted verdict, so the homework pass's Got it suggestion follows unchanged. A take without the word is judged as before (✕ Didn't match / ≈ Close). Jerome's case: "to ask for time
     off", no example tapped, 你需要请假 for 请假 → ✓ Used in a sentence + the read of his own sentence.
   - **Answer side** under the row: the example he translated is the row's own second line since Dec 2026 ("You said"
     against the target, below; it was "The example: 我去银行取钱。 ▶" under the row), then Jev's instant read of his sentence (docs/INSTANT_FEEDBACK.md; `productionSentenceRequest`): a
@@ -4334,7 +3886,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
       `matches` "✓ Matches the example" / `used` "✓ Used in a sentence" (the sentence tone / word pill as before);
       otherwise only tones off there → "≈ Tone off on 困惑"; other characters there → "✗ Used 混乱 instead of 困惑";
       nothing there → "✗ Left out 困惑". Never "Quite different from the answer" while he was saying a sentence. The
-      card's own verdict (right or not, the rating, Hard mode) is unchanged.
+      card's own verdict (right or not, the rating) is unchanged.
     - The example is shown once: "The example: … ▶" under the row is gone (its 🎤 Say it practise stays,
       `ProductionSentenceResult exampleInRow`).
     - **His pinyin, by word.** The "You said" pinyin line (`answerDiffPinyinPieces`, Lab `AnswerDiff.pinyinPieces`,
@@ -4430,19 +3982,19 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     "煸 — heard as 编" under the pinyin (the pinyin is the take's — it sounds the same); the instant read, Say it better
     and Open in Coach get the restored text. Every grader is also told it reads a speech-recognition transcript, with its
     pinyin, and that a same-sound swap is never the learner's mistake (docs/INSTANT_FEEDBACK.md "Transcription slips").
-- **Read takes checked by Claude** (Nov 2026; Jerome, Hard mode, the card 我越学中文，越觉得英文很繁琐。 read aloud: "✕
+- **Read takes checked by Claude** (Nov 2026; Jerome, the card 我越学中文，越觉得英文很繁琐。 read aloud: "✕
   Didn't match" for 我越学中文，越觉得英语很"繁琐"。 — "I think it's to do with the apostrophes, but can you update the logic of
   matching here to be more like the other more advanced answer checking?"). Two differences: the recogniser's quote
   marks, and 英语 for 英文 (a same-meaning word). **On the device first** (`compareTranscription`,
   `shared/recordings/transcript.ts`; Lab `Transcription.compare`): every punctuation mark, symbol and space is dropped
   from both sides before they go to pinyin (`bareSpokenText` — quotes of any kind, commas, full stops), so punctuation
   can never cause ✗; a SENTENCE read with one short unstressed word missing (是 / 的 / 了 …, `droppedFunctionChar`, the
-  Sentence round's rule from #739) is a match (`droppedWord`); homophones still count by sound, other tones are still
+  sentence rows' rule) is a match (`droppedWord`); homophones still count by sound, other tones are still
   ≈ Close. What was said is shown without the recogniser's quote marks (`tidySpokenTranscript` → `stripSpokenQuotes`,
   unless the card quotes something itself; on the pinyin line a quote between two words becomes a space).
   **Then Claude** (`shared/study/readTakeCheck.ts`, Lab `core/…/ReadTakeCheck.kt`, parity-tested
   `parity/fixtures/read-take-check.ts`): when the device still says ✗ on a read card whose hanzi has two or more Chinese
-  characters and the device is online, the take goes to the SAME lesson answer check as the sentence answers
+  characters and the device is online, the take goes to the SAME lesson answer check as the sentence rows
   (`POST /api/lessons/answer-check`, cost guard `ai`, cached on the device and for everyone on the server) as a
   **read-aloud check** — `exercise_type: 'read_aloud'`, input spoken, model = the card's hanzi + pinyin, answer = his
   tidied transcript, prompt = the card's English (`READ_ALOUD_CHECK_SYSTEM` in `worker/src/services/answer-check.ts`:
@@ -4451,12 +4003,11 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   almost; no correction, no alternative). Meanwhile the box's chip says **Checking…** (blue, three dots — never the
   bare ✗), then: **correct → ✓ Right**, **acceptable / almost → ≈ Close** with Claude's one-line reason under the
   pinyin ("You said 英语 — the card has 英文 (same meaning)."), **wrong → ✕ Didn't match** with its reason and first
-  tip. Every rule reads the checked take (`readTakeChecked`): ✓ as a device match (Hard mode ✓, the pass's Got it),
-  ≈ as the device's ≈ Close today (Hard mode ≈ Nearly); Hard mode's question shows "Checking…" and then Claude's card
-  (chip, headline, tip). Offline or failed → the device's verdict stands (but punctuation no longer causes ✗). Only
+  tip. Every rule reads the checked take (`readTakeChecked`): ✓ as a device match (the pass's Got it),
+  ≈ as the device's ≈ Close today. Offline or failed → the device's verdict stands (but punctuation no longer causes ✗). Only
   the quotes differing never reaches Claude. Analytics `study.read_take_check { verdict: correct | acceptable | almost
   | wrong | offline | error, retry, input, cached, ms, card_type, where }`. Web `components/study/useReadTakeCheck.ts`
-  (on `useSentenceAnswerCheck`) in `StudyPage.tsx`, the box `YouSaid` (`checking`, `claude`); Lab `CardStage.kt`
+  in `StudyPage.tsx`, the box `YouSaid` (`checking`, `claude`); Lab `CardStage.kt`
   (`readCheck`, `StudyActions.answerCheck`) + `YouSaidBox(checking, claude)`. Tests: `shared/study/readTakeCheck.test.ts`,
   `shared/recordings/recordings.test.ts`, `shared/cards/answer.test.ts`, worker `lesson-answer-check.test.ts`, web
   `ReadTakeCheck.test.tsx`, E2E `study-read-take-check.spec.ts`, Lab `ReadTakeCheckParityTest`, `TranscriptionTest`,
@@ -4566,7 +4117,7 @@ it up a little over time." Settings → Listening & voices → **Listening speed
 
 - A slider **50 % – 100 % of natural speech** (5-point steps), or **"As made"** (the default: each clip at the speed it
   was made — older clips 60 %, newer ones 80 % since the card speed went to 0.8). Every stored card clip — the word,
-  the card's sentence, example sentences, the Sentence round, listening cards, Hard mode's "Sentences by ear" — plays at
+  the card's sentence, example sentences, listening cards — plays at
   `target / the clip's own rate` (from its key), pitch kept, offline, nothing remade. Recordings and Tone ear stay 1×.
 - **Speed up slowly** (off by default): +3 points every 14 study days (the 4 am study day) up to his max (default
   85 %); turning it on while "As made" starts at 60 %. When it steps up, the All done screen says once: "🎧 Audio is
@@ -4645,10 +4196,8 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
 
 - **The verdict** (`toneCheckedVerdict`): a failed check turns an ACCEPTED spoken answer into `close` (only tones off)
   or `wrong` (a sound / a missed character) — even when the transcript matched. It feeds everything the spoken
-  verdict feeds: the answer's colour and the right moment, Hard mode's question check (which shows "checking" while
-  the tone check is out — at most ~4 s after the take), the homework pass's Got it / Not yet suggestion. **It never
+  verdict feeds: the answer's colour and the right moment, the homework pass's Got it / Not yet suggestion. **It never
   rates the card**: the rating buttons are as they were, and he rates as he likes (the same as any ✗ spoken answer).
-  A Claude-checked sentence (Hard mode) is tone-checked on top of Claude's verdict.
 - **Shown in the "You said" row** — only when the transcript ACCEPTED the answer (where the check can change the
   verdict; a wrong answer's row already says what differs, and stays as compact as before) (web `YouSaidRow toneCheck` + `components/study/ToneCheck.tsx` `ToneCheckStrip`;
   Lab `SpokenResultRow(toneCheck)` + `ui/study/ToneCheckUi.kt`): under the row, the EXPECTED characters, each a tile
@@ -4761,8 +4310,7 @@ provider; anywhere else it lands in the **app-wide lock**: web `services/takeLoc
 and every `LabModalSheet` refuses to hide mid-take — the swipe / scrim / back stop the take).
 
 Where it holds (web · Lab): the study card and the homework pass (✕ / ↺, the answer side's action row +
-ratings / Got it, the Sentence round's See the answer / Skip, Hard mode's Continue / Next / Try again rows while
-🎤 Read it again records), Flag for tutor (Cancel), the feedback sheet, the card editor (Save / Cancel), the
+ratings / Got it), Flag for tutor (Cancel), the feedback sheet, the card editor (Save / Cancel), the
 Ask Claude / Discuss sheets (close), clips (Skip / Next, gestures, the feed swipe), phone practice (back,
 leaving the task). Mini lessons: the lesson player's provider (above). Video calls: out of scope (the mic is on
 for the whole call).
@@ -4975,7 +4523,7 @@ collocation (focus `core` / `collocation` / `complex`). **Natural sentences only
 "used to build a sentence with some related or similar sounding word … contrived"): the generator no
 longer writes a sentence around a word sharing a character or an easily-confused / similar-sounding word;
 older rows with focus `shared_character` / `contrast` stay stored but are listed LAST on the card and
-"Listen in context", are never a Sentence round / listening round exercise, and never count toward
+"Listen in context", and never count toward
 "enough sentences" for any top-up (`shared/study/sentenceFocus.ts`, Lab `core/…/SentenceFocus.kt`,
 parity-tested; docs/STUDY_SESSION.md "Natural sentences"). **Example sentence style** (Settings → Cards & answers, per account:
 Standard · Everyday (default) · Casual; `shared/study/sentenceStyle.ts`, Lab `core/…/SentenceStyle.kt`, parity-tested;
@@ -5023,7 +4571,7 @@ later.
 - `DELETE /api/notes/:id/sentences` - Delete a note's set
 - `GET /api/sentences/changes?since=&limit=&after=` - Offline sync: `{ sentences, note_ids, server_time, next }` (with `limit`: at most that many notes' rows, by note id after `after`; `next` set while more follow — `getNoteSentencesPage`) — every row of every note one of whose rows (or the note) changed since a timestamp, the card row included (reconciled with the note first); replace each listed note's rows whole
 - `POST /api/sentences/prefetch` - Queue background generation (`{ note_ids?, limit? }`, default 20/call)
-- `POST /api/sentences/top-up` - `{ note_ids, reason?: fresh | few, counts? }` → `{ queued, note_ids }`: with a reason = the Sentence round's fresh buffer (3–8 more ADDED to any set up to 80, one job in flight per note, no daily limit, clips at interactive priority; docs/STUDY_SESSION.md "The fresh buffer"); without one = listening cards ("Listen in context", docs/STUDY_SESSION.md) — notes with fewer than five sentences (card sentence + set) get a `top_up` job on sentence-set-queue that ADDS sentences after the set (`appendNoteSentences`, rows kept); one job per note a day, never one given up on
+- `POST /api/sentences/top-up` - `{ note_ids, reason?: fresh | few | production, counts? }` → `{ queued, note_ids }`: with a reason = a card short of fresh / simple / English-lined sentences (3–8 more ADDED to any set up to 80, one job in flight per note, no daily limit, clips at interactive priority; docs/STUDY_SESSION.md "More sentences"); without one = listening cards ("Listen in context", docs/STUDY_SESSION.md) — notes with fewer than five sentences (card sentence + set) get a `top_up` job on sentence-set-queue that ADDS sentences after the set (`appendNoteSentences`, rows kept); one job per note a day, never one given up on
 - `POST /api/sentences/:id/ensure-audio` - One set row's clip for a ▶ on a row with none: `{ status: ready|queued|failed, audio_url }` (made now, else queued at interactive priority; both apps show "Audio coming…" and ask again)
 - `POST /api/sentences/:id/explain` - Brief breakdown of one sentence (cached on the row)
 - `POST /api/sentences/:id/translate` - `{ translation, cached }`: the English line of a row written without one (the breakdown's line; only the line is stored, on the row — and the card row's note mirror). 503 retryable / 502

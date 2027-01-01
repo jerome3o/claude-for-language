@@ -6,7 +6,7 @@
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerSentenceOrder, questionSentenceKeys } from '../../../shared/study/answerOrder';
+import { answerSentenceOrder } from '../../../shared/study/answerOrder';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: answer-order <out-dir>');
@@ -30,9 +30,7 @@ const cases = [] as unknown[];
 for (let c = 0; c < 300; c++) {
   const n = Math.floor(r() * 9);
   const keys = [...(r() < 0.7 ? [`clue:n${c}`] : []), ...Array.from({ length: n }, (_, i) => `s${c}-${i}`)];
-  const listen = r() < 0.6 ? take(keys, Math.floor(r() * 5)) : null;
-  const round = r() < 0.5 ? take(keys, Math.floor(r() * 4)) : null;
-  const shown = questionSentenceKeys(listen, round);
-  cases.push({ keys, listen, round, shown, order: answerSentenceOrder(keys, shown) });
+  const shown = take(keys, Math.floor(r() * 7));
+  cases.push({ keys, shown, order: answerSentenceOrder(keys, shown) });
 }
 writeFileSync(join(OUT, 'answer-order.json'), JSON.stringify({ cases }));

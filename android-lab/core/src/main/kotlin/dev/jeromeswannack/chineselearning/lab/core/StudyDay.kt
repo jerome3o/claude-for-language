@@ -85,16 +85,6 @@ object StudyResume {
         val revealed: Boolean,
         val answer: String,
         val elapsedMs: Long,
-        /** `round_open`: the Sentence round was up (core SentenceRound). */
-        val roundOpen: Boolean = false,
-        /** `sentences_right`: the round's exercises / the rows said right on this showing. */
-        val sentencesRight: List<String> = emptyList(),
-        /** `feedback_open`: Hard mode's check of the question's own answer was up (core HardMode). */
-        val feedbackOpen: Boolean = false,
-        /** `gave_up`: Hard mode — he looked at the answer before getting it right (Good / Easy locked). */
-        val gaveUp: Boolean = false,
-        /** `round_log`: the round's exercises as shown + each one's last result (core SentenceRound.LogEntry). */
-        val roundLog: List<SentenceRound.LogEntry> = emptyList(),
         /** `listen_shown`: a listening card's "Listen in context" rows as this showing offered them (core AnswerOrder). */
         val listenShown: List<String> = emptyList(),
         /** `v`: [VERSION] when saved; null = an older point ([restoredAnswer]). */

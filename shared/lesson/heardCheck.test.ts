@@ -3,8 +3,13 @@ import {
   forgiveUnheard, heardMeaningKey, marksTense, hasTaPronoun, taKey, unheardPronounLine, unheardTenseLine, tenseStem, isHeardOnlyCheck,
   HEARD_BOTH_HEADLINE, HEARD_PRONOUN_HEADLINE, HEARD_TA_HEADLINE, HEARD_TENSE_HEADLINE,
 } from './heardCheck';
-import { normalizeAnswerCheck, type AnswerCheck, type AnswerCheckInput } from './answerCheck';
-import { listenCheckInput } from '../study/sentenceRound';
+import { hasHan, normalizeAnswerCheck, type AnswerCheck, type AnswerCheckInput } from './answerCheck';
+
+/** A sentence heard, answered in English (a meaning check) or said back in Chinese. */
+function listenCheckInput(row: { hanzi: string; pinyin?: string; translation: string }, answer: string, input: 'spoken' | 'typed'): AnswerCheckInput {
+  const [prompt_en, model_answer] = hasHan(answer) ? [row.translation, row.hanzi] : [row.hanzi, row.translation];
+  return { prompt_en, model_answer, answer, exercise_type: 'listen_translate', input, ...(row.pinyin ? { model_pinyin: row.pinyin } : {}) };
+}
 
 const ROW = { hanzi: '她责怪我。', pinyin: 'Tā zéguài wǒ.', translation: 'She blamed me.' };
 /** The check Jerome got (Nov 2026), as the model returned it. */

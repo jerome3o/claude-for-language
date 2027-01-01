@@ -49,7 +49,7 @@ fun ConfettiRain(
     var frame by remember(key) { mutableLongStateOf(0L) }
     var size by remember { mutableStateOf(Size.Zero) }
     // Once per key: wait for the first real size, then rain. (Keyed on the size too, it rained
-    // again whenever the area resized — a take starting or ending in the Sentence round redrew
+    // again whenever the area resized — a take starting or ending on the page redrew
     // the "done" confetti on every extra sentence, right or wrong, Nov 2026.)
     LaunchedEffect(key) {
         snapshotFlow { size }.first { it != Size.Zero }

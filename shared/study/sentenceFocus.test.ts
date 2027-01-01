@@ -1,17 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { CONTRIVED_SENTENCE_FOCUSES, isContrivedSentence, naturalSentenceCount, naturalSentencesFirst } from './sentenceFocus';
-import {
-  roundSentences, pickRoundExercises, roundSentenceCount, pickListenRoundExercises, listenRoundSentenceCount, exercisesFromLog,
-  type RoundSentence,
-} from './sentenceRound';
-import { moreSentencesWanted } from './sentenceHistory';
 import { listenContextRows, listenNaturalCount, needsSentenceTopUp } from './listenContext';
 
 // Jerome, Nov 2026: "a few example sentences … are used to build a sentence with some related or similar sounding
 // word … they make kind of contrived sentences."
-const s = (key: string, focus: string | null = 'core', translation: string | null = `${key} en`): RoundSentence => ({
-  key, hanzi: `银行${key}`, translation, focus,
-});
+const s = (key: string, focus: string | null = 'core') => ({ key, hanzi: `银行${key}`, focus });
 
 describe('which sentences are contrived', () => {
   it('only the old forced focuses', () => {
@@ -26,46 +19,6 @@ describe('which sentences are contrived', () => {
     const rows = [s('a'), s('b', 'contrast'), s('c', null), s('d', 'shared_character'), s('e', 'complex')];
     expect(naturalSentencesFirst(rows).map((r) => r.key)).toEqual(['a', 'c', 'e', 'b', 'd']);
     expect(naturalSentenceCount(rows)).toBe(3);
-  });
-});
-
-describe('the Sentence round never uses a contrived sentence', () => {
-  const set = [s('a'), s('b', 'shared_character'), s('c', 'collocation'), s('d', 'contrast'), s('e'), s('f', 'complex')];
-
-  it('the list puts them last (like the card list)', () => {
-    expect(roundSentences([s('n-card'), ...set]).map((r) => r.key))
-      .toEqual(['n-card', 'a', 'c', 'e', 'f', 'b', 'd']);
-  });
-
-  it('no exercise and no count for them', () => {
-    const list = roundSentences(set);
-    const picked = pickRoundExercises(list);
-    expect(picked.map((e) => e.key).sort()).toEqual(['a', 'c', 'e', 'f']);
-    expect(roundSentenceCount(list)).toBe(4);
-    // Only contrived sentences: no round at all.
-    const onlyContrived = [s('x', 'contrast'), s('y', 'shared_character')];
-    expect(pickRoundExercises(onlyContrived)).toEqual([]);
-    expect(roundSentenceCount(onlyContrived)).toBe(0);
-  });
-
-  it('nor in the listening card round', () => {
-    const list = roundSentences(set);
-    expect(pickListenRoundExercises(list, '银行').map((e) => e.key)).toEqual(['a', 'c', 'e']);
-    expect(listenRoundSentenceCount(list, '银行')).toBe(4);
-    expect(listenRoundSentenceCount([s('x', 'contrast')], '银行')).toBe(0);
-  });
-
-  it('a round logged before is resumed without them', () => {
-    const list = roundSentences(set);
-    expect(exercisesFromLog(list, ['read:b', 'translate:c'])?.map((e) => e.id)).toEqual(['translate:c']);
-    expect(exercisesFromLog(list, ['read:b', 'translate:d'])).toBeNull();
-  });
-
-  it('top-ups count natural sentences only', () => {
-    // 5 rows, only 3 natural: fewer than the round's four → more, reason few.
-    const rows = [s('a'), s('b', 'contrast'), s('c'), s('d', 'shared_character'), s('e')];
-    expect(moreSentencesWanted(rows, new Map())?.reason).toBe('few');
-    expect(moreSentencesWanted(rows.map((r) => ({ ...r, focus: 'core' })), new Map())?.reason).toBe('fresh');
   });
 });
 

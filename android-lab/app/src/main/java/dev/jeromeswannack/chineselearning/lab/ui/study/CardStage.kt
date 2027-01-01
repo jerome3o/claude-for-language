@@ -108,13 +108,9 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
 import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackBody
 import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
-import dev.jeromeswannack.chineselearning.lab.core.SentenceRound
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.core.AnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.LessonAnswerCheck
-import dev.jeromeswannack.chineselearning.lab.core.SentenceAnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.ReadTakeCheck
-import dev.jeromeswannack.chineselearning.lab.core.AnswerDifference
 import dev.jeromeswannack.chineselearning.lab.core.SentenceHistory
 import dev.jeromeswannack.chineselearning.lab.core.ProductionSentence
 import dev.jeromeswannack.chineselearning.lab.core.SaySentence
@@ -136,7 +132,6 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import androidx.compose.runtime.collectAsState
-import dev.jeromeswannack.chineselearning.lab.data.api.checkLessonAnswer
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.MarkdownText
 
@@ -157,16 +152,6 @@ data class CardStartState(
     val spokenReviewed: Boolean = false,
     /** The last "🎤 Say it" practice transcript ("You said" only). */
     val practiceSaid: String? = null,
-    /** The Sentence round was up (core SentenceRound): it comes back, not the question. */
-    val roundOpen: Boolean = false,
-    /** The round's exercises / the rows said right on this showing (the gate's count). */
-    val sentencesRight: List<String> = emptyList(),
-    /** Hard mode (core HardMode): the check of the question's own answer was up. */
-    val feedbackOpen: Boolean = false,
-    /** Hard mode: he looked at the answer before getting it right — Good / Easy locked on this showing. */
-    val gaveUp: Boolean = false,
-    /** The round's exercises as shown + each one's last result (the answer side outlines them; the round comes back the same). */
-    val roundLog: List<SentenceRound.LogEntry> = emptyList(),
     /**
      * A listening card's "Listen in context" rows as this showing offered them (core ListenContext.pick): the
      * question comes back with the same ones in the same order, and the answer side's list starts with them
@@ -179,8 +164,8 @@ data class CardStartState(
     val productionShown: List<String> = emptyList(),
 )
 
-/** Claude's check of one answer (core SentenceAnswerCheck): [key] = its cache text; [check] null + !checking = none to be had. */
-private data class SentenceCheckState(val key: String, val checking: Boolean = false, val check: AnswerCheck? = null)
+/** Claude's check of one read take (core ReadTakeCheck): [key] = its cache text; [check] null + !checking = none to be had. */
+private data class TakeCheckState(val key: String, val checking: Boolean = false, val check: AnswerCheck? = null)
 
 /** The sheets a card can open over itself. */
 private sealed interface CardSheet {
@@ -344,35 +329,14 @@ fun CardStage(
         if (typing && !revealed && !voiceFirst && (autoplay || typingMode)) runCatching { focus.requestFocus() }
     }
 
-    // 🎤 on the example sentence rows (one microphone for the list; docs/STUDY_SESSION.md "Practise a
-    // sentence aloud"), "Get two sentences right before Good / Easy" (Settings → Cards & answers, core
-    // SentencePractise.gate) and the Sentence round before the answer (core SentenceRound): the regular
-    // session's reading and meaning cards, counted afresh on every showing.
+    // 🎤 on the example sentence rows (one microphone for the list; docs/STUDY_SESSION.md "Practise a sentence aloud").
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    // Hard mode (core HardMode; Off · Red cards only · All cards, StudyPrefs.hardMode / the header chip): the
-    // question's own answer checked first, then the Sentence round, then the answer.
-    val sessionHardMode by StudyPrefs.get(appCtx).hardMode.collectAsState()
-    // The homework pass brings its own setting and decides per word (core PassAngles, docs/HOMEWORK.md §3e).
-    val hardModeSetting = pass?.hardMode ?: sessionHardMode
-    val hardApplies = if (pass != null) pass.hardApplies && view.card.cardType in SentencePractise.GATE_CARD_TYPES
-        else ui.practice == null && HardMode.applies(hardModeSetting, view.card.cardType, view.card.state.queue)
-    // Analytics: the ladder's events say when it ran in the homework pass.
-    val hardWhere: Map<String, Any?> = if (pass != null) mapOf("where" to "homework") else emptyMap()
-    // On the answer side, switching Hard mode ON doesn't lock a card revealed without it (OFF frees it).
-    var hardAtReveal by remember(view.presentation) { mutableStateOf<Boolean?>(if (revealed) hardApplies else null) }
-    val gateEnabled = hardApplies && (hardAtReveal ?: true)
-    var feedbackOpen by remember(view.presentation) { mutableStateOf(hardApplies && start.feedbackOpen && !revealed && !start.roundOpen) }
-    var gaveUp by remember(view.presentation) { mutableStateOf(start.gaveUp) }
-    val roundLog = remember(view.presentation) { androidx.compose.runtime.mutableStateListOf<SentenceRound.LogEntry>().apply { addAll(start.roundLog) } }
-    LaunchedEffect(view.presentation, feedbackOpen, gaveUp, roundLog.toList()) { actions.onCardHard(view.presentation, feedbackOpen, gaveUp, roundLog.toList()) }
     val practise = practisePreview ?: rememberSentencePractise(view.presentation, word = note.hanzi)
-    // A resumed showing: what was already right (the round's exercises / the rows) still counts.
-    remember(practise) { if (practise.rightKeys.isEmpty() && start.sentencesRight.isNotEmpty()) practise.rightKeys.addAll(start.sentencesRight); 0 }
-    val baseRoundRows = remember(view.presentation, view.sentences, note.sentenceClue, note.sentenceClueTranslation) { sentenceRows(view) }
-    // Practice per sentence (data/sentences/SentencePracticeStore, core SentenceHistory): the round prefers
-    // what he knows least, hidden sentences never come; every judged take is recorded (not the pass).
+    val cardSentenceRows = remember(view.presentation, view.sentences, note.sentenceClue, note.sentenceClueTranslation) { sentenceRows(view) }
+    // Practice per sentence (data/sentences/SentencePracticeStore, core SentenceHistory): hidden
+    // sentences are left out of the list; every judged take is recorded (not the pass).
     val labApp = appCtx as? dev.jeromeswannack.chineselearning.lab.LabApp
-    val history = pass == null || hardApplies
+    val history = pass == null
     val sentenceEvents by dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.events.collectAsState()
     LaunchedEffect(Unit) {
         val ok = labApp != null && runCatching { dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.load(labApp) }.isSuccess
@@ -397,27 +361,15 @@ fun CardStage(
         freezeListenPick(currentView, listen, stats, shownStore.last(labApp, note.id).map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, note.id) }) { pick ->
             if (pick.rows.isNotEmpty()) shownStore.remember(labApp, note.id, pick.rows.map { it.key })
             listen.trackShown(pick, listen.realRows?.size ?: 0)
-            // Short of fresh ones: the round's top-up (simple ones too when simple ones are short). Short of simple ones
+            // Short of fresh ones: the top-up (simple ones too when simple ones are short). Short of simple ones
             // only: the once-a-day listening top-up StudyViewModel asks for every listening card (CardTools.topUpListening).
             val want = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
             if (want != null && labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, want.reason, want.count, want.want)
         }
     }
-    val sentencesByEar by StudyPrefs.get(appCtx).sentencesByEar.collectAsState()
-    // The listening card's round asks only for the English sentences that carry the word (core SentenceRound.pickListen).
-    val listenRound = view.card.cardType == CardTypes.AUDIO_TO_HANZI
-    // Its card sentence with no English on the note is looked up NOW, while the question is up — so the round,
-    // when it opens, is ready at once (it used to fetch it first and show "Get any 0 of these 0 right" meanwhile).
-    val roundRows = rememberRoundClueEnglish(
-        view.presentation, enabled = listenRound && hardApplies, rows = baseRoundRows,
-        cachedTranslation = actions.sentences.cachedTranslation, translate = actions.sentences.translate, online = ui.aiAvailable,
-    )
-    val sentenceCount = if (listenRound) SentenceRound.listenSentenceCount(roundRows.map { it.toRoundSentence() }, note.hanzi, noteStats)
-        // A row that IS the card's own text never comes in the round (core SentenceRound.isCardHanziSentence).
-        else SentenceRound.roundSentenceCount(roundRows.map { it.toRoundSentence() }, noteStats, note.hanzi)
     SideEffect {
         practise.onResult = if (!history || labApp == null) null else { key, mode, result ->
-            val rowKey = key.removePrefix("${SentencePractise.READ}:").removePrefix("${SentencePractise.TRANSLATE}:").removePrefix("${SentenceRound.LISTEN}:")
+            val rowKey = key.removePrefix("${SentencePractise.READ}:").removePrefix("${SentencePractise.TRANSLATE}:")
             dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.recordAttempt(labApp, note.id, rowKey, mode, result)
         }
     }
@@ -429,8 +381,8 @@ fun CardStage(
     // "Or say a sentence" (meaning → hanzi of a word; core ProductionSentence): ≤ 5 of the note's example sentences in
     // English under the meaning — the card's own one's English fetched once when it has none — and the one he picked.
     val productionApplies = ProductionSentence.applies(view.card.cardType, note.hanzi)
-    val productionClue = rememberRoundClueEnglishState(
-        view.presentation, enabled = productionApplies, rows = baseRoundRows,
+    val productionClue = rememberClueEnglish(
+        view.presentation, enabled = productionApplies, rows = cardSentenceRows,
         cachedTranslation = actions.sentences.cachedTranslation, translate = actions.sentences.translate, online = ui.aiAvailable,
     )
     val productionRows = productionClue.rows
@@ -471,59 +423,6 @@ fun CardStage(
             )
         }
     }
-    var roundOpen by remember(view.presentation) {
-        mutableStateOf(!revealed && start.roundOpen && SentenceRound.opens(gateEnabled, view.card.cardType, sentenceCount))
-    }
-    LaunchedEffect(view.presentation, roundOpen, practise.rightKeys.toList()) { actions.onCardRound(view.presentation, roundOpen, practise.rightKeys.toList()) }
-    // Back on the round: the question again (what was right stays).
-    BackHandler(enabled = roundOpen && !revealed) { roundOpen = false }
-
-    // Sentence answers checked by Claude (core SentenceAnswerCheck; docs/STUDY_SESSION.md): a meaning → hanzi
-    // SENTENCE the device didn't accept is asked of the lesson answer check while Hard mode's check is up — one
-    // call per distinct answer (device cache, then the server's); its verdict then decides. Offline / failed →
-    // the device's verdict, as before.
-    val localVerdict: AnswerKey.Verdict? = if (typing && mcSlots == null && answer.isNotBlank()) checkAnswer(answer) else null
-    val sentenceInput = if (SentenceAnswerCheck.applies(view.card.cardType, note.hanzi, answer, localVerdict, mcSlots != null))
-        SentenceAnswerCheck.input(note.english, note.hanzi, note.pinyin, answer, answerIsSpoken(answer)) else null
-    val sentenceKey = sentenceInput?.let { LessonAnswerCheck.cacheText(it) }
-    var sentenceState by remember(view.presentation) { mutableStateOf<SentenceCheckState?>(null) }
-    var sentenceTries by remember(view.presentation) { mutableIntStateOf(0) }
-    val sentenceActive = feedbackOpen && hardApplies && !gaveUp && !revealed && ui.aiAvailable
-    LaunchedEffect(sentenceKey, sentenceActive) {
-        val input = sentenceInput ?: return@LaunchedEffect
-        val key = sentenceKey ?: return@LaunchedEffect
-        if (!sentenceActive) return@LaunchedEffect
-        val prev = sentenceState
-        if (prev != null && prev.key == key && !prev.checking) return@LaunchedEffect // the same answer again: no second call
-        sentenceState = SentenceCheckState(key, checking = true)
-        val retry = sentenceTries++
-        val began = System.currentTimeMillis()
-        val props = mapOf("retry" to retry, "input" to input.input, "card_type" to view.card.cardType, "where" to if (pass != null) "homework" else "session")
-        try {
-            val r = actions.answerCheck(input)
-            sentenceState = SentenceCheckState(key, check = r.check)
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_answer_check", mapOf("verdict" to r.check.verdict, "cached" to r.cached, "ms" to System.currentTimeMillis() - began) + props)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val offline = e is dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckUnavailable && e.offline
-            sentenceState = SentenceCheckState(key)
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_answer_check", mapOf("verdict" to if (offline) "offline" else "error", "cached" to false, "ms" to System.currentTimeMillis() - began) + props)
-        }
-    }
-    val sentenceNow = sentenceState?.takeIf { it.key == sentenceKey }
-    /** Claude's check of the answer as it stands (null = none). */
-    val sentenceCheck: AnswerCheck? = sentenceNow?.check
-    /** Claude is reading it: the question shows "Checking your sentence…". */
-    val sentenceChecking = sentenceInput != null && sentenceActive && (sentenceNow == null || sentenceNow.checking)
-    /**
-     * What the question shows (core SentenceAnswerCheck.view): the card's answer + "You said" vs it at once, Claude's
-     * verdict loading in under them — never a spinner in their place, never Claude's fix as the answer.
-     */
-    val sentenceView = SentenceAnswerCheck.view(
-        applies = sentenceInput != null, checking = sentenceChecking, claude = sentenceCheck?.verdict,
-        said = answer.trim(), model = note.hanzi, corrected = sentenceCheck?.corrected,
-    )
     // A read card's take the device couldn't accept (✗) goes to Claude's read-aloud check when online (core
     // ReadTakeCheck; docs/STUDY_SESSION.md "You said"): ✓ Right / ≈ Close with its reason / ✗ with its tip, "Checking…"
     // meanwhile; offline / failed → the device's verdict. One call per distinct take (device cache, then the server's).
@@ -532,7 +431,7 @@ fun CardStage(
         ReadTakeCheck.applies(view.card.cardType, note.hanzi, it.transcribedHanzi, it.isMatch, it.containsExpected, it.tonesOff)
     }?.let { ReadTakeCheck.input(note.hanzi, note.pinyin, note.english, it.transcribedHanzi) }
     val readKey = readInput?.let { LessonAnswerCheck.cacheText(it) }
-    var readState by remember(view.presentation) { mutableStateOf<SentenceCheckState?>(null) }
+    var readState by remember(view.presentation) { mutableStateOf<TakeCheckState?>(null) }
     var readTries by remember(view.presentation) { mutableIntStateOf(0) }
     LaunchedEffect(readKey, ui.aiAvailable) {
         val input = readInput ?: return@LaunchedEffect
@@ -540,19 +439,19 @@ fun CardStage(
         if (!ui.aiAvailable) return@LaunchedEffect
         val prev = readState
         if (prev != null && prev.key == key && !prev.checking) return@LaunchedEffect
-        readState = SentenceCheckState(key, checking = true)
+        readState = TakeCheckState(key, checking = true)
         val retry = readTries++
         val began = System.currentTimeMillis()
         val props = mapOf("retry" to retry, "input" to input.input, "card_type" to view.card.cardType, "where" to if (pass != null) "homework" else "session")
         try {
             val r = actions.answerCheck(input)
-            readState = SentenceCheckState(key, check = r.check)
+            readState = TakeCheckState(key, check = r.check)
             dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.read_take_check", mapOf("verdict" to r.check.verdict, "cached" to r.cached, "ms" to System.currentTimeMillis() - began) + props)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             val offline = e is dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckUnavailable && e.offline
-            readState = SentenceCheckState(key)
+            readState = TakeCheckState(key)
             dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.read_take_check", mapOf("verdict" to if (offline) "offline" else "error", "cached" to false, "ms" to System.currentTimeMillis() - began) + props)
         }
     }
@@ -564,15 +463,10 @@ fun CardStage(
     val readTake: ReadTakeCheck.Take? = takeDone?.let { ReadTakeCheck.checked(ReadTakeCheck.Take(it.isMatch, it.containsExpected, it.tonesOff), readCheck?.verdict) }
     val readClaude: ReadTakeClaude? = readCheck?.let { ReadTakeClaude(ReadTakeCheck.claudeState(it.verdict), ReadTakeCheck.reason(it)) }
 
-    /** The verdict the card goes on with: the device's, or Claude's for a sentence it checked. */
-    fun cardVerdict(v: AnswerKey.Verdict): AnswerKey.Verdict = if (mcSlots == null) SentenceAnswerCheck.checkedVerdict(v, sentenceCheck?.verdict) else v
-
     /** The answer side (checked once: the ratings come up). */
-    fun showAnswer() {
+    fun reveal() {
         if (revealed) return
-        roundOpen = false
-        feedbackOpen = false
-        val v = if (typing && answer.isNotBlank()) cardVerdict(checkAnswer(answer)) else null
+        val v = if (typing && answer.isNotBlank()) checkAnswer(answer) else null
         verdict = v
         revealed = true
         flipped = true
@@ -591,64 +485,6 @@ fun CardStage(
             delay(if (v != null && AnswerKey.isAccepted(v)) 380 else 160)
             if (autoplay) actions.onPlayWord(false)
         }
-    }
-
-    /** On from the question in Hard mode: the Sentence round when there are sentences, else the answer. */
-    fun openRoundOrAnswer() {
-        feedbackOpen = false
-        if (SentenceRound.opens(gateEnabled, view.card.cardType, sentenceCount)) {
-            if (!roundOpen) {
-                roundOpen = true
-                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_round", mapOf("action" to "shown", "got" to 0, "needed" to minOf(SentencePractise.GATE_TARGET, sentenceCount)))
-            }
-            return
-        }
-        hardAtReveal = hardApplies
-        showAnswer()
-    }
-
-    /**
-     * Gave up (Show answer / Skip before a right answer): Good / Easy greyed. The answer shows IN PLACE on the
-     * question, then "Continue to the sentences ›" goes on to the round (core HardMode.giveUpInPlace); a card
-     * with no sentences goes to the answer side at once.
-     */
-    fun giveUp() {
-        gaveUp = true
-        hardAtReveal = true
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "give_up", "mode" to hardModeSetting, "card_type" to view.card.cardType) + hardWhere)
-        if (HardMode.giveUpInPlace(if (gateEnabled) sentenceCount else 0)) {
-            roundOpen = false
-            feedbackOpen = true
-            return
-        }
-        showAnswer()
-    }
-
-    /**
-     * On from a sentence answer whose answer is already on screen (core SentenceAnswerCheck.view): giving up, as
-     * 👁 Show answer — Good / Easy greyed, Got it locked — but straight on to the round (or the answer side): the
-     * answer was shown in place already.
-     */
-    fun sentenceMoveOn() {
-        gaveUp = true
-        hardAtReveal = true
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "give_up", "mode" to hardModeSetting, "card_type" to view.card.cardType) + hardWhere)
-        openRoundOrAnswer()
-    }
-
-    /**
-     * The question's Show answer / Check / a spoken or multiple-choice answer ([afterRound]: the round's
-     * Skip / done). Without Hard mode: the answer. In Hard mode: the answer checked on the question
-     * first — or, nothing tried, giving up.
-     */
-    fun reveal(afterRound: Boolean = false) {
-        if (revealed) return
-        if (afterRound) { hardAtReveal = true; showAnswer(); return }
-        if (!hardApplies) { hardAtReveal = false; showAnswer(); return }
-        if (roundOpen) return
-        val tried = if (typing) answer.isNotBlank() else ui.extras.take.hasTake
-        if (!tried) { giveUp(); return }
-        feedbackOpen = true
     }
 
     // A spoken answer arrived — ✓ Submit on the review (or at once with "Skip the review" on): checked
@@ -686,117 +522,13 @@ fun CardStage(
 
     // The tone check of the spoken answer (core ToneCheck; docs/STUDY_SESSION.md "Tone check"): the check of the take
     // it was said in, when it speaks for what he said. A failed one turns an accepted spoken answer ✗ (close / wrong)
-    // where the verdict counts — Hard mode, the pass suggestion, the answer's colour — never a rating by itself.
+    // where the verdict counts — the pass suggestion, the answer's colour — never a rating by itself.
     val answerTone: ToneCheckUi? = if (typing && mcSlots == null && answer.isNotBlank() && answerIsSpoken(answer) && ui.extras.spoken.result?.practice != true) {
         val v0 = checkAnswer(answer)
         ui.extras.spoken.result?.takePath?.let { ui.extras.toneChecks[it] }
             .forAnswer(note.hanzi, chosenExample?.hanzi, v0, ProductionSentence.isAttempt(view.card.cardType, note.hanzi, answer.trim(), v0))
     } else null
     fun toneVerdict(v: AnswerKey.Verdict): AnswerKey.Verdict = if (answerTone != null) ToneCheck.checkedVerdict(v, answerTone.result) else v
-
-    // Hard mode: the question's own answer, checked on the question (core HardMode) — the same checks the
-    // answer side uses: the typed / spoken verdict, the grid all right, a read card's "You said".
-    val take = ui.extras.take
-    // A typing card's verdict on the question (null = not a typing card / nothing typed).
-    val questionVerdict: AnswerKey.Verdict? = if (!feedbackOpen || !typing || answer.isBlank()) null
-        else mcSlots?.let { if (MultipleChoice.allRight(it)) AnswerKey.Verdict.EXACT else AnswerKey.Verdict.WRONG } ?: toneVerdict(cardVerdict(checkAnswer(answer)))
-    val questionResult: String? = when {
-        !feedbackOpen -> null
-        // The tone check is at most a few seconds behind the take (then "Tones not checked"): Hard mode waits for it.
-        typing && questionVerdict != null && (sentenceChecking || answerTone?.checking == true) -> "checking"
-        typing -> questionVerdict?.let { HardMode.questionResult(it) }
-        !take.hasTake -> null
-        else -> when (val t = take.transcription) {
-            is TranscriptionUi.Done -> if (readChecking) HardMode.questionResult(null, "checking")
-                else HardMode.questionResult(null, "done", readTake!!.isMatch, readTake.containsExpected, readTake.tonesOff)
-            TranscriptionUi.Offline, TranscriptionUi.Failed, TranscriptionUi.SignedOut -> HardMode.questionResult(null, "unknown")
-            else -> HardMode.questionResult(null, "checking")
-        }
-    }
-    val questionSaid: String? = when {
-        !feedbackOpen -> null
-        typing -> answer.trim().ifEmpty { null }
-        else -> (take.transcription as? TranscriptionUi.Done)?.result?.transcribedHanzi?.trim()?.ifEmpty { null }
-    }
-    val roundFollows = HardMode.roundFollows(questionResult, sentenceCount)
-    // Right but not the card's hanzi (a homophone / a listed alternative): the check holds with the
-    // difference until Next (core AnswerDifference).
-    val questionHeld: String? = if (questionResult != "right") null
-        else if (sentenceCheck != null) SentenceAnswerCheck.difference(answer.trim(), note.hanzi, sentenceCheck.verdict)
-        else AnswerDifference.question(questionVerdict)
-    fun hardNext() {
-        if (!feedbackOpen) return
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "next", "mode" to hardModeSetting, "result" to questionResult, "card_type" to view.card.cardType) + hardWhere)
-        openRoundOrAnswer()
-    }
-    val latestNext by rememberUpdatedState { hardNext() }
-    var trackedResult by remember(view.presentation) { mutableStateOf<String?>(null) }
-    LaunchedEffect(questionResult) {
-        val r = questionResult
-        if (r == null || r == "checking") { if (!feedbackOpen) trackedResult = null; return@LaunchedEffect }
-        if (trackedResult == r) return@LaunchedEffect
-        trackedResult = r
-        if (gaveUp) return@LaunchedEffect
-        if (r == "right") {
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "right", "mode" to hardModeSetting, "card_type" to view.card.cardType) + hardWhere)
-            burst++
-            if (questionHeld != null) {
-                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.round_difference_shown", mapOf(
-                    "kind" to "question", "reason" to questionHeld, "verdict" to (sentenceCheck?.verdict ?: questionVerdict?.name?.lowercase(java.util.Locale.ROOT)),
-                    "where" to if (pass != null) "homework" else "session", "held" to true,
-                ))
-                return@LaunchedEffect
-            }
-            delay(HardMode.RIGHT_BEAT_MS)
-            latestNext()
-        } else if (r != "unknown") {
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "miss", "mode" to hardModeSetting, "result" to r, "card_type" to view.card.cardType) + hardWhere)
-            shake.shake()
-        }
-    }
-    // Reopened with nothing to judge (the take didn't survive): back to the question.
-    LaunchedEffect(feedbackOpen, questionResult, gaveUp) { if (feedbackOpen && questionResult == null && !gaveUp) feedbackOpen = false }
-    // 👁 Show answer before a right answer: the answer is up in place, the round still to come.
-    val answerInPlace = feedbackOpen && gaveUp && !revealed
-    // Hard mode switched off (header chip / Settings) while the check or the round is up: the answer.
-    LaunchedEffect(hardApplies) {
-        if (!hardApplies && !revealed && (feedbackOpen || roundOpen)) { hardAtReveal = false; showAnswer() }
-    }
-    val recordAgain = rememberRecordPermission { actions.onStartRecording(false) }
-    /** 🔁 Try again: the same question again — record again / say again / type again / pick again. */
-    fun hardTryAgain() {
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "retry", "mode" to hardModeSetting, "result" to questionResult, "card_type" to view.card.cardType) + hardWhere)
-        trackedResult = null
-        feedbackOpen = false
-        if (!typing) {
-            actions.onClearRecording()
-            if (ui.aiAvailable) recordAgain()
-            return
-        }
-        val wasSpoken = answerIsSpoken(answer)
-        answer = ""
-        spokenText = null
-        if (mcSlots != null) {
-            mcSlots = null
-            return
-        }
-        if (wasSpoken && ui.aiAvailable && !typingMode) {
-            actions.onStartSpoken()
-            return
-        }
-        typingMode = true
-        scope.launch { delay(50); runCatching { focus.requestFocus() } }
-    }
-
-    /** ✏️ Type it — a spoken sentence Claude checked: the box, holding what was said, to fix it by hand (a typed answer). */
-    fun hardTypeInstead() {
-        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "retry", "mode" to hardModeSetting, "result" to questionResult, "card_type" to view.card.cardType) + hardWhere)
-        trackedResult = null
-        feedbackOpen = false
-        spokenText = null
-        typingMode = true
-        scope.launch { delay(50); runCatching { focus.requestFocus() } }
-    }
 
     /** Peek: turn a revealed card to [toBack] (the same flip + haptic) — nothing checked, played or recorded. */
     fun peek(toBack: Boolean) {
@@ -866,36 +598,16 @@ fun CardStage(
         if (spoken.phase == SpokenPhase.EDITING) sayAgainDraft = androidx.compose.ui.text.input.TextFieldValue(spoken.finalText, androidx.compose.ui.text.TextRange(spoken.finalText.length))
     }
 
-    val gate = dev.jeromeswannack.chineselearning.lab.core.SentencePractise.gate(gateEnabled, view.card.cardType, sentenceCount, practise.rightKeys.toList())
-    // Good / Easy: gave up → locked whatever the sentences say; else the sentence gate.
-    // Greyed, never locked (core HardMode.goodEasy): a second tap within 3 s still rates (HardMode.overrideTap).
-    val goodEasy = HardMode.goodEasy(gate, gaveUp && gateEnabled, SentencePractise.label(gate))
-    var arm by remember(view.presentation) { mutableStateOf<HardMode.Arm?>(null) }
-    LaunchedEffect(arm) { if (arm != null) { delay(HardMode.OVERRIDE_MS); arm = null } }
-    // The pass: Got it is greyed after giving up (the round's sentences don't, skipped or not).
-    val passGotItLocked = pass != null && gaveUp && gateEnabled
-    // The round's sentences on the answer side: on top, opened, outlined with how each went.
-    val roundMarks = if (roundLog.isEmpty()) emptyList() else SentenceRound.rowMarks(roundLog.toList(), practise.rightKeys.toList())
     // Listen in context's rows as on screen (the pick + "+ More sentences"): the answer side's list starts with
     // them in the same order (core AnswerOrder), and the resume point keeps them for this showing.
     val listenOrder = if (view.card.cardType == CardTypes.AUDIO_TO_HANZI) listenShown(view, listen).map { it.key } else emptyList()
     LaunchedEffect(view.presentation, listenOrder) { if (listenOrder.isNotEmpty()) actions.onCardListen(view.presentation, listenOrder) }
-    // A sentence said right: the line goes back to the count.
-    LaunchedEffect(gate.got) { arm = null }
-    var gateWasLocked by remember(view.presentation) { mutableStateOf(gate.locked) }
-    LaunchedEffect(gate.locked) {
-        if (gateWasLocked && !gate.locked && gate.needed > 0) {
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_gate", mapOf("action" to "unlocked", "unlocked" to true, "needed" to gate.needed, "got" to gate.got, "card_type" to view.card.cardType))
-        }
-        gateWasLocked = gate.locked
-    }
-
     val typed = answer.trim().takeIf { typing && it.isNotEmpty() }
     val mc = ui.extras.mc
     val mcGridUp = !revealed && typing && mc.showing && mc.rows != null
     // 💬 Ask Claude about an answer the check didn't explain (docs/STUDY_SESSION.md "Answer feedback: one line and a
-    // diff"; the web's AnswerAskContext in StudyCard): every AnswerDiffView on this card (Hard mode, the Sentence round,
-    // the homework pass) opens THIS card's Claude thread with the question already sent. Offline: nothing is offered.
+    // diff"; the web's AnswerAskContext in StudyCard): every AnswerDiffView on this card (the homework pass
+    // too) opens THIS card's Claude thread with the question already sent. Offline: nothing is offered.
     val answerAsk: ((String) -> Unit)? = if (ui.aiAvailable) ({ question: String ->
         claude.autoAsk = question to "answer-ask:${System.currentTimeMillis()}"
         sheet = CardSheet.Ask
@@ -912,57 +624,6 @@ fun CardStage(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Spacing.gapMin).padding(top = Spacing.gapMin / 2, bottom = Spacing.gapMin)) {
             val wide = maxWidth >= 640.dp
             val density = LocalDensity.current
-            if (roundOpen && !revealed) {
-                // The Sentence round between the question and the answer (core SentenceRound).
-                Box(Modifier.fillMaxSize().studyCardSurface(Lab.colors.card, Lab.colors.cardBorder, lifted = false, borderWidth = 1.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    SentenceRoundPage(
-                        question = if (view.card.cardType == CardTypes.MEANING_TO_HANZI) note.english else note.hanzi,
-                        questionIsChinese = view.card.cardType != CardTypes.MEANING_TO_HANZI,
-                        listen = listenRound,
-                        word = note.hanzi,
-                        rows = roundRows,
-                        practise = practise,
-                        playingKey = playingKey,
-                        onPlay = actions.onPlay,
-                        onDone = { reveal(afterRound = true) },
-                        onSkip = { reveal(afterRound = true) },
-                        doneCheer = if (pass != null) dev.jeromeswannack.chineselearning.lab.core.PassAngles::roundDoneCheer else if (gaveUp) HardMode::gaveUpCheer else null,
-                        stats = noteStats,
-                        onWantMore = { reason, count -> if (labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, reason, count) },
-                        onHide = { key, reason -> if (labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.hide(labApp, note.id, key, reason, "round") },
-                        onUnhide = { key -> if (labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.unhide(labApp, note.id, key, "round") },
-                        initialIds = roundLog.map { it.id },
-                        onPicked = { ids ->
-                            val prev = roundLog.toList()
-                            roundLog.clear()
-                            roundLog.addAll(ids.map { id -> prev.firstOrNull { it.id == id } ?: SentenceRound.LogEntry(id) })
-                        },
-                        onResult = { id, result ->
-                            val i = roundLog.indexOfFirst { it.id == id }
-                            if (i >= 0) roundLog[i] = roundLog[i].copy(result = result)
-                        },
-                        where = if (pass != null) "homework" else "session",
-                        onSpeak = { text -> actions.onPlay(null, text) },
-                        cachedTranslation = actions.sentences.cachedTranslation,
-                        translate = actions.sentences.translate,
-                        newAudio = actions.sentences.newAudio,
-                        noteId = note.id,
-                        online = ui.aiAvailable,
-                        // Hard mode's "Sentences by ear" (Settings → Cards & answers, on by default): listen exercises in the read slots.
-                        byEar = sentencesByEar,
-                        hasClip = { url -> labApp?.audio?.hasClip(url) == true },
-                        onPlayClip = { url, speed, onUnavailable ->
-                            val app = labApp
-                            if (app == null) onUnavailable() else app.audio.playClip(url, ui.aiAvailable, speed, onUnavailable)
-                        },
-                        checkMeaning = { input ->
-                            val app = labApp ?: return@SentenceRoundPage null
-                            app.repo.api.checkLessonAnswer(input, app.cache, app.online.value).check
-                        },
-                    )
-                }
-                return@BoxWithConstraints
-            }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -972,7 +633,7 @@ fun CardStage(
                         cameraDistance = 14f * density.density
                     }
                     // One thin frame; its colour tells the typed answer's verdict on the QUESTION only — the answer side's
-                    // frame stays neutral (no green box around the whole card after the round).
+                    // frame stays neutral (no green box around the whole card).
                     .studyCardSurface(Lab.colors.card, if (flipped) Lab.colors.cardBorder else glow, lifted = flipped, borderWidth = 1.dp)
                     .testTag(CARD_FRAME_TAG),
             ) {
@@ -990,9 +651,8 @@ fun CardStage(
                         isCurrent = isCurrent,
                         sayAgainDraft = sayAgainDraft,
                         onSayAgainDraft = { sayAgainDraft = it },
-                        hardFeedback = feedbackOpen && (questionResult != null || gaveUp),
-                        // Or say a sentence: needs the 🎤 (online); hidden under the grid and Hard mode's check.
-                        examples = if ((!revealed || sayingAgain) && ui.aiAvailable && !mcGridUp && !(feedbackOpen && (questionResult != null || gaveUp))) productionExamples else emptyList(),
+                        // Or say a sentence: needs the 🎤 (online); hidden under the grid.
+                        examples = if ((!revealed || sayingAgain) && ui.aiAvailable && !mcGridUp) productionExamples else emptyList(),
                         chosenExampleKey = chosenExample?.key,
                         onPickExample = { key, index ->
                             val e = productionExamples.getOrNull(index)
@@ -1029,9 +689,8 @@ fun CardStage(
                             productionExample = chosenExample,
                             productionPreview = view.instantPreview,
                             onPlayExample = { ex -> actions.onPlay(productionRows.firstOrNull { it.key == ex.key }?.audioUrl, ex.hanzi) },
-                            sentenceCheck = sentenceCheck, localVerdict = localVerdict, readChecking = readChecking, readClaude = readClaude,
-                            celebrated = questionResult == "right",
-                            canSayPractice = typing && mcSlots == null && answer.isBlank() && !SaySentence.applies(view.card.cardType, view.note.hanzi), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory, roundMarks = roundMarks,
+                            readChecking = readChecking, readClaude = readClaude,
+                            canSayPractice = typing && mcSlots == null && answer.isBlank() && !SaySentence.applies(view.card.cardType, view.note.hanzi), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory,
                             questionOrder = listenOrder,
                             realFirstIds = if (view.card.cardType == CardTypes.AUDIO_TO_HANZI) listen.realRows.orEmpty().map { it.id } else emptyList(),
                             onLeech = {
@@ -1057,46 +716,9 @@ fun CardStage(
                 .testTag(CARD_CONTROLS_TAG),
         ) {
             if (SentencePractise.stopBar(practise.listening, practise.finishing) != null) {
-                // A sentence take under way (the round or the answer side's rows): ONE big "■ Stop recording"
+                // A sentence take under way (the answer side's rows): ONE big "■ Stop recording"
                 // where the controls were — the page above keeps scrolling; a tap elsewhere never stops it.
                 SentenceStopBar(practise)
-            } else if (roundOpen && !revealed) {
-                // The round has its own Skip / See the answer.
-            } else if (answerInPlace) {
-                HardModeFeedbackPanel(
-                    result = "revealed",
-                    said = questionSaid,
-                    spoken = !typing || answerIsSpoken(answer),
-                    roundFollows = HardMode.giveUpInPlace(sentenceCount),
-                    answer = Triple(note.hanzi, note.pinyin, note.english),
-                    onPlayAnswer = { actions.onPlayWord(true) },
-                    onTryAgain = { hardTryAgain() },
-                    onShowAnswer = { giveUp() },
-                    onNext = { hardNext() },
-                    readAgain = ReadAgainInfo(note.hanzi, note.pinyin, view.card.cardType, if (pass != null) "homework" else "session"),
-                )
-            } else if (!revealed && feedbackOpen && questionResult != null) {
-                HardModeFeedbackPanel(
-                    result = questionResult,
-                    said = questionSaid,
-                    spoken = !typing || answerIsSpoken(answer),
-                    roundFollows = roundFollows,
-                    difference = questionHeld?.let { reason -> questionSaid?.let { HardModeDifference(reason, it, note.hanzi, note.pinyin) } },
-                    onTryAgain = { hardTryAgain() },
-                    onShowAnswer = { giveUp() },
-                    onNext = { hardNext() },
-                    check = sentenceCheck ?: readCheck.takeIf { !typing },
-                    checkingLabel = if (sentenceChecking) SentenceAnswerCheck.CHECKING else if (!typing && readChecking) ReadTakeCheck.CHECKING else null,
-                    onTypeInstead = if (sentenceCheck != null && answerIsSpoken(answer) && questionResult != "right") ({ hardTypeInstead() }) else null,
-                    onPlay = { text -> actions.onPlay(null, text) },
-                    sentenceView = sentenceView,
-                    diffOnQuestion = !typing,
-                    answer = Triple(note.hanzi, note.pinyin, note.english),
-                    onPlayAnswer = { actions.onPlayWord(true) },
-                    onMoveOn = { sentenceMoveOn() },
-                    moveOnLabel = HardMode.revealedNextLabel(HardMode.giveUpInPlace(if (gateEnabled) sentenceCount else 0)),
-                    readAgain = ReadAgainInfo(note.hanzi, note.pinyin, view.card.cardType, if (pass != null) "homework" else "session"),
-                )
             } else if (!revealed) {
                 if (mcGridUp) {
                     McGrid(
@@ -1200,8 +822,6 @@ fun CardStage(
                     // The pass: what the card saw before the reveal may suggest one (core Homework.passSuggestion).
                     val partialMc = mcSlots != null && !MultipleChoice.allRight(mcSlots!!)
                     val suggested = when {
-                        // Hard mode, given up: Not yet (Got it is locked).
-                        passGotItLocked -> "wrong"
                         typing && answer.isNotBlank() -> if (partialMc) "wrong" else verdict?.let { Homework.passSuggestion(toneVerdict(it)) }
                         !typing -> readTake?.let { Homework.passSuggestion(null, it.isMatch, it.containsExpected) }
                         else -> null
@@ -1213,52 +833,16 @@ fun CardStage(
                         answerIsSpoken(answer) -> "spoken"
                         else -> "typed"
                     }
-                    // No line above Not yet / Got it (Jerome, Nov 2026): the greyed Got it says it; why is TalkBack's.
-                    PassAnswerBar(
-                        suggested, enabled = !rated && !pass.busy, gotItLocked = passGotItLocked, gotItArmed = arm != null,
-                        why = if (passGotItLocked) dev.jeromeswannack.chineselearning.lab.core.PassAngles.GAVE_UP_LINE else null,
-                        armedLabel = dev.jeromeswannack.chineselearning.lab.core.PassAngles.GOT_IT_OVERRIDE,
-                    ) { right ->
+                    PassAnswerBar(suggested, enabled = !rated && !pass.busy) { right ->
                         // A click that skipped the shield (TalkBack, a hardware key): still never answered while peeking.
                         if (peekingRatings) { ratingBlockedByPeek(); return@PassAnswerBar }
-                        // Greyed, never locked: the first tap on Got it arms it, the second says Got it anyway.
-                        if (right) {
-                            val tap = HardMode.overrideTap(passGotItLocked, 2, arm, System.currentTimeMillis())
-                            arm = tap.armed
-                            if (!tap.rate) { labApp?.haptics?.tick(); return@PassAnswerBar }
-                            if (tap.override) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode_override", mapOf("rating" to "got_it", "reason" to "gave_up", "card_type" to view.card.cardType))
-                        }
                         rated = true
-                        actions.onPassAnswer(right, answered, suggested, gateEnabled)
+                        actions.onPassAnswer(right, answered, suggested)
                     }
                 } else {
-                    // No bar above the ratings (Jerome, Nov 2026: "I don't think we need that extra bar above the ratings
-                    // at all"): the greyed Good / Easy ("tap twice") and the ringed Hard say it; why is TalkBack's.
-                    RatingBar(
-                        view.previews, enabled = !rated,
-                        greyed = if (goodEasy.suggestLower) setOf(2, 3) else emptySet(),
-                        suggested = HardMode.suggestedRating(goodEasy),
-                        armed = arm?.rating,
-                        why = goodEasy.label,
-                        armedLabel = arm?.rating?.let { HardMode.overridePrompt(it) },
-                    ) { rating ->
+                    RatingBar(view.previews, enabled = !rated) { rating ->
                         // A click that skipped the shield (TalkBack, a hardware key): still never rated while peeking.
                         if (peekingRatings) { ratingBlockedByPeek(); return@RatingBar }
-                        // Good / Easy greyed while the sentences wait / after giving up (every way of rating comes
-                        // through here): the first tap arms it ("Tap again to rate Good anyway"), the second rates.
-                        val tap = HardMode.overrideTap(HardMode.needsOverride(rating, goodEasy), rating, arm, System.currentTimeMillis())
-                        arm = tap.armed
-                        if (!tap.rate) {
-                            labApp?.haptics?.tick()
-                            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_gate", mapOf("action" to "blocked", "unlocked" to false, "needed" to gate.needed, "got" to gate.got, "card_type" to view.card.cardType))
-                            return@RatingBar
-                        }
-                        if (tap.override) {
-                            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode_override", mapOf("rating" to if (rating == 3) "easy" else "good", "reason" to (goodEasy.reason ?: "sentences"), "card_type" to view.card.cardType))
-                        }
-                        if (gate.needed > 0) {
-                            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.sentence_gate", mapOf("action" to "rated", "unlocked" to !gate.locked, "needed" to gate.needed, "got" to gate.got, "card_type" to view.card.cardType))
-                        }
                         rated = true
                         // Rated during a "Say it again": the ViewModel drops it; [answer] is still the one before it.
                         actions.onRate(rating, System.currentTimeMillis() - startedAt, answer.takeIf { typing && it.isNotEmpty() })
@@ -1402,8 +986,6 @@ private fun CardFront(
     isCurrent: () -> Boolean = { true },
     sayAgainDraft: androidx.compose.ui.text.input.TextFieldValue = androidx.compose.ui.text.input.TextFieldValue(""),
     onSayAgainDraft: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = {},
-    /** Hard mode's check is up on the question (✗ Not quite / ≈ Nearly / ✓ Right): no sentence clue / multiple choice (the web hides them too). */
-    hardFeedback: Boolean = false,
     /** "Or say a sentence" (meaning → hanzi; core ProductionSentence): the English examples offered, the picked one. */
     examples: List<ProductionSentence.Example> = emptyList(),
     chosenExampleKey: String? = null,
@@ -1497,8 +1079,6 @@ private fun CardFront(
         } else if (revealed) {
             // Peeking back at the question: the hints are spent, the answer is one tap away.
             Text("Tap to see the answer", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
-        } else if (hardFeedback) {
-            // The check's panel below has Try again / Show answer: nothing else under the question.
         } else {
             val clue = note.sentenceClue?.takeIf { it.isNotBlank() }
             val reading = view.card.cardType == CardTypes.HANZI_TO_MEANING
@@ -1593,21 +1173,13 @@ private fun CardBack(
     /** The sentence rows' 🎤 (one microphone for the list). */
     practise: SentencePractiseState? = null,
     listHistory: SentenceListHistory? = null,
-    /** The sentences of this showing's Sentence round: on top, opened, outlined (core SentenceRound.rowMarks). */
-    roundMarks: List<SentenceRound.RowMark> = emptyList(),
     /** The rows the question side showed on this showing, in its order ("Listen in context"): the list starts with them (core AnswerOrder). */
     questionOrder: List<String> = emptyList(),
     /** 🎧 The real rows the listening question played (match ids): the answer's "Heard in your audio" leads with them, open. */
     realFirstIds: List<String> = emptyList(),
-    /** Claude's check of this sentence answer (Hard mode's question; core SentenceAnswerCheck): kept on the answer side. */
-    sentenceCheck: AnswerCheck? = null,
-    /** The device's own verdict of the answer: the "You said" row compares the words with the card. */
-    localVerdict: AnswerKey.Verdict? = null,
     /** A read card's take Claude is checking ("Checking…" in the box), and its verdict (core ReadTakeCheck). */
     readChecking: Boolean = false,
     readClaude: ReadTakeClaude? = null,
-    /** Hard mode's check of the question already celebrated a right answer on this showing: the back's tint only. */
-    celebrated: Boolean = false,
     /** "Or say a sentence": the English example he picked on the question (null = none). */
     productionExample: ProductionSentence.Example? = null,
     onPlayExample: (ProductionSentence.Example) -> Unit = { ex -> actions.onPlay(null, ex.hanzi) },
@@ -1634,7 +1206,7 @@ private fun CardBack(
     // said or of the answer (docs/STUDY_SESSION.md "Say the answer"; web `spokenBack`).
     val spokenAnswer = typed != null && verdict != null && canSayAgain
     val spokenRow: Triple<String, AnswerKey.Verdict, String>? = when {
-        spokenAnswer -> Triple(typed!!, localVerdict ?: verdict!!, "spoken")
+        spokenAnswer -> Triple(typed!!, verdict!!, "spoken")
         canSayPractice && practiceSaid != null -> Triple(practiceSaid, AnswerKey.checkSpoken(practiceSaid, note.hanzi, view.alternatives, note.pinyin), "practice")
         else -> null
     }
@@ -1682,7 +1254,7 @@ private fun CardBack(
                 // A multiple-choice answer (possibly partial): row by row
                 KeepTaps { McAnswerDiff(mcSlots, hanziSize(note.hanzi) * 0.7f, onChar, newChars) }
             } else if (typed != null && verdict != null && !spokenAnswer) {
-                KeepTaps { AnswerDiff(typed, note.hanzi, verdict, onChar, newChars = newChars, celebrated = celebrated) }
+                KeepTaps { AnswerDiff(typed, note.hanzi, verdict, onChar, newChars = newChars) }
             } else {
                 // The hanzi: non-typing cards, and a spoken answer — the card's answer once, green when it
                 // counts (the row under the meaning says why).
@@ -1691,7 +1263,7 @@ private fun CardBack(
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
             }
-            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin, examples = exampleSentences, online = ui.aiAvailable) }
+            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin, examples = exampleSentences, online = ui.aiAvailable) }
             Spacer(Modifier.height(8.dp))
             Text(note.pinyin, style = MaterialTheme.typography.titleLarge, color = Lab.colors.accent, textAlign = TextAlign.Center)
             if (ui.extras.tutorNotes.isNotEmpty()) {
@@ -1724,7 +1296,7 @@ private fun CardBack(
                     Box(
                         (if (source == "practice") Modifier.testTag(PRACTICE_YOU_SAID_TAG) else Modifier)
                             // A spoken answer judged right: the "right" moment over its row (core RightMoment).
-                            .then(if (source == "spoken" && AnswerKey.isAccepted(rowTone?.result?.let { ToneCheck.checkedVerdict(v, it) } ?: v)) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = transcript, celebrated = celebrated) else Modifier),
+                            .then(if (source == "spoken" && AnswerKey.isAccepted(rowTone?.result?.let { ToneCheck.checkedVerdict(v, it) } ?: v)) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = transcript) else Modifier),
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
@@ -1767,14 +1339,6 @@ private fun CardBack(
                             exampleMatch = productionIsExample,
                             exampleInRow = true,
                         )
-                    }
-                }
-            }
-            // Claude's check of this sentence answer (Hard mode's question): its verdict stays on the answer side.
-            if (sentenceCheck != null && typed != null) {
-                KeepTaps {
-                    Box(Modifier.testTag(SENTENCE_CHECK_BACK_TAG)) {
-                        dev.jeromeswannack.chineselearning.lab.ui.lessons.AnswerCheckBody(sentenceCheck, typed, onPlay = { text -> actions.onPlay(null, text) }, compact = true)
                     }
                 }
             }
@@ -1881,10 +1445,10 @@ private fun CardBack(
                 dev.jeromeswannack.chineselearning.lab.ui.homework.PassSentences(
                     key = view.presentation, rows = sentenceRows(view), deckId = note.deckId, online = ui.aiAvailable,
                     playingKey = playingKey, actions = actions.sentences, onPlay = actions.onPlay, modifier = Modifier.keepTaps().sentencesOutline(),
-                    practise = practise, roundMarks = roundMarks, questionOrder = questionOrder,
+                    practise = practise, questionOrder = questionOrder,
                 )
             } else {
-                SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, roundMarks = if (pass == null) roundMarks else emptyList(), questionOrder = questionOrder)
+                SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, questionOrder = questionOrder)
             }
             dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
                 rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
@@ -2024,7 +1588,7 @@ private fun FrontHanzi(hanzi: String, newChars: Set<String>) {
  * "You said" row ([SpokenResultRow], core SpokenAnswerResult).
  */
 @Composable
-private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdict, onChar: CharTap, newChars: Set<String> = emptySet(), celebrated: Boolean = false) {
+private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdict, onChar: CharTap, newChars: Set<String> = emptySet()) {
     val size = hanziSize(correct) * 0.7f
     val pinyinStyle = MaterialTheme.typography.bodyMedium
     when (verdict) {
@@ -2033,10 +1597,10 @@ private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdic
             // A punctuation-only difference shows the canonical answer (with its punctuation).
             val shown = if (verdict == AnswerKey.Verdict.EXACT) typed else correct
             // A right typed answer: the green result surface + the "right" moment; the characters in normal ink.
-            RightAnswerBox(typed, celebrated) { TappableHanzi(shown, size, Lab.colors.ink, onChar, newChars = newChars) }
+            RightAnswerBox(typed) { TappableHanzi(shown, size, Lab.colors.ink, onChar, newChars = newChars) }
         }
         AnswerKey.Verdict.ALTERNATIVE, AnswerKey.Verdict.EQUIVALENT -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            RightAnswerBox(typed, celebrated) { TappableHanzi(typed, size, Lab.colors.ink, onChar, newChars = newChars) }
+            RightAnswerBox(typed) { TappableHanzi(typed, size, Lab.colors.ink, onChar, newChars = newChars) }
             // The app's auto-pinyin (一 / 不 tone changes applied).
             Text(devicePinyinLine(typed), style = pinyinStyle, color = Lab.colors.muted, textAlign = TextAlign.Center)
             Text("Also accepted — canonical answer:", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
@@ -2058,10 +1622,10 @@ private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdic
 
 /** A right answer on the back: the one result surface in green, the "right" moment over it (core RightMoment). */
 @Composable
-private fun RightAnswerBox(key: String, celebrated: Boolean, content: @Composable () -> Unit) {
+private fun RightAnswerBox(key: String, content: @Composable () -> Unit) {
     Box(
         Modifier
-            .rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = key, celebrated = celebrated)
+            .rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = key)
             .resultSurface(dev.jeromeswannack.chineselearning.lab.core.ResultState.RIGHT)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag(TYPED_RIGHT_TAG),
@@ -2076,57 +1640,15 @@ const val TYPED_RIGHT_TAG = "typed-answer-right"
 const val TYPED_DIFF_TAG = "typed-answer-diff"
 
 @Composable
-fun RatingBar(
-    previews: List<IntervalPreview>,
-    enabled: Boolean,
-    /**
-     * Hard mode's greyed ratings (Good / Easy while the sentences wait, or after giving up; core
-     * HardMode.goodEasy): faded with "tap twice", NEVER locked — every tap reaches [onRate], which arms the
-     * first and rates the second (HardMode.overrideTap).
-     */
-    greyed: Set<Int> = emptySet(),
-    /** The rating pointed to while Good / Easy are greyed (Hard): ringed, its interval kept ("suggested" for TalkBack). */
-    suggested: Int? = null,
-    /** A greyed rating tapped once, waiting for the second tap ("tap again"). */
-    armed: Int? = null,
-    /** Why the greyed ones are greyed (core HardMode.GoodEasy.label) — TalkBack only; nothing is shown above the ratings. */
-    why: String? = null,
-    /** The armed one's TalkBack words ("Tap again to rate Good anyway"). */
-    armedLabel: String? = null,
-    onRate: (Int) -> Unit,
-) {
+fun RatingBar(previews: List<IntervalPreview>, enabled: Boolean, onRate: (Int) -> Unit) {
     val labels = listOf("Again", "Hard", "Good", "Easy")
     val colors = listOf(Palette.Again, Palette.Hard, Palette.Good, Palette.Easy)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (r in Rating.ALL) {
-            val isGreyed = r in greyed
-            val isArmed = isGreyed && armed == r
-            val isSuggested = suggested == r
-            val sub = previews.getOrNull(r)?.intervalText
-            Box(
-                Modifier.weight(1f)
-                    .border(2.dp, if (isSuggested || isArmed) colors[r] else Color.Transparent, RoundedCornerShape(21.dp))
-                    .padding(3.dp),
-            ) {
+            Box(Modifier.weight(1f).padding(3.dp)) {
                 AnswerTile(
-                    labels[r], colors[r],
-                    Modifier.fillMaxWidth()
-                        .then(if (isGreyed && !isArmed) Modifier.alpha(0.5f) else Modifier)
-                        .semantics {
-                            when {
-                                isArmed -> stateDescription = armedLabel ?: HardMode.TAP_AGAIN
-                                isGreyed -> stateDescription = listOfNotNull(why, "${HardMode.TAP_TWICE} to rate anyway").joinToString("; ")
-                                isSuggested -> stateDescription = listOfNotNull(HardMode.SUGGESTED, why).joinToString(": ")
-                            }
-                        }
-                        .testTag("rating-${labels[r].lowercase()}"),
-                    sub = when {
-                        isArmed -> HardMode.TAP_AGAIN
-                        isGreyed -> listOfNotNull(sub, HardMode.TAP_TWICE).joinToString(" · ")
-                        // The ring says "suggested"; the tile keeps its interval (the word is for TalkBack).
-                        else -> sub
-                    },
-                    enabled = enabled,
+                    labels[r], colors[r], Modifier.fillMaxWidth().testTag("rating-${labels[r].lowercase()}"),
+                    sub = previews.getOrNull(r)?.intervalText, enabled = enabled,
                 ) { onRate(r) }
             }
         }
@@ -2138,20 +1660,9 @@ fun RatingBar(
  * card suggests ([suggested] = right | wrong) is ringed and marked "✓ suggested" — he still chooses.
  */
 @Composable
-fun PassAnswerBar(
-    suggested: String?,
-    enabled: Boolean,
-    gotItLocked: Boolean = false,
-    gotItArmed: Boolean = false,
-    /** Why Got it is greyed (core PassAngles.GAVE_UP_LINE) — TalkBack only; no line above the buttons. */
-    why: String? = null,
-    /** The armed Got it's TalkBack words ("Tap again to say Got it anyway"). */
-    armedLabel: String? = null,
-    onAnswer: (right: Boolean) -> Unit,
-) {
+fun PassAnswerBar(suggested: String?, enabled: Boolean, onAnswer: (right: Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().testTag(PASS_RATE_TAG), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Hard mode, given up: Got it greyed ("tap twice"), never locked — the second tap counts (docs/HOMEWORK.md §3e).
-        for ((right, label, color) in listOf(Triple(false, "Not yet", Palette.Hard), Triple(true, "Got it", if (gotItLocked && !gotItArmed) Lab.colors.muted else Palette.Good))) {
+        for ((right, label, color) in listOf(Triple(false, "Not yet", Palette.Hard), Triple(true, "Got it", Palette.Good))) {
             val isSuggested = suggested == (if (right) "right" else "wrong")
             // Both tiles sit in the same 3dp frame, so the ringed one is the same size as the other.
             Box(
@@ -2162,16 +1673,9 @@ fun PassAnswerBar(
                 AnswerTile(
                     label, color,
                     Modifier.fillMaxWidth()
-                        .then(if (right && gotItLocked && !gotItArmed) Modifier.alpha(0.55f) else Modifier)
                         .testTag(if (right) "hw-gotit" else "hw-notyet")
-                        .semantics {
-                            when {
-                                right && gotItLocked && gotItArmed -> stateDescription = armedLabel ?: HardMode.TAP_AGAIN
-                                right && gotItLocked -> stateDescription = listOfNotNull(why, "${HardMode.TAP_TWICE} to say it anyway").joinToString("; ")
-                                isSuggested || (!right && gotItLocked) -> stateDescription = listOfNotNull("Suggested", why).joinToString(": ")
-                            }
-                        },
-                    sub = if (isSuggested) "✓ suggested" else if (right && gotItLocked) (if (gotItArmed) HardMode.TAP_AGAIN else HardMode.TAP_TWICE) else null,
+                        .semantics { if (isSuggested) stateDescription = "Suggested" },
+                    sub = if (isSuggested) "✓ suggested" else null,
                     enabled = enabled,
                 ) { onAnswer(right) }
             }
@@ -2186,7 +1690,7 @@ const val PASS_RATE_TAG = "hw-pass-rate"
  * The ratings (or the pass's Not yet / Got it) while a revealed card is turned back to its question — a peek
  * (web `StudyCardFooter` `peek`, docs/STUDY_SESSION.md "Peek at the question"): they stay exactly where they are
  * with their intervals, dimmed, and a shield over them takes every tap and turns the card back to the answer
- * ([onFlipBack]) — nothing rated, nothing armed. On the answer side ([peeking] false) the same tiles work at once.
+ * ([onFlipBack]) — nothing rated. On the answer side ([peeking] false) the same tiles work at once.
  * The callers also refuse a rating while peeking, for clicks that never pass the shield (TalkBack, a keyboard).
  */
 @Composable
@@ -2572,8 +2076,6 @@ const val VOICE_REVIEW_TAG = "study-voice-review"
 const val SPOKEN_MIC_TAG = "spoken-mic"
 const val SPOKEN_LIVE_TAG = "spoken-live"
 const val SPOKEN_RETRY_TAG = "spoken-retry"
-/** Claude's check of a sentence answer on the answer side (web `study-sentence-check`). */
-const val SENTENCE_CHECK_BACK_TAG = "study-sentence-check"
 
 /** Test tag prefix of the card's answer on the back of a spoken answer: `spoken-answer-<verdict>` (e.g. `spoken-answer-close`). */
 const val SPOKEN_ANSWER_TAG = "spoken-answer"
@@ -2853,7 +2355,6 @@ private fun TranscriptionLine(
     onPlay: (() -> Unit)? = null,
     checking: Boolean = false,
     claude: ReadTakeClaude? = null,
-    celebrated: Boolean = false,
     /** The card type + meaning: a word used in a sentence gets the instant read (docs/INSTANT_FEEDBACK.md). */
     cardType: String = "",
     english: String? = null,
@@ -2900,7 +2401,7 @@ private fun TranscriptionLine(
             // A match: the "right" moment over the box (core RightMoment), felt here — nothing else plays it.
             YouSaidBox(
                 shown, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
-                modifier = if ((r.isMatch || (sentence && tone == "right")) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
+                modifier = if ((r.isMatch || (sentence && tone == "right")) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, feel = true) else Modifier,
                 sentence = sentence,
                 footer = if (sentence && !isExample) ({ InstantSentenceLine(shown.transcribedHanzi, answer, english, where, onCoach) }) else null,
                 restored = restored?.swap,

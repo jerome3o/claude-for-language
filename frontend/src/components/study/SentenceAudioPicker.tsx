@@ -54,7 +54,7 @@ export function SentenceAudioPicker({ sentenceId, audioUrl, where, offline, onUs
   sentenceId: string;
   /** The clip the sentence has now. */
   audioUrl: string | null;
-  where: 'list' | 'round';
+  where: 'list';
   offline: boolean;
   /** The take is now the sentence's clip (the caller closes the sheet and plays it). */
   onUsed: (url: string) => void;

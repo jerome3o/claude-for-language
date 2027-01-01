@@ -23,7 +23,7 @@
  *
  * Used by every spoken comparison through `withoutOptionalErhua`: `checkSpokenAnswer`, `spokenAnswerWithin`,
  * `droppedFunctionChar` (shared/cards/answer.ts — the typing cards, "You said", Say it again, Practise saying it,
- * the Sentence round, the sentence rows' 🎤, lesson spoken answers, clips), the read card's take
+ * the sentence rows' 🎤, lesson spoken answers, clips), the read card's take
  * (shared/recordings/transcript.ts), the read-aloud judge behind the slim answer diff (shared/reader/readAloud.ts,
  * shared/cards/answer-diff.ts) and the call's 🎯 structures (shared/calls/goals.ts).
  * Lab port: core `Erhua.kt` (the same words file as a classpath resource), parity-tested

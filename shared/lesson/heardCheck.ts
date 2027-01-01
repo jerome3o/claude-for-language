@@ -1,10 +1,10 @@
 /**
- * What the ear can't tell (Nov 2026). Jerome heard 她责怪我 (tā zéguài wǒ, "She blamed me.") in Hard mode's
+ * What the ear can't tell (Nov 2026). Jerome heard 她责怪我 (tā zéguài wǒ, "She blamed me.") under
  * "👂 What does it mean?", answered "He blames me." and got "≈ Nearly · Wrong subject: "he" instead of "she"" with
  * a tip about 她 vs 他: "The gender of this is impossible for me to know if I'm just listening to it."
  *
- * A check where the learner only HEARD the Chinese (`isHeardOnlyCheck`: listen_translate — the Sentence round's
- * listen slot and a mini lesson's "Listen and translate", answered in English or in Chinese) never counts against
+ * A check where the learner only HEARD the Chinese (`isHeardOnlyCheck`: listen_translate —
+ * a mini lesson's "Listen and translate", answered in English or in Chinese) never counts against
  * them what the audio can't carry:
  * - 他 / 她 / 它 (and 他们 / 她们 / 它们) all sound tā(men): he / she / it, him / her, his / her / its are one answer
  *   wherever the Chinese has one of them;

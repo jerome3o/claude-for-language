@@ -174,10 +174,10 @@ fun rememberExerciseEnv(app: LabApp, preview: Boolean = false, prefetch: Boolean
         recorder = recorder,
         speaking = remember(app) { AppSpeakingTranscriber(app, scope) },
         playFile = { runtime.audio.playFile(it) },
-        // A right answer is felt like Hard mode's (StudyFeel success: the firm haptic + the chime).
+        // A right answer is felt like the study card's (StudyFeel success: the firm haptic + the chime).
         // [cardOwnsFeel] (the 📚 homework stack): the CARD plays a verdict's feel once (HomeworkStackScreen's StackCardFrame,
         // core HomeworkStack.cardMoment) — here a right answer is silent and a wrong tap only ticks, so nothing is felt twice.
-        onCorrect = { if (!cardOwnsFeel) feelPlayer.play(dev.jeromeswannack.chineselearning.lab.core.HardMode.FEEL_SUCCESS) },
+        onCorrect = { if (!cardOwnsFeel) feelPlayer.play(dev.jeromeswannack.chineselearning.lab.core.StudyFeel.SUCCESS) },
         feel = { feelPlayer.play(it) },
         onWrong = { if (cardOwnsFeel) app.haptics.tick() else { app.sounds.play(Sounds.Sfx.WRONG, 0.6f); app.haptics.wrong() } },
         onTap = { app.haptics.tick() },

@@ -92,7 +92,7 @@ export async function rewriteSentenceText(env: Env, target: SentenceTextTarget, 
 }
 
 /**
- * Drop a stored example sentence that could not be repaired: a set row is deleted (the Sentence round's / listening
+ * Drop a stored example sentence that could not be repaired: a set row is deleted (the listening
  * card's normal top-up writes new ones), a card sentence is cleared from its note. Only while it still says
  * `from`. Its clip is deleted once nothing else uses it. 'stale' = it changed meanwhile, nothing done.
  */

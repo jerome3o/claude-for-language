@@ -167,10 +167,6 @@ class StudyActions(
     val onTick: () -> Unit = {},
     /** The card's state changed (revealed, typed answer, grid result): kept so leaving Study never loses it. */
     val onCardProgress: (presentation: Int, revealed: Boolean, answer: String, mcSlots: List<MultipleChoice.Slot>?) -> Unit = { _, _, _, _ -> },
-    /** The Sentence round is up / what was said right on this showing (resume point; core SentenceRound). */
-    val onCardRound: (presentation: Int, roundOpen: Boolean, sentencesRight: List<String>) -> Unit = { _, _, _ -> },
-    /** Hard mode's state of the card (the question's check up, gave up, the round's log) for the resume point. */
-    val onCardHard: (presentation: Int, feedbackOpen: Boolean, gaveUp: Boolean, roundLog: List<dev.jeromeswannack.chineselearning.lab.core.SentenceRound.LogEntry>) -> Unit = { _, _, _, _ -> },
     /** A listening card's "Listen in context" rows as this showing offered them (resume point; the answer side follows them). */
     val onCardListen: (presentation: Int, listenShown: List<String>) -> Unit = { _, _ -> },
     /** ⋯ → Sentence coach, prefilled with [text]; back returns to this card as it is. */
@@ -217,21 +213,16 @@ class StudyActions(
     val onMiniGoalBreak: () -> Unit = {},
     // ---- the homework pass on the study card (PassCardUi) ----
     /**
-     * Not yet / Got it: [answered] = take | spoken | typed | choice | none, [suggested] = right | wrong | null,
-     * [hard] = Hard mode's ladder ran on this showing (docs/HOMEWORK.md §3e).
+     * Not yet / Got it: [answered] = take | spoken | typed | choice | none, [suggested] = right | wrong | null.
      */
-    val onPassAnswer: (right: Boolean, answered: String, suggested: String?, hard: Boolean) -> Unit = { _, _, _, _ -> },
+    val onPassAnswer: (right: Boolean, answered: String, suggested: String?) -> Unit = { _, _, _ -> },
     /** "Add to my long-term review" flipped. */
     val onPassLongTerm: (on: Boolean) -> Unit = {},
     /** ⚡ Study it today flipped (on = bump, off = take it out of today's pocket). */
     val onPassBump: (on: Boolean) -> Unit = {},
     /** ↺ on a pass word: take back the last Got it / Not yet (docs/HOMEWORK.md §3b). */
     val onPassUndo: () -> Unit = {},
-    /**
-     * Claude's check of a sentence answer on Hard mode's question (core SentenceAnswerCheck; the lesson answer
-     * check, device cache first). Throws [dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckUnavailable]
-     * when there is none to be had (the default: screenshots and tests without a stub).
-     */
+    /** Claude's check of a read card's take (core ReadTakeCheck; the lesson answer check's route). */
     val answerCheck: suspend (dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput) -> dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckResult =
         { throw dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckUnavailable("unavailable", offline = true) },
 )
@@ -263,7 +254,7 @@ fun StudyRoute(
     val vm: StudyViewModel = if (owner != null) viewModel(viewModelStoreOwner = owner, key = vmKey, factory = StudyViewModel.Factory(app, deckId, practice))
         else viewModel(key = vmKey, factory = StudyViewModel.Factory(app, deckId, practice, passSpec))
     // The pass says which word is up; the view model deals its card (a word coming back = a fresh card).
-    if (pass != null) LaunchedEffect(pass.noteId, pass.attempt, pass.cardType) { vm.showPassCard(pass.noteId, pass.attempt, pass.cardType) }
+    if (pass != null) LaunchedEffect(pass.noteId, pass.attempt) { vm.showPassCard(pass.noteId, pass.attempt) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val playing by app.audio.playingKey.collectAsState()
     val sync by app.repo.status.collectAsState()
@@ -331,8 +322,6 @@ fun StudyRoute(
             onTypeInstead = vm::typeInstead,
             onTick = { app.haptics.tick() },
             onCardProgress = vm::onCardProgress,
-            onCardRound = vm::onCardRound,
-            onCardHard = vm::onCardHard,
             onCardListen = vm::onCardListen,
             // ⋯ → Sentence coach: a Claude thread with the card's sentence waiting on ✏️ Check / 🔍 Explain; its
             // "← Back to your card" (and back) return to the card as it was (docs/CHAT.md "Coach entry points").
@@ -429,9 +418,9 @@ fun StudyRoute(
             onContinueExtras = vm::continueToExtras, // Lab today split
             onMiniGoalFaded = vm::miniGoalFaded,
             onMiniGoalBreak = { vm.miniGoalBreak(); onExit() },
-            onPassAnswer = { right, answered, suggested, hard ->
+            onPassAnswer = { right, answered, suggested ->
                 vm.passAnswered(right)
-                passActions?.onPassAnswer?.invoke(right, answered, suggested, hard)
+                passActions?.onPassAnswer?.invoke(right, answered, suggested)
             },
             onPassLongTerm = { on -> passActions?.onPassLongTerm?.invoke(on) },
             onPassBump = { on -> passActions?.onPassBump?.invoke(on) },
@@ -530,9 +519,6 @@ private fun cardTransition(lastRating: Int?): ContentTransform = studyCardTransi
 
 @Composable
 private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int, onCountsCopied: (CountsCopy) -> Unit, onClose: () -> Unit = actions.onClose, onMiniGoalTap: () -> Unit = {}) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { StudyPrefs.get(ctx) }
-    val hardMode by prefs.hardMode.collectAsState()
     val showTodayLeft = ui.todayLeft.any && (ui.phase is StudyPhase.Showing || ui.phase is StudyPhase.Loading)
     val (offlineLabel, _) = offlinePillLabel(ui.online, ui.forcedOffline)
     val offlineSuffix = if ((ui.forcedOffline || !ui.online) && pendingReviews > 0) " ($pendingReviews)" else ""
@@ -542,7 +528,6 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
             maxWidth, ui.counts,
             TopBarChips(
                 todayLeft = if (showTodayLeft) ui.todayLeft.chip else null,
-                hardModeLabel = if (ui.practice == null) dev.jeromeswannack.chineselearning.lab.core.HardMode.CHIP.getValue(hardMode) else null,
                 offlineLabel = offlineLabel + offlineSuffix,
             ),
         )
@@ -552,14 +537,6 @@ private fun StudyTopBar(ui: StudyUi, actions: StudyActions, pendingReviews: Int,
                 QueueCountsBar(ui.counts, ui.activeBucket, Modifier.weight(1f), onCountsCopied, style = fit.counts)
                 // Lab today split: what's waiting after the cards ("📘2 📖1").
                 if (showTodayLeft && fit.showTodayLeft) TodayLeftChip(ui.todayLeft)
-                // Hard mode: Off · Red cards only · All cards (the regular session only, never the tutor-notes practice).
-                if (ui.practice == null) {
-                    HardModeChip(hardMode, compact = fit.compactChips, onChange = { next ->
-                        prefs.setHardMode(next)
-                        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.hard_mode", mapOf("action" to "set", "mode" to next, "where" to "header"))
-                    })
-                    Spacer(Modifier.width(if (fit.compactChips) 2.dp else 6.dp))
-                }
                 OfflinePill(ui.online, ui.forcedOffline, pendingReviews, actions.onToggleOffline, compact = fit.compactChips)
                 IconButton(onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onUndo), enabled = ui.canUndo) {
                     Icon(Icons.AutoMirrored.Filled.Undo, "Undo last review", tint = if (ui.canUndo) Lab.colors.ink else Lab.colors.muted.copy(alpha = 0.3f))
@@ -608,12 +585,6 @@ private fun PassTopBar(pass: PassCardUi, ui: StudyUi, actions: StudyActions, pen
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             Text("${pass.done}/${pass.total}", color = Palette.Secondary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp).testTag(PASS_COUNT_TAG))
-            // Hard mode in the pass (its own setting, default All words; docs/HOMEWORK.md §3e).
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            HardModeChip(pass.hardMode, compact = true, pass = true, onChange = { next ->
-                StudyPrefs.get(ctx).setPassHardMode(next)
-                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("homework.pass_hard_mode", mapOf("mode" to next, "where" to "header"))
-            })
             OfflinePill(ui.online, ui.forcedOffline, pendingReviews, actions.onToggleOffline)
             IconButton(onClick = dev.jeromeswannack.chineselearning.lab.ui.kit.TakeLocks.guard(actions.onPassUndo), enabled = pass.canUndo && !pass.busy, modifier = Modifier.testTag(PASS_UNDO_TAG)) {
                 Icon(Icons.AutoMirrored.Filled.Undo, "Undo last answer", tint = if (pass.canUndo) Lab.colors.ink else Lab.colors.muted.copy(alpha = 0.3f))
@@ -636,32 +607,9 @@ private fun PassTopBar(pass: PassCardUi, ui: StudyUi, actions: StudyActions, pen
                     modifier = Modifier.testTag(PASS_RETRY_TAG),
                 )
             }
-            dev.jeromeswannack.chineselearning.lab.core.PassAngles.anglesLabel(pass.hardMode)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag(PASS_ANGLES_TAG))
-            }
-        }
-        // A second angle: "🔄 Second angle · English → Chinese".
-        dev.jeromeswannack.chineselearning.lab.core.PassAngles.angleLine(pass.angle, pass.cardType)?.let { line ->
-            Text(
-                line,
-                style = MaterialTheme.typography.labelMedium,
-                color = Palette.Secondary,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape)
-                    .background(Palette.Secondary.copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .testTag(PASS_ANGLE_LINE_TAG),
-            )
         }
     }
 }
-
-/** Test tag of the pass's "🎯 2 angles per word" under its bar (Hard mode). */
-const val PASS_ANGLES_TAG = "hw-pass-angles"
-
-/** Test tag of a second angle's banner. */
-const val PASS_ANGLE_LINE_TAG = "hw-pass-angle-line"
 
 /** Test tag of the pass's "2 to try again" / "Trying again · 2 left" under its bar. */
 const val PASS_RETRY_TAG = "hw-pass-retry"

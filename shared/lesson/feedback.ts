@@ -3,7 +3,7 @@
  * one rule for every exercise type and both apps (Lab port core `LessonFeedback.kt`, parity-tested by
  * parity/fixtures/lesson-feedback.ts):
  *
- * 1. **Feel** — a right answer is felt: the success haptic + chime (`StudyFeel`, shared/study/hardMode.ts)
+ * 1. **Feel** — a right answer is felt: the success haptic + chime (`StudyFeel`, shared/study/studyFeel.ts)
  *    and a SMALL confetti burst at the verdict (never the full-screen rain) — `lessonFeel(moment)`.
  * 2. **No loading states** — on submit the model answer and the device's own diff show at once; Claude's
  *    check (answer check, sentence feedback, the speaking check) runs behind a slim "Claude is checking…"
@@ -16,7 +16,7 @@
  *    exercise's answer, or for an open-ended exercise its example; `sayAgainFix(…)` = Claude's corrected
  *    sentence, when it is worth practising on its own.
  */
-import type { StudyFeel } from '../study/hardMode';
+import type { StudyFeel } from '../study/studyFeel';
 import type { LessonExercise } from './types';
 import { diffHanzi, isExactHanziMatch, normalizeHanziAnswer } from './answer-check';
 import { DIGIT_RUN, digitRunToHanzi, digitsToHanzi } from '../text/numberHanzi';

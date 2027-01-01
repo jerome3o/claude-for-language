@@ -5,10 +5,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 
 /**
- * Hard mode's moments, felt (core [HardMode] `StudyFeel`: success · round_right · round_done · nearly · miss;
+ * What an answer feels like (core [StudyFeel]: success · round_right · round_done · nearly · miss;
  * the web's services/studyFeel.ts). Haptics follow More / Settings → App → Haptics, sounds the app's sound switch.
  */
 fun interface StudyFeelPlayer {
@@ -19,11 +19,11 @@ fun interface StudyFeelPlayer {
 class AppStudyFeel(private val app: LabApp) : StudyFeelPlayer {
     override fun play(feel: String) {
         when (feel) {
-            HardMode.FEEL_SUCCESS -> { app.haptics.success(); app.sounds.play(Sounds.Sfx.CORRECT, 0.9f) }
-            HardMode.FEEL_ROUND_RIGHT -> { app.haptics.success(0.85f); app.sounds.play(Sounds.Sfx.CORRECT, 0.7f, rate = 1.12f) }
-            HardMode.FEEL_ROUND_DONE -> { app.haptics.celebrate(); app.sounds.play(Sounds.Sfx.MILESTONE, 0.8f) }
-            HardMode.FEEL_NEARLY -> app.haptics.tick()
-            HardMode.FEEL_MISS -> { app.haptics.wrong(); app.sounds.play(Sounds.Sfx.WRONG, 0.5f) }
+            StudyFeel.SUCCESS -> { app.haptics.success(); app.sounds.play(Sounds.Sfx.CORRECT, 0.9f) }
+            StudyFeel.ROUND_RIGHT -> { app.haptics.success(0.85f); app.sounds.play(Sounds.Sfx.CORRECT, 0.7f, rate = 1.12f) }
+            StudyFeel.ROUND_DONE -> { app.haptics.celebrate(); app.sounds.play(Sounds.Sfx.MILESTONE, 0.8f) }
+            StudyFeel.NEARLY -> app.haptics.tick()
+            StudyFeel.MISS -> { app.haptics.wrong(); app.sounds.play(Sounds.Sfx.WRONG, 0.5f) }
         }
     }
 }

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
-import { appendNoteSentences, getNoteSentenceTexts, getNotesForRoundTopUp, getNotesForSentenceTopUp } from '../../db/queries';
+import { appendNoteSentences, getNoteSentenceTexts, getNotesForFreshTopUp, getNotesForSentenceTopUp } from '../../db/queries';
 import { listenTopUpCounts, listenTopUpPlan } from '@shared/study/listenContext';
 import { syncCardSentences } from '../../db/card-sentence';
 
@@ -65,7 +65,7 @@ describe('getNotesForSentenceTopUp', () => {
   });
 });
 
-describe('getNotesForRoundTopUp (the Sentence round\'s fresh buffer)', () => {
+describe('getNotesForFreshTopUp (a listening card short of fresh sentences)', () => {
   it('any total, the caller\'s own, no daily rule — only a job already in flight or given up on today is skipped', async () => {
     await addNote('big', 'u1', '这是银行。', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']); // 9: a listening top-up would skip it
     await addNote('done-today', 'u1', null, ['a', 'b', 'c', 'd', 'e', 'f']);
@@ -77,7 +77,7 @@ describe('getNotesForRoundTopUp (the Sentence round\'s fresh buffer)', () => {
     db.raw.run("INSERT INTO note_sentence_jobs (note_id, status, attempts, updated_at) VALUES ('in-flight', 'queued', 1, datetime('now', '-2 minutes'))");
     db.raw.run("INSERT INTO note_sentence_jobs (note_id, status, attempts, updated_at) VALUES ('stale-queued', 'queued', 1, datetime('now', '-1 hour'))");
     db.raw.run("INSERT INTO note_sentence_jobs (note_id, status, attempts, updated_at) VALUES ('failed', 'error', 3, datetime('now', '-1 hour'))");
-    const got = await getNotesForRoundTopUp(db, 'u1', ['big', 'done-today', 'in-flight', 'stale-queued', 'failed', 'theirs']);
+    const got = await getNotesForFreshTopUp(db, 'u1', ['big', 'done-today', 'in-flight', 'stale-queued', 'failed', 'theirs']);
     expect(Object.fromEntries(got.map((r) => [r.id, r.total]))).toEqual({ big: 9, 'done-today': 6, 'stale-queued': 1 });
   });
 });

@@ -24,7 +24,7 @@ const SLOW = 0.75;
 function MisheardCompare({ sentence, pair: given, from, onClose }: {
   sentence: MisheardSentence;
   pair?: MisheardPair;
-  from: 'list' | 'round' | 'tone_ear';
+  from: 'list' | 'tone_ear';
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>(given ? 'hear' : 'edit');

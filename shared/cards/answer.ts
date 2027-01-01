@@ -25,7 +25,7 @@
  * applies to the whole-answer `sound` check.
  *
  * A dropped little word (`dropped`, given by `practiseSentence` in shared/coach/practise.ts — saying a
- * SENTENCE aloud: the Sentence round, the example sentence rows, the Coach — never by this check, so a
+ * SENTENCE aloud: the example sentence rows, the Coach — never by this check, so a
  * lesson whose point IS the 了 still marks it): a sentence (≥ `DROPPED_MIN_CHARS` Han characters) said
  * with exactly one of `DROPPABLE_FUNCTION_CHARS` missing — 虾饺我最喜欢的点心 for 虾饺是我最喜欢的点心 —
  * counts as right: an unstressed 是 / 的 / 了 is the first thing a recogniser loses when the learner

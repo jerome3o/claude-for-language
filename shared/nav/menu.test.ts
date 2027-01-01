@@ -95,7 +95,7 @@ describe('search', () => {
   it('names come before other words for a thing', () => {
     expect(find('re')[0]).toBe('readers');
     expect(find('settings')[0]).toBe('settings');
-    expect(find('hard')[0]).toBe('hard-mode');
+    expect(find('tone')[0]).toBe('tone-ear');
   });
 
   it('does not match the middle of another word for a thing', () => {
@@ -107,7 +107,7 @@ describe('search', () => {
   });
 
   it('every word must match; nothing for an empty or unknown query', () => {
-    expect(find('hard homework')).toEqual(['homework-hard-mode']);
+    expect(find('handwriting exercises')).toEqual(['handwriting']);
     expect(find('   ')).toEqual([]);
     expect(find('zzz')).toEqual([]);
     expect(find('?!')).toEqual([]);

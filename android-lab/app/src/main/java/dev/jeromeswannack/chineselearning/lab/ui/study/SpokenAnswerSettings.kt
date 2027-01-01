@@ -29,15 +29,6 @@ fun SpokenAnswerSection(
     /** Settings → Cards & answers → "Shimmer new characters" (the web's `NewCharShimmerSetting`); null = not shown. */
     newCharShimmerOn: Boolean? = null,
     onNewCharShimmerChange: (Boolean) -> Unit = {},
-    /** Settings → Cards & answers → "Hard mode" (the web's `HardModeSetting`): "off" | "red" | "all"; null = not shown. */
-    hardMode: String? = null,
-    onHardModeChange: (String) -> Unit = {},
-    /** Settings → Cards & answers → "Sentences by ear in Hard mode" (the web's `SentencesByEarSetting`; on by default); null = not shown. */
-    sentencesByEar: Boolean? = null,
-    onSentencesByEarChange: (Boolean) -> Unit = {},
-    /** Settings → Lessons & homework → "Hard mode in homework" (the web's `PassHardModeSetting`; default "all"); null = not shown. */
-    passHardMode: String? = null,
-    onPassHardModeChange: (String) -> Unit = {},
     onChange: (Boolean) -> Unit,
 ) {
     SpokenAnswerCard(
@@ -47,17 +38,6 @@ fun SpokenAnswerSection(
         },
     ) {
         if (on != null) ToggleRow("🎤", SKIP_REVIEW_LABEL, on, onChange = onChange)
-        if (hardMode != null) HardModeChoices(hardMode, onHardModeChange)
-        if (sentencesByEar != null) {
-            ToggleRow(
-                "👂",
-                dev.jeromeswannack.chineselearning.lab.core.SentenceRound.BY_EAR_TITLE,
-                sentencesByEar,
-                desc = dev.jeromeswannack.chineselearning.lab.core.SentenceRound.BY_EAR_HINT,
-                onChange = onSentencesByEarChange,
-            )
-        }
-        if (passHardMode != null) PassHardModeChoices(passHardMode, onPassHardModeChange)
         if (wordTagsOn != null) {
             ToggleRow(
                 "🏷",
@@ -107,7 +87,7 @@ const val NEW_CHAR_SHIMMER_OFF_DESC = "Off — new characters look like every ot
 
 /**
  * One of the study card's switches (per device, StudyPrefs, like the web's localStorage ones), by its id in core
- * `AppMenu.SETTINGS`: spoken-answers, hard-mode, sentences-by-ear, homework-hard-mode, word-tags, card-pictures,
+ * `AppMenu.SETTINGS`: spoken-answers, word-tags, card-pictures,
  * new-characters.
  */
 @Composable
@@ -117,30 +97,10 @@ fun SpokenAnswerSettings(app: LabApp, id: String) {
     val tagsOn by prefs.wordTagsOn.collectAsState()
     val picturesOn by prefs.picturesOn.collectAsState()
     val shimmerOn by prefs.newCharShimmerOn.collectAsState()
-    val hardMode by prefs.hardMode.collectAsState()
-    val passHardMode by prefs.passHardMode.collectAsState()
-    val byEar by prefs.sentencesByEar.collectAsState()
     fun changed(setting: String, value: String) = app.analytics.track("settings.change", mapOf("setting" to setting, "value" to value))
     fun onOff(on: Boolean) = if (on) "on" else "off"
     SpokenAnswerSection(
         on.takeIf { id == "spoken-answers" },
-        sentencesByEar = byEar.takeIf { id == "sentences-by-ear" },
-        onSentencesByEarChange = { next ->
-            prefs.setSentencesByEar(next)
-            changed("sentences_by_ear", onOff(next))
-        },
-        passHardMode = passHardMode.takeIf { id == "homework-hard-mode" },
-        onPassHardModeChange = { next ->
-            prefs.setPassHardMode(next)
-            changed("pass_hard_mode", next)
-            app.analytics.track("homework.pass_hard_mode", mapOf("mode" to next, "where" to "settings"))
-        },
-        hardMode = hardMode.takeIf { id == "hard-mode" },
-        onHardModeChange = { next ->
-            prefs.setHardMode(next)
-            changed("hard_mode", next)
-            app.analytics.track("study.hard_mode", mapOf("action" to "set", "mode" to next, "where" to "settings"))
-        },
         wordTagsOn = tagsOn.takeIf { id == "word-tags" },
         onWordTagsChange = { next ->
             prefs.setWordTagsOn(next)

@@ -53,11 +53,6 @@ fun PassSentences(
     startMore: Boolean = false,
     /** The card's sentence-row 🎤 (read it aloud — the pass's rows show the Chinese); null = none. */
     practise: dev.jeromeswannack.chineselearning.lab.ui.study.SentencePractiseState? = null,
-    /**
-     * Hard mode in the pass (docs/HOMEWORK.md §3e): this showing's Sentence round — those sentences come
-     * first, opened and outlined with how each went, before "+ N more" (the web's SentenceSet `roundRows`).
-     */
-    roundMarks: List<dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark> = emptyList(),
     /** The rows a listening card's "Listen in context" showed, in its order: first, like the card back (core AnswerOrder). */
     questionOrder: List<String> = emptyList(),
 ) {
@@ -65,17 +60,15 @@ fun PassSentences(
     val state = remember(key) { SentenceRowsState(startExplained).apply { steps.putAll(startSteps) } }
     var more by remember(key) { mutableStateOf(startMore) }
     var adding by remember(key) { mutableStateOf<Chunk?>(null) }
-    val firstKeys = dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.questionKeys(questionOrder, roundMarks.map { it.key })
-    val ordered = if (firstKeys.isEmpty()) rows
-        else dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.order(rows.map { it.key }, firstKeys).mapNotNull { k -> rows.firstOrNull { it.key == k } }
-    val markOf = roundMarks.associateBy { it.key }
+    val ordered = if (questionOrder.isEmpty()) rows
+        else dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.order(rows.map { it.key }, questionOrder).mapNotNull { k -> rows.firstOrNull { it.key == k } }
     // What the question side showed comes before "+ N more" (nothing shown → the card's own sentence).
-    val first = maxOf(1, firstKeys.filter { k -> rows.any { it.key == k } }.toSet().size)
+    val first = maxOf(1, questionOrder.filter { k -> rows.any { it.key == k } }.toSet().size)
     val shown = if (more) ordered else ordered.take(first)
     val hidden = maxOf(0, ordered.size - first)
     Column(modifier.fillMaxWidth().testTag("hw-pass-sentences")) {
         for (row in shown) {
-            SentenceRowView(row, state, online, playingKey, actions, onPlay, onAdd = { adding = it }, startStep = 1, englishToggle = false, practise = practise, roundMark = markOf[row.key])
+            SentenceRowView(row, state, online, playingKey, actions, onPlay, onAdd = { adding = it }, startStep = 1, englishToggle = false, practise = practise)
         }
         if (hidden > 0) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

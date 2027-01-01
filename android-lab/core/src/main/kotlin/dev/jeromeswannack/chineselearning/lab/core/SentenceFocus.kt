@@ -2,11 +2,11 @@ package dev.jeromeswannack.chineselearning.lab.core
 
 /**
  * Natural example sentences only — a port of shared/study/sentenceFocus.ts, parity-tested
- * (parity/fixtures/sentence-round.ts `natural` → SentenceRoundParityTest). docs/STUDY_SESSION.md "Natural sentences".
+ * (parity/fixtures/sentence-focus.ts → SentenceFocusParityTest). docs/STUDY_SESSION.md "Natural sentences".
  *
  * Until Nov 2026 the sentence-set generator HAD to write one sentence around a word sharing a character with the
  * target (focus `shared_character`) and one around an easily-confused / similar-sounding word (`contrast`); Jerome
- * found them contrived. Those rows stay stored but are never a round exercise, never count toward "enough
+ * found them contrived. Those rows stay stored but never count toward "enough
  * sentences" (the top-ups) and come after the natural ones in the card's list.
  */
 object SentenceFocus {

@@ -14,10 +14,7 @@ const SHOTS = process.env.SHOTS_DIR;
 
 // The phone the app is used on (folded Pixel Fold).
 test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH || undefined } });
-test.beforeEach(async ({ page, context }) => {
-  await page.addInitScript(() => localStorage.setItem('pass-hard-mode-v1', 'off'));
-  await skipFirstCardExplainer(context);
-});
+test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 
 async function api<T = unknown>(
   request: APIRequestContext,

@@ -16,7 +16,6 @@
  * (✓ ① 就是…吧 · ~ ③ 是关于…的 · ✗ …), "A cleaner version" (what they meant, with the real fixes
  * marked) and each tip's better version with its pinyin.
  */
-import type { ReactNode } from 'react';
 import { CLAUDE_CHECKING_LINE } from '@shared/lesson/feedback';
 import { answerCheckChip, cleanerVersion, correctedDisplay, speakingPartMark, tipSegments, wordsPinyinLine, type AnswerCheck } from '@shared/lesson/answerCheck';
 import { firstSentence } from '@shared/cards/answer-diff';
@@ -48,7 +47,7 @@ export function AnswerCheckCard({ state, answer, speak, onRetry, onAsk, askLabel
   return <AnswerCheckBody check={state.check} answer={answer} speak={speak} onRetry={onRetry} onAsk={onAsk} askLabel={askLabel} />;
 }
 
-export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel, compact, afterHead, hideFix, detail = false }: {
+export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel, compact, detail = false }: {
   check: AnswerCheck;
   answer: string;
   speak?: (text: string) => void;
@@ -57,13 +56,6 @@ export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel
   askLabel?: string;
   /** The attempt review: no actions, no audio. */
   compact?: boolean;
-  /** Under the chip + headline (Hard mode's "You said" vs the model answer). */
-  afterHead?: ReactNode;
-  /**
-   * No red-pen fix of his sentence (Hard mode's sentence check: the card's answer is the answer, shown above;
-   * the fix is at most a small labelled line there — shared/study/sentenceAnswerCheck.ts `sentenceCheckView`).
-   */
-  hideFix?: boolean;
   /**
    * The whole check — tips, the red-pen fix, the alternative, each part's note (the attempt review, a record the
    * tutor reads). Off everywhere he answers (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"): the
@@ -85,7 +77,6 @@ export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel
           <span className="answer-check-headline" data-testid="answer-check-headline">{why}</span>
         </div>
         {more && <AnswerWhy why={null} more={more} surface="lesson_answer_check" />}
-        {afterHead}
         {check.parts && check.parts.length > 0 && (
           <ul className="answer-check-parts slim" data-testid="answer-check-parts">
             {check.parts.map((p, i) => {
@@ -115,7 +106,6 @@ export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel
         <span className={`answer-check-chip ${chip.tone}`}>{chip.label}</span>
         <span className="answer-check-headline">{check.headline}</span>
       </div>
-      {afterHead}
       {check.parts && check.parts.length > 0 && (
         <ul className="answer-check-parts" data-testid="answer-check-parts">
           {check.parts.map((p, i) => {
@@ -134,7 +124,7 @@ export function AnswerCheckBody({ check, answer, speak, onRetry, onAsk, askLabel
         </ul>
       )}
       {check.cleaned && <CleanerVersion check={check} speak={speak} />}
-      {check.corrected && !check.cleaned && !hideFix && <CorrectedLine check={check} answer={answer} speak={speak} />}
+      {check.corrected && !check.cleaned && <CorrectedLine check={check} answer={answer} speak={speak} />}
       {check.tips.length > 0 && (
         <ul className="answer-check-tips">
           {check.tips.map((tip, i) => {

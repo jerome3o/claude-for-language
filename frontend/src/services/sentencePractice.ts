@@ -1,16 +1,15 @@
 /**
  * Practice per example sentence on this device (docs/STUDY_SESSION.md "Sentence practice history";
  * rules in shared/study/sentenceHistory.ts, Lab `data/sentences/SentencePracticeStore.kt`): every 🎤 take
- * on a sentence (the Sentence round, the answer side's rows) and every "Stop showing this sentence" /
+ * on a sentence (the answer side's rows) and every "Stop showing this sentence" /
  * "Show again" is an event, written here first (offline-first), uploaded to `POST /api/me/sentence-practice`
  * (idempotent by id) at once when online and in every sync, and the other devices' events come down after
- * a cursor. `useSentenceStats(noteId)` folds a note's events (`sentenceStats`) for the round's picks and the
- * hidden rows. Its own small IndexedDB, like the chat outbox.
+ * a cursor. `useSentenceStats(noteId)` folds a note's events (`sentenceStats`) for the hidden rows and
+ * "Listen in context" (what he has heard). Its own small IndexedDB, like the chat outbox.
  *
- * Fresh sentences: the Sentence round asks sentences he has never practised first and keeps a buffer of
- * them (`moreSentencesWanted`) — fewer than six fresh (or four left) asks the sentence top-up for more, at
- * most every ten minutes per word; the rows + clips are pulled a little later; offline the ask waits for the
- * next sync. "✨ New sentences coming" only when the round itself is short (`sentencesComingShown`).
+ * More sentences: "Listen in context" short of fresh or simple ones and "Or say a sentence" short of English examples
+ * ask the sentence top-up, at most every ten minutes per word; the rows + clips are pulled a little later; offline the
+ * ask waits for the next sync.
  */
 import Dexie, { type Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -81,7 +80,7 @@ async function addEvent(e: Omit<SentencePracticeEvent, 'id' | 'at'>): Promise<Se
   return plain;
 }
 
-/** A take on a sentence was judged (round or row; mode listen = Sentences by ear). `rowKey` = the list's row key (`clue:<noteId>` or the set id). */
+/** A take on a sentence was judged (an answer-side row). `rowKey` = the list's row key (`clue:<noteId>` or the set id). */
 export function recordSentenceAttempt(noteId: string, rowKey: string, mode: SentencePracticeMode, result: SentencePracticeResult): void {
   void addEvent({ note_id: noteId, sentence_key: sentenceHistoryKey(rowKey), kind: 'attempt', mode, result, reason: null });
 }
@@ -96,13 +95,13 @@ export function recordSentenceHeard(noteId: string, rowKey: string): void {
 }
 
 /** "Stop showing this sentence". Returns the event (Undo = `unhideSentence`). */
-export function hideSentence(noteId: string, rowKey: string, reason: SentenceHideReason, where: 'round' | 'list'): Promise<SentencePracticeEvent> {
+export function hideSentence(noteId: string, rowKey: string, reason: SentenceHideReason, where: 'list'): Promise<SentencePracticeEvent> {
   track('study.sentence_hidden', { reason, where, unhidden: false });
   return addEvent({ note_id: noteId, sentence_key: sentenceHistoryKey(rowKey), kind: 'hide', mode: null, result: null, reason });
 }
 
 /** "Show again" / Undo. */
-export function unhideSentence(noteId: string, rowKey: string, where: 'round' | 'list'): Promise<SentencePracticeEvent> {
+export function unhideSentence(noteId: string, rowKey: string, where: 'list'): Promise<SentencePracticeEvent> {
   track('study.sentence_hidden', { where, unhidden: true });
   return addEvent({ note_id: noteId, sentence_key: sentenceHistoryKey(rowKey), kind: 'unhide', mode: null, result: null, reason: null });
 }
@@ -179,10 +178,11 @@ export async function syncSentencePractice(): Promise<void> {
   await flushPendingTopUps();
 }
 
-// --- "✨ New sentences coming for this word" ---------------------------------------------------
+// --- asking for more sentences -----------------------------------------------------------------
 
+/** Stored under its first name (it held the removed Sentence round's asks too): renaming it would drop waiting asks. */
 const TOPUP_KEY = 'sentence-round-topups-v2';
-/** Why: the round's buffer ('few' / 'fresh', sentenceHistory.ts) or the English → 汉字 card's examples ('production', productionSentence.ts). */
+/** Why: "Listen in context" ('fresh'; 'few' = an older build's waiting ask, sentenceHistory.ts) or the English → 汉字 card's examples ('production', productionSentence.ts). */
 type TopUpReason = MoreSentencesReason | 'production';
 /** `want: 'simple'` — "Listen in context" is short of simple sentences too (shared/study/listenContext.ts). */
 type TopUpWant = { reason: TopUpReason; count: number; want?: 'simple' };
@@ -221,8 +221,7 @@ async function postTopUp(noteIds: string[], reason: TopUpReason, counts: Record<
 
 /**
  * The new rows come down with the next sentence sync; pull them a little after the ask instead (the
- * server writes them in well under a minute) and download their clips, so the round's buffer plays
- * offline. Best-effort.
+ * server writes them in well under a minute) and download their clips, so they play offline. Best-effort.
  */
 function pullNewSentencesSoon(noteIds: string[]): void {
   for (const delay of [45_000, 150_000]) {
@@ -238,8 +237,7 @@ function pullNewSentencesSoon(noteIds: string[]): void {
 }
 
 /**
- * Ask for more sentences for this word (`moreSentencesWanted`: its fresh buffer is low, or too few are
- * left): at most once per SENTENCE_TOPUP_RETRY_MS; offline → at the next sync.
+ * Ask for more sentences for this word (`listenTopUpWant`, `productionTopUpWant`): at most once per SENTENCE_TOPUP_RETRY_MS; offline → at the next sync.
  */
 export function requestMoreSentences(noteId: string, want: TopUpWant): void {
   const s = readTopUps();
@@ -311,7 +309,7 @@ async function flushPendingTopUps(): Promise<void> {
       /* next sync */
     }
   }
-  // Anything else (an older shape) is dropped: the round asks again when it opens.
+  // Anything else (an older shape) is dropped: the card asks again when it shows.
   for (const [id, w] of entries) if (!TOPUP_REASONS.includes(w?.reason)) delete s.pending[id];
   writeTopUps(s);
 }

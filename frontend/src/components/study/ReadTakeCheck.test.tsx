@@ -1,8 +1,7 @@
 /**
  * A read card's take checked by Claude (shared/study/readTakeCheck.ts; docs/STUDY_SESSION.md "You said"):
  * Jerome's 我越学中文，越觉得英文很繁琐。 read as 我越学中文，越觉得英语很"繁琐"。 — the box shows "Checking…" (never
- * the bare ✗ Didn't match), then ≈ Close with Claude's reason; the quotes are gone from what he said; Hard mode's
- * question goes checking → close (≈ Nearly). Only the quotes differing = ✓ Match on the device, no call.
+ * the bare ✗ Didn't match), then ≈ Close with Claude's reason; the quotes are gone from what he said. Only the quotes differing = ✓ Match on the device, no call.
  * Offline → the device's verdict. The harness wires `useReadTakeCheck` + `YouSaid` the way StudyCard does.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -11,7 +10,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { AnswerCheck, AnswerCheckInput } from '@shared/lesson/answerCheck';
 import { compareTranscription } from '@shared/recordings/transcript';
 import { tidySpokenTranscript } from '@shared/cards/answer';
-import { hardModeQuestionResult } from '@shared/study/hardMode';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,10 +47,8 @@ async function mount(said: string, checker: (input: AnswerCheckInput) => Promise
       showingKey: 'c1', cardType: 'hanzi_to_meaning', hanzi: CARD, pinyin: PINYIN, english: ENGLISH,
       comparison: raw, transcribing: false, online, where: 'session', checker,
     });
-    const take = rc.comparison!;
-    const question = rc.checking ? 'checking' : hardModeQuestionResult({ take: { status: 'done', isMatch: take.isMatch, containsExpected: take.containsExpected, tonesOff: !!take.tonesOff } });
     return (
-      <div data-testid="card" data-question={question}>
+      <div>
         <YouSaid
           hanzi={tidySpokenTranscript(raw.transcribedHanzi, CARD)}
           pinyin={tidySpokenTranscript(raw.transcribedPinyin, CARD)}
@@ -77,7 +73,6 @@ describe('a read card\'s take checked by Claude', () => {
     expect(q('you-said')!.dataset.state).toBe('checking');
     expect(q('you-said-verdict')!.textContent).toContain('Checking…');
     expect(host.textContent).not.toContain('Didn’t match');
-    expect(q('card')!.dataset.question).toBe('checking');
     // The slim diff against the card: 语 for 文 marked, the card's own punctuation.
     expect(q('you-said-hanzi')!.textContent).toBe('我越学中文，越觉得英语很繁琐。');
     expect(q('you-said-hanzi')!.querySelector('[data-kind="wrong"]')!.textContent).toBe('语');
@@ -90,7 +85,6 @@ describe('a read card\'s take checked by Claude', () => {
     expect(q('you-said-verdict')!.dataset.icon).toBe('approx');
     // ONE short line from the diff — not Claude's explanation.
     expect(q('you-said-reason')!.textContent).toBe('语 instead of 文');
-    expect(q('card')!.dataset.question).toBe('close');
     expect(track).toHaveBeenCalledWith('study.read_take_check', expect.objectContaining({ verdict: 'almost', input: 'spoken', card_type: 'hanzi_to_meaning', where: 'session' }));
   });
 
@@ -101,7 +95,6 @@ describe('a read card\'s take checked by Claude', () => {
     expect(q('you-said-verdict')!.textContent).toBe('Match');
     expect(q('you-said-hanzi')!.textContent).toBe('我越学中文，越觉得英文很繁琐。');
     expect(checker).not.toHaveBeenCalled();
-    expect(q('card')!.dataset.question).toBe('right');
   });
 
   it('wrong → ✗ Didn\'t match with ONE line (Claude\'s first sentence when the take is far off), never the tip', async () => {
@@ -111,7 +104,6 @@ describe('a read card\'s take checked by Claude', () => {
     expect(q('you-said-verdict')!.textContent).toBe('Didn’t match');
     expect(q('you-said-reason')!.textContent).toContain('That isn’t what the card says.');
     expect(q('you-said-tip')).toBeNull();
-    expect(q('card')!.dataset.question).toBe('wrong');
   });
 
   it('offline: no call, the device\'s ✗ stands', async () => {

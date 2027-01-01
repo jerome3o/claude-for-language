@@ -7,8 +7,7 @@ import { skipFirstCardExplainer } from './fixtures/explainer';
  * 我越学中文，越觉得英语很"繁琐"。 and the box said a flat "✕ Didn't match". Now:
  * - only the recogniser's quote marks differing → ✓ Match on the device, the quotes not shown, no Claude call;
  * - 英语 for 英文 → "Checking…" (never the bare ✗), then the worker's read-aloud check (its E2E stand-in,
- *   services/answer-check-fake.ts — hermetic) → ≈ Close with the reason;
- * - Hard mode's question: checking → ≈ Nearly with Claude's card.
+ *   services/answer-check-fake.ts — hermetic) → ≈ Close with the reason.
  */
 test.use({
   viewport: { width: 412, height: 915 },
@@ -47,9 +46,8 @@ async function api<T = unknown>(
 }
 
 /** A new account with the one sentence card, only its read card in the queue; takes upload and hear `heard`. */
-async function setUp(page: Page, request: APIRequestContext, heard: string, hardMode: 'off' | 'all') {
+async function setUp(page: Page, request: APIRequestContext, heard: string) {
   await skipFirstCardExplainer(page.context());
-  await page.addInitScript((mode) => { try { localStorage.setItem('sentence-gate-v1', mode); } catch { /* ignore */ } }, hardMode);
   await page.route('**/api/transcribe/live', (route) => route.fulfill({ json: { provider: 'upload' } }));
   await page.route(/\/api\/transcribe$/, (route) => route.fulfill({ json: { text: heard, language: 'zh', provider: 'e2e' } }));
   await page.route('**/api/notes/*/ensure-audio', (route) => route.abort());
@@ -88,7 +86,7 @@ async function setUp(page: Page, request: APIRequestContext, heard: string, hard
 
 test('only the recogniser\'s quote marks differ: ✓ Match on the device, quotes not shown, no Claude call', async ({ page, request }) => {
   test.setTimeout(120_000);
-  const { checks } = await setUp(page, request, '我越学中文，越觉得英文很"繁琐"。', 'off');
+  const { checks } = await setUp(page, request, '我越学中文，越觉得英文很"繁琐"。');
   await expect(page.getByTestId('study-card-back')).toBeVisible();
   const box = page.getByTestId('you-said');
   await expect(box).toHaveAttribute('data-state', 'match', { timeout: 15000 });
@@ -106,7 +104,7 @@ test('only the recogniser\'s quote marks differ: ✓ Match on the device, quotes
 
 test('英语 for 英文: Checking… instead of ✗, then ≈ Close with Claude\'s reason', async ({ page, request }) => {
   test.setTimeout(120_000);
-  const { release, checks } = await setUp(page, request, '我越学中文，越觉得英语很"繁琐"。', 'off');
+  const { release, checks } = await setUp(page, request, '我越学中文，越觉得英语很"繁琐"。');
   await expect(page.getByTestId('study-card-back')).toBeVisible();
   const box = page.getByTestId('you-said');
   await expect(box).toHaveAttribute('data-state', 'checking', { timeout: 15000 });
@@ -123,23 +121,4 @@ test('英语 for 英文: Checking… instead of ✗, then ≈ Close with Claude\
   await expect(page.getByTestId('you-said-reason')).toHaveText('语 instead of 文');
   await expect(page.getByTestId('you-said-diff').locator('[data-kind="wrong"]')).toHaveText('语');
   await shot(page, 'read-take-03-close');
-});
-
-test('Hard mode: the read take is checking on the question, then ≈ Nearly with Claude\'s card', async ({ page, request }) => {
-  test.setTimeout(120_000);
-  const { release } = await setUp(page, request, '我越学中文，越觉得英语很"繁琐"。', 'all');
-  const feedback = page.getByTestId('hard-feedback');
-  await expect(feedback).toHaveAttribute('data-result', 'checking', { timeout: 15000 });
-  await expect(feedback).toContainText('Checking…');
-  await shot(page, 'read-take-04-hard-checking');
-  release();
-  await expect(feedback).toHaveAttribute('data-result', 'close', { timeout: 15000 });
-  // Slim: Claude's verdict as the line's chip, what differs, his take marked — then ONE why sentence (Claude's reason;
-  // Jerome: "one sentence as to why my answer is also okay or why it's wrong"), anything more behind "Explain more ›".
-  await expect(page.getByTestId('hard-sentence-check')).toBeVisible();
-  await expect(page.getByTestId('answer-diff-line')).toHaveText('≈ Almost · 语 instead of 文');
-  await expect(page.getByTestId('answer-why-text')).toHaveText('You said 英语 — the card has 英文 (same meaning).');
-  await expect(page.getByTestId('answer-why-detail')).toHaveCount(0);
-  await expect(page.getByTestId('hard-try-again')).toBeVisible();
-  await shot(page, 'read-take-05-hard-close');
 });

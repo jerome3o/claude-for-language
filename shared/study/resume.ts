@@ -41,16 +41,6 @@ export interface StudyResumePoint {
   answer: string;
   /** Time spent on the card before leaving (the review's time_spent_ms continues from it). */
   elapsed_ms: number;
-  /** The Sentence round was on screen (shared/study/sentenceRound.ts): it comes back, not the question. */
-  round_open?: boolean;
-  /** The round's exercises / the answer side's rows said right on this showing (the gate's count). */
-  sentences_right?: string[];
-  /** Hard mode (shared/study/hardMode.ts): the question's own answer was checked and its result was up (✓ / ✗ Try again). */
-  feedback_open?: boolean;
-  /** Hard mode: he looked at the answer before getting it right — Good / Easy stay locked on this showing. */
-  gave_up?: boolean;
-  /** The Sentence round's exercises as shown + each one's last result (the answer side marks them; the round comes back the same). */
-  round_log?: { id: string; result?: 'right' | 'close' | 'wrong' | null }[];
   /**
    * A listening card's "Listen in context" rows as this showing offered them (shared/study/listenContext.ts
    * `pickListenRows`): the question comes back with the same sentences in the same order, and the answer

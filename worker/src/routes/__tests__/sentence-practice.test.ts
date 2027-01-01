@@ -50,7 +50,7 @@ describe('sentence practice events', () => {
       { id: 'a1', note_id: 'n-bank', sentence_key: 'clue', kind: 'attempt', mode: 'read', result: 'right', at: '2026-10-20T08:00:00.000Z' },
       { id: 'a2', note_id: 'n-bank', sentence_key: 's1', kind: 'attempt', mode: 'translate', result: 'close', at: '2026-10-20T08:01:00.000Z' },
       { id: 'h1', note_id: 'n-bank', sentence_key: 's2', kind: 'hide', reason: 'weird', at: '2026-10-20T08:02:00.000Z' },
-      // Sentences by ear: a listen attempt (the meaning given in English).
+      // A listen attempt (the meaning given in English), as apps before Jan 2027 sent them.
       { id: 'l1', note_id: 'n-bank', sentence_key: 's1', kind: 'attempt', mode: 'listen', result: 'right', at: '2026-10-20T08:03:00.000Z' },
       { id: 'x1', note_id: 'n-x', sentence_key: 'clue', kind: 'attempt', mode: 'read', result: 'right', at: '2026-10-20T08:00:00.000Z' },
       { id: 'bad', note_id: 'n-bank', sentence_key: 'clue', kind: 'attempt', mode: 'sing', result: 'right', at: '2026-10-20T08:00:00.000Z' },

@@ -10,7 +10,7 @@
  * green, so right and close are siblings. The big hanzi of the card stays in normal ink: the result row carries the
  * state. Every surface that shows a verdict maps its own vocabulary through [resultStateOf].
  *
- * Lab: core `ResultState.kt`, parity-tested (android-lab/parity/fixtures/hard-mode.ts `resultStates`).
+ * Lab: core `ResultState.kt`, parity-tested (android-lab/parity/fixtures/study-feel.ts `resultStates`).
  */
 
 export type ResultState = 'right' | 'close' | 'wrong' | 'pending';
