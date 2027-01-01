@@ -2155,9 +2155,11 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
 
     /** A word chip: the reader word sheet with the sentence it was said in. */
     fun openChip(m: ChatMessageDto, index: Int) {
-        val words = _ui.value.words(m) ?: return
+        val stored = _ui.value.words(m)
+        val text = if (stored == null && m.isVoice) m.attachment?.transcript?.trim().orEmpty() else ChatLearning.wordsText(m.content, m.attachment?.transcript, m.words_source)
+        // Claude's words not here yet (offline, just sent): the chips on screen are the phone's own.
+        val words = stored ?: dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords.of(text) ?: return
         val w = words.getOrNull(index) ?: return
-        val text = ChatLearning.wordsText(m.content, m.attachment?.transcript, m.words_source)
         val start = dev.jeromeswannack.chineselearning.lab.core.ReaderWords.offsets(words.map { it.text })[index]
         // No haptic here: the explorer's open() ticks (one tap = one haptic).
         openSheet(ChatSheet.ChatWord(w, dev.jeromeswannack.chineselearning.lab.core.ReaderWords.sentenceAround(text, start, start + w.text.length)))

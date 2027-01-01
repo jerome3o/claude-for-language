@@ -70,6 +70,26 @@ class ChatLearningComposeTest {
         assertEquals(0, compose.onAllNodesWithTag("chat-toggle-translation").fetchSemanticsNodes().size)
     }
 
+    /** Jerome, Jan 2027: the words under a photo couldn't be tapped. */
+    @Test fun theWordsUnderAPhotoAVideoAFileAndAnAlbumOpenTheSheetToo() {
+        fun with(id: String, kind: String) = S.m1.copy(id = id, attachment = dev.jeromeswannack.chineselearning.lab.data.api.ChatAttachmentDto(kind, width = 1200, height = 1600, bytes = 9_000, mime = "x/y", name = "a.pdf", duration_ms = 3_000), media_url = "/api/chat-media/$id")
+        for ((id, msgs) in listOf(
+            "p" to listOf(with("p", "image")), "v" to listOf(with("v", "video")), "f" to listOf(with("f", "file")),
+            "a" to listOf(with("a", "image").copy(album_id = "al", album_index = 0), with("b", "image").copy(content = "", words = null, album_id = "al", album_index = 1)),
+        )) shown.value = S.student.copy(messages = msgs, aids = ChatLearning.Aids()).also { cases += id to it }
+        val rec = Rec()
+        compose.setContent { LabTheme { shown.value?.let { ChatScreen(it, actions(rec)) } } }
+        for ((id, ui) in cases) {
+            shown.value = ui
+            compose.waitForIdle()
+            compose.onNodeWithText("周末").performClick()
+            compose.waitForIdle()
+            assertEquals("chip $id 0", rec.calls.last { it.startsWith("chip") })
+        }
+    }
+    private val shown = androidx.compose.runtime.mutableStateOf<ChatUi?>(null)
+    private val cases = mutableListOf<Pair<String, ChatUi>>()
+
     @Test fun messagesWithoutWordsAskForThem_andShowThePhonesPinyin() {
         val rec = Rec()
         val bare = S.m1.copy(words = null)

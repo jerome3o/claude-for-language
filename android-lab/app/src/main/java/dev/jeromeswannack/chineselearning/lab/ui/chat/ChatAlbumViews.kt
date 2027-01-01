@@ -178,6 +178,8 @@ fun AlbumBubbleRow(row: ChatRow.Album, ui: RowUi, actions: ChatActions, onView: 
     }
     val lastMsg = row.last.message
     val headMsg = row.head.message
+    val captionMsg = row.caption?.message
+    if (captionMsg != null) RequestWordsOnScreen(captionMsg, actions)
     val bubble: @Composable () -> Unit = {
         Box(
             Modifier.clip(shape).background(bg)
@@ -192,11 +194,7 @@ fun AlbumBubbleRow(row: ChatRow.Album, ui: RowUi, actions: ChatActions, onView: 
                     AlbumCollage(row.photos, actions, open, openMenu)
                     if (caption == null && meta != null) PhotoMeta(AnnotatedString(meta.text))
                 }
-                if (caption != null) Box(Modifier.fillMaxWidth()) {
-                    val reserve = rememberMetaWidth(meta)
-                    ReservedText(AnnotatedString(caption), reserve, color = fg, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
-                    MetaCorner(meta)
-                }
+                if (caption != null) Caption(caption, mine, fg, meta, ui, { i -> captionMsg?.let { actions.onChip(it, i) } }, openMenu)
             }
             if (ui.highlighted) HighlightRing(shape)
         }

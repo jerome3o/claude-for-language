@@ -337,13 +337,13 @@ fun MessageBubbleRow(m: ChatMessageDto, layout: ChatBubbles.Layout, ui: RowUi, v
                             when {
                                 hidden -> ListeningContent(m, meta, ui.listening ?: ListeningUi(), actions)
                                 m.isDeleted -> DeletedContent(fg, meta)
-                                m.isImage -> PhotoContent(m, mine, fg, meta, ui, actions)
+                                m.isImage -> PhotoContent(m, mine, fg, meta, ui, actions, openMenu)
                                 m.isVoice -> Column(horizontalAlignment = Alignment.Start) {
                                     VoiceContent(m.id, m, null, m.attachment!!.duration_ms, mine, meta, ui.quote, ui.wave, ui.voiceSpeed, voice, actions)
                                     Transcript(m, mine, fg, ui, actions, openMenu)
                                 }
-                                m.isFile -> FileContent(m, mine, fg, meta, ui, actions)
-                                m.isVideo -> VideoContent(m, mine, fg, meta, ui, actions)
+                                m.isFile -> FileContent(m, mine, fg, meta, ui, actions, openMenu)
+                                m.isVideo -> VideoContent(m, mine, fg, meta, ui, actions, openMenu)
                                 else -> RevealIn(m.id, ui.justRevealed) { TextContent(m, mine, fg, meta, ui, actions, openMenu) }
                             }
                         }
@@ -571,15 +571,24 @@ private fun LinkPreviewCard(url: String, p: LinkPreviewDto, mine: Boolean, actio
     }
 }
 
-/** The caption under a photo / video, the meta at the end of its last line. */
+/** A caption's text: word chips like any message's (the plain text with what was searched marked, when it was searched for). */
 @Composable
-private fun Caption(text: String, query: String?, fg: Color, meta: AnnotatedString?) = Box(Modifier.fillMaxWidth()) {
-    ReservedText(remember(text, query) { highlight(text, query) }, rememberMetaWidth(meta), color = fg, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+internal fun CaptionText(text: String, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, onChip: (Int) -> Unit, onLongPress: () -> Unit, modifier: Modifier = Modifier) = Box(modifier) {
+    val reserve = rememberMetaWidth(meta)
+    val plain: @Composable (Dp) -> Unit = { r -> ReservedText(remember(text, ui.query) { highlight(text, ui.query) }, r, color = fg, fontSize = 17.sp, lineHeight = 24.sp) }
+    if (ui.query != null) plain(reserve)
+    else ChineseText(text, ui.words, mine, fg, ui, onChip = onChip, reserve = reserve, onLongPress = onLongPress, plain = plain)
+}
+
+/** The caption under a photo / an album / a video, the meta at the end of its last line. */
+@Composable
+internal fun Caption(text: String, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, onChip: (Int) -> Unit, onLongPress: () -> Unit) = Box(Modifier.fillMaxWidth()) {
+    CaptionText(text, mine, fg, meta, ui, onChip, onLongPress, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
     MetaCorner(meta)
 }
 
 @Composable
-private fun PhotoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions) {
+private fun PhotoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions, openMenu: () -> Unit) {
     val a = m.attachment!!
     // The photo's width holds the quote and the caption too.
     val (w, _) = ChatMediaSizing.bubbleSize(a.width, a.height)
@@ -589,19 +598,19 @@ private fun PhotoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: Anno
             ChatPhoto(m.id, a.width, a.height, actions) { side -> actions.loadImage(m, side) }
             if (m.content.isBlank() && meta != null) PhotoMeta(meta)
         }
-        if (m.content.isNotBlank()) Caption(m.content, ui.query, fg, meta)
+        if (m.content.isNotBlank()) Caption(m.content, mine, fg, meta, ui, { i -> actions.onChip(m, i) }, openMenu)
     }
 }
 
 /** A document: the reply quote, the file card, the caption, the meta in the corner. */
 @Composable
-private fun FileContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions) {
+private fun FileContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions, openMenu: () -> Unit) {
     val a = m.attachment!!
     Box {
         Column(Modifier.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)) {
             ui.quote?.let { ReplyQuote(it, mine, actions.onJumpTo) }
             FileCard(a.name ?: "file", a.bytes, mine, opening = ui.opening, failed = ui.fileError)
-            if (m.content.isNotBlank()) ReservedText(remember(m.content, ui.query) { highlight(m.content, ui.query) }, rememberMetaWidth(meta), color = fg, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 6.dp))
+            if (m.content.isNotBlank()) CaptionText(m.content, mine, fg, meta, ui, { i -> actions.onChip(m, i) }, openMenu, Modifier.padding(top = 6.dp))
             else if (meta != null) Spacer(Modifier.height(14.dp))
         }
         MetaCorner(meta)
@@ -610,7 +619,7 @@ private fun FileContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: Annot
 
 /** A video clip: the reply quote, the player (first frame + ▶ until tapped), the caption, the meta. */
 @Composable
-private fun VideoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions) {
+private fun VideoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: AnnotatedString?, ui: RowUi, actions: ChatActions, openMenu: () -> Unit) {
     val a = m.attachment!!
     // The clip's width holds the quote and the caption too (a tall clip never sits in a wider bubble).
     val (vw, _) = ChatMediaSizing.videoSize(a.width, a.height)
@@ -620,7 +629,7 @@ private fun VideoContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: Anno
             ChatVideo(m.id, a.width, a.height, a.duration_ms, playing = ui.playingVideo, loadFile = { actions.loadVideo(m) }, loadPoster = actions.loadPoster)
             if (m.content.isBlank() && meta != null && !ui.playingVideo) PhotoMeta(meta)
         }
-        if (m.content.isNotBlank()) Caption(m.content, ui.query, fg, meta)
+        if (m.content.isNotBlank()) Caption(m.content, mine, fg, meta, ui, { i -> actions.onChip(m, i) }, openMenu)
     }
 }
 
@@ -832,7 +841,7 @@ fun PendingBubbleRow(p: PendingBubble, layout: ChatBubbles.Layout, ui: RowUi, vo
                             ChatPhoto(id, p.width, p.height, actions) { side -> p.filePath?.let { actions.loadLocalImage(it, side) } }
                             if (p.content.isBlank() && meta != null) PhotoMeta(meta)
                         }
-                        if (p.content.isNotBlank()) Caption(p.content, null, c.onMine, meta)
+                        if (p.content.isNotBlank()) Caption(p.content, true, c.onMine, meta, ui, { tap() }, hold)
                     }
                     "voice" -> VoiceContent(id, null, p.filePath, p.durationMs ?: 0, true, meta, null, ui.wave, ui.voiceSpeed, voice, actions)
                     "file" -> Box {
