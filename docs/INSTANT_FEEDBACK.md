@@ -107,7 +107,7 @@ Jerome, on 方面 (English → 汉字 card; picked 他在学习方面很聪明, 
 WORD right but didn't really say the sentence right … green around the word, but orange or red around the sentence."
 `sentenceTone({ exampleMatch, result, reading })` (`shared/instant-feedback/instant.ts`, Lab `InstantFeedback.sentenceTone`,
 parity-tested) gives the "You said" box / row the SENTENCE's colour; the word's ✓ is a small green pill inside it
-("✓ 方面"). The card's own verdict (rating, Hard mode, the homework pass) is unchanged: the word was said.
+("✓ 方面"). The card's own verdict (rating, the homework pass) is unchanged: the word was said.
 
 | Tone | When | Box |
 |---|---|---|
@@ -237,7 +237,7 @@ and get immediate feedback — could I have said it better? is there a more idio
 - **Detect**: a read card (hanzi → meaning) of a WORD (`noteKind` word), a take that isn't a plain match but contains
   the word (`containsExpected` — by hanzi or by sound, homophone-aware) with ≥ 2 more Chinese characters
   (`isSentenceAttempt`). Then the box says **"✓ Used in a sentence"** (green; the reading counts as a match — as
-  "contains" always did for Good / Hard mode / the homework pass) instead of the yellow "≈ Contains the answer".
+  "contains" always did for the rating / the homework pass) instead of the yellow "≈ Contains the answer".
 - **Instant read** of the sentence (target word + its meaning as context, task "Use 银行 (bank) in a sentence of your
   own."), shown under "You said":
   - nothing wrong (clean, or unsure but fully clear) → nothing ("Quiet when clear"; the 💬 Coach pill went with it);
@@ -278,7 +278,7 @@ not care that much about transcription errors if the tones were correct … make
    "You said" shows the restored sentence, the word dotted-underlined (Lab: underlined) and "煸 — heard as 编" under the
    pinyin (`restoredHint`).
 2. **Every grader is told it reads speech recognition.** Jev's `SPOKEN_RULE` (every spoken surface: read_sentence, oral,
-   spoken translate / Sentence round, sentence_making when spoken) and the shared `SENTENCE_TRANSCRIPT_RULES` (Claude's
+   spoken translate / a sentence row, sentence_making when spoken) and the shared `SENTENCE_TRANSCRIPT_RULES` (Claude's
    sentence check, the Coach's spoken check, ✨ the fix, a pill's reason) now say: it is an automatic speech-recognition
    transcript; a character that sounds exactly like a more plausible one (same syllable AND tone) is a transcription
    error — judge the plausible reading, never mention, "correct" or penalise the swap, never list it as a change. The
@@ -352,8 +352,6 @@ Used on:
 - **sentence_making**: the first check (`SentenceMakingExercise`) and every 🎤 Try again (`SentenceCheckPanel`
   retries), surface `sentence_making` (the target words and the task). Since Dec 2026 the first check shows an instant ✓
   on a fully clean read and an unsure read says its soft "might" — "Make a sentence: instant ✓ first" below.
-- the **Sentence round**'s translate exercises (Hard mode; `SentencePractise` with `full`), surface `translate`.
-  (A card's sentence rows used this until Dec 2026 — now "Sentence rows: instant read first" below.)
 
 E2E `e2e/tests/instant-while-checking.spec.ts` (Claude's check held so the wait can be seen); Lab
 `InstantFeedbackScreenshots` (`instant-07-while-claude-checks`, `whileCheckingIsChipsOnly`).
@@ -553,10 +551,8 @@ no — asked through `askJev` only (`POST /api/conversation-help/searching`, cos
 | Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No for the word itself — deterministic, exact. |
 | English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → the better version made automatically (the grey line, tap for its why). |
 | Listening card (audio → 汉字) answer side, **🎤 Say it — the word or a sentence** (practice, Dec 2026) | `SaySentence` / `SaySentenceUi` | Device: `saySentenceTake` (word / sentence / no word, by hanzi or sound; the word alone → `checkSpokenAnswer`'s verdict + diff) — never a rating | instant | **Yes, for a sentence**: `read_sentence` instant read as a router (clean / flagged / unsure); flags → the better version made automatically (the grey line, tap for its why), as on the read card; an example said = clean, no read. No for the word alone (deterministic). |
-| Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
-| Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |
-| Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Jev + Claude at once | instant / ~0.1–0.5 s (quiet) / ~1.8 s | **Yes — instant read first (Dec 2026)**: a quiet read is final (✓ Natural, counts for the gate, Claude skipped server-side / ignored); otherwise the instant line until Claude's verdict replaces it ("Sentence rows: instant read first"). |
+| Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Jev + Claude at once | instant / ~0.1–0.5 s (quiet) / ~1.8 s | **Yes — instant read first (Dec 2026)**: a quiet read is final (✓ Natural, Claude skipped server-side / ignored); otherwise the instant line until Claude's verdict replaces it ("Sentence rows: instant read first"). |
 | Lesson **translate / listen_translate** | `useLessonAnswerCheck` / `AnswerCheckView` | Device exact match; else Claude answer check — scored | ~1.8 s (p90 2.6 s) | **Yes (PR 2)**: chips while Claude checks; Claude stays the grade. |
 | Lesson **oral_expression / speak** | `SpeakingAnswer` / Lab | Claude speaking check at Done (parts covered, cleaner version, tips); offline → on upload | 2–4 s | **Yes (PR 2)**: chips while Claude checks (`oral`). |
 | Lesson **sentence_making** (first check + 🎤 Try again) | `SentenceMakingExercise`, `SentenceCheckPanel` / `PracticeExercises`, `SentenceCheckViews` | Claude grade right / needs_work / wrong — scored (first check) | ~4.5–5 s (Sonnet; ~3.5–4 s after Dec 2026) | **Yes — instant ✓ first (Dec 2026)**: a read clean on every question with every target word correct shows "✓ Looks natural" + Continue at once; Claude still grades, late (an overturn → the retry round / missed first time). Otherwise chips while Claude checks, an unsure read's soft "might". Try again (practice): chips while checking. "Make a sentence: instant ✓ first". |

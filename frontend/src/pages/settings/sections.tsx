@@ -6,11 +6,7 @@ import { readStudyBudget, readStudyBudgetInfo, writeStudyBudget } from '../../se
 import { readWordTagsOn, writeWordTagsOn } from '../../services/wordTags';
 import { readNewCharShimmerOn, writeNewCharShimmerOn } from '../../services/newCharacters';
 import { readSpokenSkipReview, writeSpokenSkipReview } from '../../services/spokenAnswerPrefs';
-import { useHardMode, usePassHardMode, useSentencesByEar, writeHardMode, writePassHardMode, writeSentencesByEar } from '../../services/hardModePrefs';
-import { SENTENCES_BY_EAR_HINT, SENTENCES_BY_EAR_TITLE } from '@shared/study/sentenceRound';
 import { studyFeel, useStudyFeelOn, writeStudyFeelOn } from '../../services/studyFeel';
-import { PASS_HARD_MODE_DESCRIPTION, PASS_HARD_MODE_OPTION, PASS_HARD_MODE_OPTION_HINT, PASS_HARD_MODE_TITLE } from '@shared/homework/pass-angles';
-import { HARD_MODES, HARD_MODE_DESCRIPTION, HARD_MODE_OPTION, HARD_MODE_OPTION_HINT, HARD_MODE_TITLE } from '@shared/study/hardMode';
 import { isSharingUsage, setSharingUsage, track } from '../../services/analytics';
 import { budgetSetByLabel } from '@shared/decks';
 import { ReviewLoadCapField, reviewLoadCapValid } from '../../components/ReviewLoadCapField';
@@ -683,69 +679,8 @@ export function UsageDataSection() {
 }
 
 /**
- * Settings → Cards & answers → "Hard mode" (Off by default, per device; services/hardModePrefs.ts, also the study
- * header's 🎯 chip): the question's own answer checked first, then the Sentence round, then the answer
- * (shared/study/hardMode.ts). Off · Red cards only · All cards.
- */
-export function HardModeSetting() {
-  const mode = useHardMode();
-  return (
-    <fieldset className="settings-hard-mode" style={{ marginTop: '1rem', border: 0, padding: 0 }} data-testid="hard-mode-setting">
-      <legend style={{ fontWeight: 600 }}>🎯 {HARD_MODE_TITLE}</legend>
-      <p className="settings-section-desc" style={{ marginTop: '0.25rem' }}>{HARD_MODE_DESCRIPTION}</p>
-      {HARD_MODES.map((m) => (
-        <label key={m} className="settings-toggle-row" style={{ alignItems: 'flex-start' }}>
-          <input
-            type="radio"
-            name="hard-mode"
-            value={m}
-            checked={mode === m}
-            onChange={() => {
-              writeHardMode(m);
-              track('settings.change', { setting: 'hard_mode', value: m });
-              track('study.hard_mode', { action: 'set', mode: m, where: 'settings' });
-            }}
-            data-testid={`hard-mode-setting-${m}`}
-          />
-          <span>
-            {HARD_MODE_OPTION[m]}
-            <span className="settings-section-desc" style={{ display: 'block', margin: 0 }}>{HARD_MODE_OPTION_HINT[m]}</span>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-/**
- * Settings → Cards & answers → "Sentences by ear in Hard mode" (ON by default, per device; services/hardModePrefs.ts):
- * the Sentence round's read exercises become listen ones when the sentence has a clip — hear it, say what
- * it means in English (shared/study/sentenceRound.ts; docs/STUDY_SESSION.md "Sentences by ear").
- */
-export function SentencesByEarSetting() {
-  const on = useSentencesByEar();
-  return (
-    <label className="settings-toggle-row" style={{ marginTop: '0.75rem', alignItems: 'flex-start' }}>
-      <input
-        type="checkbox"
-        checked={on}
-        onChange={(e) => {
-          writeSentencesByEar(e.target.checked);
-          track('settings.change', { setting: 'sentences_by_ear', value: e.target.checked ? 'on' : 'off' });
-        }}
-        data-testid="sentences-by-ear-toggle"
-      />
-      <span>
-        👂 {SENTENCES_BY_EAR_TITLE}
-        <span className="settings-section-desc" style={{ display: 'block', margin: 0 }}>{SENTENCES_BY_EAR_HINT}</span>
-      </span>
-    </label>
-  );
-}
-
-/**
  * Settings → Cards & answers → "Haptics and sounds on right answers" (on by default, per device; services/studyFeel.ts):
- * a firm buzz + chime when Hard mode's check is right, a sentence is said right, the round is done.
+ * a firm buzz + chime when an answer is right or a sentence is said right.
  */
 export function StudyFeelSetting() {
   const on = useStudyFeelOn();
@@ -763,41 +698,6 @@ export function StudyFeelSetting() {
       />
       <span>📳 Haptics and sounds on right answers</span>
     </label>
-  );
-}
-
-/**
- * Settings → Lessons & homework → "Hard mode in homework" (docs/HOMEWORK.md §3e): the one-off pass's own setting,
- * per device, All by default (services/hardModePrefs.ts `usePassHardMode`, also the pass header's 🎯
- * chip) — the session's setting above is untouched.
- */
-export function PassHardModeSetting() {
-  const mode = usePassHardMode();
-  return (
-    <fieldset className="settings-hard-mode" style={{ marginTop: '1rem', border: 0, padding: 0 }} data-testid="pass-hard-mode-setting">
-      <legend style={{ fontWeight: 600 }}>🎯 {PASS_HARD_MODE_TITLE}</legend>
-      <p className="settings-section-desc" style={{ marginTop: '0.25rem' }}>{PASS_HARD_MODE_DESCRIPTION}</p>
-      {HARD_MODES.map((m) => (
-        <label key={m} className="settings-toggle-row" style={{ alignItems: 'flex-start' }}>
-          <input
-            type="radio"
-            name="pass-hard-mode"
-            value={m}
-            checked={mode === m}
-            onChange={() => {
-              writePassHardMode(m);
-              track('settings.change', { setting: 'pass_hard_mode', value: m });
-              track('homework.pass_hard_mode', { mode: m, where: 'settings' });
-            }}
-            data-testid={`pass-hard-mode-setting-${m}`}
-          />
-          <span>
-            {PASS_HARD_MODE_OPTION[m]}
-            <span className="settings-section-desc" style={{ display: 'block', margin: 0 }}>{PASS_HARD_MODE_OPTION_HINT[m]}</span>
-          </span>
-        </label>
-      ))}
-    </fieldset>
   );
 }
 

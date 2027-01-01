@@ -119,7 +119,7 @@ describe('one little word the recogniser dropped (dropped — a sentence said ri
     const said = tidySpokenTranscript('虾饺我最喜欢的。 点心。', XIAJIAO);
     expect(said).toBe('虾饺我最喜欢的点心。');
     expect(droppedFunctionChar(said, XIAJIAO)).toBe('是');
-    // Saying a sentence aloud (the Sentence round, the rows, the Coach) counts it right…
+    // Saying a sentence aloud (the rows, the Coach) counts it right…
     expect(practiseSentence('虾饺我最喜欢的。 点心。', XIAJIAO).verdict).toBe('dropped');
     expect(practiseSentence('虾饺我最喜欢的。 点心。', XIAJIAO).result.state).toBe('match');
     expect(isAcceptedVerdict('dropped')).toBe(true);

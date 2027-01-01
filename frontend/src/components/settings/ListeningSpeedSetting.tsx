@@ -25,7 +25,7 @@ import { track } from '../../services/analytics';
 /**
  * Settings → Listening & voices → "Listening speed" (per account; shared/study/listeningSpeed.ts, docs/AUDIO.md "Listening
  * speed"): how fast stored card clips play, as a share of natural speech — the word, the card's sentence, example
- * sentences, the Sentence round, listening cards. Played faster or slower on the phone with the pitch kept; no clip
+ * sentences, listening cards. Played faster or slower on the phone with the pitch kept; no clip
  * is remade. Default "As made" (each clip at the speed it was made: older clips 60 %, newer 80 %). "Speed up slowly"
  * adds 3 points every 14 study days up to his max. Shown from the device's cache (offline too), saved on the server.
  */

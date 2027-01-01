@@ -8,9 +8,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { StudyCardFooter, PEEK_RATINGS_LABEL, type ReRecordBarProps } from './ReRecordBar';
 import { RatingButtons } from '../RatingButtons';
-import { HardModeRatings } from './HardModeRatings';
 import { PassAnswerButtons } from '../homework/PassAnswerButtons';
-import type { GoodEasyGate } from '@shared/study/hardMode';
 import type { IntervalPreview, Rating } from '../../types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -150,28 +148,6 @@ describe('StudyCardFooter — peeking at the question', () => {
     // Flipped back to the answer (the page passes no peek): the same buttons rate at once.
     rerender(node(null));
     expect(q('study-ratings')!.dataset.peeking).toBeUndefined();
-    click(q('rating-good'));
-    expect(onRate).toHaveBeenCalledWith(2);
-  });
-
-  it("Hard mode's greyed Good is neither armed nor rated by taps while peeking", () => {
-    const onRate = vi.fn();
-    const onArmed = vi.fn();
-    const onFlipBack = vi.fn();
-    const goodEasy: GoodEasyGate = { state: 'suggest_lower', reason: 'gave_up', label: 'You looked at the answer', gaveUp: true };
-    const node = (peek: Peek) =>
-      peekFooter(peek, <HardModeRatings goodEasy={goodEasy} intervalPreviews={previews} onRate={onRate} onArmed={onArmed} disabled={false} />);
-    render(node({ onFlipBack }));
-    click(q('rating-good'));
-    click(q('rating-good'));
-    expect(onArmed).not.toHaveBeenCalled();
-    expect(onRate).not.toHaveBeenCalled();
-    expect(onFlipBack).toHaveBeenCalledTimes(2);
-    // On the answer side its own rule is unchanged: the first tap arms, the second rates.
-    rerender(node(null));
-    click(q('rating-good'));
-    expect(onArmed).toHaveBeenCalledTimes(1);
-    expect(onRate).not.toHaveBeenCalled();
     click(q('rating-good'));
     expect(onRate).toHaveBeenCalledWith(2);
   });

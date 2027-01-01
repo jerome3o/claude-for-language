@@ -126,14 +126,14 @@ export interface ListenContextProps {
   /** The current numbers, for `study.listen_context` when the card is answered. */
   onStats?: (stats: ListenContextStats) => void;
   /**
-   * This showing's rows as already picked (the resume point, a peek back from the answer side, back from the
-   * round): shown again as they were — never re-picked, re-recorded or re-tracked. null / [] = pick afresh.
+   * This showing's rows as already picked (the resume point, a peek back from the answer
+   * side): shown again as they were — never re-picked, re-recorded or re-tracked. null / [] = pick afresh.
    */
   shownKeys?: readonly string[] | null;
   /** The rows on screen, in order, once picked (and as "+ More sentences" adds some): the answer side follows them. */
   onShown?: (keys: string[]) => void;
   /**
-   * 🎧 This showing's real rows as already shown (match ids; a peek back, the round): the same again.
+   * 🎧 This showing's real rows as already shown (match ids; a peek back): the same again.
    * null / undefined = pick from the device's search.
    */
   realShownIds?: readonly string[] | null;

@@ -1,15 +1,15 @@
 /**
- * The feel of Hard mode's moments on the web (shared/study/hardMode.ts `StudyFeel`; docs/STUDY_SESSION.md
- * "Hard mode"): a firm vibration (navigator.vibrate — Android Chrome / the installed PWA; nothing on
- * iOS / desktop) and a short synthesised chime (WebAudio, no asset). Jerome: "when I get it right on the
- * very first page there's no satisfying haptics — I find myself quite dependent on it".
+ * The feel of an answer on the web (shared/study/studyFeel.ts `StudyFeel`; docs/STUDY_SESSION.md
+ * "A right answer you can see"): a firm vibration (navigator.vibrate — Android Chrome / the installed PWA; nothing on
+ * iOS / desktop) and a short synthesised chime (WebAudio, no asset). Jerome: "when I get it right …
+ * there's no satisfying haptics — I find myself quite dependent on it".
  *
- * Before this the web study card had NO haptics at all on that path. The Lab app composes its own
+ * The Lab app composes its own
  * primitives (fx/Haptics.success / celebrate). Per device: Settings → Cards & answers → "Haptics and sounds on
  * right answers" (on by default); every call is best-effort and silent on failure.
  */
 import { useEffect, useState } from 'react';
-import { STUDY_FEEL_VIBRATION, type StudyFeel } from '@shared/study/hardMode';
+import { STUDY_FEEL_VIBRATION, type StudyFeel } from '@shared/study/studyFeel';
 
 const KEY = 'study-feel-v1';
 const EVENT = 'study-feel-change';

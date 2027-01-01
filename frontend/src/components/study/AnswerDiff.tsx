@@ -60,7 +60,7 @@ export interface AnswerDiffProps {
   verdict?: { tone: AnswerDiffTone; label: string } | null;
   /** Override the line (a waiting "Checking…" row, …). */
   line?: ReactNode;
-  /** No line: the surface already says the verdict right above (the Sentence round's held "✓ Right — worded differently"). */
+  /** No line: the surface already says the verdict right above (a sentence row's instant line). */
   hideLine?: boolean;
   saidLabel?: string;
   expectedTestId?: string;
@@ -83,8 +83,7 @@ export interface AnswerDiffProps {
   /** What he was asked (the English he said in Chinese) — for the question Ask Claude sends; default `expectedEnglish`. */
   askPrompt?: string | null;
   /**
-   * Off: no Ask Claude here — while Claude is still checking (its reason may be on the way), or while the answer is
-   * still hidden (Hard mode's question before 👁 Show answer: the question would give it away).
+   * Off: no Ask Claude here — while Claude is still checking (its reason may be on the way).
    */
   askable?: boolean;
   /** Analytics: the surface (study.answer_why_more). */

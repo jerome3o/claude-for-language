@@ -150,8 +150,8 @@ export function StudyCardFooter({ rerecord, actions, ratings, peek = null }: {
    */
   peek?: { onFlipBack: () => void } | null;
 }) {
-  // Every click inside the ratings is caught on its way down, before a button's own onClick (Hard mode's arm,
-  // the pass's Not yet / Got it): nothing is rated, nothing armed.
+  // Every click inside the ratings is caught on its way down, before a button's own onClick (the
+  // pass's Not yet / Got it too): nothing is rated.
   const blockWhilePeeking = peek
     ? (e: MouseEvent<HTMLDivElement>) => {
         e.preventDefault();

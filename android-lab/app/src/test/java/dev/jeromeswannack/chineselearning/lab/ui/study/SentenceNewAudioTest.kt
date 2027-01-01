@@ -1,8 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -158,32 +156,6 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         tag(SentenceHideTags.NEW_AUDIO).performClick()
         step()
         assertEquals(0, compose.onAllNodesWithTag(SentencePickTags.PICKER, useUnmergedTree = true).fetchSemanticsNodes().size)
-    }
-
-    @Test fun theRoundsMenuHasItToo() {
-        val ops = Ops()
-        compose.setContent {
-            LabTheme {
-                Box(Modifier.fillMaxSize().padding(12.dp)) {
-                    SentenceRoundPage(
-                        "只好", true, sentenceRows(note, set), previewSentencePractise(), null, { key, text -> played += key to text }, {}, {},
-                        stats = emptyMap(),
-                        newAudio = ops,
-                    )
-                }
-            }
-        }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.onAllNodesWithTag(SentenceRoundTags.MORE, useUnmergedTree = true)[0].performClick()
-        compose.mainClock.advanceTimeBy(800)
-        compose.onNodeWithText(SentenceHistory.NEW_AUDIO, useUnmergedTree = true).performClick()
-        step()
-        tag(SentencePickTags.PREVIEW).performClick()
-        step()
-        tag(SentencePickTags.USE).performClick()
-        step()
-        assertEquals(1, used.size)
-        assertEquals(used.single(), played.single().first)
     }
 
     @Test fun whatAFailedStepMeans() {

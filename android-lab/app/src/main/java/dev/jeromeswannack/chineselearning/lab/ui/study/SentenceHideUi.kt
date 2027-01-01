@@ -55,7 +55,6 @@ object SentenceHideTags {
     const val SHEET = "sentence-hide-sheet"
     const val REASON = "sentence-hide" // + "-<reason>"
     const val UNDO = "sentence-hidden-undo"
-    const val COMING = "sentences-coming"
     const val HIDE_TOOL = "sentence-set-hide"
     const val SHOW_HIDDEN = "sentence-set-show-hidden"
     const val UNHIDE = "sentence-set-unhide"
@@ -195,14 +194,4 @@ fun SentenceUndoToast(text: String, onUndo: () -> Unit, onDone: () -> Unit, modi
             contentAlignment = Alignment.Center,
         ) { Text("Undo", color = Color(0xFF1F2937), fontWeight = FontWeight.Bold) }
     }
-}
-
-/** "✨ New sentences coming for this word". */
-@Composable
-fun SentencesComingNote(modifier: Modifier = Modifier) {
-    Text(
-        SentenceHistory.COMING_NOTE,
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Lab.colors.faint).padding(horizontal = 12.dp, vertical = 8.dp).testTag(SentenceHideTags.COMING),
-        color = Lab.colors.ink, fontSize = 14.sp,
-    )
 }

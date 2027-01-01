@@ -42,7 +42,7 @@ export interface TranscriptionComparison {
    *  (e.g. the user said the word within a sentence to help the transcriber). */
   containsExpected: boolean;
   /** Neither of those, but the same syllables with other tones (老伴 lǎobàn for 老板 lǎobǎn) — the
-   *  typing cards' `close`: the box says "≈ Close — tones off", Hard mode "≈ Nearly". Still not right. */
+   *  typing cards' `close`: the box says "≈ Close — tones off". Still not right. */
   tonesOff: boolean;
   /** A match with one short function word not caught (a sentence; `droppedFunctionChar`): that word. */
   droppedWord?: string | null;

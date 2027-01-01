@@ -102,8 +102,7 @@ picked speed). Free, instant, offline: nothing is regenerated.
   (web `applyPlaybackRate` → `preservesPitch`; Lab Sonic time-stretch). A clip's rate comes from its key (`-r80`),
   **0.6 when the key doesn't say**. Only stored card clips (`generated/…` keys) — a person's recording, a tutor's
   model take, Tone ear's clips (judging pitch: always 1×) and the device voice fallback are never changed.
-  Covered: the word, the card's sentence, sentence-set sentences, the Sentence round, listening cards, Hard mode's
-  "Sentences by ear" (its 🐢 slows the listening speed further).
+  Covered: the word, the card's sentence, sentence-set sentences, listening cards.
 - **Slider**: 50 % – 100 % of natural speech in 5-point steps. **Default "As made"** (`target` null): every clip plays as
   it was made — the older clips at 60 % (today's experience, nothing changes for him) and the newer ones at 80 % (what
   he asked for with the faster generation). We chose this over moving the default to 80 % (which would speed every
@@ -596,7 +595,7 @@ pump at a time (a lease in the limiter DO). Crons (`wrangler.toml`, UTC):
 
 Jerome, on a card's back: 没有咖啡了他只好喝茶 "pauses after 他 instead of after 了". The long-press menu of an
 example sentence (docs/STUDY_SESSION.md "Sentence practice history") offered only Hide; now it also has **🔁 New
-audio**, in both apps, on the answer side's list and in the Sentence round.
+audio**, in both apps, on the answer side's list.
 
 - **Endpoint** `POST /api/sentences/:id/regenerate-audio` (`worker/src/index.ts` → `services/tts/remake.ts`
   `remakeSentenceClip`) → `200 { status: 'ready', audio_url }` · `503 { status: 'busy', retry_after_ms }` (Retry-After)
@@ -710,7 +709,7 @@ voice read it aloud.
   `wordsPinyinLine`, word-joined — the only case where the repair makes new pinyin. Written by
   `rewriteSentenceText` (content service; a set row's cached breakdown is dropped — the words changed) and its clip
   queued at batch priority. One that can't be validated (or Claude says it can't be saved) is dropped by
-  `dropSentence`: a set row is deleted (the note touched, so devices drop it; the Sentence round's / listening
+  `dropSentence`: a set row is deleted (the note touched, so devices drop it; the listening
   card's normal top-up writes new ones), a card sentence is cleared from its note (its clip deleted once
   unreferenced).
 - **Report**: `counts.letters` / `letters_fixed` / `letters_dropped` (a dry run: would be), sample rows with
@@ -721,7 +720,7 @@ voice read it aloud.
 
 Jerome: "On the long-press 🔁 New audio for a sentence: let me choose between a few voices and the speed with a slider,
 listen to it, regenerate if I want, and then confirm." 🔁 New audio (above) no longer remakes at once: it opens a small
-panel **in the same sheet** (both apps, the answer side's list and the Sentence round).
+panel **in the same sheet** (both apps, the answer side's list).
 
 - **Voice chips**: every curated pool voice (`MINIMAX_POOL_VOICES`, not only the ticked pool; News Anchor and Mature
   Woman were removed by ear in Dec 2026, "Voices removed by ear" above), the clip's current voice marked "· now" and
@@ -861,7 +860,7 @@ Where it lives:
   fires); a stopped clip never fires `onEnded` (a sequence must not go on) but `onInterrupted`, and `useNoteAudio` /
   `useAudioPlayer` reset their "playing" state. The device voice (`speakFallback`) is cancelled by a listener in
   `services/audioCache.ts`. Holds: `useAudioRecorder` (every take: the read card, Say the answer / Say it again,
-  sentence rows 🎤, the Sentence round, oral expression, Coach practise, voice dictation boxes, the tutor's model
+  sentence rows 🎤, oral expression, Coach practise, voice dictation boxes, the tutor's model
   recording) and the chat's `VoiceComposer`. Moving on: `StudyCustomLesson` (`moveOn` + unmount), the study card
   (a cleanup on `card.id`, so it runs before the next card's auto-play; the homework pass uses the same card), the
   pass's Got it / Not yet / ↺ (`HomeworkPassPage`: the same word may come straight back).

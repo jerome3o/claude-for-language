@@ -86,8 +86,6 @@ internal val APP_SETTING_VIEWS: Map<String, @Composable (LabApp) -> Unit> = mapO
     "mini-goal" to { MiniGoalSettingsCard(it) },
     "bury-siblings" to { CardControlsSettingsCard(it) },
 
-    "hard-mode" to { SpokenAnswerSettings(it, "hard-mode") },
-    "sentences-by-ear" to { SpokenAnswerSettings(it, "sentences-by-ear") },
     "spoken-answers" to { SpokenAnswerSettings(it, "spoken-answers") },
     "tone-check" to { ToneCheckSettingsCard(it) },
     "sentence-style" to { SentenceStyleSettingsCard(it) },
@@ -96,7 +94,6 @@ internal val APP_SETTING_VIEWS: Map<String, @Composable (LabApp) -> Unit> = mapO
     "new-characters" to { SpokenAnswerSettings(it, "new-characters") },
     "card-check" to { CardCheckSettings(it) },
 
-    "homework-hard-mode" to { SpokenAnswerSettings(it, "homework-hard-mode") },
     "revision" to { RevisionBoxSettingsCard(it) },
     "stack-revisions" to { StackRevisionsSettingsCard(it) },
     "handwriting" to { SkipHandwritingSettingsCard(it) },

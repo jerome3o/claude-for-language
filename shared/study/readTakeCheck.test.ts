@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { compareTranscription } from '../recordings/transcript';
-import { hardModeQuestionResult } from './hardMode';
 import { passSuggestion } from '../homework/pass-card';
 import {
   READ_TAKE_CHIP, hanCount, readTakeCheckApplies, readTakeCheckInput, readTakeChecked, readTakeClaudeState,
@@ -60,13 +59,13 @@ describe('read takes checked by Claude', () => {
     expect(READ_TAKE_CHIP.close).toBe('Close');
   });
 
-  it('every rule downstream reads the checked take: Hard mode ≈ Nearly / ✓, the pass Got it', () => {
+  it('every rule downstream reads the checked take: ≈ Close / ✓, the pass Got it', () => {
     const c = compareTranscription(SAID, CARD, '');
     const close = readTakeChecked(c, 'almost');
     expect(readTakeDeviceState(close)).toBe('close');
-    expect(hardModeQuestionResult({ take: { status: 'done', isMatch: close.isMatch, containsExpected: close.containsExpected, tonesOff: !!close.tonesOff } })).toBe('close');
+    expect(passSuggestion({ take: close })).toBeNull();
     const right = readTakeChecked(c, 'correct');
-    expect(hardModeQuestionResult({ take: { status: 'done', isMatch: right.isMatch, containsExpected: right.containsExpected, tonesOff: !!right.tonesOff } })).toBe('right');
+    expect(readTakeDeviceState(right)).toBe('match');
     expect(passSuggestion({ take: right })).toBe('right');
     expect(readTakeDeviceState(readTakeChecked(c, 'wrong'))).toBe('miss');
     // No check (offline / failed / still running): the device's verdict stands.

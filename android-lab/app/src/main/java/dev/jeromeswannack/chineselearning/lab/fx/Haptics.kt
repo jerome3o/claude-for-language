@@ -47,12 +47,12 @@ class Haptics(context: Context, private val enabled: () -> Boolean) {
     )
 
     /**
-     * A right answer you can FEEL — Hard mode's check of the question, a sentence said right (Jerome: "when I
+     * A right answer you can FEEL — an answer judged right, a sentence said right (Jerome: "when I
      * get it right on the very first page there's no satisfying haptics … I find myself quite dependent on
      * it"). Before this that moment had NO haptic at all (only the spark burst; the flip's soft LOW_TICK came
      * later, at the answer side). A firm click, a rise and a second firm click on a capable actuator; else a
-     * strong two-pulse waveform (`HardMode.FEEL_VIBRATION`, full amplitude where the motor has control),
-     * else the predefined double click. [scale] lightens it (a sentence row / round exercise: 0.85).
+     * strong two-pulse waveform (`StudyFeel.VIBRATION`, full amplitude where the motor has control),
+     * else the predefined double click. [scale] lightens it (a sentence row: 0.85).
      */
     fun success(scale: Float = 1f) {
         if (!enabled()) return
@@ -69,7 +69,7 @@ class Haptics(context: Context, private val enabled: () -> Boolean) {
             )
             return
         }
-        val pattern = dev.jeromeswannack.chineselearning.lab.core.HardMode.FEEL_VIBRATION.getValue(dev.jeromeswannack.chineselearning.lab.core.HardMode.FEEL_SUCCESS)
+        val pattern = dev.jeromeswannack.chineselearning.lab.core.StudyFeel.VIBRATION.getValue(dev.jeromeswannack.chineselearning.lab.core.StudyFeel.SUCCESS)
         val timings = longArrayOf(0L) + pattern.toLongArray()
         if (v.hasAmplitudeControl()) {
             val amp = (255 * s).toInt().coerceIn(1, 255)

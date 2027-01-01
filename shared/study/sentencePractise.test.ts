@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  sentencePractiseMode, sentenceTake, sentencePractiseResult, sentencePractiseVia, showCheckOnline,
-  sentenceAnswerCheckInput, sentenceGate, sentenceGateLabel, sentenceStopBar,
-  SENTENCE_GATE_TARGET,
-  sentenceRowStart, sentenceRowStep, sentenceRowResult, sentenceRowCountsForGate, sentenceRowVia, sentenceRowClaudeUse,
+  sentencePractiseMode, sentenceTake, sentencePractiseResult,
+  sentenceAnswerCheckInput, sentenceStopBar,
+  sentenceRowStart, sentenceRowStep, sentenceRowResult, sentenceRowVia, sentenceRowClaudeUse,
   sentenceRowView, sentenceRowLine, type SentenceRowEvent,
 } from './sentencePractise';
 import { instantRoute, type InstantSignals } from '../instant-feedback/instant';
@@ -24,7 +23,6 @@ describe('sentenceTake', () => {
     expect(t.practised.result.state).toBe('match');
     expect(t.askClaude).toBe(false);
     expect(sentencePractiseResult(t.practised, null)).toBe('right');
-    expect(sentencePractiseVia(t, false)).toBe('local');
     const close = sentenceTake('read', '我去', '我去银行');
     expect(close.askClaude).toBe(false);
     expect(['close', 'wrong']).toContain(sentencePractiseResult(close.practised, null));
@@ -35,11 +33,6 @@ describe('sentenceTake', () => {
     expect(sentencePractiseResult(t.practised, 'acceptable')).toBe('right');
     expect(sentencePractiseResult(t.practised, 'almost')).toBe('close');
     expect(sentencePractiseResult(t.practised, 'wrong')).toBe('wrong');
-    expect(sentencePractiseVia(t, true)).toBe('claude');
-    expect(sentencePractiseVia(t, false)).toBe('offline');
-    expect(showCheckOnline(t, false, false)).toBe(true);
-    expect(showCheckOnline(t, false, true)).toBe(false);
-    expect(showCheckOnline(t, true, false)).toBe(false);
   });
   it('never asks Claude about a right translate take or one with no Chinese', () => {
     expect(sentenceTake('translate', '我去银行', '我去银行。').askClaude).toBe(false);
@@ -55,32 +48,6 @@ describe('sentenceTake', () => {
       prompt_en: 'I go to the bank.', model_answer: '我去银行。', model_pinyin: 'wǒ qù yínháng', answer: '我要去银行', exercise_type: 'translate', input: 'spoken',
     });
     expect(sentenceAnswerCheckInput({ hanzi: '好', pinyin: null, translation: 'Good' }, '好').model_pinyin).toBeUndefined();
-  });
-});
-
-describe('sentenceGate', () => {
-  const base = { enabled: true, cardType: 'hanzi_to_meaning', sentenceCount: 6, rightKeys: [] as string[] };
-  it('locks Good / Easy until two sentences are right', () => {
-    expect(sentenceGate(base)).toEqual({ needed: 2, got: 0, locked: true });
-    expect(sentenceGate({ ...base, rightKeys: ['a', 'a'] })).toEqual({ needed: 2, got: 1, locked: true });
-    expect(sentenceGate({ ...base, rightKeys: ['a', 'b', 'c'] })).toEqual({ needed: 2, got: 2, locked: false });
-  });
-  it('asks for as many as exist, none when there are none', () => {
-    expect(sentenceGate({ ...base, sentenceCount: 1 }).needed).toBe(1);
-    expect(sentenceGate({ ...base, sentenceCount: 0 })).toEqual({ needed: 0, got: 0, locked: false });
-    expect(sentenceGate({ ...base, sentenceCount: null }).needed).toBe(SENTENCE_GATE_TARGET);
-  });
-  it('gates the reading, meaning and listening cards, only when on', () => {
-    expect(sentenceGate({ ...base, cardType: 'meaning_to_hanzi' }).locked).toBe(true);
-    expect(sentenceGate({ ...base, cardType: 'audio_to_hanzi' }).needed).toBe(2);
-    expect(sentenceGate({ ...base, cardType: 'other' }).needed).toBe(0);
-    expect(sentenceGate({ ...base, enabled: false }).needed).toBe(0);
-  });
-  it('words the greyed buttons\' accessible label — and says nothing once enough are right (no "unlocked" banner)', () => {
-    expect(sentenceGateLabel(sentenceGate({ ...base, rightKeys: ['a'] }))).toBe('Try the sentences first · 1/2 right');
-    expect(sentenceGateLabel(sentenceGate({ ...base, sentenceCount: 1 }))).toBe('Try the sentences first · 0/1 right');
-    expect(sentenceGateLabel(sentenceGate({ ...base, rightKeys: ['a', 'b'] }))).toBeNull();
-    expect(sentenceGateLabel(sentenceGate({ ...base, enabled: false }))).toBeNull();
   });
 });
 
@@ -112,11 +79,10 @@ describe('instant read first on a sentence row (Jerome: 今天我请客 for "Tod
     expect(sentenceAnswerCheckInput({ hanzi: '好' }, '很好').focus).toBeUndefined();
   });
 
-  it('a quiet read decides at once: green, right for the gate, Claude dropped when it lands', () => {
+  it('a quiet read decides at once: green, right, Claude dropped when it lands', () => {
     const first = run({ kind: 'instant', result: clean });
     expect(first.decided).toBe('instant');
     expect(sentenceRowResult(take.practised, first)).toBe('right');
-    expect(sentenceRowCountsForGate(take.practised, first)).toBe(true);
     expect(sentenceRowVia(first)).toBe('instant');
     expect(sentenceRowClaudeUse(first)).toBe('pending');
     expect(sentenceRowView(first, { online: true })).toMatchObject({ kind: 'natural', checking: false, line: { tone: 'right', label: 'Natural', pills: [] } });
@@ -133,19 +99,16 @@ describe('instant read first on a sentence row (Jerome: 今天我请客 for "Tod
     const first = run({ kind: 'instant', result: yellow });
     expect(first.decided).toBeNull();
     expect(sentenceRowResult(take.practised, first)).toBeNull();
-    expect(sentenceRowCountsForGate(take.practised, first)).toBe(false);
     const v = sentenceRowView(first, { online: true });
     expect(v).toMatchObject({ kind: 'waiting', checking: true });
     expect(v.line).toEqual({ tone: 'close', label: 'Could be better', pills: [{ id: 'more_natural', label: 'Could be more natural' }] });
     const right = sentenceRowStep(first, { kind: 'claude', verdict: 'acceptable' });
     expect(right.decided).toBe('claude');
     expect(sentenceRowResult(take.practised, right)).toBe('right');
-    expect(sentenceRowCountsForGate(take.practised, right)).toBe(true);
     expect(sentenceRowView(right, { online: true })).toMatchObject({ kind: 'claude', line: null });
     expect(sentenceRowClaudeUse(right)).toBe('shown');
     const almost = sentenceRowStep(first, { kind: 'claude', verdict: 'almost' });
     expect(sentenceRowResult(take.practised, almost)).toBe('close');
-    expect(sentenceRowCountsForGate(take.practised, almost)).toBe(false);
     // A minor slip: yellow with no pill (the rubric raised no flag).
     expect(sentenceRowLine(minor)).toEqual({ tone: 'close', label: 'Could be better', pills: [] });
   });
@@ -189,7 +152,6 @@ describe('instant read first on a sentence row (Jerome: 今天我请客 for "Tod
     const yellowDevice = run({ kind: 'instant', result: yellow }, { kind: 'claude_unavailable' });
     expect(yellowDevice.decided).toBe('device');
     expect(sentenceRowView(yellowDevice, { online: true }).line?.tone).toBe('close');
-    expect(sentenceRowCountsForGate(take.practised, yellowDevice)).toBe(false);
     // …but a quiet read with Claude failing is still green.
     expect(run({ kind: 'claude_unavailable' }, { kind: 'instant', result: clean }).decided).toBe('instant');
   });

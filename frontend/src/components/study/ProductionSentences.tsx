@@ -32,7 +32,7 @@ import {
 import { isCardSentenceKey } from '@shared/study/cardSentence';
 import { sentenceHistoryKey, type SentenceStats } from '@shared/study/sentenceHistory';
 import type { Note } from '../../types';
-import { useRoundSentences } from './SentenceRound';
+import { useNoteSentenceRows } from './useNoteSentenceRows';
 import { InstantFeedbackLine, useInstantFeedback } from '../instantFeedback/InstantFeedbackLine';
 import { matchesExampleSentence } from '@shared/instant-feedback/exampleMatch';
 import { diffHanzi } from '@shared/lesson/answer-check';
@@ -60,7 +60,7 @@ export function useProductionExamples(
 ): { examples: ProductionExampleWithAudio[]; shown: string[] | null } {
   const applies = productionSentenceApplies(cardType, note.hanzi);
   // The card's own sentence may lack its English (MCP-added / older notes): fetched once when online, cached on the row.
-  const rows = useRoundSentences(note, applies, { fetchMissingEnglish: true });
+  const rows = useNoteSentenceRows(note, applies, { fetchMissingEnglish: true });
   const args = useMemo(() => {
     if (!applies || !rows) return null;
     let alternatives: string[] = [];

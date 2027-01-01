@@ -135,7 +135,7 @@ describe('exactAnswerCheck', () => {
   });
 });
 
-describe('meaning check (Hard mode "Sentences by ear")', () => {
+describe('meaning check (a Chinese sentence heard, its meaning given in English)', () => {
   const heard = { prompt_en: '我昨天没去银行。', model_answer: "I didn't go to the bank yesterday.", exercise_type: 'listen_translate' };
 
   it('is listen_translate with English on both sides; a lesson listen_translate (Chinese model) is not', () => {

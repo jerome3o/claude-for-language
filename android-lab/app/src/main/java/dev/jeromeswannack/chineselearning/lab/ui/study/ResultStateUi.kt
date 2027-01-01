@@ -16,8 +16,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 /**
  * ONE look for every judged result (core [ResultState], the web's index.css `--result-*` + `.result-surface`;
  * docs/STUDY_SESSION.md "One look for every result"). Jerome, Nov 2026: the yellow box but not the green one was "a
- * discrepancy in the UX". Every surface that shows a verdict — "You said", Hard mode's check, the Sentence round's
- * exercises, a sentence row's take, a typed answer on the back, the right moment — draws its state with these: one
+ * discrepancy in the UX". Every surface that shows a verdict — "You said", a
+ * sentence row's take, a typed answer on the back, the right moment — draws its state with these: one
  * colour (the outline + tint) and one ink (chip, icon, words) per state, the same surface for all of them.
  */
 object ResultColors {

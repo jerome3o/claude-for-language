@@ -2,7 +2,7 @@
  * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "Pick the voice and speed"): the button opens the
  * voice + speed picker in the same sheet (`SentenceAudioPicker`) for one sentence at a time; once a take is used,
  * the caller gets the new clip to play (and closes the sheet). Offline → the button is off, "Needs a connection".
- * Used by the answer side's list (SentenceSet) and the Sentence round (Lab: SentenceNewAudio / SentenceAudioPicker).
+ * Used by the answer side's list (SentenceSet; Lab: SentenceNewAudio / SentenceAudioPicker).
  */
 import { useState } from 'react';
 import { SENTENCE_NEW_AUDIO } from '@shared/study/sentenceHistory';
@@ -16,7 +16,7 @@ export interface NewAudioRow {
   audio_url: string | null;
 }
 
-export function useSentenceNewAudio(where: 'list' | 'round', onReady: (row: NewAudioRow, url: string) => void) {
+export function useSentenceNewAudio(where: 'list', onReady: (row: NewAudioRow, url: string) => void) {
   const { isOnline } = useNetwork();
   const [picking, setPicking] = useState<string | null>(null);
 

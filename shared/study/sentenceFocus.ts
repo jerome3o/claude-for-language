@@ -7,13 +7,13 @@
  * sharing a character with it (focus `shared_character`) and one around an easily-confused / similar-sounding
  * word (`contrast`). Those rows were built to squeeze a look-alike in, so their focus reliably marks them. They
  * stay stored (nothing is deleted) but:
- * - they are never a Sentence round or listening round exercise (`pickRoundExercises`, `pickListenRoundExercises`);
- * - they never count as "enough sentences" — the top-ups (`moreSentencesWanted`, `needsSentenceTopUp`, the
- *   homework pass, the server's listening top-up) count natural rows only, so such a word gets natural ones;
+ * - they never count as "enough sentences" — the top-ups (`needsSentenceTopUp`, the server's listening top-up)
+ *   count natural rows only, so such a word gets natural ones;
+ * - they are never an "Or say a sentence" example (productionSentence.ts);
  * - the card's example list (and "Listen in context") shows them AFTER the natural ones (`naturalSentencesFirst`).
  * New sets are written with natural focuses only (`core`, `collocation`, `complex`).
  *
- * Pure; the Lab app's port is core `SentenceFocus.kt`, parity-tested (parity/fixtures/sentence-round.ts `natural`).
+ * Pure; the Lab app's port is core `SentenceFocus.kt`, parity-tested (parity/fixtures/sentence-focus.ts).
  */
 
 /** The focus values of the sentences written around a look-alike / homophone — not natural usage. */

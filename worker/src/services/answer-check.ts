@@ -104,12 +104,12 @@ const TOOL = {
   },
 };
 
-// ============ Meaning (Hard mode's "Sentences by ear") ============
+// ============ Meaning (what a heard sentence means) ============
 
 /**
  * What the ear can't tell (shared/lesson/heardCheck.ts, Jerome Nov 2026: 她责怪我 answered "He blames me" came back
- * "≈ Nearly · Wrong subject"): every check of an answer to Chinese the learner only HEARD (listen_translate — the
- * Sentence round's listen slot, a mini lesson's "Listen and translate"; answered in English or Chinese) carries it.
+ * "≈ Nearly · Wrong subject"): every check of an answer to Chinese the learner only HEARD (listen_translate — a
+ * mini lesson's "Listen and translate"; answered in English or Chinese) carries it.
  * `forgiveUnheard` enforces it after the model.
  */
 export const HEARD_ONLY_RULE = `- They only HEARD the Chinese — never count against them what the ear can't tell, and don't mention it (no tip, no "but"):

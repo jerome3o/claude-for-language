@@ -3,7 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.data.misheard
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardAnswer
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardPair
 import dev.jeromeswannack.chineselearning.lab.core.misheard.MisheardTake
@@ -149,7 +149,7 @@ class MisheardAppHost(private val app: LabApp) : MisheardHost, PlaybackBus.Membe
     override fun stopForBus(reason: PlaybackBus.Reason) = end(false)
 
     override fun track(event: String, props: Map<String, Any?>) = app.analytics.track(event, props)
-    override fun feelMiss() = AppStudyFeel(app).play(HardMode.FEEL_MISS)
+    override fun feelMiss() = AppStudyFeel(app).play(StudyFeel.MISS)
     override fun feelDone() {
         app.haptics.celebrate()
         app.sounds.play(Sounds.Sfx.MILESTONE, 0.8f)

@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.util.Base64
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEar
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEarAnswer
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneNote
@@ -206,7 +206,7 @@ class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
     }
 
     override fun track(event: String, props: Map<String, Any?>) = app.analytics.track(event, props)
-    override fun feelMiss() = AppStudyFeel(app).play(HardMode.FEEL_MISS)
+    override fun feelMiss() = AppStudyFeel(app).play(StudyFeel.MISS)
     override fun feelDone() {
         app.haptics.celebrate()
         app.sounds.play(Sounds.Sfx.MILESTONE, 0.8f)

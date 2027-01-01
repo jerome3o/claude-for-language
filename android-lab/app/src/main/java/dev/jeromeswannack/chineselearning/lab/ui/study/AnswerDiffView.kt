@@ -202,7 +202,7 @@ fun DiffMarkedText(
 /**
  * The slim answer feedback (the web's components/study/AnswerDiff.tsx; core [AnswerDiff]; docs/STUDY_SESSION.md
  * "Answer feedback: one line and a diff"): ONE short line that says what differs (icon + words, never colour alone;
- * [verdict] = Claude's / Hard mode's chip in front of it), the expected answer once (▶ when it can be played), and his
+ * [verdict] = Claude's / the device's chip in front of it), the expected answer once (▶ when it can be played), and his
  * answer lined up with it character by character. No explanations, tips or reasons.
  */
 @Composable

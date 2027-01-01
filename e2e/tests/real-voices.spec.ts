@@ -391,7 +391,6 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
 
 test('the homework pass: a listening card has the lesson under its sentences, a reading card\'s answer has the section', async ({ page, request }) => {
   test.setTimeout(180_000);
-  await page.addInitScript(() => localStorage.setItem('pass-hard-mode-v1', 'off'));
   const a = await seed(request, 'pass');
   const tutorEmail = `rv-pass-tutor-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
   const tutor = await api<{ user: { id: string }; session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email: tutorEmail, name: 'Minghui' } });

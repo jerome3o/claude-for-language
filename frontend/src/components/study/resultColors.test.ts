@@ -7,16 +7,14 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 /**
  * ONE look for every judged result (shared/study/resultState.ts; index.css `--result-*` + `.result-surface`): the
  * stylesheets that show a verdict never pick their own green / amber / orange — that is how the yellow "Contains" box,
- * an amber "warn", the orange round "✗" and a dark-green "Right" drifted apart (Jerome, Nov 2026: "a discrepancy in the
+ * an amber "warn", an orange "✗" and a dark-green "Right" drifted apart (Jerome, Nov 2026: "a discrepancy in the
  * UX"). They use the result tokens. Lab twin: ResultColorsGuardTest.
  */
 const FILES = [
   './AnswerDiff.css',
   './YouSaid.css',
-  './HardModeFeedback.css',
-  './SentenceRound.css',
+  './SentencePractise.css',
   './RightMoment.css',
-  './DifferenceCompare.css',
   './listenContext.css',
   './SiblingCards.css',
   '../lessons/AnswerCheckCard.css',

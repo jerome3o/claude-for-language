@@ -2,8 +2,7 @@
  * 🎯 Mini goals in the study session (shared/study/miniGoal.ts; docs/STUDY_SESSION.md "Mini goals").
  *
  * - `MiniGoalBar`: a thin bar along the bottom edge of the study top bar, filling toward the next milestone (cards
- *   finished for the day). It takes no room from the counts; a tap shows "Mini goal · 7 / 20" for a moment (no 🎯 there:
- *   the Hard mode chip wears one), and it reads "Mini goal: 7 of 20 cards" aloud.
+ *   finished for the day). It takes no room from the counts; a tap shows "Mini goal · 7 / 20" for a moment, and it reads "Mini goal: 7 of 20 cards" aloud.
  * - `MiniGoalBanner`: at a milestone the next card is already up and fully usable — this small banner rides on top of
  *   the top bar (never over the card's prompt or its answer / rating buttons): a confetti burst, "🎯 20 done · 47 left
  *   today" and a small "Take a break" link. Only the pill itself takes taps (the layer around it lets them through). It

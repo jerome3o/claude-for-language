@@ -1,11 +1,11 @@
 /**
  * The slim answer feedback (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"; Jerome, Nov 2026:
- * "When I am on a hard mode card and I get it wrong, it pops up with the little 'how I said it wrong' display.
+ * "When … I get it wrong, it pops up with the little 'how I said it wrong' display.
  * This is way too much information … Slim it down: no explanations, just one short sentence that summarises
  * what the differences were. Then a diff view where it's clear what the issues with my answer were").
  *
- * ONE rule set every "how your answer differs" surface follows (Hard mode's check, the sentence check, the read
- * take, "You said", the Sentence round, the homework pass, a mini lesson's answer check, the Coach's Practise
+ * ONE rule set every "how your answer differs" surface follows (the read take, "You said",
+ * the example sentence rows, the homework pass, a mini lesson's answer check, the Coach's Practise
  * saying it, a reader's 🎤 Read it aloud):
  *
  * 1. `answerDiff(said, expected)` — his answer against the expected one, CHARACTER BY CHARACTER, lined up by the
@@ -280,7 +280,7 @@ export const ANSWER_DIFF_ICON: Record<AnswerDiffTone, string> = { right: '✓', 
 
 /**
  * A verdict that isn't the diff's own, as the line's small chip: Claude's check (correct · acceptable · almost ·
- * wrong) or Hard mode's question result (right · close · wrong) — "≈ Almost · Tone off on 都".
+ * wrong) or the device's (right · close · wrong) — "≈ Almost · Tone off on 都".
  */
 export type AnswerDiffVerdictKey = 'correct' | 'acceptable' | 'almost' | 'wrong' | 'right' | 'close';
 export const ANSWER_DIFF_VERDICT: Record<AnswerDiffVerdictKey, { tone: AnswerDiffTone; label: string }> = {

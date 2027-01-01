@@ -321,7 +321,7 @@ object AnswerDiff {
     /** `ANSWER_DIFF_ICON`. */
     fun icon(tone: String): String = when (tone) { "right" -> "✓"; "close" -> "≈"; else -> "✕" }
 
-    /** `ANSWER_DIFF_VERDICT`: Claude's check / Hard mode's result as the line's chip → (tone, label). */
+    /** `ANSWER_DIFF_VERDICT`: Claude's check / the device's result as the line's chip → (tone, label). */
     fun verdict(key: String): Pair<String, String>? = when (key) {
         "correct" -> "right" to "Correct"
         "acceptable" -> "right" to "Also right"

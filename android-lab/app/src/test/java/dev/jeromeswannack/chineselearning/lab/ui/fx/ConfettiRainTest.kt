@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * "When I go off and do extra sentences … the confetti falls whenever I try an additional one, even
- * when I get it wrong" (Jerome, Nov 2026): the Sentence round's "done" confetti restarted every time
+ * when I get it wrong" (Jerome, Nov 2026): a "done" confetti restarted every time
  * its area changed size (a take starting / ending changes the layout). It rains ONCE per key.
  */
 @RunWith(RobolectricTestRunner::class)

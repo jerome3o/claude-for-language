@@ -296,7 +296,7 @@ describe('free speaking (oral_expression / speak)', () => {
   });
 });
 
-describe('meaning check (Hard mode "Sentences by ear": the Chinese heard, his English)', () => {
+describe('meaning check (the Chinese heard, his English)', () => {
   let db: SqliteD1;
   let post: ReturnType<typeof client>;
   const listen = (answer: string, extra: Record<string, unknown> = {}) => ({

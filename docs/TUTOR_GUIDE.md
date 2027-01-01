@@ -1429,9 +1429,9 @@ progress block shows mastery per skill.
 Type its name in the search on **More**.
 
 - **Study** — new cards a day, which new cards come first, when a new day starts, mini goals.
-- **Cards & answers** — hard mode, spoken answers and tones, the style of example sentences,
+- **Cards & answers** — spoken answers and tones, the style of example sentences,
   tags and pictures on cards.
-- **Lessons & homework** — how much revision a day, hard mode in homework, handwriting.
+- **Lessons & homework** — how much revision a day, handwriting.
 - **Listening & voices** — listening speed, the voices in lesson conversations, the podcast
   feed of audio lessons.
 - **Claude & chat** — the language Claude answers in, checks of your chat messages, what your

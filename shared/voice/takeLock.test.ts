@@ -39,7 +39,7 @@ describe('the take lock', () => {
     expect(takeLockRow('recording', false)).toBe('stop');
     expect(takeLockRow('checking', false)).toBe('checking');
     expect(takeLockRow('idle', false)).toBe('proceed');
-    // The pinned "■ Stop recording" is up (the Sentence round, the answer side's sentence rows): the row is held —
+    // The pinned "■ Stop recording" is up (the answer side's sentence rows): the row is held —
     // greyed, untappable, no second stop button.
     expect(takeLockRow('recording', true)).toBe('held');
     expect(takeLockRow('checking', true)).toBe('held');

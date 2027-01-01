@@ -204,13 +204,12 @@ export interface SentenceSetMessage {
    */
   kind?: 'set' | 'clue_audio' | 'note_audio' | 'sentence_audio' | 'top_up';
   /**
-   * For 'top_up': asked by the Sentence round (its fresh buffer, shared/study/sentenceHistory.ts
-   * moreSentencesWanted) — added whatever the note's total (up to SENTENCE_SET_MAX_TOTAL), clips made
+   * For 'top_up': asked by the learner's device with a reason (`why`) — added whatever the note's total (up to SENTENCE_SET_MAX_TOTAL), clips made
    * at interactive priority. Without it, a listening top-up (only below five sentences).
    */
   round?: boolean;
   /**
-   * For a round 'top_up': why it was asked (`server.sentence_topup`); "Listen in context" asks 'fresh' too;
+   * For such a 'top_up': why it was asked (`server.sentence_topup`); "Listen in context" asks 'fresh';
    * 'production' = the English → 汉字 card's "Or say a sentence" had fewer than four examples (one a day per note).
    */
   reason?: 'fresh' | 'few' | 'known' | 'production';

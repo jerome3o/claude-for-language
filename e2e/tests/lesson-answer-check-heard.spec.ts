@@ -2,7 +2,7 @@ import { test, expect, APIRequestContext } from '@playwright/test';
 
 /**
  * What the ear can't tell (docs/STUDY_SESSION.md "What the ear can't tell", shared/lesson/heardCheck.ts). Jerome heard
- * 她责怪我 (tā zéguài wǒ, "She blamed me.") in Hard mode's "👂 What does it mean?", answered "He blames me." and got
+ * 她责怪我 (tā zéguài wǒ, "She blamed me.") in a listening question ("👂 What does it mean?"), answered "He blames me." and got
  * "≈ Nearly · Wrong subject" — 他 / 她 / 它 all sound tā, and 她责怪我 marks no tense. The E2E stand-in answers the way
  * the model did (services/answer-check-fake.ts); `forgiveUnheard` makes it right. What the ear CAN tell still counts,
  * and a translate he READ stays strict.
@@ -29,7 +29,7 @@ async function signIn(request: APIRequestContext): Promise<string> {
 
 type Check = { check: { verdict: string; headline: string; tips: unknown[] } };
 
-test('the meaning check (Sentences by ear): "He blames me." for 她责怪我 is right; roles swapped / a negation are not', async ({ request }) => {
+test('the meaning check (Listen and translate): "He blames me." for 她责怪我 is right; roles swapped / a negation are not', async ({ request }) => {
   const token = await signIn(request);
   const meaning = (answer: string) => api<Check>(request, '/api/lessons/answer-check', {
     method: 'POST',
