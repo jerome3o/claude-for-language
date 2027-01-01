@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.DueLabel
+import dev.jeromeswannack.chineselearning.lab.core.GhostDecks
+import dev.jeromeswannack.chineselearning.lab.core.HomeworkAssignment
 import dev.jeromeswannack.chineselearning.lab.core.Homework
 import dev.jeromeswannack.chineselearning.lab.core.HomeworkItemView
 import dev.jeromeswannack.chineselearning.lab.core.HomeworkLibrary
@@ -103,7 +105,7 @@ fun HomeworkRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(base, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(Homework.rowDetail(item, showTutor), style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2)
+            Text(Homework.rowDetail(item, showTutor) + (if (showTutor) sentOn(a, today) else ""), style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2)
             if (bar != null) {
                 Spacer(Modifier.height(6.dp))
                 RetryProgressBar(bar, Modifier.fillMaxWidth(0.85f).testTag("hw-row-bar"), unit = if (a.kind == "deck") RetryBars.WORD_UNIT else LessonRun.EXERCISE_UNIT, height = 6.dp)
@@ -119,6 +121,13 @@ fun HomeworkRow(
         }
         if (onMenu != null && trailing == null) RowMenuButton(base) { onMenu(item) }
     }
+}
+
+/** " · sent Mon 14 Dec": the day it arrived, here (his own: "added"); web HomeworkRow `Sent`. */
+private fun sentOn(a: HomeworkAssignment, today: String): String {
+    val ms = GhostDecks.parseServerTime(a.created_at) ?: return ""
+    val day = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+    return " · " + Homework.sentLabel(day, today, self = Homework.isSelfAssignment(a))
 }
 
 /** A thin springy progress bar (pass progress, homework rows). */

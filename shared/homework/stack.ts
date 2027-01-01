@@ -40,10 +40,15 @@
  *   (`reconcileStack`): it resumes where he was; lessons finished elsewhere drop out, new ones join
  *   at the end.
  *
+ * - **What matters first** (shared/homework/priorities.ts): an assignment can carry a level per exercise
+ *   (high / medium / low / set aside). `reconcileStack` keeps new homework cards high → medium → low and
+ *   leaves the set-aside ones out of the queue; they stay in the pool, so their lesson isn't done without them.
+ *
  * Pure; the Lab app's port (core/…/HomeworkStack.kt) is parity-tested against it
  * (android-lab/parity/fixtures/homework-stack.ts).
  */
 import type { CustomLessonSpec } from '../lesson/types';
+import { priorityOf, priorityRank, type ExercisePriorities, type PriorityLevel } from './priorities';
 import type { ExerciseAttempt, LessonAttemptData } from '../lesson/attempt';
 import { exerciseKey, lessonSteps, type LessonStepOptions } from '../study/lessonRun';
 import { fnv1a32, runOutcome, type LessonRunOutcome } from '../study/lessonRevision';
@@ -99,6 +104,8 @@ export interface StackSource {
   lesson_id?: string;
   /** A mini lesson revision due (a green card), not homework. */
   revision?: boolean;
+  /** Its assignment's levels (shared/homework/priorities.ts). */
+  priorities?: ExercisePriorities | null;
 }
 
 /** One card of the stack. */
@@ -114,6 +121,8 @@ export interface StackItem {
   type: string;
   /** A revision card (green). */
   revision: boolean;
+  /** How much it matters (absent = no level set: as medium). */
+  level?: PriorityLevel;
 }
 
 /** Is this exercise type left out of the stack? */
@@ -173,7 +182,9 @@ export function stackOrder(sources: readonly StackSource[], window: number = STA
 }
 
 function itemOf(s: StackSource, ex: StackExercise): StackItem {
+  const level = s.revision ? null : priorityOf(s.priorities, ex.section, ex.index);
   return {
+    ...(level ? { level } : {}),
     key: stackItemKey(s.id, ex.section, ex.index),
     source_id: s.id,
     lesson_id: s.lesson_id ?? s.id,
@@ -297,6 +308,51 @@ export interface StackState {
 
 export const NEW_STACK: Readonly<StackState> = Object.freeze({ queue: [], done: [], missed: [], answered: 0, rev_day: '', rev_taken: 0 });
 
+/**
+ * The queue by what matters: new homework cards high → medium → low, keeping their order within a level;
+ * missed cards (due back soon) and revision cards keep their places. Set-aside cards leave the queue.
+ */
+export function prioritiseQueue(queue: readonly string[], items: readonly StackItem[], missed: readonly string[]): string[] {
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const held = new Set(missed);
+  const left = queue.filter((k) => byKey.get(k)?.level !== 'later');
+  const moves = (k: string) => !held.has(k) && !byKey.get(k)?.revision;
+  const sorted = left
+    .filter(moves)
+    .map((k, i) => ({ k, i, rank: priorityRank(byKey.get(k)?.level) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i);
+  let next = 0;
+  return left.map((k) => (moves(k) ? sorted[next++].k : k));
+}
+
+/** What the stack's entry says: cards to do, how many of them matter most, and how many are set aside. */
+export interface StackSummary {
+  count: number;
+  high: number;
+  set_aside: number;
+}
+
+export function stackSummary(state: StackState, items: readonly StackItem[]): StackSummary {
+  const queued = new Set(state.queue);
+  const done = new Set(state.done);
+  return {
+    count: state.queue.length,
+    high: items.filter((i) => i.level === 'high' && queued.has(i.key)).length,
+    set_aside: items.filter((i) => i.level === 'later' && !done.has(i.key)).length,
+  };
+}
+
+/** "⭐ 190 important ones first · 258 set aside"; null when no levels are set. */
+export function stackPriorityLine(s: StackSummary): string | null {
+  const parts = [...(s.high > 0 ? [`⭐ ${s.high} important ${s.high === 1 ? 'one' : 'ones'} first`] : []), ...(s.set_aside > 0 ? [`${s.set_aside} set aside`] : [])];
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/** The button that puts the set-aside ones back (at the end of the stack). */
+export function stackBringBackLabel(n: number): string {
+  return `Bring back ${n} set-aside ${n === 1 ? 'exercise' : 'exercises'}`;
+}
+
 export interface StackReconcileOptions {
   /** "Revisions in the homework stack a day" (0 = Off: no revision cards). Default STACK_REVISIONS_DEFAULT. */
   revisions?: number;
@@ -310,7 +366,8 @@ export interface StackReconcileOptions {
  * order. Revision cards (`revision: true`, in intake order) join only as today's allowance lets them —
  * at most `revisions` a study day, and never more than `revisions` waiting in the queue — spread evenly
  * through the queue (`spreadIn`). With `revisions` 0 no revision card is in the stack. A stack saved
- * before (with misses / offered, no rev_day) loads: the old fields are ignored.
+ * before (with misses / offered, no rev_day) loads: the old fields are ignored. Last, the homework cards are
+ * put in order of what matters (`prioritiseQueue`).
  */
 export function reconcileStack(items: readonly StackItem[], saved: StackState | null | undefined, opts: StackReconcileOptions = {}): StackState {
   const cap = Math.max(0, Math.min(STACK_REVISIONS_MAX, Math.floor(opts.revisions ?? STACK_REVISIONS_DEFAULT)));
@@ -325,10 +382,11 @@ export function reconcileStack(items: readonly StackItem[], saved: StackState | 
   for (const it of pool) if (!it.revision && !inQueue.has(it.key) && !doneSet.has(it.key)) queue.push(it.key);
   const revKeys = new Set(pool.filter((i) => i.revision).map((i) => i.key));
   const taken = (s.rev_day ?? '') === day ? Math.max(0, Math.floor(s.rev_taken ?? 0)) : 0;
-  const waiting = queue.filter((k) => revKeys.has(k)).length;
+  const ordered = prioritiseQueue(queue, pool, s.missed ?? []);
+  const waiting = ordered.filter((k) => revKeys.has(k)).length;
   const room = Math.max(0, Math.min(cap - taken, cap - waiting));
   const fresh = pool.filter((i) => i.revision && !inQueue.has(i.key) && !doneSet.has(i.key)).slice(0, room).map((i) => i.key);
-  const merged = spreadIn(queue, fresh);
+  const merged = spreadIn(ordered, fresh);
   const queued = new Set(merged);
   return {
     queue: merged,

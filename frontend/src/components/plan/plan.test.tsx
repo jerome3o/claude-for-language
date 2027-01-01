@@ -11,7 +11,7 @@ vi.mock('../../hooks/useOfflineData', () => ({ useRawQueueCounts: () => ({ byDec
 vi.mock('../../services/sessionCounts', () => ({ useSessionCounts: () => null }));
 vi.mock('../../services/reader-study', () => ({ getDueReaders: async () => [{ id: 'r1', title_english: 'A Cat in Paris' }] }));
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => ({ id: 'r1', title_english: 'A Cat in Paris' }) }));
-vi.mock('../homework/HomeworkStackEntry', () => ({ useHomeworkStackCount: () => 50 }));
+vi.mock('../homework/HomeworkStackEntry', () => ({ useHomeworkStackSummary: () => ({ count: 50, high: 0, set_aside: 0 }) }));
 
 import { track } from '../../services/analytics';
 import { clearDailyPlan, pushDailyPlan, saveDailyPlan, writeDailyPlan } from '../../services/dailyPlan';

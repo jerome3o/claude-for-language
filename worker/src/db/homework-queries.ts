@@ -4,18 +4,19 @@
  * by services/homework.ts through the usual share / assign paths.
  */
 
-import { SELF_RELATIONSHIP_ID, type HomeworkAssignment, type HomeworkDetails, type HomeworkEvent, type HomeworkMode, type HomeworkStatus } from '@shared/homework';
+import { SELF_RELATIONSHIP_ID, type HomeworkAssignment, type HomeworkDetails, type HomeworkEvent, type HomeworkMode, type HomeworkStatus, type ExercisePriorities } from '@shared/homework';
 
-interface AssignmentRow extends Omit<HomeworkAssignment, 'item_ids' | 'details'> {
+interface AssignmentRow extends Omit<HomeworkAssignment, 'item_ids' | 'details' | 'exercise_priorities'> {
   item_ids: string | null;
+  exercise_priorities?: string | null;
   details?: string | null;
 }
 
-function parseDetails(raw: string | null | undefined): HomeworkDetails | null {
+function parseObject<T>(raw: string | null | undefined): T | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as HomeworkDetails) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as T) : null;
   } catch {
     return null;
   }
@@ -31,7 +32,7 @@ function parseRow(row: AssignmentRow): HomeworkAssignment {
       itemIds = null;
     }
   }
-  return { ...row, item_ids: itemIds, details: parseDetails(row.details) };
+  return { ...row, item_ids: itemIds, details: parseObject<HomeworkDetails>(row.details), exercise_priorities: parseObject<ExercisePriorities>(row.exercise_priorities) };
 }
 
 export interface NewAssignment {
@@ -192,6 +193,20 @@ export async function patchAssignment(db: D1Database, id: string, patch: { due_d
   }
   binds.push(id);
   await db.prepare(`UPDATE assignments SET ${sets.join(', ')} WHERE id = ?`).bind(...binds).run();
+}
+
+/** The student's open homework lessons (his tutors' and self-set). */
+export async function listActiveLessonAssignments(db: D1Database, studentId: string): Promise<HomeworkAssignment[]> {
+  const r = await db.prepare(`${SELECT} WHERE a.student_id = ? AND a.kind = 'lesson' AND a.status = 'active' ORDER BY a.created_at, a.id`).bind(studentId).all<AssignmentRow>();
+  return r.results.map(parseRow);
+}
+
+/** Store how much each exercise matters (null = no levels) on these assignments of the student. */
+export async function setExercisePriorities(db: D1Database, studentId: string, rows: Array<{ id: string; priorities: ExercisePriorities | null }>): Promise<void> {
+  if (rows.length === 0) return;
+  await db.batch(rows.map((r) => db
+    .prepare(`UPDATE assignments SET exercise_priorities = ?, updated_at = datetime('now') WHERE id = ? AND student_id = ?`)
+    .bind(r.priorities && Object.keys(r.priorities).length ? JSON.stringify(r.priorities) : null, r.id, studentId)));
 }
 
 /** Unseen words the FSRS budget will still introduce: notes with no started card, in decks that take new cards. */

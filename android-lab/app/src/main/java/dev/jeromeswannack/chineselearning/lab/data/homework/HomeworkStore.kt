@@ -9,6 +9,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.PassEventsBody
 import dev.jeromeswannack.chineselearning.lab.data.api.SelfHomeworkBody
 import dev.jeromeswannack.chineselearning.lab.data.api.SelfHomeworkItem
 import dev.jeromeswannack.chineselearning.lab.data.api.addSelfHomework
+import dev.jeromeswannack.chineselearning.lab.data.api.bringBackSetAside
 import dev.jeromeswannack.chineselearning.lab.data.api.LessonSummaryDto
 import dev.jeromeswannack.chineselearning.lab.data.api.OnboardingDto
 import dev.jeromeswannack.chineselearning.lab.data.api.SharedDeckDto
@@ -130,6 +131,13 @@ object HomeworkStore {
         val assignments = cache.get<List<HomeworkAssignment>>(HomeworkKeys.ASSIGNMENTS).orEmpty()
         cache.put(HomeworkKeys.ASSIGNMENTS, HomeworkKeys.KIND, assignments.map { if (it.id == assignmentId) it.copy(skipped_at = null) else it })
         if (app.online.value) app.scope.launch { runCatching { app.outbox.drain() } } else app.scheduleBackgroundUpload()
+    }
+
+    /** "Bring back N set-aside exercises" (web bringBackSetAside; needs a connection): the server's levels, then this phone's copy. */
+    suspend fun bringBackSetAside(app: LabApp) {
+        val back = app.repo.api.bringBackSetAside().assignments.associateBy { it.id }
+        val list = app.cache.get<List<HomeworkAssignment>>(HomeworkKeys.ASSIGNMENTS).orEmpty()
+        app.cache.put(HomeworkKeys.ASSIGNMENTS, HomeworkKeys.KIND, list.map { a -> back[a.id]?.let { a.copy(exercise_priorities = it.exercise_priorities) } ?: a })
     }
 
     /** Bring a skipped homework back (web undoSkip): undo its live skip; false when this phone has none. */

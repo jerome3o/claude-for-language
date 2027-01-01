@@ -23,6 +23,9 @@ import {
   passProgress,
   livePassEvents,
   liveSkip,
+  broughtBack,
+  prioritiesProblem,
+  type ExercisePriorities,
   type HomeworkAssignment,
   type HomeworkEvent,
   type HomeworkLoad,
@@ -472,4 +475,39 @@ export async function patchSelfHomework(db: D1Database, userId: string, id: stri
   let updated = (await hw.getAssignment(db, a.id))!;
   if (patch.status === 'active') [updated] = await recomputeProgress(db, [updated]);
   return updated;
+}
+
+// ============ What matters first (shared/homework/priorities.ts) ============
+
+/** At most this many lessons in one request. */
+export const MAX_PRIORITY_LESSONS = 100;
+
+/**
+ * Levels on the learner's OWN open homework lessons, by lesson id: each lesson's map replaces the one it had
+ * (null clears it). All or nothing when something is malformed; a lesson that isn't open homework is reported.
+ */
+export async function setHomeworkPriorities(db: D1Database, userId: string, raw: unknown): Promise<{ assignments: HomeworkAssignment[]; not_found: string[] }> {
+  if (!Array.isArray(raw) || raw.length === 0) throw new HomeworkError(400, 'Give lessons: [{ lesson_id, priorities }]');
+  if (raw.length > MAX_PRIORITY_LESSONS) throw new HomeworkError(400, `At most ${MAX_PRIORITY_LESSONS} lessons at once`);
+  const wanted = new Map<string, ExercisePriorities | null>();
+  for (const it of raw as Array<{ lesson_id?: unknown; priorities?: unknown } | null>) {
+    if (!it || typeof it.lesson_id !== 'string' || !it.lesson_id) throw new HomeworkError(400, 'Each lesson needs its lesson_id');
+    const problem = it.priorities === null ? null : prioritiesProblem(it.priorities);
+    if (problem) throw new HomeworkError(400, `${it.lesson_id}: ${problem}`);
+    wanted.set(it.lesson_id, it.priorities as ExercisePriorities | null);
+  }
+  const mine = (await hw.listActiveLessonAssignments(db, userId)).filter((a) => wanted.has(a.target_id));
+  await hw.setExercisePriorities(db, userId, mine.map((a) => ({ id: a.id, priorities: wanted.get(a.target_id) ?? null })));
+  const found = new Set(mine.map((a) => a.target_id));
+  return { assignments: await hw.getAssignmentsByIds(db, mine.map((a) => a.id)), not_found: [...wanted.keys()].filter((id) => !found.has(id)) };
+}
+
+/** Everything he set aside back in the stack, at the end. */
+export async function bringBackSetAside(db: D1Database, userId: string): Promise<{ assignments: HomeworkAssignment[] }> {
+  const rows = (await hw.listActiveLessonAssignments(db, userId)).flatMap((a) => {
+    const priorities = broughtBack(a.exercise_priorities);
+    return priorities ? [{ id: a.id, priorities }] : [];
+  });
+  await hw.setExercisePriorities(db, userId, rows);
+  return { assignments: await hw.getAssignmentsByIds(db, rows.map((r) => r.id)) };
 }

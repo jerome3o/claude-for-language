@@ -33,7 +33,7 @@ fun rememberPlanView(app: LabApp, cardsLeft: Int?): DailyPlan.View {
     // The homework stack's count as Home's homework card has it (on Home it is the same view model).
     val homework: HomeHomeworkViewModel = viewModel(factory = HomeHomeworkViewModel.Factory(app))
     val hw by homework.ui.collectAsStateWithLifecycle()
-    val exercises = if (hw.loaded) hw.stackCount else null
+    val exercises = if (hw.loaded) hw.stack.count else null
     val story = rememberStory(app, state.day.day)
     return remember(state.plan, state.day, cardsLeft, exercises, story) {
         DailyPlan.view(state.plan.steps, state.day, DailyPlan.Facts(cardsLeft, exercises, story))

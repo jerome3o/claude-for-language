@@ -29,13 +29,16 @@ import {
   stackOrder,
   stackRevisionItems,
   stackRevisionSource,
+  stackSummary,
   NEW_STACK,
   type StackItem,
   type StackSource,
   type StackState,
+  type StackSummary,
   type StackAnswer,
 } from '@shared/homework/stack';
-import { isSkipped } from '@shared/homework';
+import { isSkipped, type ExercisePriorities, type HomeworkAssignment } from '@shared/homework';
+import { API_BASE, getAuthHeaders } from '../api/client';
 import { lessonLockStatus, skippedHandwritingRows, type ExerciseAttempt } from '@shared/lesson';
 import type { LessonRunOutcome } from '@shared/study/lessonRevision';
 import { db, getStudyCutoff, type LocalCustomLesson } from '../db/database';
@@ -115,7 +118,7 @@ async function loadHomeworkSources(skipHandwriting: boolean): Promise<{ sources:
   const lessons = new Map(rows.map((r) => [r.id, r]));
   const cutoff = getStudyCutoff().ts;
   const bySource = new Map<string, StackSource>();
-  const add = (lessonId: string, assignmentId: string | null, due: string | null, created: string) => {
+  const add = (lessonId: string, assignmentId: string | null, due: string | null, created: string, priorities: ExercisePriorities | null = null) => {
     const row = lessons.get(lessonId);
     if (!row) return;
     if (row.unlock && lessonLockStatus(row.unlock, row.unlocked_at ?? null) === 'locked') return;
@@ -128,13 +131,14 @@ async function loadHomeworkSources(skipHandwriting: boolean): Promise<{ sources:
       due_date: due,
       created_at: created,
       exercises: stackExercises(row.spec, { skipHandwriting }),
+      priorities,
     });
   };
   // Open homework lessons (the tutor's and self-set): the To do list.
   const { todo } = sortHomeworkItems(toHomeworkItems(assignments, events));
   for (const item of todo) {
     const a = item.assignment;
-    if (a.kind === 'lesson') add(a.target_id, a.id, a.due_date, a.created_at);
+    if (a.kind === 'lesson') add(a.target_id, a.id, a.due_date, a.created_at, a.exercise_priorities);
   }
   // New lessons a tutor sent for long-term review (Home's "🎓 … new" rows), never done yet.
   for (const a of assignments) {
@@ -142,7 +146,7 @@ async function loadHomeworkSources(skipHandwriting: boolean): Promise<{ sources:
     if (isSkipped(events.filter((e) => e.assignment_id === a.id), a.skipped_at)) continue;
     const row = lessons.get(a.target_id);
     if (!row || homeLessonOf(row, cutoff).status !== 'new') continue;
-    add(a.target_id, a.id, null, a.created_at);
+    add(a.target_id, a.id, null, a.created_at, a.exercise_priorities);
   }
   const sources = [...bySource.values()];
   return { sources, lessons, covered: coveredLessons(todo) };
@@ -182,10 +186,18 @@ export async function openStack(skipHandwriting: boolean, revisions: number): Pr
   };
 }
 
-/** How many exercises the stack holds now (the entry's count). */
-export async function stackCount(skipHandwriting: boolean, revisions: number): Promise<number> {
+/** What the stack holds now (the entry's count, what comes first, what is set aside). */
+export async function loadStackSummary(skipHandwriting: boolean, revisions: number): Promise<StackSummary> {
   const [pool, prev] = await Promise.all([loadStackSources(skipHandwriting), loadSavedStack()]);
-  return reconcileStack(pool.items, prev?.state ?? NEW_STACK, { revisions, day: studyToday() }).queue.length;
+  return stackSummary(reconcileStack(pool.items, prev?.state ?? NEW_STACK, { revisions, day: studyToday() }), pool.items);
+}
+
+/** "Bring back N set-aside exercises" (needs a connection): the server's levels, then this device's copy. */
+export async function bringBackSetAside(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/me/homework/priorities/bring-back`, { method: 'POST', headers: getAuthHeaders() });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const { assignments } = (await res.json()) as { assignments: HomeworkAssignment[] };
+  for (const a of assignments) await db.homeworkAssignments.update(a.id, { exercise_priorities: a.exercise_priorities ?? null });
 }
 
 /**

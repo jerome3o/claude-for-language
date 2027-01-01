@@ -450,6 +450,28 @@ assignments**: nothing migrated, nothing deleted, the old list one tap away.
   right, again, revision, left, lesson_done }`, `homework_stack.explain { trigger: button, action: opened }` (the `offer`
   trigger ended with the banner), `settings.stack_revisions { per_day }`.
 
+### What matters first (Jan 2027)
+
+Jerome, with ~600 exercises in the stack and a trip coming: "let's prioritize them so that my queue is actually serving me
+[what's] relatively important". Each open homework lesson can carry **levels** for its exercises: `high`, `medium`, `low`,
+`later` (= set aside).
+
+- **Rules**: `shared/homework/priorities.ts` (`priorityOf`: `"s1e2"` one exercise, before `"s1"` a section, before `"all"`)
+  and `prioritiseQueue` in `shared/homework/stack.ts`; Lab `HomeworkPriorities.kt` / `HomeworkStack.prioritise`,
+  parity-tested (`prioritised` vectors of `homework-stack.ts`).
+- **The queue**: new homework cards go high → medium (also anything without a level) → low, in the old order within a
+  level. Missed cards and revision cards keep their places. It applies to a stack saved before the levels too. A card put
+  to the bottom with Later › goes to the end of its own level the next time the stack opens.
+- **Set aside** = out of the queue, never deleted. It stays in the pool, so its lesson is **not** finished without it and the
+  tutor still sees the lesson as open. The entry says "⭐ 190 important ones first · 258 set aside"; on `/homework`,
+  **Bring back N set-aside exercises** puts them at the end of the stack (as `low`; needs a connection).
+- **Stored** on the assignment (`assignments.exercise_priorities`, migration 0207), so both apps get it with the homework
+  sync. Only the student writes it: `PUT /api/me/homework/priorities`, `POST /api/me/homework/priorities/bring-back`.
+- **Set by Claude** (MCP): `get_my_homework_stack`, `set_my_homework_priorities`. There is no editor in the apps.
+
+**When it was sent**: each row on `/homework` ends with "sent Mon 14 Dec" / "sent yesterday" (self-set: "added …"),
+`sentLabel` in `shared/homework/due.ts`, by the local calendar day.
+
 ## 4. Tutor flow (student page)
 
 1. **Lesson notes** (replaces "Session notes"): one entry per lesson — date, title, and its homework
@@ -513,6 +535,8 @@ Student:
 - `POST /api/me/homework` `{ items: [{ kind: 'lesson' | 'reader' | 'deck', target_id, mode?: 'one_off' (default) | 'fsrs' |
   'both', due_date? }], today? }` → 201 `{ assignments, skipped, errors, today }` — self-set homework on his OWN items (§3f;
   due today in his time zone by default; 200 when everything was already on; 404 when nothing is his).
+  `PUT /api/me/homework/priorities` `{ lessons: [{ lesson_id, priorities: { "all"|"s1"|"s1e2": level } | null }] }` → `{ assignments, not_found }`;
+  `POST /api/me/homework/priorities/bring-back` → `{ assignments }` ("What matters first").
   `PATCH /api/me/homework/:id` `{ due_date?, status?: 'cancelled' | 'active' }` — self-set rows only (404 otherwise).
 
 Tutor (relationship's tutor only):

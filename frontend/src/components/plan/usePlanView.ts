@@ -9,7 +9,7 @@ import { getDueReaders } from '../../services/reader-study';
 import { useSessionCounts } from '../../services/sessionCounts';
 import { studyToday } from '../../services/studyDay';
 import { readBonus } from '../../utils/bonusNewCards';
-import { useHomeworkStackCount } from '../homework/HomeworkStackEntry';
+import { useHomeworkStackSummary } from '../homework/HomeworkStackEntry';
 
 /** Flashcards left today as Home counts them (the session's own numbers while they are newer); null = not known yet. */
 function useCardsLeft(): number | null {
@@ -29,7 +29,7 @@ export function usePlanView(cardsLeft?: number | null): PlanView {
   const plan = useDailyPlan();
   const day = usePlanDay();
   const counted = useCardsLeft();
-  const exercises = useHomeworkStackCount();
+  const exercises = useHomeworkStackSummary()?.count;
   const story = useLiveQuery(async () => (await getDueReaders().catch(() => []))[0] ?? null, []);
   return useMemo(() => planView(plan.steps, day, {
     cardsLeft: cardsLeft !== undefined ? cardsLeft : counted,

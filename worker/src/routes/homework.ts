@@ -8,6 +8,9 @@
  *   POST  /me/homework                         { items: [{ kind: lesson | reader | deck, target_id, mode?, due_date? }], today? }
  *                                              → 201 { assignments, skipped, errors } — self-set homework on his OWN items
  *   PATCH /me/homework/:id                     { due_date?, status?: 'cancelled' | 'active' } — self-set homework only
+ *   PUT   /me/homework/priorities              { lessons: [{ lesson_id, priorities: { "all" | "s1" | "s1e2": level } | null }] }
+ *                                              → { assignments, not_found } — what matters first in his 📚 stack
+ *   POST  /me/homework/priorities/bring-back   → { assignments } — everything set aside, back at the end
  *
  * Tutor (the relationship's tutor only):
  *   GET   /relationships/:relId/homework       ?today=YYYY-MM-DD → { assignments, load }
@@ -23,11 +26,13 @@ import * as hw from '../db/homework-queries';
 import {
   assignHomework,
   assignSelfHomework,
+  bringBackSetAside,
   parseAssignItems,
   parseSelfAssignItems,
   patchSelfHomework,
   recordEvents,
   recomputeProgress,
+  setHomeworkPriorities,
   studentLoad,
   userToday,
   HomeworkError,
@@ -97,6 +102,24 @@ homework.post('/me/homework', async (c) => {
     return c.json({ ...result, today }, result.assignments.length > 0 ? 201 : 200);
   } catch (error) {
     return homeworkErrorResponse(c, error, 'Failed to add to your homework');
+  }
+});
+
+// What matters first (docs/HOMEWORK.md): levels on his OWN open homework lessons. Sends nothing, deletes nothing.
+homework.put('/me/homework/priorities', async (c) => {
+  try {
+    const body = await c.req.json<{ lessons?: unknown }>().catch(() => ({} as { lessons?: unknown }));
+    return c.json(await setHomeworkPriorities(c.env.DB, c.get('user').id, body.lessons));
+  } catch (error) {
+    return homeworkErrorResponse(c, error, 'Failed to set what matters first');
+  }
+});
+
+homework.post('/me/homework/priorities/bring-back', async (c) => {
+  try {
+    return c.json(await bringBackSetAside(c.env.DB, c.get('user').id));
+  } catch (error) {
+    return homeworkErrorResponse(c, error, 'Failed to bring them back');
   }
 });
 

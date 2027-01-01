@@ -11,6 +11,9 @@ import {
   answerStack,
   laterStack,
   reconcileStack,
+  stackBringBackLabel,
+  stackPriorityLine,
+  stackSummary,
   stackAdvanceFeel,
   stackBackLine,
   stackBannerSignal,
@@ -199,6 +202,27 @@ const reconciles = Array.from({ length: 40 }, () => {
   return { items: after, saved, result: reconcileStack(after, saved) };
 });
 
+// ---- What matters first: levels on the sources, over a stack saved without them and then with answers
+const LEVELS = ['high', 'medium', 'low', 'later'] as const;
+const prioritised = Array.from({ length: 50 }, () => {
+  const plain = randomSources();
+  const sources = plain.map((s) => {
+    if (r() < 0.2) return s;
+    const p: Record<string, (typeof LEVELS)[number]> = {};
+    if (r() < 0.5) p.all = pick(LEVELS);
+    for (let i = 0; i < 3; i++) if (r() < 0.5) p[`s${i}`] = pick(LEVELS);
+    for (const e of s.exercises) if (r() < 0.3) p[`s${e.section}e${e.index}`] = pick(LEVELS);
+    return { ...s, priorities: p };
+  });
+  const before = stackOrder(plain);
+  let saved: StackState | null = r() < 0.2 ? null : reconcileStack(before, null);
+  for (let n = 0; saved && n < int(0, 8) && saved.queue.length > 0; n++) saved = answerStack(saved, before, saved.queue[0], r() < 0.5).state;
+  const items = [...stackOrder(sources), ...stackRevisionItems(randomRevisionSources().map((x) => x.source))];
+  const result = reconcileStack(items, saved, { revisions: 3, day: '2027-01-01' });
+  const summary = stackSummary(result, items);
+  return { sources, items, saved, result, summary, line: stackPriorityLine(summary), bring_back: stackBringBackLabel(summary.set_aside) };
+});
+
 // ---- Explanations
 const explanations = Array.from({ length: 60 }, () => {
   const sections = randomSections();
@@ -265,4 +289,4 @@ const cardWords = {
   banners: [[true, false], [true, true], [false, true], [false, false]].map(([ok, partial]) => ({ ok, partial, signal: stackBannerSignal(ok, partial) })),
 };
 
-writeFileSync(join(OUT, 'homework-stack.json'), JSON.stringify({ pooled, orders, runs, gaps, spreads, revisionSources, revisionRuns, reconciles, explanations, results, words, cards, card_words: cardWords }));
+writeFileSync(join(OUT, 'homework-stack.json'), JSON.stringify({ pooled, orders, runs, gaps, spreads, revisionSources, revisionRuns, reconciles, prioritised, explanations, results, words, cards, card_words: cardWords }));

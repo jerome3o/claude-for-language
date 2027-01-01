@@ -34,13 +34,14 @@ class HomeworkStackParityTest {
     private fun source(o: JsonObject) = HomeworkStack.Source(
         o["id"]!!.str!!, o["assignment_id"]?.str, o["due_date"]?.str, o["created_at"]!!.str!!, exercises(o["exercises"]),
         lessonId = o["lesson_id"]?.str, revision = o["revision"]?.jsonPrimitive?.boolean ?: false,
+        priorities = o["priorities"]?.jsonObject?.mapValues { it.value.str!! },
     )
     private fun sources(e: JsonElement?) = e!!.jsonArray.map { source(it.jsonObject) }
     private fun items(e: JsonElement?) = e!!.jsonArray.map { x ->
         val o = x.jsonObject
         HomeworkStack.Item(
             o["key"]!!.str!!, o["source_id"]!!.str!!, o["assignment_id"]?.str, o["section"]!!.jsonPrimitive.int, o["index"]!!.jsonPrimitive.int, o["type"]!!.str!!,
-            o["lesson_id"]!!.str!!, o["revision"]!!.jsonPrimitive.boolean,
+            o["lesson_id"]!!.str!!, o["revision"]!!.jsonPrimitive.boolean, o["level"]?.str,
         )
     }
     private fun state(e: JsonElement?): HomeworkStack.State? {
@@ -178,6 +179,22 @@ class HomeworkStackParityTest {
         for ((i, x) in fixture()["reconciles"]!!.jsonArray.withIndex()) {
             val o = x.jsonObject
             assertEquals(state(o["result"]), HomeworkStack.reconcile(items(o["items"]), state(o["saved"])), "reconciles[$i]")
+        }
+    }
+
+    @Test
+    fun whatMattersFirstMatchesTypeScript() {
+        for ((i, x) in fixture()["prioritised"]!!.jsonArray.withIndex()) {
+            val o = x.jsonObject
+            val items = items(o["items"])
+            assertEquals(items.filter { !it.revision }, HomeworkStack.order(sources(o["sources"])), "prioritised[$i] items")
+            val result = HomeworkStack.reconcile(items, state(o["saved"]), 3, "2027-01-01")
+            assertEquals(state(o["result"]), result, "prioritised[$i]")
+            val s = HomeworkStack.summary(result, items)
+            val e = o["summary"]!!.jsonObject
+            assertEquals(HomeworkStack.Summary(e["count"]!!.jsonPrimitive.int, e["high"]!!.jsonPrimitive.int, e["set_aside"]!!.jsonPrimitive.int), s, "prioritised[$i] summary")
+            assertEquals(o["line"]?.str, HomeworkStack.priorityLine(s), "prioritised[$i] line")
+            assertEquals(o["bring_back"]!!.str, HomeworkStack.bringBackLabel(s.setAside), "prioritised[$i] button")
         }
     }
 
