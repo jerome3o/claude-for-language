@@ -220,9 +220,10 @@ const TOOL = {
   },
 };
 
-/** A spoken line with Chinese marks, and one at its end. */
-const spoken = (v: unknown) => {
+/** A spoken line with Chinese marks and one at its end: ？ when its English asks (the voice goes up by it). */
+const spoken = (v: unknown, english: unknown) => {
   const t = chinesePunctuation(str(v));
+  if (/\?["”’']?$/.test(str(english))) return t.replace(/(\p{Script=Han})。?$/u, '$1？');
   return /\p{Script=Han}$/u.test(t) ? `${t}。` : t;
 };
 const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
@@ -245,7 +246,7 @@ export function readScene(input: unknown, card: { hanzi: string; english: string
   const scene: SceneText = {
     situation: str(o.situation),
     speakers: list(o.speakers).map((s) => ({ name: str(s.name), voice: s.voice === 'male' ? 'male' : 'female' })),
-    lines: list(o.lines).map((l) => ({ speaker: Number(l.speaker), hanzi: spoken(l.hanzi), pinyin: str(l.pinyin), english: str(l.english) })),
+    lines: list(o.lines).map((l) => ({ speaker: Number(l.speaker), hanzi: spoken(l.hanzi, l.english), pinyin: str(l.pinyin), english: str(l.english) })),
   };
   const image_prompt = str(o.image_prompt).slice(0, 1200);
   const problems = sceneProblems(scene, card);
