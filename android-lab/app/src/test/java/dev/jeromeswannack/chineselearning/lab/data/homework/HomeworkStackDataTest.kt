@@ -50,7 +50,7 @@ class HomeworkStackDataTest {
         assertEquals(listOf("first", "later", "sent"), pool.sources.map { it.id })
         // Notes and oral_expression are not cards: 2 a lesson.
         assertEquals(listOf("first#s0e1", "later#s0e1", "sent#s0e1", "first#s0e3", "later#s0e3", "sent#s0e3"), pool.items.map { it.key })
-        assertEquals(6, HomeworkStackData.count(pool, null))
+        assertEquals(6, HomeworkStackData.summary(pool, null).count)
     }
 
     @Test
@@ -109,7 +109,7 @@ class HomeworkStackDataTest {
         val on = HomeworkStackData.reconcile(pool, null, revisions = 1, day = today)
         assertEquals(1, on.state.queue.count { k -> revItems.any { it.key == k } })
         assertEquals(HomeworkStack.Counts(2, 0, 1), HomeworkStack.counts(on.state, pool.items))
-        assertEquals(2, HomeworkStackData.count(pool, null, revisions = 0, day = today))
+        assertEquals(2, HomeworkStackData.summary(pool, null, revisions = 0, day = today).count)
     }
 
     @Test

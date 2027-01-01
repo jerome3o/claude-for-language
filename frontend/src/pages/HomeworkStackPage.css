@@ -342,3 +342,10 @@
   background: rgba(34, 197, 94, 0.14);
   color: #86efac;
 }
+
+button.hw-stack-bring-back {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}

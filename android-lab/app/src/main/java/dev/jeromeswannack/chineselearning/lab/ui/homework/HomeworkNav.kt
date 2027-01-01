@@ -41,6 +41,13 @@ fun NavGraphBuilder.homeworkGraph(nav: LabNav) {
                     menu.open(RowActionTarget(kind, a.title, a.tutor_name, a.id, a.kind, if (a.kind == "lesson") a.target_id else null))
                 },
                 onRowMenu = { row -> menu.open(row.actionTarget()) },
+                onBringBackSetAside = {
+                    val n = ui.stack.setAside
+                    val ok = runCatching { dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStore.bringBackSetAside(nav.app) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.isSuccess
+                    if (ok) nav.app.analytics.track("homework_stack.bring_back", mapOf("exercises" to n))
+                    ok
+                },
                 onBringBack = { item ->
                     scope.launch {
                         if (dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStore.undoSkip(nav.app, item.assignment.id)) {

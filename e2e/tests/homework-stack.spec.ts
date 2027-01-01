@@ -162,3 +162,35 @@ test('homework stack: open → answer → miss → it comes back → explanation
     return list.lessons.find((l) => l.id === ownLesson)?.completions?.[0]?.outcome?.missed ?? null;
   }, { timeout: 30_000 }).toEqual(['s0e1', 's0e2']);
 });
+
+test('homework stack: what matters first — important ones first, set-aside ones out until brought back; the rows say when it was sent', async ({ page, request }) => {
+  const student = await seedUser(request, 'levels', 'Jerome');
+  const today = new Date().toISOString().slice(0, 10);
+  const made = await api<{ lesson?: { id: string }; id?: string }>(request, '/api/custom-lessons', {
+    method: 'POST', token: student.token,
+    data: { spec: { title: '在中国 · 出门在外', icon: '🧳', sections: [{ exercises: [
+      choice('Which one means "what is called"?', '所谓的朋友。', '朋友来了。'),
+      choice('Which one asks to stop the taxi here?', '师傅，在这儿停就行。', '师傅，您贵姓？'),
+      choice('Which one means "the more, the better"?', '越多越好。', '多少钱？'),
+    ] }] } },
+  });
+  const lesson = made.lesson?.id ?? made.id!;
+  await api(request, '/api/me/homework', { method: 'POST', token: student.token, data: { items: [{ kind: 'lesson', target_id: lesson }], today } });
+  await api(request, '/api/me/homework/priorities', { method: 'PUT', token: student.token, data: { lessons: [{ lesson_id: lesson, priorities: { s0e0: 'later', s0e1: 'high' } }] } });
+
+  await page.goto(`/homework?session_token=${student.token}`);
+  const entry = page.getByTestId('hw-stack-entry');
+  await expect(entry).toContainText('Homework stack · 2 exercises', { timeout: 30_000 });
+  await expect(entry).toContainText('⭐ 1 important one first · 1 set aside');
+  await expect(page.getByTestId('hw-sent').first()).toHaveText(/added (today|yesterday)/);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/web-homework.png` });
+
+  await entry.click();
+  await pick(page, 'Which one asks to stop the taxi here?', '师傅，在这儿停就行。');
+  await expect(page.getByTestId('hw-stack-card')).toContainText('the more, the better');
+
+  await page.goto('/homework');
+  await page.getByTestId('hw-stack-bring-back').click();
+  await expect(page.getByTestId('hw-stack-bring-back')).toHaveCount(0, { timeout: 15_000 });
+  await expect(entry).toContainText('Homework stack · 2 exercises');
+});

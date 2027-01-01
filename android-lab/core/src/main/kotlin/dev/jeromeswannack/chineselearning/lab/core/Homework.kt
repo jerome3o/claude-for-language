@@ -39,6 +39,8 @@ data class HomeworkAssignment(
     val completed_at: String? = null,
     /** "Skip this homework" (docs/HOMEWORK.md §3d): when the student skipped it (the server's copy); null = not skipped. */
     val skipped_at: String? = null,
+    /** How much each exercise matters in the 📚 stack (HomeworkPriorities); null = not set. */
+    val exercise_priorities: Map<String, String>? = null,
     val created_at: String = "",
     val updated_at: String = "",
     val tutor_name: String? = null,
@@ -297,6 +299,13 @@ object Homework {
     val KIND_ICON = mapOf("deck" to "📚", "lesson" to "🎓", "reader" to "📖", "link" to "🔗", "audio_lesson" to "🎧")
 
     fun kindIcon(kind: String): String = KIND_ICON[kind] ?: "📝"
+
+    /** Port of sentLabel: "sent today" · "sent yesterday" · "sent Mon 14 Dec" (his own: "added …"). */
+    fun sentLabel(day: String, today: String, self: Boolean = false): String {
+        if (!isDateString(day)) return ""
+        val ago = if (isDateString(today)) daysBetween(day, today) else 99
+        return "${if (self) "added" else "sent"} ${if (ago == 0) "today" else if (ago == 1) "yesterday" else shortDay(day)}"
+    }
 
     /** Port of homeworkRowDetail. */
     fun rowDetail(item: HomeworkItemView, showTutor: Boolean): String {

@@ -97,7 +97,7 @@ data class HomeHomeworkUi(
     /** The retry bar of each lesson with a run in progress on this phone, by lesson id (no entry = no bar). */
     val runBars: Map<String, dev.jeromeswannack.chineselearning.lab.core.RetryBar?> = emptyMap(),
     /** 📚 Exercises in the homework stack (core HomeworkStack; 0 = no entry). */
-    val stackCount: Int = 0,
+    val stack: dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.Summary = dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.Summary(),
 )
 
 class HomeHomeworkActions(
@@ -153,7 +153,7 @@ fun CompactHomeworkCard(ui: HomeHomeworkUi, actions: HomeHomeworkActions) {
             )
         }
         // 📚 The homework stack (experimental): every homework lesson's exercises as one pile of cards; the rows below are "By assignment".
-        HomeworkStackEntry(ui.stackCount, onOpen = actions.onStack, onByAssignment = actions.onAll, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        HomeworkStackEntry(ui.stack, onOpen = actions.onStack, onByAssignment = actions.onAll, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         ui.card.rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 46.dp, end = 16.dp), color = Lab.colors.faint)
             SlimRow(row, onMenu = actions.onMenu?.takeIf { row.kind != "revision_pool" }?.let { m -> { m(row) } }) { actions.onOpen(row.route) }
@@ -366,7 +366,7 @@ class HomeHomeworkSource(private val app: LabApp) {
             unreadFrom = p?.tutorName,
             lessonRows = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars).filter(HomeHomework::isLessonRow),
             runBars = runBars,
-            stackCount = runCatching {
+            stack = runCatching {
                 val clock = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
                 val perDay = app.prefs.stackRevisionsADay
                 // The revisions due (Today's revision's pool) for the stack's green cards; none when they are Off.
@@ -379,8 +379,8 @@ class HomeHomeworkSource(private val app: LabApp) {
                 val stackPool = dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.pool(
                     assignments, events, input.lessons, clock.todayKey(), app.prefs.skipHandwriting, revisions,
                 )
-                dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.count(stackPool, input.stack, perDay, clock.todayKey())
-            }.getOrDefault(0),
+                dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.summary(stackPool, input.stack, perDay, clock.todayKey())
+            }.getOrDefault(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.Summary()),
         )
     }
 }
