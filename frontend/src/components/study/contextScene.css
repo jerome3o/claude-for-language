@@ -1,0 +1,211 @@
+/* 💬 Context mode (ContextModeChip.tsx, ContextSceneView.tsx). */
+.context-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  height: 36px;
+  min-width: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+  color: var(--color-text-light);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.context-chip.is-on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+  color: var(--color-primary);
+}
+
+.context-chip:not(.is-on) > :first-child {
+  opacity: 0.55;
+}
+
+/* A tight study header (useTopbarFit): the icon alone, its colour says on or off. */
+.study-topbar[class*='study-topbar--fit-'] .context-chip {
+  width: 44px;
+  padding: 0;
+}
+
+.study-topbar[class*='study-topbar--fit-'] .context-chip-text {
+  display: none;
+}
+
+.context-scene {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0.5rem auto 0;
+  text-align: left;
+}
+
+.context-scene-picture {
+  align-self: center;
+}
+
+.context-scene-situation {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.context-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.context-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  max-width: 88%;
+  min-height: 44px;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+}
+
+button.context-line {
+  cursor: pointer;
+}
+
+.context-line.s1 {
+  align-self: flex-end;
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-surface));
+}
+
+.context-line.is-playing {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 25%, transparent);
+}
+
+.context-line-who {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+}
+
+.context-line-wave {
+  min-width: 4.5rem;
+  color: var(--color-text-light);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.context-line.is-playing .context-line-wave {
+  color: var(--color-primary);
+}
+
+.context-line-star {
+  color: #d97706;
+}
+
+.context-scene-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.context-action,
+.context-small,
+.context-line-play {
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.context-action {
+  padding: 0 1.1rem;
+}
+
+.context-small {
+  padding: 0 0.8rem;
+  font-size: 0.8125rem;
+}
+
+.context-small[aria-pressed='true'] {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.context-line-play {
+  flex-shrink: 0;
+  width: 44px;
+}
+
+.context-scene-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  text-align: center;
+}
+
+.context-scene--answer {
+  margin: 0.75rem auto 1rem;
+}
+
+.context-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.context-scene-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.context-line--open {
+  max-width: 94%;
+  padding-left: 0.5rem;
+}
+
+.context-line-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.context-line-hanzi {
+  font-size: 1.2rem;
+  line-height: 1.5;
+}
+
+.context-word {
+  border-radius: 4px;
+  background: color-mix(in srgb, #f59e0b 30%, transparent);
+  font-weight: 700;
+}
+
+.context-line-pinyin {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.context-line-english {
+  font-size: 0.9375rem;
+}

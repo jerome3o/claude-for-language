@@ -164,6 +164,10 @@ import { undoForget, type ForgetOutcome } from '../services/cardForgets';
 import { UndoToast } from '../components/upNext/UpNextBoard';
 import { Toast, useToast } from '../components/Toast';
 import { noteCharactersSeen, useNewCharacters } from '../services/newCharacters';
+import { ContextModeChip } from '../components/study/ContextModeChip';
+import { ContextSceneAnswer, ContextSceneQuestion, type ContextSceneStats } from '../components/study/ContextSceneView';
+import { useContextMode, useContextModeAvailable, useContextScene, useContextScenesActive } from '../services/contextScenes';
+import { CONTEXT_MODE_COPY } from '@shared/context-scene';
 import { useTopbarFit } from '../components/study/useTopbarFit';
 import { ANSWER_DIFF_YOUR_ANSWER } from '@shared/cards/answer-diff';
 import '../components/study/AnswerDiff.css';
@@ -1080,6 +1084,28 @@ export function StudyCard({
   const onListenStats = useCallback((stats: ListenContextStats) => {
     listenStatsRef.current = { cardId: card.id, stats };
   }, [card.id]);
+  // 💬 Context mode (docs/STUDY_SESSION.md "Context mode"): a conversation with a picture instead of the sentences.
+  const contextHere = useContextModeAvailable();
+  const contextComing = useContextScenesActive();
+  const contextOn = useContextMode() && contextHere && !!inStudySession && !pass && card.card_type === 'audio_to_hanzi';
+  const contextScene = useContextScene(contextOn ? { noteId: card.note.id, hanzi: card.note.hanzi } : null, aiAvailable);
+  // Switched on over an open card: its conversation starts by itself, like on a new card.
+  useEffect(() => {
+    if (contextOn) playedAudioForRef.current = null;
+  }, [contextOn]);
+  const contextStatsRef = useRef<{ cardId: string; stats: ContextSceneStats } | null>(null);
+  const contextTrackedRef = useRef<string | null>(null);
+  // The card whose QUESTION was asked this way (switched on over an answer: not this card's).
+  const contextAskedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (contextOn && !flipped) contextAskedRef.current = card.id;
+    if (!flipped || !contextOn || contextAskedRef.current !== card.id || contextScene === undefined || contextTrackedRef.current === card.id) return;
+    contextTrackedRef.current = card.id;
+    const s = contextStatsRef.current?.cardId === card.id ? contextStatsRef.current.stats : null;
+    track('study.context_scene', {
+      had: !!contextScene, picture: !!contextScene?.image_key, plays: s?.plays ?? 0, line_taps: s?.lineTaps ?? 0, word_plays: s?.wordPlays ?? 0,
+    });
+  }, [flipped, contextOn, contextScene, card.id]);
   const listenTrackedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!flipped || card.card_type !== 'audio_to_hanzi' || listenTrackedRef.current === card.id) return;
@@ -1713,46 +1739,69 @@ export function StudyCard({
           </div>
         );
 
-      case 'audio_to_hanzi':
+      case 'audio_to_hanzi': {
+        const wordNote = (
+          <>
+            {wordAudioComing && recordings.length === 0 && (
+              <p className="audio-coming-note" role="status">
+                <span className="audio-coming-dot" aria-hidden="true" /> Audio coming… (the device voice plays meanwhile)
+              </p>
+            )}
+            {/* "+ New Voice" lives in the ⋯ menu on the back now (D8) */}
+            <OfflineAudioNote audioUrl={card.note.audio_url} effectiveOffline={effectiveOffline} />
+          </>
+        );
         return (
           <div className="text-center">
             {renderContext()}
             <p className="text-light mb-1" style={{ fontSize: '0.875rem' }}>{cardInfo.prompt}</p>
-            {/* Listen in context: the sentences (audio only), then ▶ The word — "Try the
-                sentences first?" before any sentence was heard (shared/study/listenContext.ts). */}
-            <ListenContext
-              key={card.id}
-              noteId={card.note.id}
-              word={card.note.hanzi}
-              english={card.note.english}
-              note={card.note}
-              online={aiAvailable}
-              playAudio={(url, text) => playAudio(url, text, API_BASE)}
-              isPlaying={isPlaying}
-              onPlayWord={cycleAndPlay}
-              onAutoplayWord={() => playRecordingAtIndex(0)}
-              wordSuffix={recordings.length > 1 ? ` (${recordingIndex + 1}/${recordings.length})` : ''}
-              autoplay={!flipped && playedAudioForRef.current !== card.id}
-              onAutoplayed={() => { playedAudioForRef.current = card.id; }}
-              onStats={onListenStats}
-              shownKeys={listenShown}
-              onShown={onListenShown}
-              realShownIds={listenRealShown}
-              onRealShown={onListenRealShown}
-              wordNote={
-                <>
-                  {wordAudioComing && recordings.length === 0 && (
-                    <p className="audio-coming-note" role="status">
-                      <span className="audio-coming-dot" aria-hidden="true" /> Audio coming… (the device voice plays meanwhile)
-                    </p>
-                  )}
-                  {/* "+ New Voice" lives in the ⋯ menu on the back now (D8) */}
-                  <OfflineAudioNote audioUrl={card.note.audio_url} effectiveOffline={effectiveOffline} />
-                </>
-              }
-            />
+            {contextOn && contextScene === undefined ? null : contextOn && contextScene ? (
+              <ContextSceneQuestion
+                key={card.id}
+                scene={contextScene}
+                word={card.note.hanzi}
+                autoplay={!flipped && playedAudioForRef.current !== card.id}
+                onAutoplayed={() => { playedAudioForRef.current = card.id; }}
+                onPlayWord={cycleAndPlay}
+                onAutoplayWord={() => playRecordingAtIndex(0)}
+                wordNote={wordNote}
+                onStats={(stats) => { contextStatsRef.current = { cardId: card.id, stats }; }}
+              />
+            ) : (
+              <>
+                {/* Listen in context: the sentences (audio only), then ▶ The word — "Try the
+                    sentences first?" before any sentence was heard (shared/study/listenContext.ts). */}
+                <ListenContext
+                  key={card.id}
+                  noteId={card.note.id}
+                  word={card.note.hanzi}
+                  english={card.note.english}
+                  note={card.note}
+                  online={aiAvailable}
+                  playAudio={(url, text) => playAudio(url, text, API_BASE)}
+                  isPlaying={isPlaying}
+                  onPlayWord={cycleAndPlay}
+                  onAutoplayWord={() => playRecordingAtIndex(0)}
+                  wordSuffix={recordings.length > 1 ? ` (${recordingIndex + 1}/${recordings.length})` : ''}
+                  autoplay={!flipped && playedAudioForRef.current !== card.id}
+                  onAutoplayed={() => { playedAudioForRef.current = card.id; }}
+                  onStats={onListenStats}
+                  shownKeys={listenShown}
+                  onShown={onListenShown}
+                  realShownIds={listenRealShown}
+                  onRealShown={onListenRealShown}
+                  wordNote={wordNote}
+                />
+                {contextOn && (
+                  <p className="context-scene-note" data-testid="context-missing">
+                    {aiAvailable && contextComing ? CONTEXT_MODE_COPY.missing : CONTEXT_MODE_COPY.missingOffline}
+                  </p>
+                )}
+              </>
+            )}
           </div>
         );
+      }
     }
   };
 
@@ -3298,9 +3347,10 @@ export function StudyCard({
     );
   };
 
-  // The counts never wrap or get cut: the offline chip goes icon-only, then the numbers get smaller (useTopbarFit).
+  // The counts never wrap or get cut: the chips go icon-only, then the numbers get smaller (useTopbarFit).
+  const contextAvailable = useContextModeAvailable();
   const topbarRef = useRef<HTMLDivElement>(null);
-  const topbarFit = useTopbarFit(topbarRef, `${counts.new}+${counts.secondaryNew}+${counts.learning}+${counts.review}|${effectiveOffline}|${!!pass}`);
+  const topbarFit = useTopbarFit(topbarRef, `${counts.new}+${counts.secondaryNew}+${counts.learning}+${counts.review}|${contextAvailable}|${effectiveOffline}|${!!pass}`);
 
   // 💬 Ask Claude about an answer the check didn't explain (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"):
   // every AnswerDiff on this card (the session and the homework pass) opens THIS card's Claude thread with
@@ -3332,6 +3382,8 @@ export function StudyCard({
             >
               ↺
             </button>
+            {/* 💬 Context mode: listening cards play a conversation with a picture */}
+            {inStudySession && !pass && <ContextModeChip />}
             {/* D3: automatic from NetworkContext, manual override kept; label says which */}
             <OfflineModeToggle />
             <button
@@ -3524,6 +3576,8 @@ export function StudyCard({
                     the generated set. It scrolls under the action row and
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
+                {/* 💬 Context mode: the conversation the question played, now with its text. */}
+                {contextOn && contextScene && <ContextSceneAnswer key={card.id} scene={contextScene} word={card.note.hanzi} />}
                 <div className="study-sentences" data-testid="study-sentences">
                   <SentenceSet
                     noteId={card.note.id}

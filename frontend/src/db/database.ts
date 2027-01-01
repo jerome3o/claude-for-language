@@ -844,6 +844,8 @@ export class ChineseLearningDB extends Dexie {
   toneEarSentences!: Table<import('../services/toneEar').LocalToneSentenceSet, string>;
   /** 🎧 Tone ear answers waiting to upload (services/toneEar.ts `flushToneEarOutbox`; POST /api/me/tone-ear/answers). */
   toneEarOutbox!: Table<import('@shared/tones').ToneEarAnswer, string>;
+  /** 💬 Context mode's conversations, one per listening card's note (services/contextScenes.ts). */
+  contextScenes!: Table<import('@shared/context-scene').ContextScene, string>;
   /** 👂 Things you misheard (services/misheard.ts): unsent = 1 until the server has this version. */
   misheardPairs!: Table<import('@shared/misheard').MisheardPair & { unsent: 0 | 1 }, string>;
   /** New recordings for "Which one is it?" (services/misheardTakes.ts), this device's own. */
@@ -1390,6 +1392,10 @@ export class ChineseLearningDB extends Dexie {
     // v44: the recordings "Which one is it?" plays, each heard once (docs/TONES.md).
     this.version(44).stores({
       misheardTakes: 'id, key',
+    });
+    // v45: 💬 Context mode's conversations (docs/STUDY_SESSION.md "Context mode").
+    this.version(45).stores({
+      contextScenes: 'note_id',
     });
   }
 }

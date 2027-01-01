@@ -80,6 +80,19 @@ class StudyPrefs private constructor(context: Context) {
         _newCharShimmerOn.value = on
     }
 
+    private val _contextMode = MutableStateFlow(sp.getBoolean(CONTEXT_MODE, false))
+
+    /**
+     * 💬 Context mode (core ContextScenes; the web's services/contextScenes.ts): listening cards play a short conversation with
+     * a picture. OFF by default; the study session's 💬 chip, shown once the account has conversations.
+     */
+    val contextMode: StateFlow<Boolean> = _contextMode
+
+    fun setContextMode(on: Boolean) {
+        sp.edit().putBoolean(CONTEXT_MODE, on).apply()
+        _contextMode.value = on
+    }
+
     private val _youSaidEnglishOn = MutableStateFlow(sp.getBoolean(dev.jeromeswannack.chineselearning.lab.core.YouSaidEnglish.PREF_KEY, false))
 
     /**
@@ -94,6 +107,7 @@ class StudyPrefs private constructor(context: Context) {
     }
 
     companion object {
+        private const val CONTEXT_MODE = "context_mode"
         private const val NEW_CHAR_SHIMMER_ON = "new_char_shimmer_on"
         private const val PICTURES_ON = "card_pictures_on"
         private const val WORD_TAGS_ON = "word_tags_on"
