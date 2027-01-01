@@ -152,3 +152,14 @@ export async function cachedConversationTTS(
   }
   return { ...result, voiceId, cached: false };
 }
+
+/** Is the `/api/practice/tts` clip of `text` (the usual voice and speed) in R2? */
+export async function practiceClipStored(env: Env, text: string): Promise<boolean> {
+  const config = await loadTtsConfig(env);
+  const policy = await storedClipPolicy(env);
+  const keyFor = clipKeyFor(config, text, { voiceId: DEFAULT_MINIMAX_VOICE, speed: DEFAULT_TTS_SPEED });
+  for (const p of policy.acceptable.length ? policy.acceptable : ['minimax' as const]) {
+    if (await env.AUDIO_BUCKET.head(await keyFor(p)).catch(() => null)) return true;
+  }
+  return false;
+}

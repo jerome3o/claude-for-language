@@ -14,7 +14,7 @@ import {
   geoPerfectDays, geoRoundResult, geoRoundSummary, geoStageStatus, hintGeoRound, mergeGeoResults, geoProvinceRounds,
   geoSuggestedStage, geoStageLabel, geoStageStatusLine, geoStageEndLine, geoDayLabel, geoStageDots, geoStageFrame,
   geoStageOfPlace, geoDaysBetween, startGeoRound, type GeoRound, type GeoRoundKind, type GeoRoundResult,
-  GEO_CITY_FACTS, GEO_PHOTOS, geoCameraBetween, geoCameraFor, geoClampCamera, geoEndHeadline, geoExploreMap, geoExploreOrder,
+  GEO_CITY_FACTS, geoClipTexts, GEO_PHOTOS, geoCameraBetween, geoCameraFor, geoClampCamera, geoEndHeadline, geoExploreMap, geoExploreOrder,
   geoBriefFacts, geoHomeCamera, geoLabelCorner, geoNextHintReveals, geoPhotoCredit, geoPlaceCard, geoPlaceLabels, geoPlaceOutcome,
   geoPracticeIds, geoRevealNote, geoRoundMarks, geoStepPlace, geoTapPlace, geoToScreen, geoZoomAbout, geoZoomRange,
   practiseGeoRound, type GeoLabelBox, type GeoViewport,
@@ -330,6 +330,7 @@ const explore = {
   cards: cardIds.map((id) => ({ id, card: geoPlaceCard(id), brief: geoBriefFacts(geoPlaceCard(id)?.facts ?? []).map((f) => f.id) })),
   credits: Object.entries(GEO_PHOTOS).map(([id, p]) => ({ id, credit: geoPhotoCredit(p) })),
   cityFacts: GEO_CITY_FACTS,
+  clips: [null, 'sichuan', 'beijing', 'major'].map((region) => ({ region, texts: geoClipTexts(region) })),
   rounds: [explored, extra].map((round) => ({
     round,
     order: geoExploreOrder(round.kind, round.scope, round),

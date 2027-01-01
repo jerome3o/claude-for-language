@@ -286,6 +286,10 @@ class GeographyParityTest {
     fun `place cards, their facts and pictures, and how he did`() {
         val e = data["explore"]!!.jsonObject
         same(e["cityFacts"], GeographyFacts.cities, MapSerializer(String.serializer(), ListSerializer(GeoFact.serializer())), "city facts")
+        for (c in e["clips"]!!.jsonArray.map { it.jsonObject }) {
+            val region = c["region"]!!.jsonPrimitive.contentOrNull
+            same(c["texts"], GeographyClips.texts(region), ListSerializer(String.serializer()), "clips from $region")
+        }
         for (c in e["cards"]!!.jsonArray.map { it.jsonObject }) {
             val id = c["id"]!!.jsonPrimitive.content
             same(c["card"], GeographyExplore.card(id), GeoPlaceCard.serializer().nullable, "card $id")
