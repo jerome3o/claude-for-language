@@ -165,6 +165,15 @@ describe('the native speaker’s second read', () => {
     expect(draft.lines.map((l) => l.hanzi)).toEqual(['今天顾客怎么这么多啊。', '可能是因为我们在讲价，你看。', '那你快去帮忙吧！']);
   });
 
+  it('ends a line that asks with ？', () => {
+    const asked = readScene({ ...good('顾客'), lines: [
+      { speaker: 0, hanzi: '顾客来了吗。', pinyin: 'gùkè lái le ma', english: 'Are the customers here?' },
+      { speaker: 1, hanzi: '你问谁啊', pinyin: 'nǐ wèn shéi a', english: 'Who are you asking?' },
+      { speaker: 0, hanzi: '问你。', pinyin: 'wèn nǐ', english: 'You.' },
+    ] }, note);
+    expect(asked.lines.map((l) => l.hanzi)).toEqual(['顾客来了吗？', '你问谁啊？', '问你。']);
+  });
+
   it('takes the edited lines and keeps the situation, the people and the picture', async () => {
     const lines = draft.lines.map((l, i) => (i === 1 ? { ...l, hanzi: '可能是因为我们在打折吧。', english: 'Maybe because of our sale.' } : l));
     const out = await editScene(env, note, draft, client(lines));
