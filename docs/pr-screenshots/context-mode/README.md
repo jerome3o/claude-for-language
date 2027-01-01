@@ -9,10 +9,7 @@ The question on the web: the picture, the scene in English, and the lines as sou
 The answer on the web: the same conversation with its text, the word marked, every word tappable.
 
 ![Lab question](lab-question.png)
-The question in the Lab app.
+The question in the Lab app. 💬 Context at the top switches it on and off.
 
 ![Lab answer](lab-answer.png)
 The answer in the Lab app.
-
-![Lab header](lab-chip.png)
-The 💬 switch in the Lab app's study header.
