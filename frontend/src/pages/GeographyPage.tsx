@@ -82,7 +82,9 @@ export function GeographyPage() {
 
   // Every ▶ ready before it is tapped: the open province's clips first, then the rest (goes on after leaving).
   const place = screen.name === 'facts' ? screen.region : screen.name === 'explore' ? screen.scope : screen.name === 'hub' ? null : screen.round.scope;
-  useEffect(() => void prefetchGeoAudio(place), [place]);
+  useEffect(() => {
+    void prefetchGeoAudio(place);
+  }, [place]);
 
   useEffect(() => {
     let alive = true;
