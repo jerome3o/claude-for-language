@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The Sentence round's asks for more sentences (the web's requestMoreSentences / flushPendingTopUps, its
+ * The cards' asks for more sentences (the web's requestMoreSentences / flushPendingTopUps, its
  * sentencePractice.test.ts): at most every ten minutes per word, offline → sent with the next sync, and the
  * body `{ note_ids, reason, counts }`.
  */

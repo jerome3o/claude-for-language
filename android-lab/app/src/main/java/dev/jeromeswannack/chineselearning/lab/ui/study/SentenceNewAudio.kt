@@ -93,7 +93,7 @@ data class NewAudioControl(
     val picker: PickerArgs? = null,
 )
 
-/** One picker at a time for a list / the round; [ops] null = no server side here (no action shown). */
+/** One picker at a time for a list; [ops] null = no server side here (no action shown). */
 class SentenceNewAudioState internal constructor(
     private val control: (rowId: String) -> NewAudioControl?,
     val reset: () -> Unit,

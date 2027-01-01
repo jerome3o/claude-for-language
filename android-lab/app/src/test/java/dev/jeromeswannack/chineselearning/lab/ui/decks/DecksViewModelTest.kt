@@ -74,7 +74,7 @@ class DecksViewModelTest {
         await("request") { f.server.requestCount == 1 }
         assertEquals("/api/decks/reorder", f.server.takeRequest().path)
         // The reply is still being written to Room: closing the database under it throws in the NEXT runTest
-        // (CI: PassHardModeTest failed with UncaughtExceptionsBeforeTest).
+        // (CI: another test failed with UncaughtExceptionsBeforeTest).
         await("the write is saved") { f.afterWrites == 1 }
     }
 

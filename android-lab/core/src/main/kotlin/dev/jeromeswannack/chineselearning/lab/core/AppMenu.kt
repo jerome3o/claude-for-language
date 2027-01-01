@@ -107,8 +107,8 @@ object AppMenu {
     /** Settings, in order; each opens `/settings/<id>`. */
     val CATEGORIES: List<Category> = listOf(
         Category("study", "📆", "Study", "New cards a day · Order · Mini goal"),
-        Category("cards", "🃏", "Cards & answers", "Hard mode · Tones · Sentences"),
-        Category("lessons", "📒", "Lessons & homework", "Revision · Hard mode · Handwriting"),
+        Category("cards", "🃏", "Cards & answers", "Spoken answers · Tones · Sentences"),
+        Category("lessons", "📒", "Lessons & homework", "Revision · Stack · Handwriting"),
         Category("listening", "🔊", "Listening & voices", "Speed · Voices · Podcast feed"),
         Category("chat", "💬", "Claude & chat", "Answer language · Checks · Privacy"),
         Category("notifications", "🔔", "Notifications", "Messages · Calls · E-mails"),
@@ -124,8 +124,6 @@ object AppMenu {
         Setting("mini-goal", "study", "Mini goal", show = Rule.STUDIES, keywords = "celebrate milestone confetti chunk"),
         Setting("bury-siblings", "study", "One card type per word a day", show = Rule.STUDIES, keywords = "bury siblings same word other card types"),
 
-        Setting("hard-mode", "cards", "Hard mode", show = Rule.STUDIES, keywords = "difficult sentence round check answer"),
-        Setting("sentences-by-ear", "cards", "Sentences by ear", show = Rule.STUDIES, keywords = "hard mode listening"),
         Setting("spoken-answers", "cards", "Spoken answers", show = Rule.STUDIES, keywords = "microphone skip review submit speak say voice answer"),
         Setting("tone-check", "cards", "Tone check", show = Rule.STUDIES, keywords = "tones pronunciation fussy strict 声调"),
         Setting("sentence-style", "cards", "Example sentence style", show = Rule.STUDIES, keywords = "everyday casual formal examples"),
@@ -135,7 +133,6 @@ object AppMenu {
         Setting("study-feel", "cards", "Haptics and sounds on right answers", show = Rule.STUDIES, app = App.WEB, keywords = "vibrate buzz chime sound mute"),
         Setting("card-check", "cards", "Check new words for mistakes", keywords = "errors correct typo pinyin"),
 
-        Setting("homework-hard-mode", "lessons", "Hard mode in homework", show = Rule.STUDIES, keywords = "difficult pass one-off"),
         Setting("revision", "lessons", "Revision a day", show = Rule.STUDIES, keywords = "minutes lessons today repeat"),
         Setting("stack-revisions", "lessons", "Revisions in the homework stack", show = Rule.STUDIES, keywords = "exercises a day"),
         Setting("handwriting", "lessons", "Skip handwriting exercises", show = Rule.STUDIES, keywords = "write strokes draw characters"),

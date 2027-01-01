@@ -25,8 +25,7 @@ import { AddChunkModal, Chunk } from './AddChunkModal';
 import { SentenceWordBreakdown } from './SentenceWordBreakdown';
 import { track } from '../services/analytics';
 import { sentencePractiseMode } from '@shared/study/sentencePractise';
-import { type RoundRowMark } from '@shared/study/sentenceRound';
-import { answerSentenceOrder, questionSentenceKeys } from '@shared/study/answerOrder';
+import { answerSentenceOrder } from '@shared/study/answerOrder';
 import { SentenceMicButton, SentencePractiseOutcome, SentenceStopBar, useSentencePractise } from './study/SentencePractise';
 import {
   SENTENCE_HIDDEN_TOAST,
@@ -54,7 +53,7 @@ import { ExplorableText } from './explorer/ExplorableText';
  * everyday contexts and the word's usual collocations. Older sets also hold
  * sentences written around a word sharing a character or an easily-confused
  * neighbour (focus shared_character / contrast): they are listed last
- * (shared/study/sentenceFocus.ts) and never come in the Sentence round.
+ * (shared/study/sentenceFocus.ts).
  *
  * Reads come from IndexedDB so the whole set — audio included — works offline.
  * Only generation needs a connection.
@@ -166,10 +165,6 @@ interface SentenceSetProps {
   practise?: boolean;
   /** One showing of the card: a new one starts the 🎤 takes from scratch (default: the note). */
   showingKey?: string;
-  /** A row said right with 🎤 ("Get two sentences right before Good / Easy" counts it once). */
-  onPractiseRight?: (rowKey: string) => void;
-  /** How many sentences the list holds (the card's + the set, hidden ones left out); null while it loads. */
-  onRowCount?: (count: number | null) => void;
   /**
    * Practice per sentence (docs/STUDY_SESSION.md "Sentence practice history"): 🎤 takes are recorded,
    * "Stop showing this sentence" (long-press / the row's tools) hides one for him, the ⋯ menu has
@@ -177,14 +172,8 @@ interface SentenceSetProps {
    */
   history?: boolean;
   /**
-   * The sentences of this showing's Sentence round (shared/study/sentenceRound.ts `roundRowMarks`): at the
-   * top in the round's order, opened (he has seen them), outlined in their result's style with a label
-   * ("In the round · ✓ Right"), so he can find them and ask about them.
-   */
-  roundRows?: readonly RoundRowMark[];
-  /**
    * The row keys the question side showed on this showing, in its order (a listening card's "Listen in
-   * context"): the answer side's list starts with them, then the round's sentences, then the rest as usual
+   * context"): the answer side's list starts with them, then the rest as usual
    * (shared/study/answerOrder.ts — the answer keeps the question's order).
    */
   questionOrder?: readonly string[];
@@ -205,10 +194,7 @@ export function SentenceSet({
   variant = 'card',
   practise: practiseOn = false,
   showingKey,
-  onPractiseRight,
-  onRowCount,
   history,
-  roundRows,
   questionOrder,
   markUnseen = false,
 }: SentenceSetProps) {
@@ -230,10 +216,9 @@ export function SentenceSet({
     }
     return hit.words.size > 0 ? hit : null;
   };
-  // Keys saved before the card's sentence was a row (a resume point's round / Listen-in-context keys: `clue`,
+  // Keys saved before the card's sentence was a row (a resume point's Listen-in-context keys: `clue`,
   // `clue:<note>`) are that row's id now.
   const canonKey = (k: string) => canonicalSentenceKey(k, noteId);
-  const roundMark = new Map((roundRows ?? []).map((m) => [canonKey(m.key), m]));
   const pass = variant === 'pass';
   const historyOn = history ?? (practiseOn && !pass);
   const stats = useSentenceStats(noteId);
@@ -303,10 +288,7 @@ export function SentenceSet({
   const practise = useSentencePractise({
     enabled: practiseOn,
     showingKey: showingKey ?? noteId,
-    // A translate take: Jev's read first, Claude in parallel (docs/STUDY_SESSION.md "Instant read first").
-    instantFirst: true,
     word,
-    onRight: onPractiseRight,
     onResult: (key, mode, result) => {
       if (historyOn) recordSentenceAttempt(noteId, key, mode, result);
     },
@@ -490,13 +472,10 @@ export function SentenceSet({
     );
   };
 
-  /** The row's small marks: how it went in the round, "From the card" — small, never a box. */
-  const renderMarks = (row: DisplayRow, mark: RoundRowMark | undefined) => (
+  /** The row's small mark "From the card" — small, never a box. */
+  const fromCardMark = (
     <span className="sentence-set-marks">
-      {mark && (
-        <span className={`sentence-set-round-label is-${mark.outcome}`} data-testid="sentence-set-round-label">{mark.label}</span>
-      )}
-      {row.fromCard && <span className="sentence-set-badge sentence-set-from-card">From the card</span>}
+      <span className="sentence-set-badge sentence-set-from-card">From the card</span>
     </span>
   );
 
@@ -559,7 +538,7 @@ export function SentenceSet({
   /**
    * One list for the learner: the note's rows — the card's own example sentence first (a row like every
    * other, shared/study/cardSentence.ts), then the set, its natural sentences before the ones written around
-   * a look-alike / homophone (shared/study/sentenceFocus.ts — kept, never in the Sentence round).
+   * a look-alike / homophone (shared/study/sentenceFocus.ts — kept).
    */
   const rows: DisplayRow[] = noteRows.map((sentence) => {
     const fromCard = isCardSentenceRow(sentence);
@@ -585,7 +564,7 @@ export function SentenceSet({
 
   // A row with no English: fetched as soon as it starts opening, so it is there by the time the learner
   // taps through to it (online; cached on the row afterwards).
-  const stageOf = (row: DisplayRow) => (showAll ? Infinity : revealed[row.key] ?? (roundMark.has(row.key) ? Infinity : startStage));
+  const stageOf = (row: DisplayRow) => (showAll ? Infinity : revealed[row.key] ?? startStage);
   const wantEnglish = rows.filter((r) => r.fetchTranslation && !r.translation && !englishFailed[r.key] && stageOf(r) >= 1).map((r) => r.key);
   const wantEnglishKey = wantEnglish.join('|');
   useEffect(() => {
@@ -636,14 +615,7 @@ export function SentenceSet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unexplainedKey]);
 
-  // The gate counts the sentences there are (fewer than two → as many as exist); hidden ones don't count.
   const hiddenRows = rows.filter((r) => isHidden(r.key));
-  const rowCount = loading || (historyOn && !stats) ? null : rows.length - hiddenRows.length;
-  const onRowCountRef = useRef(onRowCount);
-  onRowCountRef.current = onRowCount;
-  useEffect(() => {
-    onRowCountRef.current?.(rowCount);
-  }, [rowCount]);
 
   // A generated set (the card's own sentence row isn't one).
   const hasSet = sentences.some((s) => !isCardSentenceRow(s));
@@ -739,14 +711,13 @@ export function SentenceSet({
 
   // The pass shows the card's own sentence; the rest wait behind "+ N more". Hidden ones only on "Show hidden".
   const shownRows = rows.filter((r) => !isHidden(r.key) || showHidden);
-  // The answer keeps the question's order: what the question side showed first, in the order shown — Listen in
-  // context's rows, then the round's sentences (opened, outlined) — then the rest as they were.
-  const firstKeys = questionSentenceKeys(questionOrder?.map(canonKey), roundRows?.map((m) => canonKey(m.key)));
+  // The answer keeps the question's order: what the question side showed first (Listen in context's rows), in the
+  // order shown, then the rest as they were.
+  const firstKeys = (questionOrder ?? []).map(canonKey);
   const listRows = firstKeys.length
     ? answerSentenceOrder(shownRows.map((r) => r.key), firstKeys).map((k) => shownRows.find((r) => r.key === k)!)
     : shownRows;
-  // The pass shows what the question side showed (Listen in context's rows, the round's sentences — opened,
-  // outlined) before "+ N more"; nothing shown → the card's own sentence.
+  // The pass shows what the question side showed (Listen in context's rows) before "+ N more"; nothing shown → the card's own sentence.
   const placed = new Set(firstKeys.filter((k) => shownRows.some((r) => r.key === k))).size;
   const passFirst = Math.max(1, placed);
   const visibleRows = pass && !showMore ? listRows.slice(0, passFirst) : listRows;
@@ -834,8 +805,7 @@ export function SentenceSet({
           {visibleRows.map((row) => {
             const isEnglishFirst = !pass && !!englishFirst[row.key];
             const steps = revealSteps(row, isEnglishFirst);
-            const mark = roundMark.get(row.key);
-            const stage = showAll ? steps.length : revealed[row.key] ?? (mark ? steps.length : isEnglishFirst ? 0 : startStage);
+            const stage = showAll ? steps.length : revealed[row.key] ?? (isEnglishFirst ? 0 : startStage);
             const shown = (step: RevealStep) => {
               const at = steps.indexOf(step);
               return at !== -1 && at < stage;
@@ -870,8 +840,7 @@ export function SentenceSet({
             return (
               <li
                 key={row.key}
-                className={`sentence-set-row${isFullyShown ? ' is-open' : ''}${row.fromCard ? ' is-from-card' : ''}${mark ? ` is-round is-round-${mark.outcome}` : ''}`}
-                data-round={mark?.outcome}
+                className={`sentence-set-row${isFullyShown ? ' is-open' : ''}${row.fromCard ? ' is-from-card' : ''}`}
                 data-key={row.key}
                 {...(historyOn ? longPress.bind(() => setHiding({ key: row.key, hanzi: row.hanzi, pinyin: row.pinyin ?? null, translation: row.translation, audio_url: row.audio_url })) : {})}
               >
@@ -959,8 +928,8 @@ export function SentenceSet({
                       </span>
                     )}
                   </button>
-                  {/* Collapsed, the row's small marks sit on the same line; once it opens they move under it. */}
-                  {stage === 0 && (row.fromCard || mark) && renderMarks(row, mark)}
+                  {/* Collapsed, the row's small mark sits on the same line; once it opens it moves under it. */}
+                  {stage === 0 && row.fromCard && fromCardMark}
                   {practiseMode && <SentenceMicButton practise={practise} row={practiseRow} mode={practiseMode} />}
                   <button
                     className={`sentence-set-play${isThisPlaying ? ' is-playing' : ''}${audioWait[row.key] ? ' is-waiting' : ''}`}
@@ -989,12 +958,12 @@ export function SentenceSet({
                       {row.focus_note && <span>{row.focus_note}</span>}
                     </div>
                   )}
-                  {/* Under an opened row: the tools once it is fully open, and its small marks ("From the card", how it
-                      went in the round) — never a box. */}
-                  {stage > 0 && (isFullyShown || row.fromCard || mark) && (
+                  {/* Under an opened row: the tools once it is fully open, and its small mark ("From the card") — never
+                      a box. */}
+                  {stage > 0 && (isFullyShown || row.fromCard) && (
                     <div className="sentence-set-actionline">
                       {isFullyShown && renderTools(row)}
-                      {(row.fromCard || mark) && renderMarks(row, mark)}
+                      {row.fromCard && fromCardMark}
                     </div>
                   )}
                   {isFullyShown && renderExplanation(row)}

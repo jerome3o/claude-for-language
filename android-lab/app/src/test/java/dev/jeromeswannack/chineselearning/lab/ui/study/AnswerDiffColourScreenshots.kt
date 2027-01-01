@@ -66,10 +66,10 @@ class AnswerDiffColourScreenshots : LabScreenshotTest() {
         StudyScreen(ui(view(note, CardTypes.MEANING_TO_HANZI)), playingKey = null, actions = StudyActions(), cardStart = CardStartState(flipped = true, answer = take), autoplay = false, pendingReviews = 0)
     }
 
-    /** The bare diff (Hard mode's check, the sentence check, a lesson's answer) in both themes. */
+    /** The bare diff (a sentence row's take, a lesson's answer) in both themes. */
     private val panel = @androidx.compose.runtime.Composable {
         Column(Modifier.fillMaxSize().background(Lab.colors.card).padding(20.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-            Text("Hard mode's check", color = Lab.colors.muted, fontSize = 12.sp)
+            Text("The bare diff", color = Lab.colors.muted, fontSize = 12.sp)
             AnswerDiffView(said = take, expected = note.hanzi, expectedPinyin = note.pinyin, onPlayExpected = {})
             AnswerDiffView(said = "他们都去北京了吗", expected = note.hanzi, expectedPinyin = note.pinyin, onPlayExpected = {})
             AnswerDiffView(said = "我们斗去北京了吗", expected = note.hanzi, expectedPinyin = note.pinyin, onPlayExpected = {})

@@ -26,7 +26,7 @@ import org.junit.Test
 /**
  * The ONE why sentence + "Explain more ›" under a judged answer (docs/STUDY_SESSION.md "Answer feedback: one line and a
  * diff"; Jerome: "one sentence as to why my answer is also okay or why it's wrong … a little button that's like explain
- * more"): his Sentence round take said differently from the model, a wrong one with its why, and Explain more opened.
+ * more"): a sentence said differently from the model, a wrong one with its why, and Explain more opened.
  */
 class AnswerWhyScreenshots : LabScreenshotTest() {
     @Composable
@@ -36,16 +36,15 @@ class AnswerWhyScreenshots : LabScreenshotTest() {
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Sentence round · Say it in Chinese: “This is a true story.”", color = Lab.colors.muted, fontSize = 12.sp)
-                DifferenceTitle(dev.jeromeswannack.chineselearning.lab.core.AnswerDifference.ACCEPTABLE)
-                DifferenceCompare(
-                    "这是一个真实的故事。", "这是真实的故事。", "Zhè shì zhēnshí de gùshi.", accepted = true, onPlayModel = {},
-                    verdict = AnswerDiff.verdict("acceptable"), hideLine = true,
+                Text("Example sentence · Say it in Chinese: “This is a true story.”", color = Lab.colors.muted, fontSize = 12.sp)
+                AnswerDiffView(
+                    "这是一个真实的故事。", "这是真实的故事。", expectedPinyin = "Zhè shì zhēnshí de gùshi.", onPlayExpected = {},
+                    verdict = AnswerDiff.verdict("acceptable"),
                     check = AnswerWhy.Check("Correct — 一个 is optional here; both are natural.", listOf("Without 一个 it sounds a little more written.")),
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Hard mode · a sentence Claude checked", color = Lab.colors.muted, fontSize = 12.sp)
+                Text("Example sentence · a take Claude checked", color = Lab.colors.muted, fontSize = 12.sp)
                 AnswerDiffView(
                     "他说的很好", "他说得很好", expectedPinyin = "Tā shuō de hěn hǎo.", onPlayExpected = {},
                     verdict = AnswerDiff.verdict("almost"),

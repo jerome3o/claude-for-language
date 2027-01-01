@@ -78,7 +78,6 @@ vi.mock('../services/sentencePractice', () => ({
   hideSentence: async (...a: unknown[]) => { history.hidden.push(a); },
   unhideSentence: async (...a: unknown[]) => { history.unhidden.push(a); },
   requestMoreSentences: (...a: unknown[]) => { history.more.push(a); },
-  sentencesComing: () => false,
 }));
 vi.mock('./upNext/UpNextBoard', () => ({ UndoToast: ({ text }: { text: string }) => <div>{text}</div> }));
 const SET = [
@@ -100,12 +99,12 @@ const rows = () => [...host.querySelectorAll('.sentence-set-row')] as HTMLElemen
 const inRow = (i: number, id: string) => rows()[i].querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const dictation = () => fakes.list.find((f) => f.surface === 'sentence_practise')!;
-const onRight = vi.fn();
-const onCount = vi.fn();
+/** The rows said right so far (the practice history's attempts). */
+const rightRows = () => history.record.filter((r) => r[3] === 'right').map((r) => r[1]);
 
 async function render(practise = true) {
   const { SentenceSet } = await import('./SentenceSet');
-  await act(async () => root.render(<SentenceSet noteId="n1" word="银行" compact practise={practise} showingKey="c1" onPractiseRight={onRight} onRowCount={onCount} />));
+  await act(async () => root.render(<SentenceSet noteId="n1" word="银行" compact practise={practise} showingKey="c1" />));
   await flush();
 }
 
@@ -120,8 +119,7 @@ beforeEach(() => {
   root = createRoot(host);
   fakes.list.length = 0;
   track.mockClear();
-  onRight.mockClear();
-  onCount.mockClear();
+  history.record.length = 0;
   checkLessonAnswer.mockReset();
   checkSentenceRowAnswer.mockReset();
   getInstantFeedback.mockReset();
@@ -135,7 +133,6 @@ afterEach(() => {
 describe('SentenceSet 🎤', () => {
   it('has no 🎤 on a blank row, a read 🎤 once the Chinese is up', async () => {
     await render();
-    expect(onCount).toHaveBeenLastCalledWith(2);
     expect(inRow(0, 'sentence-practise-mic')).toBeNull();
     act(() => (rows()[0].querySelector('.sentence-set-hidden') as HTMLElement).click());
     const mic = inRow(0, 'sentence-practise-mic')!;
@@ -154,13 +151,13 @@ describe('SentenceSet 🎤', () => {
     act(() => dictation().land('我去银行'));
     expect(inRow(0, 'sentence-practise-result')!.dataset.result).toBe('right');
     expect(inRow(0, 'sentence-practise-said')!.dataset.state).toBe('match');
-    expect(onRight).toHaveBeenCalledWith('s1');
+    expect(rightRows()).toContain('s1');
     expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'read', result: 'right', via: 'local' });
 
     act(() => inRow(0, 'sentence-practise-mic')!.click());
     act(() => dictation().land('我去银杏'));
     expect(inRow(0, 'sentence-practise-result')!.dataset.result).not.toBe('right');
-    expect(onRight).toHaveBeenCalledTimes(1);
+    expect(rightRows()).toHaveLength(1);
   });
 
   it('translate: the sentence is right on the device and the Chinese is revealed', async () => {
@@ -175,7 +172,7 @@ describe('SentenceSet 🎤', () => {
     expect(checkLessonAnswer).not.toHaveBeenCalled();
     expect(inRow(1, 'sentence-practise-result')!.dataset.result).toBe('right');
     expect(rows()[1].querySelector('.sentence-set-hanzi')!.textContent).toBe('银行在哪儿？');
-    expect(onRight).toHaveBeenCalledWith('s2');
+    expect(rightRows()).toContain('s2');
   });
 
   it("translate, not quiet: the instant line at once, then Claude's check (asked at the same moment) replaces it", async () => {
@@ -195,14 +192,14 @@ describe('SentenceSet 🎤', () => {
     expect(inRow(1, 'sentence-row-instant')!.dataset.tone).toBe('close');
     expect(inRow(1, 'sentence-row-instant')!.textContent).toContain('Could be better');
     expect(inRow(1, 'sentence-practise-checking')).not.toBeNull();
-    expect(onRight).not.toHaveBeenCalled();
+    expect(rightRows()).toEqual([]);
     expect(track).toHaveBeenCalledWith('feedback.instant_shown', expect.objectContaining({ surface: 'translate', where: 'sentence_row', quiet: false }));
     await act(async () => resolve({ kind: 'check', result: { check: { verdict: 'acceptable', headline: 'Also natural.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'got_it' }, cached: false } }));
     expect(inRow(1, 'sentence-practise-verdict')!.dataset.verdict).toBe('acceptable');
     expect(inRow(1, 'sentence-practise-verdict')!.textContent).toContain('Also right');
     expect(inRow(1, 'sentence-row-instant')).toBeNull();
     expect(inRow(1, 'sentence-practise-result')!.dataset.result).toBe('right');
-    expect(onRight).toHaveBeenCalledWith('s2');
+    expect(rightRows()).toContain('s2');
     expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'right', via: 'claude' });
   });
 
@@ -217,7 +214,7 @@ describe('SentenceSet 🎤', () => {
     await flush();
     expect(inRow(1, 'sentence-row-natural')!.textContent).toContain('Natural');
     expect(inRow(1, 'sentence-practise-result')!.dataset.result).toBe('right');
-    expect(onRight).toHaveBeenCalledWith('s2');
+    expect(rightRows()).toContain('s2');
     expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'right', via: 'instant' });
     await act(async () => resolve({ kind: 'check', result: { check: { verdict: 'almost', headline: 'Close.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'missed_it' }, cached: false } }));
     expect(inRow(1, 'sentence-practise-result')!.dataset.claude).toBe('ignored');
@@ -236,7 +233,7 @@ describe('SentenceSet 🎤', () => {
       await flush();
       expect(inRow(0, 'sentence-practise-said')).not.toBeNull();
       expect(inRow(0, 'sentence-practise-check-online')!.textContent).toContain('Checking needs a connection');
-      expect(onRight).not.toHaveBeenCalled();
+      expect(rightRows()).toEqual([]);
       expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'wrong', via: 'offline' });
     } finally {
       spy.mockRestore();
@@ -269,7 +266,6 @@ describe('SentenceSet practice history', () => {
   it('records takes, leaves hidden rows out (Show hidden brings them back) and hides from the row tools', async () => {
     history.stats = new Map<string, unknown>([['s2', { read: { attempts: 0, rights: 0, misses: 0, last_at: null }, translate: { attempts: 0, rights: 0, misses: 0, last_at: null }, hidden: { at: '2026-10-02', reason: 'weird' } }]]);
     await render();
-    expect(onCount).toHaveBeenLastCalledWith(1);
     expect(rows()).toHaveLength(1);
     act(() => (rows()[0].querySelector('.sentence-set-hidden') as HTMLElement).click());
     act(() => inRow(0, 'sentence-practise-mic')!.click());
@@ -287,27 +283,6 @@ describe('SentenceSet practice history', () => {
     act(() => (host.querySelector('[data-testid="sentence-hide-too_rare"]') as HTMLElement).click());
     expect(history.hidden.at(-1)).toEqual(['n1', 's1', 'too_rare', 'list']);
     history.stats = new Map();
-  });
-
-  it("the round's sentences: on top in the round's order, opened, outlined with their result", async () => {
-    const { SentenceSet } = await import('./SentenceSet');
-    const { roundRowMarks } = await import('@shared/study/sentenceRound');
-    const marks = roundRowMarks([{ id: 'translate:s2', result: 'wrong' }, { id: 'read:s1' }], []);
-    await act(async () => root.render(<SentenceSet noteId="n1" compact practise showingKey="c1" roundRows={marks} />));
-    await flush();
-    expect(rows().map((r) => r.dataset.round)).toEqual(['wrong', 'untried']);
-    expect(all('sentence-set-round-label').map((l) => l.textContent)).toEqual(['In the round · ✗ Not quite', 'In the round']);
-    // Opened: hanzi, pinyin and English all up.
-    expect(rows()[0].querySelector('.sentence-set-hanzi')!.textContent).toBe('银行在哪儿？');
-    expect(rows()[0].querySelector('.sentence-set-pinyin')!.textContent).toBe('Yínháng zài nǎr?');
-    expect(rows()[0].querySelector('.sentence-set-translation')!.textContent).toBe('Where is the bank?');
-    expect(rows()[0].className).toContain('is-open');
-    // Without a round: the list as before, blank rows.
-    act(() => root.unmount());
-    root = createRoot(host);
-    await render();
-    expect(rows()[0].dataset.round).toBeUndefined();
-    expect(rows()[0].querySelector('.sentence-set-hanzi')).toBeNull();
   });
 
   it("keeps the question's order: Listen in context's rows first (the card's sentence where it was), then the rest", async () => {
@@ -328,11 +303,5 @@ describe('SentenceSet practice history', () => {
     await act(async () => root.render(<SentenceSet noteId="n1" note={note} compact practise showingKey="c1" questionOrder={['s2', 'clue:n1']} />));
     await flush();
     expect(rows().map((r) => r.querySelector('.sentence-set-hanzi')!.textContent)).toEqual(['银行在哪儿？', '他在银行工作。', '我去银行。']);
-    // Then the round's sentences that Listen in context didn't show.
-    const { roundRowMarks } = await import('@shared/study/sentenceRound');
-    await act(async () => root.render(<SentenceSet noteId="n1" note={note} compact practise showingKey="c1" questionOrder={['s2']} roundRows={roundRowMarks([{ id: 'translate:s1', result: 'right' }], [])} />));
-    await flush();
-    expect(rows().map((r) => r.querySelector('.sentence-set-hanzi')!.textContent)).toEqual(['银行在哪儿？', '我去银行。', '他在银行工作。']);
-    expect(rows()[1].dataset.round).toBe('right');
   });
 });

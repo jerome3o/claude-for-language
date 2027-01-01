@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.util.Base64
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.core.dates.DateItem
 import dev.jeromeswannack.chineselearning.lab.core.dates.Dates
 import dev.jeromeswannack.chineselearning.lab.core.dates.DatesGenerator
@@ -268,7 +268,7 @@ class DatesAppHost(private val app: LabApp) : DatesHost {
     override fun best(level: Int, duration: Int): DatesScore? = prefs.best(level, duration)
     override fun recordScore(level: Int, duration: Int, score: DatesScore): Boolean = prefs.recordScore(level, duration, score)
     override fun track(event: String, props: Map<String, Any?>) = app.analytics.track(event, props)
-    override fun feelMiss() = AppStudyFeel(app).play(HardMode.FEEL_MISS)
+    override fun feelMiss() = AppStudyFeel(app).play(StudyFeel.MISS)
 
     /** After an online round: fill this level's pool to [Dates.POOL_SIZE] clips in the background, one at a time. */
     override fun topUpPool(level: Int) {

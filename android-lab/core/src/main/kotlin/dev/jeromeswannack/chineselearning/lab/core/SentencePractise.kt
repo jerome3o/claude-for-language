@@ -1,14 +1,14 @@
 package dev.jeromeswannack.chineselearning.lab.core
 
 /**
- * 🎤 on the study card's example sentence rows and "Get two sentences right before Good / Easy" — a
+ * 🎤 on the study card's example sentence rows — a
  * port of shared/study/sentencePractise.ts, parity-tested (parity/fixtures/sentence-practise.ts →
  * SentencePractiseParityTest). docs/STUDY_SESSION.md "Practise a sentence aloud".
  *
  * read = the row shows its Chinese: said aloud, judged like the Coach's practise ([CoachPractise]).
  * translate = English-first, Chinese hidden: "Say it in Chinese" — the row's sentence (or a homophone)
  * is right on the phone; anything else in Chinese goes to Claude's lesson answer check (translate,
- * spoken) when online. Practice only: nothing stored; the gate only holds back Good / Easy.
+ * spoken) when online. Practice only: no recording kept, the card's rating never touched.
  */
 object SentencePractise {
     const val READ = "read"
@@ -18,7 +18,6 @@ object SentencePractise {
     val LISTENING = mapOf(READ to "Listening… read the sentence", TRANSLATE to "Listening… say it in Chinese")
     const val STOP = "Stop — check what I said"
     const val CHECKING = "Checking your translation…"
-    const val CHECK_ONLINE = "Check online for other ways to say it"
 
     /** `sentencePractiseMode`: which test a 🎤 on this row runs; null = no 🎤 (nothing open yet). */
     fun mode(englishFirst: Boolean, hanziShown: Boolean, translation: String?): String? = when {
@@ -102,9 +101,6 @@ object SentencePractise {
         else -> result(practised, null)
     }
 
-    /** `sentenceRowCountsForGate`: only a decided right (an instant green, or Claude's right after a yellow / red). */
-    fun rowCountsForGate(practised: CoachPractise.Practised, check: RowCheck): Boolean = rowResult(practised, check) == "right"
-
     /** `sentenceRowVia`: instant | claude | offline. */
     fun rowVia(check: RowCheck): String = when (check.decided) {
         "instant" -> "instant"
@@ -175,16 +171,6 @@ object SentencePractise {
         }
     }
 
-    /** `sentencePractiseVia`: local | claude | offline. */
-    fun via(take: Take, claudeAnswered: Boolean): String = when {
-        !take.askClaude -> "local"
-        claudeAnswered -> "claude"
-        else -> "offline"
-    }
-
-    /** `showCheckOnline`. */
-    fun showCheckOnline(take: Take, claudeAnswered: Boolean, checking: Boolean): Boolean = take.askClaude && !claudeAnswered && !checking
-
     /** `sentenceStopBar`: "stop" while recording, "checking" while judged, null — a tap elsewhere never stops a take. */
     fun stopBar(listening: Boolean, finishing: Boolean): String? = when {
         listening -> "stop"
@@ -193,27 +179,4 @@ object SentencePractise {
     }
     const val STOP_RECORDING = "Stop recording"
     const val CHECKING_TAKE = "Checking what you said…"
-
-    // --- the gate ---------------------------------------------------------------------------------
-
-    const val GATE_TARGET = 2
-    /** `SENTENCE_GATE_CARD_TYPES`: Hard mode's reading, meaning and listening cards. */
-    val GATE_CARD_TYPES = listOf("hanzi_to_meaning", "meaning_to_hanzi", "audio_to_hanzi")
-
-    data class Gate(val needed: Int, val got: Int, val locked: Boolean)
-
-    /** `sentenceGate`: [sentenceCount] null = still loading (the full target). */
-    fun gate(enabled: Boolean, cardType: String, sentenceCount: Int?, rightKeys: Collection<String>): Gate {
-        val applies = enabled && cardType in GATE_CARD_TYPES
-        val count = sentenceCount?.coerceAtLeast(0) ?: GATE_TARGET
-        val needed = if (applies) minOf(GATE_TARGET, count) else 0
-        val got = minOf(needed, rightKeys.toSet().size)
-        return Gate(needed, got, got < needed)
-    }
-
-    /**
-     * `sentenceGateLabel`: why Good / Easy are greyed, for TalkBack only (no line above the ratings — Jerome, Nov 2026);
-     * null when nothing is greyed (the old "✓ 2/2 right — Good and Easy unlocked" banner is gone).
-     */
-    fun label(gate: Gate): String? = if (gate.needed == 0 || !gate.locked) null else "Try the sentences first · ${gate.got}/${gate.needed} right"
 }

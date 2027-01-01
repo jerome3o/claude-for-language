@@ -49,7 +49,7 @@ export const ANSWER_CHECK_FIXTURES: Array<{ answer: string; model: string; engli
     },
   },
   {
-    // A homework card's sentence said in Hard mode (docs/STUDY_SESSION.md "Sentence answers checked by Claude").
+    // A homework card's sentence said aloud.
     english: "I drink coffee in the morning so I'm not sleepy at work.",
     model: '我早上喝咖啡是为了上班不困。',
     answer: '我早上喝咖啡，因为工作不困。',
@@ -314,7 +314,7 @@ function baseFakeAnswerCheckClient(): Pick<Anthropic, 'messages'> {
           };
         }
         if (text.includes('Chinese sentence they heard:')) {
-          // A meaning check (Sentences by ear): most of the reference's words = understood; a missed 没 / 不 = almost.
+          // A meaning check: most of the reference's words = understood; a missed 没 / 不 = almost.
           const heard = lineValue(text, /Chinese sentence they heard: ([^(\n]+)/);
           const reference = lineValue(text, /Reference English: (.+)/);
           const said = lineValue(text, /What they said it means[^:]*: (.+)/);

@@ -80,53 +80,6 @@ class StudyPrefs private constructor(context: Context) {
         _newCharShimmerOn.value = on
     }
 
-    private val _hardMode = MutableStateFlow(
-        sp.getString(HARD_MODE, null)?.let { dev.jeromeswannack.chineselearning.lab.core.HardMode.parse(it) }
-            ?: if (sp.getBoolean(SENTENCE_GATE, false)) dev.jeromeswannack.chineselearning.lab.core.HardMode.ALL else dev.jeromeswannack.chineselearning.lab.core.HardMode.OFF,
-    )
-
-    /**
-     * Hard mode (core HardMode; the web's services/hardModePrefs.ts): "off" (the default) · "red" (red cards
-     * only: learning / relearning) · "all". Set from the study session's 🎯 chip or Settings → Cards & answers. A
-     * phone that had the old "Sentence round before the answer" switch on reads All cards.
-     */
-    val hardMode: StateFlow<String> = _hardMode
-
-    fun setHardMode(mode: String) {
-        val m = dev.jeromeswannack.chineselearning.lab.core.HardMode.parse(mode)
-        sp.edit().putString(HARD_MODE, m).apply()
-        _hardMode.value = m
-    }
-
-    private val _sentencesByEar = MutableStateFlow(dev.jeromeswannack.chineselearning.lab.core.SentenceRound.parseByEar(sp.getString(SENTENCES_BY_EAR, null)))
-
-    /**
-     * Settings → Cards & answers → "Sentences by ear in Hard mode" (core SentenceRound; the web's `useSentencesByEar`): the
-     * Sentence round's read slots become listen exercises where the sentence has a clip. ON by default.
-     */
-    val sentencesByEar: StateFlow<Boolean> = _sentencesByEar
-
-    fun setSentencesByEar(on: Boolean) {
-        sp.edit().putString(SENTENCES_BY_EAR, if (on) "1" else "0").apply()
-        _sentencesByEar.value = on
-    }
-
-    private val _passHardMode = MutableStateFlow(dev.jeromeswannack.chineselearning.lab.core.PassAngles.parseMode(sp.getString(PASS_HARD_MODE, null)))
-
-    /**
-     * Hard mode in the homework pass (core PassAngles; the web's `usePassHardMode`, docs/HOMEWORK.md §3e):
-     * its own setting so the session's stays as he set it — "all" (the default: a one-off pass is the only
-     * time he sees those words for a while) · "red" (words he marks Not yet) · "off". Set from the pass's 🎯
-     * chip or Settings → Cards & answers.
-     */
-    val passHardMode: StateFlow<String> = _passHardMode
-
-    fun setPassHardMode(mode: String) {
-        val m = dev.jeromeswannack.chineselearning.lab.core.PassAngles.parseMode(mode)
-        sp.edit().putString(PASS_HARD_MODE, m).apply()
-        _passHardMode.value = m
-    }
-
     private val _youSaidEnglishOn = MutableStateFlow(sp.getBoolean(dev.jeromeswannack.chineselearning.lab.core.YouSaidEnglish.PREF_KEY, false))
 
     /**
@@ -141,10 +94,6 @@ class StudyPrefs private constructor(context: Context) {
     }
 
     companion object {
-        private const val SENTENCES_BY_EAR = "sentences_by_ear"
-        private const val SENTENCE_GATE = "sentence_gate"
-        private const val PASS_HARD_MODE = "pass_hard_mode"
-        private const val HARD_MODE = "hard_mode"
         private const val NEW_CHAR_SHIMMER_ON = "new_char_shimmer_on"
         private const val PICTURES_ON = "card_pictures_on"
         private const val WORD_TAGS_ON = "word_tags_on"

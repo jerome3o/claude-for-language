@@ -2,7 +2,7 @@
  * The "right" moment on the study card (shared/study/rightMoment.ts; docs/STUDY_SESSION.md "A right answer you can
  * see"): drop it inside the thing that was right (any `position: relative` element — the class `right-moment-host`
  * makes one). A soft green wash flashes in and settles to the host's own green result surface (index.css
- * .result-surface--right — the host shows its ✓: a chip, the exercise number, "✓ Right"; `mark` adds one at the top
+ * .result-surface--right — the host shows its ✓: a chip, "✓ Right"; `mark` adds one at the top
  * right where it has none), and a small confetti burst (the lesson feedback's) flies from it. The haptic + sound are played where the verdict lands
  * (StudyFeel) — `feel` plays them here where nothing else does — so nothing is felt twice. Reduce motion: no
  * confetti, the tint at once.
@@ -22,10 +22,8 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-export function RightMoment({ where, roundDone = false, celebrated = false, feel = false, mark = false, testId = 'right-moment' }: {
+export function RightMoment({ where, celebrated = false, feel = false, mark = false, testId = 'right-moment' }: {
   where: RightMomentWhere;
-  /** The round's last right exercise ("2 / 2"): a slightly bigger burst. */
-  roundDone?: boolean;
   /** Already celebrated on this showing: the tint only, no burst. */
   celebrated?: boolean;
   /** Also play the moment's feel (haptic + sound) — only where nothing else plays it (the typed answer on the back). */
@@ -35,7 +33,7 @@ export function RightMoment({ where, roundDone = false, celebrated = false, feel
   testId?: string;
 }) {
   // Decided once, when it appears: a later re-render never fires the burst again.
-  const [moment] = useState(() => rightMoment(where, { roundDone, reduceMotion: prefersReducedMotion(), celebrated }));
+  const [moment] = useState(() => rightMoment(where, { reduceMotion: prefersReducedMotion(), celebrated }));
   useEffect(() => {
     if (feel) studyFeel(moment.feel);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

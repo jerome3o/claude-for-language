@@ -13,8 +13,8 @@ import type { SentenceStats } from '@shared/study/sentenceHistory';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Row = { key: string; hanzi: string; pinyin: string | null; translation: string | null; audio_url: string | null; focus?: string | null };
-const round = vi.hoisted(() => ({ rows: null as Row[] | null }));
-vi.mock('./SentenceRound', () => ({ useRoundSentences: () => round.rows }));
+const device = vi.hoisted(() => ({ rows: null as Row[] | null }));
+vi.mock('./useNoteSentenceRows', () => ({ useNoteSentenceRows: () => device.rows }));
 const practice = vi.hoisted(() => ({ requestMoreSentences: vi.fn() }));
 vi.mock('../../services/sentencePractice', () => practice);
 vi.mock('../../services/analytics', () => ({ track: vi.fn() }));
@@ -56,7 +56,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  round.rows = null;
+  device.rows = null;
   practice.requestMoreSentences.mockReset();
 });
 afterEach(() => {
@@ -66,7 +66,7 @@ afterEach(() => {
 
 describe('ProductionSentencePicker — the list holds still for the showing', () => {
   it('tap row 1, the card sentence and a top-up arrive: row 1 stays first and selected, nothing is inserted', () => {
-    round.rows = [...SET];
+    device.rows = [...SET];
     render(<Harness stats={STATS} />);
     expect(keys()).toEqual(['s1', 's2', 's3']);
     act(() => rowAt(0).click());
@@ -74,7 +74,7 @@ describe('ProductionSentencePicker — the list holds still for the showing', ()
     expect(list()?.getAttribute('data-chosen')).toBe('s1');
 
     // The card's own sentence gets its English, and the top-up's new row lands.
-    round.rows = [CARD_LATE, ...SET, TOP_UP];
+    device.rows = [CARD_LATE, ...SET, TOP_UP];
     render(<Harness stats={STATS} />);
     expect(keys()).toEqual(['s1', 's2', 's3']);
     expect(rowAt(0).getAttribute('data-key')).toBe('s1');
@@ -84,40 +84,40 @@ describe('ProductionSentencePicker — the list holds still for the showing', ()
   });
 
   it('no tap: the card sentence’s English and a sentence pull land while the question is up — the order is unchanged', () => {
-    round.rows = [...SET];
+    device.rows = [...SET];
     render(<Harness stats={STATS} />);
     expect(keys()).toEqual(['s1', 's2', 's3']);
-    round.rows = [CARD_LATE, ...SET, TOP_UP];
+    device.rows = [CARD_LATE, ...SET, TOP_UP];
     render(<Harness stats={STATS} />);
     expect(keys()).toEqual(['s1', 's2', 's3']);
     expect(list()?.getAttribute('data-chosen')).toBe('');
   });
 
   it('no tap: his history read late never reshuffles a list on screen (nothing shows until it is read)', () => {
-    round.rows = [...SET];
+    device.rows = [...SET];
     render(<Harness stats={null} />);
     // Not frozen yet (his history still being read): nothing on screen to move.
     expect(list()).toBeNull();
     const hidden = new Map<string, SentenceStats>([['s1', { hidden: { at: 1, reason: 'too_hard' } } as unknown as SentenceStats]]);
-    round.rows = [CARD_LATE, ...SET];
+    device.rows = [CARD_LATE, ...SET];
     render(<Harness stats={hidden} />);
     expect(keys()).toEqual(['clue:n1', 's2', 's3']);
     // Frozen now: later rows wait for the next showing.
-    round.rows = [CARD_LATE, ...SET, TOP_UP];
+    device.rows = [CARD_LATE, ...SET, TOP_UP];
     render(<Harness stats={hidden} />);
     expect(keys()).toEqual(['clue:n1', 's2', 's3']);
   });
 
   it('the rows re-read mid-showing (a synced note field): the list stays on screen', () => {
-    round.rows = [...SET];
+    device.rows = [...SET];
     render(<Harness stats={STATS} />);
-    round.rows = null;
+    device.rows = null;
     render(<Harness stats={STATS} />);
     expect(keys()).toEqual(['s1', 's2', 's3']);
   });
 
   it('a resumed card shows the list it showed, in that order, and reports the keys for the resume point', () => {
-    round.rows = [CARD_LATE, ...SET, TOP_UP];
+    device.rows = [CARD_LATE, ...SET, TOP_UP];
     let reported: string[] | null = null;
     render(<Harness stats={STATS} restoredShown={['s2', 's1']} onShown={(k) => { reported = k; }} />);
     expect(keys()).toEqual(['s2', 's1']);

@@ -4,13 +4,13 @@
  * card … every time there's a new [order], the answer should match the question side."
  *
  * The question side shows sentences in a per-showing order — "Listen in context" on a listening card (fresh
- * first, shuffled per showing, `pickListenRows`) and the Sentence round's exercises (`pickRoundExercises`) —
- * while the answer side's list is in the canonical order (the card's own sentence, then the set by position).
+ * first, shuffled per showing, `pickListenRows`) — while the answer side's list is in the canonical order (the
+ * card's own sentence, then the set by position).
  * So the answer side puts the sentences the question side showed FIRST, in exactly the order they were shown,
  * then the rest in their usual order. The card's own sentence ("From the card") keeps its badge wherever it
  * lands: where it was on the question side when it was shown, else first of the rest (its usual place).
  *
- * The showing's order is fixed while the card is up, kept by the resume point (`listen_shown`, `round_log`),
+ * The showing's order is fixed while the card is up, kept by the resume point (`listen_shown`),
  * and made afresh only by a new showing of the card — so nothing reorders on the answer side.
  *
  * Pure; the Lab app's port (core `AnswerOrder.kt`) is parity-tested (parity/fixtures/answer-order.ts).
@@ -32,13 +32,4 @@ export function answerSentenceOrder(keys: readonly string[], shown: readonly str
   }
   if (first.length === 0) return keys.slice();
   return [...first, ...keys.filter((k) => !placed.has(k))];
-}
-
-/**
- * Everything the question side showed on this showing, in the order he met it: the listening card's "Listen in
- * context" rows first (the question itself), then the Sentence round's sentences (between question and
- * answer; their outlined marks say how each went). Duplicates are left to `answerSentenceOrder`.
- */
-export function questionSentenceKeys(listenShown: readonly string[] | null | undefined, roundKeys: readonly string[] | null | undefined): string[] {
-  return [...(listenShown ?? []), ...(roundKeys ?? [])];
 }

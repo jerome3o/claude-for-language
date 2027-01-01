@@ -85,19 +85,19 @@ class BackKeepsListenOrderTest {
     fun backInAHomeworkPassToo() {
         ListenShownStore.remember(app, "n0", shown)
         val vm = StudyViewModel(app, null, pass = PassSpec("a1"))
-        vm.showPassCard("n0", 0, CardTypes.AUDIO_TO_HANZI)
+        vm.showPassCard("n0", 0)
         val first = card(vm, "the word") { it.card.id == "c0" }
         assertEquals(emptyList(), first.start.listenShown)
         vm.passAnswered(true)
-        vm.showPassCard("n1", 0, CardTypes.AUDIO_TO_HANZI)
+        vm.showPassCard("n1", 0)
         card(vm, "the next word") { it.card.id == "c1" }
 
         vm.passUndone()
-        vm.showPassCard("n0", 1, CardTypes.AUDIO_TO_HANZI)
+        vm.showPassCard("n0", 1)
         assertEquals(shown, card(vm, "the word back") { it.card.id == "c0" && it.presentation != first.presentation }.start.listenShown)
 
         vm.passAnswered(false)
-        vm.showPassCard("n0", 2, CardTypes.AUDIO_TO_HANZI)
+        vm.showPassCard("n0", 2)
         card(vm, "the word again, afresh") { it.card.id == "c0" && it.start.listenShown.isEmpty() }
     }
 }

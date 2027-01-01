@@ -25,9 +25,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.core.TakeLock
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
-import dev.jeromeswannack.chineselearning.lab.ui.study.HardModeFeedbackPanel
-import dev.jeromeswannack.chineselearning.lab.ui.study.HardModeTags
-import dev.jeromeswannack.chineselearning.lab.ui.study.ReadAgainContent
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import org.junit.After
@@ -130,46 +127,6 @@ class TakeLockTest : LabScreenshotTest() {
         assertTrue(TakeLocks.locked)
         compose.runOnIdle { dispatcher.onBackPressed() }
         assertEquals(1, left)
-    }
-
-    @Test
-    fun hardModeReadAgainHoldsContinue() {
-        var nexts = 0
-        var stops = 0
-        compose.setContent {
-            LabTheme {
-                RegisterTake("recording") { stops++ }
-                HardModeFeedbackPanel(
-                    result = "revealed", said = "银航", spoken = true, roundFollows = true,
-                    onTryAgain = {}, onShowAnswer = {}, onNext = { nexts++ },
-                    answer = Triple("银行", "yínháng", "bank"),
-                )
-            }
-        }
-        assertEquals(0, compose.onAllNodes(hasTestTag(HardModeTags.CONTINUE)).fetchSemanticsNodes().size)
-        compose.onNodeWithTag(HardModeTags.TAKE_STOP).performClick()
-        assertEquals(1, stops)
-        assertEquals(0, nexts)
-    }
-
-    @Test
-    fun screenshotReadAgain() {
-        TakeLocks.reset()
-        shoot("take-lock-01-hard-read-again") {
-            RegisterTake("recording") {}
-            Box(Modifier.fillMaxSize().background(Lab.colors.background).padding(16.dp)) {
-                Column {
-                    HardModeFeedbackPanel(
-                        result = "revealed", said = "银航", spoken = true, roundFollows = true,
-                        onTryAgain = {}, onShowAnswer = {}, onNext = {},
-                        answer = Triple("银行", "yínháng", "bank"),
-                        readAgainPreview = {
-                            ReadAgainContent(VoiceDictationUi(mode = "voice", phase = "recording", finalText = "银行"), null, 0, "银行", onMic = {}, onRetry = {})
-                        },
-                    )
-                }
-            }
-        }
     }
 
     @Test

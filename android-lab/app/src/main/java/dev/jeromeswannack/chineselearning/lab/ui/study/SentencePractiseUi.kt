@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +59,6 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceDictation
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceFirstActions
-import dev.jeromeswannack.chineselearning.lab.ui.lessons.AnswerCheckBody
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDiff
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
@@ -77,7 +74,6 @@ object SentencePractiseTags {
     const val VERDICT = "sentence-practise-verdict"
     const val RETRY = "sentence-practise-retry"
     const val EMPTY = "sentence-practise-empty"
-    const val GATE = "sentence-gate"
     const val STOP_BAR = "sentence-stop-bar"
     const val STOP_RECORDING = "sentence-stop-recording"
 }
@@ -93,7 +89,7 @@ sealed interface SentenceClaude {
 
 /**
  * [row] = a sentence row's translate take (instant read first, docs/STUDY_SESSION.md "Instant read first"): Jev's read
- * and Claude's check, asked at once, and who decided (core [SentencePractise.rowStep]); null on the Sentence round.
+ * and Claude's check, asked at once, and who decided (core [SentencePractise.rowStep]); null for a take the device settled.
  * [input] = the check's input (the instant read is the same request).
  */
 data class SentenceRowTake(
@@ -109,7 +105,7 @@ data class SentenceRowTake(
  * [SentencePractise]): ONE microphone for every row of the list — the active row and its mode, the
  * takes per row, Claude's check of a translate take. A press or a scroll elsewhere NEVER stops a take:
  * the 🎤 again or the pinned [SentenceStopBar] does; 🎤 on another row only stops it (the take lands on
- * its own row first). Practice only: nothing is stored; [onRight] gets each row said right.
+ * its own row first). Practice only: no recording is kept; [onResult] gets each judged take.
  */
 @Stable
 class SentencePractiseState internal constructor(
@@ -123,48 +119,25 @@ class SentencePractiseState internal constructor(
     var activeMode by mutableStateOf<String?>(null)
         internal set
     internal var activeRow: SentenceRow? = null
-    /** The active take is a card's sentence row (instant read first); false on the Sentence round. */
-    internal var activeInstantFirst = false
     val takes = mutableStateMapOf<String, SentenceRowTake>()
-    /** The rows said right on this showing, each once ("Get two sentences right before Good / Easy" counts them). */
-    val rightKeys = androidx.compose.runtime.mutableStateListOf<String>()
     internal var say: () -> Unit = {}
-    /** Every take judged right / close / wrong (row key or round exercise id, mode, result): the sentence's practice history. */
+    /** Every take judged right / close / wrong (row key, mode, result): the sentence's practice history. */
     var onResult: ((key: String, mode: String, result: String) -> Unit)? = null
     /**
-     * Rows / exercises with a judged take on this showing: a retake of a translate exercise is then "after the
-     * answer" (its Chinese was shown) — it counts, but isn't written to the history (core SentenceRound.takeRecorded).
+     * Rows with a judged take on this showing: a retake of a translate row is then "after the answer" (its Chinese
+     * was shown) — it isn't written to the history.
      */
     val answerSeen = HashSet<String>()
-    /**
-     * A judged take's haptic + sound (fx/StudyFeel): null = the rows' default (right = round_right, close =
-     * nearly, wrong = miss — core HardMode.roundTakeFeel). The Sentence round sets its own while it is up
-     * (its last one needed = round_done). Called after [rightKeys] holds the take.
-     */
-    var feel: ((key: String, result: String) -> Unit)? = null
-
-    /** Brings the sentence list into view (the gate line's tap, a locked Good / Easy). */
-    @OptIn(ExperimentalFoundationApi::class)
-    val bringIntoView = BringIntoViewRequester()
-
-    /** Scrolls the sentence list into view. */
-    @OptIn(ExperimentalFoundationApi::class)
-    suspend fun showList() = bringIntoView.bringIntoView()
-
     val dictation: VoiceDictationUi get() = preview ?: dictationState?.value ?: VoiceDictationUi()
     val listening: Boolean get() = dictation.phase == "listening"
     val finishing: Boolean get() = dictation.phase == "finishing"
 
-    /**
-     * 🎤 on [row] in [mode]: stop this take, or start one (another row's take is only stopped). [instantFirst] = a card's
-     * sentence row: a translate take asks Jev and Claude at once, a quiet read is final (the round passes false).
-     */
-    fun onMic(row: SentenceRow, mode: String, instantFirst: Boolean = false) {
+    /** 🎤 on [row] in [mode]: stop this take, or start one (another row's take is only stopped). */
+    fun onMic(row: SentenceRow, mode: String) {
         if (listening) { controller?.stop(); return }
         if (finishing) return
         takes.remove(row.key)
         activeRow = row
-        activeInstantFirst = instantFirst
         activeKey = row.key
         activeMode = mode
         say()
@@ -200,12 +173,9 @@ fun rememberSentencePractise(key: Any?, word: String? = null): SentencePractiseS
     fun report(rowKey: String, mode: String, result: String, via: String) {
         app?.analytics?.track("study.sentence_practise", mapOf("mode" to mode, "result" to result, "via" to via))
         val seen = !state.answerSeen.add(rowKey)
-        if ((result == "right" || result == "close" || result == "wrong") && dev.jeromeswannack.chineselearning.lab.core.SentenceRound.takeRecorded(mode, seen)) state.onResult?.invoke(rowKey, mode, result)
-        if (result == "right" && rowKey !in state.rightKeys) state.rightKeys.add(rowKey)
-        state.feel?.invoke(rowKey, result) ?: studyFeel(dev.jeromeswannack.chineselearning.lab.core.HardMode.roundTakeFeel(result, false))
+        if ((result == "right" || result == "close" || result == "wrong") && (mode == SentencePractise.READ || !seen)) state.onResult?.invoke(rowKey, mode, result)
+        studyFeel(dev.jeromeswannack.chineselearning.lab.core.StudyFeel.sentenceTake(result))
     }
-    fun finish(rowKey: String, mode: String, take: SentencePractise.Take, claude: AnswerCheck?) =
-        report(rowKey, mode, SentencePractise.result(take.practised, claude?.verdict), SentencePractise.via(take, claude != null))
     val currentWord by rememberUpdatedState(word)
 
     /**
@@ -256,26 +226,10 @@ fun rememberSentencePractise(key: Any?, word: String? = null): SentencePractiseS
         val row = state.activeRow ?: return@rememberVoiceFirstActions
         val mode = state.activeMode ?: return@rememberVoiceFirstActions
         val take = SentencePractise.take(mode, answer.text, row.hanzi)
-        if (take.askClaude && state.activeInstantFirst) {
-            checkRow(row, mode, take)
-            return@rememberVoiceFirstActions
-        }
-        state.takes[row.key] = SentenceRowTake(mode, take, if (take.askClaude) SentenceClaude.Checking else null)
-        if (!take.askClaude) {
-            finish(row.key, mode, take, null)
-            return@rememberVoiceFirstActions
-        }
-        scope.launch {
-            // A translation shows the instant pills: Claude is told them and reviews each (docs/INSTANT_FEEDBACK.md).
-            val r = runCatching {
-                val input = SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, take.practised.said)
-                app!!.repo.api.checkLessonAnswer(input, app.cache, app.online.value, instant = mode == "translate")
-            }.getOrNull()
-            val check = r?.check
-            if (state.takes[row.key]?.take !== take) return@launch
-            state.takes[row.key] = SentenceRowTake(mode, take, check?.let { SentenceClaude.Done(it, r.claude) } ?: SentenceClaude.Unavailable)
-            finish(row.key, mode, take, check)
-        }
+        // Not the row's sentence: the instant read and Claude's check (docs/STUDY_SESSION.md "Instant read first").
+        if (take.askClaude) { checkRow(row, mode, take); return@rememberVoiceFirstActions }
+        state.takes[row.key] = SentenceRowTake(mode, take, null)
+        report(row.key, mode, SentencePractise.result(take.practised, null), "local")
     }
     state.say = voice.say
     // A take that gave nothing is reported once.
@@ -298,13 +252,11 @@ fun previewSentencePractise(
     activeKey: String? = null,
     activeMode: String? = null,
     takes: Map<String, SentenceRowTake> = emptyMap(),
-    rightKeys: List<String> = emptyList(),
 ): SentencePractiseState =
     SentencePractiseState(null, null, dictation).apply {
         this.activeKey = activeKey
         this.activeMode = activeMode
         this.takes.putAll(takes)
-        this.rightKeys.addAll(rightKeys)
     }
 
 /**
@@ -322,7 +274,7 @@ fun Modifier.sentencePractiseWatch(state: SentencePractiseState?): Modifier = th
 @Composable
 fun SentenceStopBar(state: SentencePractiseState, modifier: Modifier = Modifier) {
     val bar = SentencePractise.stopBar(state.listening, state.finishing)
-    // The ONE stop on screen: rows of advancing buttons (the round's See the answer / Skip) are held, never a second stop.
+    // The ONE stop on screen: rows of advancing buttons are held, never a second stop.
     dev.jeromeswannack.chineselearning.lab.ui.kit.PinnedStopBar(bar != null)
     if (bar == null) return
     Box(modifier.fillMaxWidth()) {
@@ -339,7 +291,7 @@ fun SentenceStopBar(state: SentencePractiseState, modifier: Modifier = Modifier)
 
 /** 🎤 left of ▶ (40dp like ▶, a 44dp target). Red with ⏹ while recording (shape + colour). */
 @Composable
-fun SentenceMicButton(state: SentencePractiseState, row: SentenceRow, mode: String, instantFirst: Boolean = false) {
+fun SentenceMicButton(state: SentencePractiseState, row: SentenceRow, mode: String) {
     val mine = state.activeKey == row.key
     val listening = mine && state.listening
     val finishing = mine && state.finishing
@@ -348,7 +300,7 @@ fun SentenceMicButton(state: SentencePractiseState, row: SentenceRow, mode: Stri
     val s by pulse.animateFloat(1f, if (listening) 1.08f else 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "pulse")
     val label = if (listening) SentencePractise.STOP else "${SentencePractise.LABEL[mode]}: ${if (mode == SentencePractise.READ) row.hanzi else row.translation.orEmpty()}"
     Box(
-        Modifier.size(44.dp).bouncyClickable(enabled, 0.9f, role = Role.Button) { state.onMic(row, mode, instantFirst) }
+        Modifier.size(44.dp).bouncyClickable(enabled, 0.9f, role = Role.Button) { state.onMic(row, mode) }
             .semantics { contentDescription = label }
             .testTag(SentencePractiseTags.MIC),
         contentAlignment = Alignment.Center,
@@ -368,22 +320,11 @@ fun SentenceMicButton(state: SentencePractiseState, row: SentenceRow, mode: Stri
 }
 
 /**
- * Under the row's text: the live words while listening, then the result. [full] (the Sentence round):
- * Claude's check whole — "You said" vs the model answer with the differences marked and the pinyin of
- * both, the fix, the tips and the alternative (docs/STUDY_SESSION.md "Right, but said differently");
- * [onPlayModel] = ▶ on the model line, [onSpeak] reads a fix / alternative aloud. The round never repeats
- * its sentence (core AnswerDifference.roundTakeView): a correct check in the same words has no comparison,
- * and the device's judgement is the compact "You said" row (✓ Match on one line; what was said only when
- * it differs).
+ * Under the row's text: the live words while listening, then the result: the device's judgement is the compact
+ * "You said" row; a translate take Claude / the instant read looks at is [SentenceRowOutcome].
  */
 @Composable
-fun SentencePractiseOutcome(
-    state: SentencePractiseState,
-    row: SentenceRow,
-    full: Boolean = false,
-    onPlayModel: (() -> Unit)? = null,
-    onSpeak: ((String) -> Unit)? = null,
-) {
+fun SentencePractiseOutcome(state: SentencePractiseState, row: SentenceRow) {
     val mine = state.activeKey == row.key
     val d = state.dictation
     if (mine && state.listening) {
@@ -412,69 +353,18 @@ fun SentencePractiseOutcome(
     }
     val t = state.takes[row.key] ?: return
     if (mine && state.finishing) return
-    if (t.row != null && !full) {
+    if (t.row != null) {
         SentenceRowOutcome(t, t.row, row)
         return
     }
-    val claude = t.claude
-    val result = SentencePractise.result(t.take.practised, (claude as? SentenceClaude.Done)?.check?.verdict)
-    val view = if (!full) null else dev.jeromeswannack.chineselearning.lab.core.AnswerDifference.roundTakeView(
-        t.mode, t.take.practised.said, row.hanzi, t.take.practised.result.state, (claude as? SentenceClaude.Done)?.check?.verdict,
-    )
-    // A sentence row's take said right (not the round's — its exercise carries the moment): the "right" moment.
-    val moment = !full && result == "right"
-    Column(
+    val result = SentencePractise.result(t.take.practised, null)
+    Box(
         Modifier.fillMaxWidth().padding(top = 6.dp)
-            .then(if (moment) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.SENTENCE_ROW, key = "row-${row.key}-${t.take.practised.said}") else Modifier)
+            // Said right: the "right" moment over the result.
+            .then(if (result == "right") Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.SENTENCE_ROW, key = "row-${row.key}-${t.take.practised.said}") else Modifier)
             .testTag("${SentencePractiseTags.RESULT}-$result"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (claude is SentenceClaude.Done && full) {
-            Column(Modifier.testTag(SentencePractiseTags.VERDICT)) {
-                val verdict = claude.check.verdict
-                val accepted = verdict == "correct" || verdict == "acceptable"
-                // The slim answer diff: one line (Claude's verdict as its chip), the model once, his take marked; right in
-                // other words, the round's own "✓ Right — worded differently" title is the line.
-                if (view?.compare == true) DifferenceCompare(
-                    t.take.practised.said, row.hanzi, row.pinyin, accepted = accepted, onPlayModel = onPlayModel,
-                    verdict = AnswerDiff.verdict(verdict), headline = claude.check.headline, hideLine = accepted,
-                    check = dev.jeromeswannack.chineselearning.lab.core.AnswerWhy.of(claude.check), askPrompt = row.translation,
-                ) else AnswerCheckBody(claude.check, t.take.practised.said, onPlay = onSpeak)
-            }
-        } else if (claude is SentenceClaude.Done) {
-            Column(Modifier.testTag(SentencePractiseTags.VERDICT)) {
-                // Slim: one line with Claude's chip, his take marked against the sentence, ONE why (tips behind Explain more).
-                val verdict = claude.check.verdict
-                AnswerDiffView(
-                    t.take.practised.said, row.hanzi, showExpected = false,
-                    accepted = verdict == "correct" || verdict == "acceptable",
-                    verdict = AnswerDiff.verdict(verdict), headline = claude.check.headline,
-                    check = dev.jeromeswannack.chineselearning.lab.core.AnswerWhy.of(claude.check), whySurface = "sentence_translate",
-                    askPrompt = row.translation,
-                )
-            }
-        } else {
-            SpokenResultRow(
-                t.take.practised.said, row.hanzi, t.take.practised.verdict, compact = view,
-                // The Sentence round: what he said, in English — the answer is a sentence, so any take of 3+ characters.
-                english = if (full) YouSaidEnglishArgs(online = roundOnline(), cardType = null, surface = "sentence_round", word = "") else null,
-            )
-        }
-        if (claude == SentenceClaude.Checking) {
-            Text("  ${SentencePractise.CHECKING}", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECKING))
-            // Jev's instant read while Claude checks a translation (docs/INSTANT_FEEDBACK.md): chips only.
-            if (t.mode == "translate") InstantWhileChecking(
-                instantBodyOf(SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, t.take.practised.said)), checking = true, where = "sentence_row",
-            )
-        }
-        // …kept on Claude's result with its word on each pill (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
-        if (claude is SentenceClaude.Done && t.mode == "translate") InstantWhileChecking(
-            instantBodyOf(SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, t.take.practised.said)), checking = false, where = "sentence_row",
-            done = true, claude = claude.pills,
-        )
-        if (SentencePractise.showCheckOnline(t.take, claude is SentenceClaude.Done, claude == SentenceClaude.Checking)) {
-            Text(SentencePractise.CHECK_ONLINE, color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECK_ONLINE))
-        }
+        SpokenResultRow(t.take.practised.said, row.hanzi, t.take.practised.verdict)
     }
 }
 
@@ -636,14 +526,4 @@ private fun SentenceRowExplainMore(t: SentenceRowTake) {
             more?.alternative?.let { Text("${dev.jeromeswannack.chineselearning.lab.core.AnswerWhy.ALTERNATIVE} $it", color = Lab.colors.ink, fontSize = 14.sp) }
         }
     }
-}
-
-/** Online for the Sentence round's "You said" in English (the app's connection, the forced-offline switch off). */
-@Composable
-private fun roundOnline(): Boolean {
-    val context = LocalContext.current
-    val app = context.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp ?: return false
-    val online by app.online.collectAsState()
-    val forced by StudyPrefs.get(context).forcedOffline.collectAsState()
-    return online && !forced
 }

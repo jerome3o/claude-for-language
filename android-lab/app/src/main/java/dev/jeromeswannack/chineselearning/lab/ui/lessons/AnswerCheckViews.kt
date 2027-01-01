@@ -292,13 +292,6 @@ fun AnswerCheckBody(
     compact: Boolean = false,
     /** The 💬 action's words (default "💬 Ask about this"). */
     askLabel: String? = null,
-    /** Under the chip + headline (Hard mode's "You said" vs the model answer). */
-    afterHead: (@Composable () -> Unit)? = null,
-    /**
-     * No red-pen fix of his sentence (Hard mode's sentence check: the card's answer is the answer, shown above; the
-     * fix is at most a small labelled line there — core SentenceAnswerCheck.view).
-     */
-    hideFix: Boolean = false,
     /**
      * The whole check — tips, the red-pen fix, the alternative, each part's note (the attempt review, a record the
      * tutor reads). Off everywhere he answers (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"): the
@@ -331,7 +324,6 @@ fun AnswerCheckBody(
                 Text(why, Modifier.testTag("answer-check-headline"), color = Lab.colors.ink, fontWeight = FontWeight.Medium, fontSize = 15.sp)
             }
             if (more != null) dev.jeromeswannack.chineselearning.lab.ui.study.AnswerWhyLine(null, more, surface = "lesson_answer_check")
-            afterHead?.invoke()
             check.parts?.takeIf { it.isNotEmpty() }?.let { parts ->
                 FlowRow(Modifier.testTag("answer-check-parts"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (p in parts) {
@@ -363,10 +355,9 @@ fun AnswerCheckBody(
                 )
                 Text(check.headline, color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
-            afterHead?.invoke()
             check.parts?.takeIf { it.isNotEmpty() }?.let { SpeakingParts(it) }
             if (!check.cleaned.isNullOrEmpty()) CleanerVersionBlock(check, onPlay, compact)
-            if (check.corrected.isNotEmpty() && check.cleaned.isNullOrEmpty() && !hideFix) {
+            if (check.corrected.isNotEmpty() && check.cleaned.isNullOrEmpty()) {
                 // Digits read as numerals on both sides (a spoken 3块 IS 三块 — never a red 3); the pinyin made on the phone
                 // word by word once the segmenter is loaded, else the server's line (core LessonAnswerCheck.correctedDisplay /
                 // wordsPinyinLine, web AnswerCheckCard `CorrectedLine`).

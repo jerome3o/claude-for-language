@@ -4,8 +4,7 @@
  * up) judges the take like the Sentence Coach's "Practise saying it"; translate mode (English-first,
  * Chinese hidden) takes the row's sentence or a homophone as right on the device, and anything else
  * in Chinese goes to the lesson answer check (`POST /api/lessons/answer-check`, translate, spoken)
- * when online. Practice only — nothing recorded; a take said right is reported to `onRight` (the
- * "Get two sentences right before Good / Easy" gate counts it).
+ * when online. Practice only — no recording kept, the card's rating never touched.
  *
  * ONE microphone per list (`useSentencePractise`): a 🎤 on another row stops this one's take; tap
  * 🎤 again, press Enter or the pinned "■ Stop recording" bar (`SentenceStopBar`) to stop. A tap or a scroll
@@ -22,18 +21,15 @@ import {
 } from '@shared/coach';
 import {
   SENTENCE_PRACTISE_CHECKING,
-  SENTENCE_PRACTISE_CHECK_ONLINE,
   SENTENCE_PRACTISE_LABEL,
   SENTENCE_PRACTISE_LISTENING,
   SENTENCE_PRACTISE_STOP,
   sentenceAnswerCheckInput,
   sentencePractiseResult,
-  sentencePractiseVia,
   sentenceStopBar,
   SENTENCE_PRACTISE_STOP_RECORDING,
   SENTENCE_PRACTISE_CHECKING_TAKE,
   sentenceTake,
-  showCheckOnline,
   sentenceRowStart,
   sentenceRowStep,
   sentenceRowResult,
@@ -59,18 +55,15 @@ import { AnswerCheckUnavailable, checkLessonAnswer, checkSentenceRowAnswer } fro
 import { getInstantFeedback } from '../../api/instantFeedback';
 import { track } from '../../services/analytics';
 import { studyFeel } from '../../services/studyFeel';
-import { roundTakeFeel } from '@shared/study/hardMode';
+import { sentenceTakeFeel } from '@shared/study/studyFeel';
 import { YouSaidFailed, YouSaidRow } from './YouSaid';
-import { AnswerCheckBody } from '../lessons/AnswerCheckCard';
-import { DifferenceCompare } from './DifferenceCompare';
 import { AnswerDiff } from './AnswerDiff';
 import { ANSWER_DIFF_VERDICT } from '@shared/cards/answer-diff';
 import { answerMore, answerWhy, ANSWER_WHY_ALTERNATIVE, ANSWER_WHY_CORRECTED, ANSWER_WHY_LESS, ANSWER_WHY_MORE } from '@shared/cards/answer-why';
 import { StopRecordingFooter } from '../reader/StopRecordingFooter';
 import { usePinnedStop } from '../../services/takeLock';
-import { roundTakeView } from '@shared/study/answerDifference';
 import '../lessons/AnswerCheckCard.css';
-import './SentenceRound.css';
+import './SentencePractise.css';
 
 /** The row a take is about. */
 export interface PractiseRow {
@@ -89,38 +82,25 @@ export interface RowTake {
    */
   claude: { status: 'checking' } | { status: 'done'; check: AnswerCheck; pills?: ClaudePills | null } | { status: 'unavailable' } | { status: 'skipped' } | null;
   /**
-   * A sentence row's translate take (`instantFirst`): Jev's read and Claude's check, asked at once, and who decided
-   * (shared/study/sentencePractise.ts `sentenceRowStep`). Absent on the Sentence round (Claude decides there).
+   * A translate take that isn't the sentence: Jev's read and Claude's check, asked at once, and who decided
+   * (shared/study/sentencePractise.ts `sentenceRowStep`; docs/STUDY_SESSION.md "Instant read first").
    */
   row?: SentenceRowCheck;
   /** The check's input (the instant read is the same request) — for "Explain more ›" and the kept pills. */
   input?: AnswerCheckInput;
 }
 
-export function useSentencePractise({ enabled = true, showingKey, onRight, onTranslated, onResult, feel, word, instantFirst = false }: {
+export function useSentencePractise({ enabled = true, showingKey, onTranslated, onResult, word }: {
   /** Off (the card editor): no 🎤, and the microphone's live session is never prefetched. */
   enabled?: boolean;
   /** A new showing of the card (or another note) starts from scratch. */
   showingKey: string;
   /** The card's word: the focus of a translate take's check and instant read. */
   word?: string | null;
-  /**
-   * A card's sentence rows (docs/STUDY_SESSION.md "Instant read first"): a translate take that isn't the sentence asks
-   * Jev and Claude at the same moment; a quiet read is final (green at once), anything else waits for Claude. Off = the
-   * Sentence round: Claude decides, the instant chips show while it checks.
-   */
-  instantFirst?: boolean;
-  /** A row said right (each row may be reported more than once; the gate counts it once). */
-  onRight?: (rowKey: string) => void;
   /** A translate take landed: the row reveals its Chinese. */
   onTranslated?: (rowKey: string) => void;
   /** A take judged right / close / wrong (the sentence's practice history records it). */
   onResult?: (rowKey: string, mode: SentencePractiseMode, result: 'right' | 'close' | 'wrong') => void;
-  /**
-   * A judged take's haptic + sound (services/studyFeel.ts). Default: a right row = round_right, close =
-   * nearly, wrong = miss (`roundTakeFeel`). The Sentence round passes its own (its last one = round_done).
-   */
-  feel?: (rowKey: string, result: SentencePractiseResult) => void;
 }) {
   const [active, setActive] = useState<{ row: PractiseRow; mode: SentencePractiseMode } | null>(null);
   const activeRef = useRef(active);
@@ -134,19 +114,14 @@ export function useSentencePractise({ enabled = true, showingKey, onRight, onTra
   }, []);
   const showing = useRef(showingKey);
   showing.current = showingKey;
-  const latest = useRef({ onRight, onTranslated, onResult, feel, word, instantFirst });
-  latest.current = { onRight, onTranslated, onResult, feel, word, instantFirst };
+  const latest = useRef({ onTranslated, onResult, word });
+  latest.current = { onTranslated, onResult, word };
 
   const report = useCallback((rowKey: string, mode: SentencePractiseMode, result: SentencePractiseResult, via: string) => {
     track('study.sentence_practise', { mode, result, via });
     if (result === 'right' || result === 'close' || result === 'wrong') latest.current.onResult?.(rowKey, mode, result);
-    if (result === 'right') latest.current.onRight?.(rowKey);
-    if (latest.current.feel) latest.current.feel(rowKey, result);
-    else studyFeel(roundTakeFeel(result, false));
+    studyFeel(sentenceTakeFeel(result));
   }, []);
-  const finish = useCallback((rowKey: string, mode: SentencePractiseMode, take: SentenceTake, claude: AnswerCheck | null) => {
-    report(rowKey, mode, sentencePractiseResult(take.practised, claude?.verdict ?? null), sentencePractiseVia(take, !!claude));
-  }, [report]);
 
   /**
    * A sentence row's translate take (docs/STUDY_SESSION.md "Instant read first"): Jev's read and Claude's check leave at
@@ -201,30 +176,13 @@ export function useSentencePractise({ enabled = true, showingKey, onRight, onTra
       if (!a) return;
       const { row, mode } = a;
       const take = sentenceTake(mode, answer.text, row.hanzi);
-      const forShowing = showing.current;
       if (mode === 'translate') latest.current.onTranslated?.(row.key);
-      if (take.askClaude && latest.current.instantFirst) {
+      if (take.askClaude) {
         checkRow(row, mode, take);
         return;
       }
-      setTakes((prev) => ({ ...prev, [row.key]: { mode, take, claude: take.askClaude ? { status: 'checking' } : null } }));
-      if (!take.askClaude) {
-        finish(row.key, mode, take, null);
-        return;
-      }
-      // A translation shows the instant pills: Claude is told them and reviews each (docs/INSTANT_FEEDBACK.md).
-      checkLessonAnswer(sentenceAnswerCheckInput(row, take.practised.said), { instant: mode === 'translate' }).then(
-        ({ check, claude: pills }) => {
-          if (showing.current !== forShowing) return;
-          setTakes((prev) => (prev[row.key]?.take === take ? { ...prev, [row.key]: { ...prev[row.key], claude: { status: 'done', check, pills: pills ?? null } } } : prev));
-          finish(row.key, mode, take, check);
-        },
-        () => {
-          if (showing.current !== forShowing) return;
-          setTakes((prev) => (prev[row.key]?.take === take ? { ...prev, [row.key]: { ...prev[row.key], claude: { status: 'unavailable' } } } : prev));
-          finish(row.key, mode, take, null);
-        },
-      );
+      setTakes((prev) => ({ ...prev, [row.key]: { mode, take, claude: null } }));
+      report(row.key, mode, sentencePractiseResult(take.practised, null), 'local');
     },
   });
   const { state } = dictation;
@@ -310,7 +268,7 @@ export type SentencePractise = ReturnType<typeof useSentencePractise>;
  */
 export function SentenceStopBar({ practise }: { practise: SentencePractise }) {
   const bar = sentenceStopBar(practise.listening, practise.finishing);
-  // The ONE stop on screen: rows of advancing buttons (the round's footer, the card's footer) are held, not a second stop.
+  // The ONE stop on screen: rows of advancing buttons (the card's footer) are held, not a second stop.
   usePinnedStop(bar != null);
   if (!bar) return null;
   return (
@@ -345,21 +303,8 @@ export function SentenceMicButton({ practise, row, mode }: { practise: SentenceP
   );
 }
 
-/**
- * Under the row's text: the live words while listening, then the result. `full` (the Sentence round):
- * Claude's check whole — "You said" vs the model answer with the differences marked and the pinyin of
- * both, the fix, the tips and the alternative (docs/STUDY_SESSION.md "Right, but said differently");
- * `onPlayModel` = ▶ on the model line, `speak` reads a fix / alternative aloud. The round never repeats
- * its sentence (`roundTakeView`): a correct check in the same words has no comparison, and the device's
- * judgement is the compact "You said" row (✓ Match on one line; what was said only when it differs).
- */
-export function SentencePractiseOutcome({ practise, row, full, onPlayModel, speak }: {
-  practise: SentencePractise;
-  row: PractiseRow;
-  full?: boolean;
-  onPlayModel?: () => void;
-  speak?: (text: string) => void;
-}) {
+/** Under the row's text: the live words while listening, then the result. */
+export function SentencePractiseOutcome({ practise, row }: { practise: SentencePractise; row: PractiseRow }) {
   const mine = practise.active?.row.key === row.key;
   const { dictation } = practise;
   const take = practise.takes[row.key];
@@ -384,68 +329,15 @@ export function SentencePractiseOutcome({ practise, row, full, onPlayModel, spea
       : <YouSaidFailed onRetry={dictation.retryUpload} note="Or record it again" testId="sentence-practise-retry" />;
   }
   if (!take || (mine && practise.finishing)) return null;
-  if (take.row && !full) return <SentenceRowOutcome take={take} check={take.row} row={row} />;
+  if (take.row) return <SentenceRowOutcome take={take} check={take.row} row={row} />;
   const { practised } = take.take;
-  const claude = take.claude;
-  const view = full
-    ? roundTakeView({ mode: take.mode, said: practised.said, model: row.hanzi, local: practised.result.state, claude: claude?.status === 'done' ? claude.check.verdict : null })
-    : null;
-  const outcome = sentencePractiseResult(practised, claude?.status === 'done' ? claude.check.verdict : null);
-  // A sentence row's take said right (not the round's — its exercise carries the moment): the "right" moment.
-  const moment = !full && outcome === 'right';
+  // Judged on the device: read aloud, or a translate take that is the sentence.
+  const outcome = sentencePractiseResult(practised, null);
   return (
-    <div className={`sentence-practise-result${moment ? ' right-moment-host' : ''}`} data-testid="sentence-practise-result" data-mode={take.mode}
+    <div className={`sentence-practise-result${outcome === 'right' ? ' right-moment-host' : ''}`} data-testid="sentence-practise-result" data-mode={take.mode}
       data-result={outcome}>
-      {moment && <RightMoment where="sentence_row" key={practised.said} />}
-      {claude?.status === 'done' && full ? (
-        view?.compare ? (
-          // The slim answer diff: one line (Claude's verdict as its chip), the model once, his take marked.
-          <DifferenceCompare
-            said={practised.said}
-            model={row.hanzi}
-            modelPinyin={row.pinyin}
-            accepted={claude.check.verdict === 'correct' || claude.check.verdict === 'acceptable'}
-            verdict={ANSWER_DIFF_VERDICT[claude.check.verdict]}
-            headline={claude.check.headline}
-            check={claude.check}
-            onPlayModel={onPlayModel}
-            askPrompt={row.translation}
-            // Right in other words: the round's own "✓ Right — worded differently" title is the line.
-            hideLine={claude.check.verdict === 'correct' || claude.check.verdict === 'acceptable'}
-          />
-        ) : (
-          <AnswerCheckBody check={claude.check} answer={practised.said} speak={speak} />
-        )
-      ) : claude?.status === 'done' ? (
-        <TranslateVerdict check={claude.check} said={practised.said} model={row.hanzi} prompt={row.translation} />
-      ) : (
-        <YouSaidRow
-          transcript={practised.said}
-          correct={row.hanzi}
-          verdict={practised.verdict}
-          compact={view ? { transcript: view.transcript, pinyin: view.pinyin } : undefined}
-          // The Sentence round: what he said, in English (docs/STUDY_SESSION.md "You said in English") — the answer is a
-          // sentence, so any take of three characters counts.
-          english={full ? { online: typeof navigator === 'undefined' || navigator.onLine !== false, surface: 'sentence_round', word: '' } : null}
-          testId="sentence-practise-said"
-        />
-      )}
-      {claude?.status === 'checking' && (
-        <div className="answer-check checking" role="status" aria-live="polite" data-testid="sentence-practise-checking">
-          <span className="answer-check-dot" aria-hidden="true" /> {SENTENCE_PRACTISE_CHECKING}
-        </div>
-      )}
-      {/* Jev's instant read while Claude checks a translation (docs/INSTANT_FEEDBACK.md): chips only. */}
-      <InstantWhileChecking
-        request={take.mode === 'translate' && (claude?.status === 'checking' || claude?.status === 'done') ? instantRequestOf(sentenceAnswerCheckInput(row, practised.said)) : null}
-        checking={claude?.status === 'checking'}
-        done={claude?.status === 'done'}
-        claude={claude?.status === 'done' ? claude.pills : null}
-        where="sentence_row"
-      />
-      {showCheckOnline(take.take, claude?.status === 'done', claude?.status === 'checking') && (
-        <p className="sentence-practise-hint" data-testid="sentence-practise-check-online">{SENTENCE_PRACTISE_CHECK_ONLINE}</p>
-      )}
+      {outcome === 'right' && <RightMoment where="sentence_row" key={practised.said} />}
+      <YouSaidRow transcript={practised.said} correct={row.hanzi} verdict={practised.verdict} testId="sentence-practise-said" />
     </div>
   );
 }

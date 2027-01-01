@@ -1,7 +1,7 @@
 /**
  * The long-press menu of an example sentence (docs/STUDY_SESSION.md "Sentence practice history"; words in
- * shared/study/sentenceHistory.ts): long-press or ⋯ on a sentence — in the Sentence round or the answer side's
- * list — opens this sheet.
+ * shared/study/sentenceHistory.ts): long-press or ⋯ on a sentence in the answer side's list opens
+ * this sheet.
  *
  * - **👂 I heard something else** (when the caller passes `misheard`; docs/TONES.md "Things you misheard"): compare the
  *   sentence with what he heard, in the same voice — it takes the sheet over.
@@ -27,7 +27,7 @@ import { SentenceAudioPicker } from './SentenceAudioPicker';
 import { MisheardSheet } from '../misheard/MisheardCompare';
 import type { MisheardSentence } from '../../services/misheard';
 import '../cardControls/cardControls.css';
-import './SentenceRound.css';
+import './SentenceHideSheet.css';
 
 /** The 🔁 New audio row's state, kept by the caller (`useSentenceNewAudio`). */
 export interface SentenceNewAudioControl {
@@ -54,7 +54,7 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
   onClose: () => void;
   newAudio?: SentenceNewAudioControl;
   /** 👂 I heard something else: the sentence to compare, and where the menu was opened. */
-  misheard?: { sentence: MisheardSentence; from: 'list' | 'round' };
+  misheard?: { sentence: MisheardSentence; from: 'list' };
 }) {
   const [comparing, setComparing] = useState(false);
   useEffect(() => {

@@ -176,7 +176,7 @@ export function hasHan(text: string): boolean {
 }
 
 /**
- * A MEANING check (Hard mode's "Sentences by ear", shared/study/sentenceRound.ts `listenCheckInput`): he
+ * A MEANING check (only apps from before Jan 2027 ask for one; the route keeps answering them): he
  * heard a Chinese sentence (`prompt_en` holds that Chinese) and gave its meaning in English; the model
  * answer is the sentence's English. listen_translate with no Chinese in the model answer nor in his answer,
  * and letters to read. A lesson's listen_translate (a Chinese model answer) never is one.

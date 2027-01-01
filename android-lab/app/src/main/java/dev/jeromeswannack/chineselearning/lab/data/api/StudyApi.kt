@@ -234,8 +234,8 @@ suspend fun Api.generateSentenceSet(noteId: String, body: GenerateSentencesBody)
     post<GenerateSentencesBody, SentencesAnswer>("/api/notes/${enc(noteId)}/sentences/generate", body).sentences
 
 /**
- * `POST /api/sentences/top-up`: [reason] null = "Listen in context" (fewer than five); "few" | "fresh" = the
- * Sentence round's buffer (core SentenceHistory.moreWanted), [counts] = how many to make per note.
+ * `POST /api/sentences/top-up`: [reason] null = "Listen in context" (fewer than five); "fresh" = its
+ * buffer of unheard ones, "production" = "Or say a sentence" ("few": an older app's waiting ask), [counts] = how many to make per note.
  */
 @Serializable
 data class SentenceTopUpBody(val note_ids: List<String>, val reason: String? = null, val counts: Map<String, Int>? = null, val want: String? = null)

@@ -22,7 +22,7 @@ import { StackRevisionsSetting } from '../../components/settings/StackRevisionsS
 import { ToneCheckSetting } from '../../components/settings/ToneCheckSetting';
 import {
   AppModeSection, AudioQualitySections, BackupSection, CardPicturesSetting, DailyBudgetSection, DebugRows, FeatureRequestsSection, FullSyncRow,
-  HardModeSetting, NewCharShimmerSetting, OfflineAudioLine, PassHardModeSetting, SentencesByEarSetting, SpokenAnswerSetting, StartOnSection,
+  NewCharShimmerSetting, OfflineAudioLine, SpokenAnswerSetting, StartOnSection,
   StudyFeelSetting, UpdateAppRow, UsageDataSection, WordTagsSetting,
 } from './sections';
 
@@ -40,8 +40,6 @@ export const SETTING_VIEWS: Record<SettingIdOf<'web'>, SettingView> = {
   'mini-goal': { View: MiniGoalSetting, card: true },
   'bury-siblings': { View: CardControlsSettings, card: true },
 
-  'hard-mode': { View: HardModeSetting, card: true },
-  'sentences-by-ear': { View: SentencesByEarSetting, card: true },
   'spoken-answers': { View: SpokenAnswerSetting, card: true },
   'tone-check': { View: ToneCheckSetting, card: true },
   'sentence-style': { View: SentenceStyleSetting, card: true },
@@ -51,7 +49,6 @@ export const SETTING_VIEWS: Record<SettingIdOf<'web'>, SettingView> = {
   'study-feel': { View: StudyFeelSetting, card: true },
   'card-check': { View: CardCheckSettingsSection, card: true },
 
-  'homework-hard-mode': { View: PassHardModeSetting, card: true },
   revision: { View: RevisionBoxSetting, card: true },
   'stack-revisions': { View: StackRevisionsSetting, card: true },
   handwriting: { View: SkipHandwritingSetting, card: true },

@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/** The sentence rows' 🎤 and the Good / Easy gate reproduce shared/study/sentencePractise.ts (parity/fixtures/sentence-practise.ts). */
+/** The sentence rows' 🎤 reproduces shared/study/sentencePractise.ts (parity/fixtures/sentence-practise.ts). */
 class SentencePractiseParityTest {
     private fun fixture(): JsonObject {
         val dir = System.getProperty("parity.dir") ?: fail("parity.dir not set — run through Gradle")
@@ -49,12 +48,6 @@ class SentencePractiseParityTest {
             assertEquals(o["state"]!!.str, SpokenAnswerResult.stateName(t.practised.result.state), what)
             assertEquals(o["askClaude"]!!.bool, t.askClaude, what)
             assertEquals(o["results"]!!.jsonArray.map { it.str }, verdicts.map { SentencePractise.result(t.practised, it) }, what)
-            assertEquals(o["via"]!!.jsonArray.map { it.str }, listOf(SentencePractise.via(t, false), SentencePractise.via(t, true)), what)
-            assertEquals(
-                o["checkOnline"]!!.jsonArray.map { it.bool },
-                listOf(SentencePractise.showCheckOnline(t, false, false), SentencePractise.showCheckOnline(t, false, true), SentencePractise.showCheckOnline(t, true, false)),
-                what,
-            )
         }
         for (c in f["failures"]!!.jsonArray) {
             val o = c.jsonObject
@@ -114,7 +107,6 @@ class SentencePractiseParityTest {
                 assertEquals(wc["claude"]!!.jsonObject["status"]!!.str, check.claude.status, what)
                 assertEquals(wc["claude"]!!.jsonObject["verdict"]?.str, check.claude.verdict, what)
                 assertEquals(want["result"]?.str, SentencePractise.rowResult(take.practised, check), what)
-                assertEquals(want["gate"]!!.bool, SentencePractise.rowCountsForGate(take.practised, check), what)
                 assertEquals(want["via"]!!.str, SentencePractise.rowVia(check), what)
                 assertEquals(want["claudeUse"]!!.str, SentencePractise.rowClaudeUse(check), what)
                 for ((key, online) in listOf("online" to true, "offline" to false)) {
@@ -140,31 +132,12 @@ class SentencePractiseParityTest {
     }
 
     @Test
-    fun gatesMatch() {
-        val cases = fixture()["gates"]!!.jsonArray
-        assertTrue(cases.size >= 200)
-        for (c in cases) {
-            val o = c.jsonObject
-            val count = o["sentenceCount"]?.let { if (it is JsonNull) null else it.jsonPrimitive.int }
-            val keys = o["rightKeys"]!!.jsonArray.map { it.str!! }
-            val g = SentencePractise.gate(o["enabled"]!!.bool, o["cardType"]!!.str!!, count, keys)
-            val want = o["gate"]!!.jsonObject
-            val what = o.toString()
-            assertEquals(SentencePractise.Gate(want["needed"]!!.jsonPrimitive.int, want["got"]!!.jsonPrimitive.int, want["locked"]!!.bool), g, what)
-            assertEquals(o["label"]?.str, SentencePractise.label(g), what)
-        }
-    }
-
-    @Test
     fun copyMatches() {
         val copy = fixture()["copy"]!!.jsonObject
         assertEquals(copy["label"]!!.jsonObject.mapValues { it.value.str }, SentencePractise.LABEL)
         assertEquals(copy["listening"]!!.jsonObject.mapValues { it.value.str }, SentencePractise.LISTENING)
         assertEquals(copy["stop"]!!.str, SentencePractise.STOP)
         assertEquals(copy["checking"]!!.str, SentencePractise.CHECKING)
-        assertEquals(copy["checkOnline"]!!.str, SentencePractise.CHECK_ONLINE)
-        assertEquals(copy["target"]!!.jsonPrimitive.int, SentencePractise.GATE_TARGET)
-        assertEquals(copy["cardTypes"]!!.jsonArray.map { it.str }, SentencePractise.GATE_CARD_TYPES)
         assertEquals(copy["stopRecording"]!!.str, SentencePractise.STOP_RECORDING)
         assertEquals(copy["checkingTake"]!!.str, SentencePractise.CHECKING_TAKE)
         for (b in copy["stopBar"]!!.jsonArray) {

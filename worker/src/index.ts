@@ -39,8 +39,8 @@ import { SENTENCE_TOPUP_MAX, SENTENCE_TOPUP_MIN, freshTopUpCount } from '@shared
 /** An older app's "every sentence known" ask (reason 'known') gets this many more. */
 const SENTENCE_KNOWN_TOPUP_COUNT = 4;
 /**
- * The Sentence round's / "Listen in context"'s top-ups stop once a word holds this many sentences (card
- * sentence + set) — both use sentences up (each showing / round wants fresh ones), so the cap is generous.
+ * The "Listen in context" / "Or say a sentence" top-ups stop once a word holds this many sentences (card
+ * sentence + set) — they use sentences up (each showing wants fresh ones), so the cap is generous.
  */
 const SENTENCE_SET_MAX_TOTAL = 120;
 import { DEFAULT_STUDY_BUDGET, pickStudyBudgetUpdate, pickNewCardOrderUpdate, daysToIntroduce, isSourceDeckKey, SOURCE_DECK_KEYS } from '@shared/decks';
@@ -2203,15 +2203,15 @@ app.post('/api/sentences/prefetch', async (c) => {
 
 /**
  * More sentences ADDED to a note's set in the background (the rows arrive with the next sentence sync):
- * - The Sentence round (`reason` 'fresh' | 'few', shared/study/sentenceHistory.ts moreSentencesWanted):
- *   the round asks sentences he has never practised first, and keeps a buffer of them — fewer than six
- *   fresh (or four in rotation) → `counts[noteId]` more (3–8), at most one job in flight per note, no
- *   daily limit, until the word holds SENTENCE_SET_MAX_TOTAL. Older apps' 'known' asks count as 4 more.
+ * - "Listen in context" short of sentences he hasn't heard (`reason` 'fresh', shared/study/listenContext.ts
+ *   listenTopUpWant) → `counts[noteId]` more (3–8), at most one job in flight per note, no daily limit,
+ *   until the word holds SENTENCE_SET_MAX_TOTAL. Apps before Jan 2027 also ask with 'few' (the same) and
+ *   'known' (4 more).
  * - Listening cards ("Listen in context", shared/study/listenContext.ts), no reason: a note with fewer
  *   than five natural sentences in total (contrived rows never count, shared/study/sentenceFocus.ts) — or
  *   fewer than two SIMPLE ones (`listenTopUpPlan`, counted here on the stored rows) — gets more, simple ones
  *   when simple ones are short, at most one job per note a day.
- * `want: 'simple'` (optional) asks the round's job for short, easy sentences ("Listen in context" short of
+ * `want: 'simple'` (optional) asks a 'fresh' job for short, easy sentences ("Listen in context" short of
  * simple ones); the listening path decides that per note by itself. Older apps send no `want`.
  * Never one given up on; ≤ 50 notes a call.
  */
@@ -2253,7 +2253,7 @@ app.post('/api/sentences/top-up', async (c) => {
   }
 
   if (why) {
-    const notes = await db.getNotesForRoundTopUp(c.env.DB, userId, noteIds);
+    const notes = await db.getNotesForFreshTopUp(c.env.DB, userId, noteIds);
     const queued: string[] = [];
     for (const note of notes) {
       if (note.total >= SENTENCE_SET_MAX_TOTAL) continue;
@@ -2264,7 +2264,7 @@ app.post('/api/sentences/top-up', async (c) => {
       const count = Math.min(SENTENCE_SET_MAX_TOTAL - note.total, Math.max(SENTENCE_TOPUP_MIN, Math.min(SENTENCE_TOPUP_MAX, wanted)));
       if (await enqueueSentenceTopUp(c.env, note.id, count, true, why, want)) queued.push(note.id);
     }
-    if (queued.length > 0) console.log('[sentence-set] Round top-up queued for', queued.length, 'notes (', why, ')');
+    if (queued.length > 0) console.log('[sentence-set] Fresh top-up queued for', queued.length, 'notes (', why, ')');
     return c.json({ queued: queued.length, note_ids: queued });
   }
 
@@ -6864,7 +6864,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             const natural = naturalSentenceCount(current);
             // A listening one asked for simple ones runs while the note still has fewer than two simple ones.
             const simpleShort = want === 'simple' && (listenTopUpPlan(listenTopUpCounts(current, note.hanzi))?.want === 'simple');
-            // A Sentence round top-up adds to any set (up to the cap); a listening one only below five natural (or simple ones short).
+            // A 'fresh' top-up (`round`) adds to any set (up to the cap); a listening one only below five natural (or simple ones short).
             if (round ? total >= SENTENCE_SET_MAX_TOTAL : !needsSentenceTopUp(natural) && !simpleShort) {
               await db.markSentenceSetJobDone(env.DB, noteId);
               message.ack();

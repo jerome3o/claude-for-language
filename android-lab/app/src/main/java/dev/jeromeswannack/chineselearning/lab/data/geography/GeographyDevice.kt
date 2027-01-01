@@ -18,7 +18,7 @@ import dev.jeromeswannack.chineselearning.lab.data.platform.SyncContext
 import dev.jeromeswannack.chineselearning.lab.data.settings.SettingsStore
 import dev.jeromeswannack.chineselearning.lab.fx.AppStudyFeel
 import dev.jeromeswannack.chineselearning.lab.fx.Sounds
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.ui.geography.GeographyHost
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -75,7 +75,7 @@ class GeographyAppHost(private val app: LabApp) : GeographyHost {
     }
 
     override fun track(event: String, props: Map<String, Any?>) = app.analytics.track(event, props)
-    override fun feelRight() = AppStudyFeel(app).play(HardMode.FEEL_ROUND_RIGHT)
+    override fun feelRight() = AppStudyFeel(app).play(StudyFeel.ROUND_RIGHT)
     override fun feelDone() {
         app.haptics.celebrate()
         app.sounds.play(Sounds.Sfx.MILESTONE, 0.8f)

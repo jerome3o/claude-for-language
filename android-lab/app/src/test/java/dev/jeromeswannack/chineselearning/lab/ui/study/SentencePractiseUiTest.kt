@@ -3,16 +3,11 @@ package dev.jeromeswannack.chineselearning.lab.ui.study
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import androidx.test.core.app.ApplicationProvider
-import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.AnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
@@ -24,16 +19,14 @@ import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceDictationUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
-import org.junit.After
 import org.junit.Test
 import kotlin.test.assertEquals
 
 /**
- * 🎤 on the example sentence rows + "Get two sentences right before Good / Easy"
- * (docs/STUDY_SESSION.md "Practise a sentence aloud"; core SentencePractise): no 🎤 on a blank row,
+ * 🎤 on the example sentence rows (docs/STUDY_SESSION.md "Practise a sentence aloud"; core SentencePractise): no 🎤 on a blank row,
  * read mode once the Chinese is up, translate mode on an English-first row with it hidden; the
- * results (right / close / Claude's verdict / Check online); the gate line and the locked Good / Easy
- * (a tap rates nothing and says why, Again rates); screenshots of the states.
+ * results (right / close / Claude's verdict / Check online), and all four ratings open from the start;
+ * screenshots of the states.
  */
 class SentencePractiseUiTest : LabScreenshotTest() {
     private val note = Samples.note.copy(
@@ -46,9 +39,6 @@ class SentencePractiseUiTest : LabScreenshotTest() {
         SentenceEntity("s2", "n1", 1, "这家银行几点开门？", "Zhè jiā yínháng jǐ diǎn kāimén?", "What time does this bank open?", null, "core", null),
     )
     private val clueKey = cardRowKey("n1")
-    private val prefs get() = StudyPrefs.get(ApplicationProvider.getApplicationContext())
-
-    @After fun gateOff() = prefs.setHardMode("off")
 
     private fun view(type: String = CardTypes.HANZI_TO_MEANING): CardView {
         val now = Js.parseDate("2026-10-24T08:00:00.000Z")
@@ -59,8 +49,12 @@ class SentencePractiseUiTest : LabScreenshotTest() {
 
     private fun ui(v: CardView) = StudyUi(StudyPhase.Showing(v), Samples.counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = true)
 
-    private fun take(mode: String, said: String, target: String, claude: SentenceClaude? = null) =
-        SentenceRowTake(mode, SentencePractise.take(mode, said, target), claude)
+    private fun take(mode: String, said: String, target: String, claude: SentenceClaude? = null, check: SentencePractise.RowCheck? = null) =
+        SentenceRowTake(mode, SentencePractise.take(mode, said, target), claude, check)
+
+    /** A translate take's check: no instant read came, then [event] decided it. */
+    private fun decided(event: SentencePractise.RowEvent) =
+        SentencePractise.rowStep(SentencePractise.rowStep(SentencePractise.rowStart(), SentencePractise.RowEvent("instant")), event)
 
     private fun rows(practise: SentencePractiseState, steps: Map<String, Int> = emptyMap(), english: Set<String> = emptySet()) {
         val state = SentenceRowsState()
@@ -106,75 +100,30 @@ class SentencePractiseUiTest : LabScreenshotTest() {
         val practise = previewSentencePractise(
             takes = mapOf(
                 clueKey to take(SentencePractise.READ, "我去银行取钱", note.sentenceClue!!),
-                "s1" to take(SentencePractise.TRANSLATE, "银行在什么地方", "银行在哪儿？", SentenceClaude.Done(check)),
-                "s2" to take(SentencePractise.TRANSLATE, "这个银行什么时候开", "这家银行几点开门？", SentenceClaude.Unavailable),
+                "s1" to take(SentencePractise.TRANSLATE, "银行在什么地方", "银行在哪儿？", SentenceClaude.Done(check), decided(SentencePractise.RowEvent("claude", verdict = "acceptable"))),
+                "s2" to take(SentencePractise.TRANSLATE, "这个银行什么时候开", "这家银行几点开门？", SentenceClaude.Unavailable, decided(SentencePractise.RowEvent("claude_unavailable"))),
             ),
         )
         rows(practise, steps = mapOf(clueKey to 1, "s1" to 1, "s2" to 1), english = setOf("s1", "s2"))
         assertEquals(2, compose.onAllNodesWithTag("${SentencePractiseTags.RESULT}-right", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNodeWithTag(SentencePractiseTags.VERDICT, useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(SentencePractise.CHECK_ONLINE, useUnmergedTree = true).assertExists()
+        // No check possible: the device's comparison, and why.
+        compose.onNodeWithTag(SentencePractiseTags.CHECK_ONLINE, useUnmergedTree = true).assertExists()
     }
 
-    private fun card(practise: SentencePractiseState, actions: StudyActions = StudyActions()) {
-        prefs.setHardMode("all")
+    /** No sentence needed first: the answer side is up, Good rates at once. */
+    @Test fun everyRatingIsOpenAtOnce() {
+        val rated = mutableListOf<Int>()
         compose.setContent {
-            LabTheme { StudyScreen(ui(view()), playingKey = null, actions = actions, cardStart = CardStartState(flipped = true), autoplay = false, sentencePractisePreview = practise) }
+            LabTheme { StudyScreen(ui(view()), playingKey = null, actions = StudyActions(onRate = { r, _, _ -> rated += r }), cardStart = CardStartState(flipped = true), autoplay = false, sentencePractisePreview = previewSentencePractise()) }
         }
         compose.mainClock.advanceTimeBy(2_000)
-    }
-
-    @Test fun gateGreysGoodAndEasyAgainRates() {
-        val rated = mutableListOf<Int>()
-        card(previewSentencePractise(), StudyActions(onRate = { r, _, _ -> rated += r }))
-        // No bar above the ratings (Jerome, Nov 2026): why Good is greyed is its TalkBack state, never shown.
-        assertEquals(0, compose.onAllNodesWithTag(SentencePractiseTags.GATE, useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithText("Try the sentences first", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        assertEquals("Try the sentences first · 0/2 right; tap twice to rate anyway", compose.onNodeWithTag("rating-good", useUnmergedTree = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null })
-        compose.onNodeWithTag("rating-good", useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(500)
-        assertEquals(emptyList(), rated)
-        assertEquals(dev.jeromeswannack.chineselearning.lab.core.HardMode.overridePrompt(2), compose.onNodeWithTag("rating-good", useUnmergedTree = true).fetchSemanticsNode().config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { null })
-        compose.onNodeWithTag("rating-again", useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(500)
-        assertEquals(listOf(0), rated)
-    }
-
-    @Test fun twoRightUnlocks() {
-        val rated = mutableListOf<Int>()
-        card(previewSentencePractise(rightKeys = listOf(clueKey, "s1")), StudyActions(onRate = { r, _, _ -> rated += r }))
-        // Unlocked says nothing: no "Good and Easy unlocked" banner.
-        compose.onNodeWithText("unlocked", substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("rating-good", useUnmergedTree = true).performClick()
         compose.mainClock.advanceTimeBy(500)
         assertEquals(listOf(2), rated)
     }
 
-    @Test fun offWhenSwitchedOnAfterTheReveal() {
-        compose.setContent {
-            LabTheme { StudyScreen(ui(view(CardTypes.AUDIO_TO_HANZI)), playingKey = null, actions = StudyActions(), cardStart = CardStartState(flipped = true, answer = "银行"), autoplay = false, sentencePractisePreview = previewSentencePractise()) }
-        }
-        prefs.setHardMode("all")
-        compose.mainClock.advanceTimeBy(1_000)
-        assertEquals(0, compose.onAllNodesWithTag(SentencePractiseTags.GATE, useUnmergedTree = true).fetchSemanticsNodes().size)
-    }
-
     // ---- screenshots
-
-    private fun shotCard(name: String, practise: SentencePractiseState, scrollToSentences: Boolean = true) {
-        card(practise)
-        if (scrollToSentences) {
-            compose.onNodeWithText("Example sentences").performScrollTo()
-            compose.mainClock.advanceTimeBy(800)
-        }
-        compose.onRoot().captureRoboImage("screenshots/$name.png")
-    }
-
-    @Test fun shotLocked() = shotCard("sentence-practise-01-gate-locked", previewSentencePractise())
-
-    @Test fun shotOneOfTwo() = shotCard("sentence-practise-02-gate-1-of-2", previewSentencePractise(rightKeys = listOf(clueKey)))
-
-    @Test fun shotUnlocked() = shotCard("sentence-practise-03-gate-unlocked", previewSentencePractise(rightKeys = listOf(clueKey, "s1")))
 
     @Test fun shotRowsClaude() = shoot("sentence-practise-05-rows-claude-close") {
         val state = SentenceRowsState().apply { steps.putAll(mapOf(clueKey to 1, "s1" to 1)); english["s1"] = true }
@@ -271,7 +220,7 @@ class SentencePractiseUiTest : LabScreenshotTest() {
 
     @Test fun shotSetting() = shoot("sentence-practise-06-setting") {
         Column(Modifier.padding(16.dp)) {
-            SpokenAnswerSection(false, wordTagsOn = true, picturesOn = true, newCharShimmerOn = true, hardMode = "red") {}
+            SpokenAnswerSection(false, wordTagsOn = true, picturesOn = true, newCharShimmerOn = true) {}
         }
     }
 }

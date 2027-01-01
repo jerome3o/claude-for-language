@@ -41,16 +41,16 @@ class AnswerDiffPinyinScreenshots : LabScreenshotTest() {
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Sentence round · Say it in Chinese: “He insulted me.”", color = Lab.colors.muted, fontSize = 12.sp)
-                DifferenceCompare(
-                    "他捂住了我", "他侮辱了我", "Tā wǔrǔle wǒ", accepted = false, onPlayModel = {},
+                Text("Example sentence · Say it in Chinese: “He insulted me.”", color = Lab.colors.muted, fontSize = 12.sp)
+                AnswerDiffView(
+                    "他捂住了我", "他侮辱了我", expectedPinyin = "Tā wǔrǔle wǒ", onPlayExpected = {},
                     verdict = AnswerDiff.verdict("wrong"),
                     check = AnswerWhy.Check("Wrong verb — 捂住 means ‘cover up’, not ‘insult’.", listOf("侮辱 wǔrǔ = to insult; 捂住 wǔzhù = to cover with the hand.")),
                     askPrompt = "He insulted me.",
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Hard mode · Claude gave no reason → 💬 Ask Claude", color = Lab.colors.muted, fontSize = 12.sp)
+                Text("Mini lesson · Claude gave no reason → 💬 Ask Claude", color = Lab.colors.muted, fontSize = 12.sp)
                 CompositionLocalProvider(LocalAnswerAsk provides onAsk) {
                     AnswerDiffView(
                         "他打了我", "他侮辱了我", expectedPinyin = "Tā wǔrǔle wǒ", expectedEnglish = "He insulted me.", onPlayExpected = {},

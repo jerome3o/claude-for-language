@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerSentenceOrder, questionSentenceKeys } from './answerOrder';
-import { orderKeysForRound, roundRowMarks } from './sentenceRound';
+import { answerSentenceOrder } from './answerOrder';
 
 const KEYS = ['clue:n1', 's1', 's2', 's3', 's4', 's5'];
 
@@ -34,18 +33,5 @@ describe('answerSentenceOrder', () => {
   it('never drops or adds a row', () => {
     const out = answerSentenceOrder(KEYS, ['s5', 's5', 'x', 'clue:n1']);
     expect([...out].sort()).toEqual([...KEYS].sort());
-  });
-
-  it('is what the Sentence round order already did', () => {
-    const marks = roundRowMarks([{ id: 'read:s4' }, { id: 'translate:clue:n1', result: 'right' }], []);
-    expect(orderKeysForRound(KEYS, marks)).toEqual(answerSentenceOrder(KEYS, ['s4', 'clue:n1']));
-  });
-});
-
-describe('questionSentenceKeys', () => {
-  it('lists Listen in context first, then the round', () => {
-    expect(questionSentenceKeys(['s3', 's1'], ['s1', 's5'])).toEqual(['s3', 's1', 's1', 's5']);
-    expect(answerSentenceOrder(KEYS, questionSentenceKeys(['s3', 's1'], ['s1', 's5']))).toEqual(['s3', 's1', 's5', 'clue:n1', 's2', 's4']);
-    expect(questionSentenceKeys(null, undefined)).toEqual([]);
   });
 });
