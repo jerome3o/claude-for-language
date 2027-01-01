@@ -28,13 +28,13 @@ import './YouSaidEnglish.css';
 export interface YouSaidEnglishProps {
   /** Online with AI (the study card's `aiAvailable`). */
   online: boolean;
-  /** The study card's type (analytics); omitted where the take isn't a card's (the Sentence round's rows). */
+  /** The study card's type (analytics); omitted where the take isn't a card's (a practice row). */
   cardType?: string;
-  surface: 'read' | 'spoken' | 'practice' | 'say_sentence' | 'sentence_round';
+  surface: 'read' | 'spoken' | 'practice' | 'say_sentence';
   where?: string;
   /**
    * The word the sentence rule counts against (`youSaidIsSentence`); default the box's own answer. '' where the answer
-   * is itself a sentence (the Sentence round): any take of three characters or more.
+   * is itself a sentence (a card whose answer is a sentence): any take of three characters or more.
    */
   word?: string;
 }

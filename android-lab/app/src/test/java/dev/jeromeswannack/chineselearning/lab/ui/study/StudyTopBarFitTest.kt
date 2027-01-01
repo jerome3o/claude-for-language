@@ -5,35 +5,29 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.QueueCard
 import dev.jeromeswannack.chineselearning.lab.core.QueueCounts
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
-import org.junit.After
 import org.junit.Test
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The study top bar on a tight width (Jerome's Pixel Fold, folded: "132" broke onto two lines once the
- * 🎯 Red chip joined 📖 1 and ✈ Auto). Every count stays ONE line and fully visible, at 360 / 412 dp and
+ * The study top bar on a tight width (Jerome's Pixel Fold, folded: "132" broke onto two lines once
+ * another chip joined 📖 1 and ✈ Auto). Every count stays ONE line and fully visible, at 360 / 412 dp and
  * unfolded, with long counts; the chips go icon-only (44 dp, labelled) only when they must.
  */
 class StudyTopBarFitTest : LabScreenshotTest() {
-    private val prefs get() = StudyPrefs.get(ApplicationProvider.getApplicationContext())
-
-    @After fun off() = prefs.setHardMode(HardMode.OFF)
-
     private fun view(): CardView {
         val now = Js.parseDate("2026-10-24T08:00:00.000Z")
         var state = CardScheduler.initialCardState()
@@ -41,10 +35,9 @@ class StudyTopBarFitTest : LabScreenshotTest() {
         return CardView(QueueCard("c1", Samples.note.id, "d1", CardTypes.HANZI_TO_MEANING, state), Samples.note, Samples.sentences, CardScheduler.intervalPreviews(state, now), emptyList(), 1, "HSK 3", true)
     }
 
-    private fun show(counts: QueueCounts, mode: String = HardMode.RED, todayLeft: TodayLeft = TodayLeft(reader = true)) {
-        prefs.setHardMode(mode)
-        val ui = StudyUi(StudyPhase.Showing(view()), counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = true, todayLeft = todayLeft)
-        compose.setContent { LabTheme { StudyScreen(ui, playingKey = null, actions = StudyActions(), autoplay = false) } }
+    private fun show(counts: QueueCounts, online: Boolean = true, pending: Int = 0, todayLeft: TodayLeft = TodayLeft(reader = true)) {
+        val ui = StudyUi(StudyPhase.Showing(view()), counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = online, todayLeft = todayLeft)
+        compose.setContent { LabTheme { StudyScreen(ui, playingKey = null, actions = StudyActions(), autoplay = false, pendingReviews = pending) } }
         compose.mainClock.advanceTimeBy(1_500)
     }
 
@@ -69,31 +62,31 @@ class StudyTopBarFitTest : LabScreenshotTest() {
             assertTrue(line <= l.size.width + 0.5f, "$bucket fits its width ($line > ${l.size.width})")
         }
         val review = compose.onNodeWithTag(queueCountTag(CountBucket.REVIEW), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val chip = compose.onNodeWithTag(HardModeTags.CHIP, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue(review.right <= chip.left + 1f, "the review count ends before the 🎯 chip ($review vs $chip)")
+        val chip = compose.onNodeWithText("✈", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(review.right <= chip.left + 1f, "the review count ends before the ✈ chip ($review vs $chip)")
     }
 
     private val long = QueueCounts(new = 1, secondaryNew = 12, learning = 23, review = 1432)
     private val jerome = QueueCounts(new = 1, secondaryNew = 0, learning = 3, review = 132)
 
-    @Test fun foldedJeromesCountsFitWithTheRedChip() {
+    @Test fun foldedJeromesCountsFit() {
         show(jerome)
         assertCountsFit(jerome)
     }
 
     @Test fun foldedLongCountsFit() {
-        show(long)
+        // "✈ Offline (12)" beside "📖 1": tight.
+        show(long, online = false, pending = 12)
         assertCountsFit(long)
-        // Tight: the 🎯 chip is a labelled icon (a 44 dp target) with the state as a dot.
-        val chip = compose.onNodeWithTag(HardModeTags.CHIP, useUnmergedTree = true).fetchSemanticsNode()
-        assertEquals(listOf(HardMode.chipLabel(HardMode.RED)), chip.config[SemanticsProperties.ContentDescription])
+        // ✈ is a labelled icon (a 44 dp target).
+        val chip = compose.onNodeWithTag(OFFLINE_PILL_TAG, useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals(listOf("Offline mode: Offline (12)"), chip.config[SemanticsProperties.ContentDescription])
         assertTrue(chip.size.width >= with(compose.density) { 44.0f * density } - 1, "≥ 44 dp")
-        assertEquals(1, compose.onAllNodesWithTag(HardModeTags.CHIP_DOT, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Config(qualifiers = "w360dp-h800dp-xxhdpi")
     @Test fun narrowLongCountsFit() {
-        show(long, mode = HardMode.ALL)
+        show(long)
         assertCountsFit(long)
     }
 
@@ -101,7 +94,7 @@ class StudyTopBarFitTest : LabScreenshotTest() {
     @Test fun unfoldedKeepsTheFullChips() {
         show(long)
         assertCountsFit(long)
-        assertEquals(0, compose.onAllNodesWithTag(HardModeTags.CHIP_DOT, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag(OFFLINE_PILL_TAG, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test fun fitPicksTheWidestLevelThatFits() {

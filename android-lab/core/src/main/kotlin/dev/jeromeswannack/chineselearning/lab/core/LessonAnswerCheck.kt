@@ -95,7 +95,7 @@ object LessonAnswerCheck {
     val SPEAKING_TYPES = listOf("oral_expression", "speak")
     const val SPEAKING_VERSION = 2
 
-    /** Port of MEANING_CHECK_VERSION (Sentences by ear; cache texts start `m<version>`) — 3: [HeardCheck]. */
+    /** Port of MEANING_CHECK_VERSION (a heard sentence's meaning; cache texts start `m<version>`) — 3: [HeardCheck]. */
     const val MEANING_VERSION = 3
     val PART_STATUSES = listOf("used", "used_with_issue", "missing")
 
@@ -130,7 +130,7 @@ object LessonAnswerCheck {
     private val NOT_LETTER_OR_DIGIT = Regex("[^\\p{L}\\p{N}]+")
 
     /**
-     * Port of isMeaningCheck() (Hard mode's "Sentences by ear"): listen_translate with English on both sides —
+     * Port of isMeaningCheck() (only apps before Jan 2027 ask for one): listen_translate with English on both sides —
      * he heard the Chinese (in promptEn) and gave its meaning in English; the model answer is its English.
      */
     fun isMeaning(exerciseType: String, answer: String?, modelAnswer: String?): Boolean {

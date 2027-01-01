@@ -527,8 +527,7 @@
 }
 
 /* Peeking at the question: the ratings stay in place but are dimmed and don't rate — a tap turns the
-   card back to the answer (StudyCardFooter `peek`). The intervals stay readable; Hard mode's own
-   greying isn't stacked on top, so all four read as one inactive row. */
+   card back to the answer (StudyCardFooter `peek`). The intervals stay readable. */
 .study-ratings.is-peeking {
   opacity: 0.45;
   filter: grayscale(0.6);

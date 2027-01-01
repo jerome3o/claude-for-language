@@ -25,7 +25,7 @@ import { noteKind } from '../progress/known';
  * (worker/src/services/jev/rubric.ts):
  * - `read_sentence`: a read card (中文 → meaning) whose take used the card's word in a sentence of his own;
  * - `sentence_making`: a lesson's "make your own sentence with these words";
- * - `translate`: an English → Chinese answer (lesson translate / listen_translate, the Sentence round);
+ * - `translate`: an English → Chinese answer (lesson translate / listen_translate, an example sentence row);
  * - `oral`: an answer said aloud to a question (oral_expression);
  * - `coach_check`: a sentence of his own sent to the Coach (✏️ Check, ⚡ Quick check) — no task; `prompt_en` = the English
  *   he meant, when given. Also asks the issue-type questions (issues.ts).
@@ -278,7 +278,7 @@ export function instantChipLead(tone: InstantChipTone, better: InstantBetterStat
  * sentence right … green around the word, but orange or red around the sentence"):
  *
  * - the WORD: the card's word was said (`isSentenceAttempt` / `isProductionSentenceAttempt`) — a small green
- *   "✓ 方面" pill, and the card counts it right as before (the rating, Hard mode, the homework pass are unchanged);
+ *   "✓ 方面" pill, and the card counts it right as before (the rating, the homework pass are unchanged);
  * - the SENTENCE (`sentenceTone`), the colour of the whole "You said" box:
  *   - `right` ✓ green: one of the note's example sentences said (`matchesExampleSentence` — no instant read at all), or a
  *     read with nothing wrong (`isQuietInstant`: clean, or fully clear with no error) — nothing else is shown;

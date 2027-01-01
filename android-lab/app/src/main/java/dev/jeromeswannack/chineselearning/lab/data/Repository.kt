@@ -459,7 +459,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
 
     /**
      * The sentence rows changed since the cursor into Room (`GET /api/sentences/changes`) — the sync's step, and
-     * on its own a little after the Sentence round asked for more (the web's `syncSentenceSets` from
+     * on its own a little after a card asked for more (the web's `syncSentenceSets` from
      * `pullNewSentencesSoon`). Returns how many rows came.
      */
     suspend fun pullSentenceChanges(): Int = withContext(Dispatchers.IO) { sentencesMutex.withLock {

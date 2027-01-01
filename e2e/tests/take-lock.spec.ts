@@ -95,15 +95,8 @@ async function startSentenceTake(page: Page) {
   await page.waitForTimeout(900);
 }
 
-test.beforeEach(async ({ context, page }) => {
+test.beforeEach(async ({ context }) => {
   await skipFirstCardExplainer(context);
-  // The plain card: no Hard mode, no sentence gate (they have their own specs).
-  await page.addInitScript(() => {
-    try {
-      localStorage.setItem('sentence-gate-v1', 'off');
-      localStorage.setItem('pass-hard-mode-v1', 'off');
-    } catch { /* ignore */ }
-  });
 });
 
 test('study card: ✕ / back / a tap where Good was stop the take — nothing leaves, nothing is rated', async ({ page, request }) => {

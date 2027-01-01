@@ -3,7 +3,7 @@
  *
  * The account's setting (`users.listening_speed`; `/api/auth/me` and `/api/sync/changes` carry it as
  * `listening_speed`, `PUT /api/profile/listening-speed` changes it), mirrored to localStorage so every stored card
- * clip follows it offline. `useNoteAudio` (hooks/useAudio.ts) and the Hard-mode listening exercise play each clip at
+ * clip follows it offline. `useNoteAudio` (hooks/useAudio.ts) plays each clip at
  * `playbackRateForClip(key, target)` — the target fraction of natural speech over the clip's own rate (its key).
  *
  * "Speed up slowly" moves the target by itself (a pure function of the setting and today's study day); the device

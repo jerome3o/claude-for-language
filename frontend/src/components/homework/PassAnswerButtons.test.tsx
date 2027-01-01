@@ -1,11 +1,7 @@
-/**
- * Hard mode in the pass (docs/HOMEWORK.md §3e): after a give-up Got it is greyed — the first tap answers
- * nothing and says "Tap again…", a second tap within 3 s says Got it anyway; Not yet still answers.
- */
+/** The pass's Not yet / Got it (docs/HOMEWORK.md §3): both always answer; a suggestion only marks one. */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { PASS_GOT_IT_OVERRIDE, PASS_GAVE_UP_LINE } from '@shared/homework';
 import { PassAnswerButtons } from './PassAnswerButtons';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,37 +27,17 @@ afterEach(() => {
 const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
 describe('PassAnswerButtons', () => {
-  it('a greyed Got it: the first tap asks again, Not yet answers', () => {
+  it.each([['right', 'hw-gotit'], ['wrong', 'hw-notyet']] as const)('suggested %s: marked, and both still answer', (suggested, id) => {
     const onAnswer = vi.fn();
-    const el = render(<PassAnswerButtons suggested="wrong" onAnswer={onAnswer} gotItLocked={{ line: PASS_GAVE_UP_LINE, overridePrompt: PASS_GOT_IT_OVERRIDE }} />);
-    // No line above the buttons: why is their accessible label.
-    expect(q(el, 'hw-pass-locked')).toBeNull();
-    expect(el.textContent).not.toContain(PASS_GAVE_UP_LINE);
-    expect(q(el, 'hw-gotit')?.getAttribute('aria-label')).toBe(`Got it — ${PASS_GAVE_UP_LINE}; tap twice to say it anyway`);
-    expect(q(el, 'hw-notyet')?.getAttribute('aria-label')).toBe(`Not yet — ${PASS_GAVE_UP_LINE}`);
-    expect(q(el, 'hw-gotit')?.dataset.locked).toBe('true');
+    const el = render(<PassAnswerButtons suggested={suggested} onAnswer={onAnswer} />);
+    expect(q(el, id)?.textContent).toContain('suggested');
     act(() => q(el, 'hw-gotit')!.click());
-    expect(onAnswer).not.toHaveBeenCalled();
-    expect(q(el, 'hw-gotit')?.getAttribute('aria-label')).toBe(`Got it — ${PASS_GOT_IT_OVERRIDE}`);
-    expect(q(el, 'hw-gotit')?.textContent).toContain('tap again');
-    expect(q(el, 'hw-gotit')?.dataset.armed).toBe('true');
     act(() => q(el, 'hw-notyet')!.click());
-    expect(onAnswer).toHaveBeenCalledWith(false);
+    expect(onAnswer.mock.calls).toEqual([[true], [false]]);
   });
 
-  it('a second tap on the greyed Got it within 3 s says Got it anyway', () => {
-    const onAnswer = vi.fn();
-    const el = render(<PassAnswerButtons suggested={null} onAnswer={onAnswer} gotItLocked={{ line: PASS_GAVE_UP_LINE, overridePrompt: PASS_GOT_IT_OVERRIDE }} />);
-    act(() => q(el, 'hw-gotit')!.click());
-    act(() => q(el, 'hw-gotit')!.click());
-    expect(onAnswer).toHaveBeenCalledWith(true);
-  });
-
-  it('unlocked: as before', () => {
-    const onAnswer = vi.fn();
-    const el = render(<PassAnswerButtons suggested="right" onAnswer={onAnswer} />);
-    expect(q(el, 'hw-pass-locked')).toBeNull();
-    act(() => q(el, 'hw-gotit')!.click());
-    expect(onAnswer).toHaveBeenCalledWith(true);
+  it('nothing suggested: no mark', () => {
+    const el = render(<PassAnswerButtons suggested={null} onAnswer={vi.fn()} />);
+    expect(el.textContent).not.toContain('suggested');
   });
 });

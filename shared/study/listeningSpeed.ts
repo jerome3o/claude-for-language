@@ -1,6 +1,6 @@
 /**
  * "Listening speed" (Settings → Listening & voices; docs/AUDIO.md "Listening speed", docs/STUDY_SESSION.md): how fast every
- * STORED card clip — the word, the card's sentence, sentence-set sentences, the Sentence round, listening cards —
+ * STORED card clip — the word, the card's sentence, sentence-set sentences, listening cards —
  * plays on the device, as a FRACTION OF NATURAL SPEECH (MiniMax's scale: 1 = its natural rate). Applied at playback
  * with the pitch kept (web `applyPlaybackRate`, Lab `PlaybackParams.setSpeed(x).setPitch(1f)`): free, instant,
  * offline; no clip is ever remade for it.

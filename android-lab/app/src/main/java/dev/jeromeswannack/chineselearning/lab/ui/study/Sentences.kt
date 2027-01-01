@@ -82,7 +82,6 @@ import dev.jeromeswannack.chineselearning.lab.ui.misheard.MisheardSource
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import kotlinx.coroutines.delay
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerAdd
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerAddFillReason
@@ -109,16 +108,12 @@ data class SentenceRow(
     val fetchTranslation: Boolean = false,
     /**
      * The set row's focus. A contrived one (core [dev.jeromeswannack.chineselearning.lab.core.SentenceFocus]: written
-     * around a look-alike / homophone) is listed last and never a Sentence round exercise.
+     * around a look-alike / homophone) is listed last.
      */
     val focus: String? = null,
     /** The row's level label — Simple · Medium · Complex (core [dev.jeromeswannack.chineselearning.lab.core.SentenceLevel]), shown once open. */
     val level: String? = null,
 )
-
-/** This row as the Sentence round sees it (core [SentenceRound.Sentence], its focus included). */
-fun SentenceRow.toRoundSentence(audio: Boolean = false): dev.jeromeswannack.chineselearning.lab.core.SentenceRound.Sentence =
-    dev.jeromeswannack.chineselearning.lab.core.SentenceRound.Sentence(key, hanzi, translation, audio, focus)
 
 /**
  * SentenceSet.tsx `FOCUS_LABELS`. How hard a sentence is is no longer a focus ("complex" was the generator's tag):
@@ -277,14 +272,13 @@ class SentenceActions(
  * + Add as card — and the header ⋯ regenerates / extends / clears the set.
  */
 @Composable
-fun SentenceList(view: CardView, ui: StudyUi, playingKey: String?, actions: StudyActions, startExplained: Map<String, SentenceExplanation> = emptyMap(), startShowAll: Boolean = false, modifier: Modifier = Modifier, practise: SentencePractiseState? = null, history: SentenceListHistory? = null, roundMarks: List<dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark> = emptyList(), questionOrder: List<String> = emptyList()) =
+fun SentenceList(view: CardView, ui: StudyUi, playingKey: String?, actions: StudyActions, startExplained: Map<String, SentenceExplanation> = emptyMap(), startShowAll: Boolean = false, modifier: Modifier = Modifier, practise: SentencePractiseState? = null, history: SentenceListHistory? = null, questionOrder: List<String> = emptyList()) =
     SentenceList(
         view.note, view.sentences, view.presentation, ui.aiAvailable, playingKey, actions.sentences, actions.onPlay, startExplained, startShowAll, modifier,
         // Auto-audio: the card's own sentence clip is being made.
         audioBusy = if (ui.cardAudio.sentence == ClipState.GENERATING) setOf(cardRowKey(view.note.id)) else emptySet(),
         practise = practise,
         history = history,
-        roundMarks = roundMarks,
         questionOrder = questionOrder,
         // A listening card: the words he hasn't studied are dotted (core UnseenWords; the question's "!").
         unseen = remember(view.presentation) { unseenContextOf(view) },
@@ -328,22 +322,14 @@ fun SentenceList(
     /** Practice per sentence: hidden rows left out, "Stop showing this sentence", "Show hidden (N)"; null = none. */
     history: SentenceListHistory? = null,
     /**
-     * The sentences of this showing's Sentence round (core SentenceRound.rowMarks): on top in the round's
-     * order, opened (he has seen them), outlined with how each went + "In the round · ✓ Right".
-     */
-    roundMarks: List<dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark> = emptyList(),
-    /**
      * The row keys the question side showed on this showing, in its order (a listening card's "Listen in
-     * context"): the list starts with them, then the round's sentences, then the rest (core AnswerOrder).
+     * context"): the list starts with them, then the rest (core AnswerOrder).
      */
     questionOrder: List<String> = emptyList(),
     /** A listening card's answer: the words he hasn't studied get a dotted underline (core UnseenWords); null = none. */
     unseen: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.Context? = null,
 ) = Column(
-    modifier.fillMaxWidth().then(
-        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-        if (practise != null) Modifier.bringIntoViewRequester(practise.bringIntoView) else Modifier,
-    ),
+    modifier.fillMaxWidth(),
 ) {
     val allRows = remember(presentation, sentences, note.sentenceClue, note.sentenceCluePinyin, note.sentenceClueTranslation, note.sentenceClueAudioUrl) { sentenceRows(note, sentences) }
     fun isHidden(key: String) = history?.stats?.get(SentenceHistory.key(key))?.hidden != null
@@ -352,12 +338,10 @@ fun SentenceList(
     var undoKey by remember(presentation) { mutableStateOf<String?>(null) }
     val hiddenRows = allRows.filter { isHidden(it.key) }
     val shownRows = allRows.filter { !isHidden(it.key) }
-    // The answer keeps the question's order (core AnswerOrder): Listen in context's rows, then the round's
-    // sentences, in the order shown; the rest as they were.
-    val firstKeys = dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.questionKeys(questionOrder, roundMarks.map { it.key })
-    val rows = if (firstKeys.isEmpty()) shownRows
-    else dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.order(shownRows.map { it.key }, firstKeys).map { k -> shownRows.first { it.key == k } }
-    val markOf = roundMarks.associateBy { it.key }
+    // The answer keeps the question's order (core AnswerOrder): Listen in context's rows in the order shown; the rest
+    // as they were.
+    val rows = if (questionOrder.isEmpty()) shownRows
+    else dev.jeromeswannack.chineselearning.lab.core.AnswerOrder.order(shownRows.map { it.key }, questionOrder).map { k -> shownRows.first { it.key == k } }
     val state = rememberSentenceRowsState(presentation, startExplained, startShowAll)
     var menu by remember(presentation) { mutableStateOf(false) }
     var custom by remember(presentation) { mutableStateOf(false) }
@@ -470,7 +454,6 @@ fun SentenceList(
                 audioNote = if (coming[row.key] == true) SentenceAudioWait.LABEL else null,
                 practise = practise,
                 onHideRequest = if (history != null) ({ hiding = row }) else null,
-                roundMark = markOf[row.key],
                 unseen = unseen,
             )
             if (showHidden) for (row in hiddenRows) Row(
@@ -534,16 +517,6 @@ fun rememberSentenceRowsState(key: Any?, startExplained: Map<String, SentenceExp
 const val SENTENCE_AUDIO_BUSY_TAG = "sentence-audio-busy"
 const val SENTENCE_AUDIO_COMING_TAG = "sentence-audio-coming"
 const val SENTENCE_ROW_TAG = "sentence-row"
-/** "In the round · ✓ Right" on a row of this showing's Sentence round. */
-const val SENTENCE_ROUND_LABEL_TAG = "sentence-set-round-label"
-
-/** A round row's small label colour: ✓ green · ≈ gold · ✗ red · untried muted (the label carries the icon + words; never an outline). */
-@Composable
-fun roundMarkColor(outcome: String): androidx.compose.ui.graphics.Color = when (outcome) {
-    // The one result state's ink (ResultStateUi) — the same green / yellow / red as every other verdict.
-    "right", "close", "wrong" -> ResultColors.ink(outcome)
-    else -> Lab.colors.cardBorder
-}
 const val SENTENCE_EXPLAIN_TAG = "sentence-explain"
 const val SENTENCE_ADD_TAG = "sentence-add"
 const val SENTENCE_TRANSLATION_PENDING_TAG = "sentence-translation-pending"
@@ -580,8 +553,6 @@ fun SentenceRowView(
     practise: SentencePractiseState? = null,
     /** "Stop showing this sentence" (long-press, and the open row's tools); null = not offered. */
     onHideRequest: (() -> Unit)? = null,
-    /** The row was in this showing's Sentence round: opened, outlined in its result's style, labelled. */
-    roundMark: dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark? = null,
     /** The words he hasn't studied, underlined in the revealed Chinese (core UnseenWords: dotted = not started, dashed = not in his cards); null = plain. */
     unseen: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.Context? = null,
 ) {
@@ -609,7 +580,7 @@ fun SentenceRowView(
         if (!row.pinyin.isNullOrBlank()) add("pinyin")
         if (!en && (translation != null || row.fetchTranslation)) add("translation")
     }
-    val first = if (en) 0 else if (roundMark != null) chain.size else startStep.coerceIn(0, chain.size)
+    val first = if (en) 0 else startStep.coerceIn(0, chain.size)
     val step = if (state.showAll) chain.size else (state.steps[row.key] ?: first)
     val open = step >= chain.size
     // Fetched as soon as the row starts opening, so it is there by the time he taps through to it.
@@ -638,8 +609,8 @@ fun SentenceRowView(
     // grows the row downward under that same first line; the tools come once it is fully open. Every row has the same
     // text edge (after EN), the same controls edge and the same padding. Never a box; a hairline between rows.
     val collapsed = step == 0 && !en
-    val hasMarks = roundMark != null || (row.fromCard && row.badge != null)
-    Column(Modifier.fillMaxWidth().animateContentSize().then(if (roundMark != null) Modifier.testTag("sentence-round-row-${roundMark.outcome}") else Modifier)) {
+    val badge = row.badge?.takeIf { row.fromCard }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -647,7 +618,7 @@ fun SentenceRowView(
                 .combinedClickable(onLongClick = onHideRequest) {
                     val cur = state.steps[row.key] ?: first
                     if (cur >= chain.size) practise?.clear(row.key)
-                    state.steps[row.key] = if (cur >= chain.size) (if (roundMark != null) 0 else first) else cur + 1
+                    state.steps[row.key] = if (cur >= chain.size) first else cur + 1
                 }
                 .testTag(SENTENCE_ROW_TAG)
                 .padding(vertical = 4.dp),
@@ -706,9 +677,9 @@ fun SentenceRowView(
                     Text(focusLine.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
                 }
             }
-            // Collapsed, the row's small marks sit on the same line; once it opens they move under it.
-            if (step == 0 && hasMarks) SentenceRowMarks(row, roundMark, Modifier.padding(horizontal = 4.dp))
-            if (practise != null && practiseMode != null) SentenceMicButton(practise, row, practiseMode, instantFirst = true)
+            // Collapsed, the card badge sits on the same line; once it opens it moves under it.
+            if (step == 0 && badge != null) CardSentenceBadge(badge, Modifier.padding(horizontal = 4.dp))
+            if (practise != null && practiseMode != null) SentenceMicButton(practise, row, practiseMode)
             // ▶: the card's one round play button (a 36dp circle with a hairline in a 44dp target), never a bare triangle.
             Box(
                 Modifier.size(SENTENCE_CONTROL)
@@ -729,8 +700,8 @@ fun SentenceRowView(
         if (practise != null && practise.hasOutcome(row.key)) {
             Box(Modifier.padding(top = 2.dp)) { SentencePractiseOutcome(practise, row) }
         }
-        // Under an opened row: its tools once fully open, then its small marks — at the text edge (after EN).
-        if (step >= 1 && (open || hasMarks)) androidx.compose.foundation.layout.FlowRow(
+        // Under an opened row: its tools once fully open, then the card badge — at the text edge (after EN).
+        if (step >= 1 && (open || badge != null)) androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().padding(start = if (englishToggle) SENTENCE_CONTROL - 4.dp else 0.dp),
         ) {
             if (open) {
@@ -759,7 +730,7 @@ fun SentenceRowView(
                     ToolLink("🙈 Hide", enabled = true, modifier = Modifier.testTag(SentenceHideTags.HIDE_TOOL).semantics { contentDescription = SentenceHistory.HIDE_TITLE }, onClick = onHideRequest)
                 }
             }
-            if (hasMarks) SentenceRowMarks(row, roundMark, Modifier.padding(start = 6.dp).heightIn(min = 44.dp))
+            if (badge != null) CardSentenceBadge(badge, Modifier.padding(start = 6.dp).heightIn(min = 44.dp))
         }
         if (open) {
             state.explanations[row.key]?.let { ex ->
@@ -786,21 +757,11 @@ const val SENTENCE_TAP_TO_REVEAL = "Tap to reveal"
 private val SENTENCE_CONTROL = 44.dp
 private val SENTENCE_ROW_MIN = 48.dp
 
-/** The row's small marks: how it went in the round, "From the card" — small words, never a box. */
+/** "From the card": small words, never a box. */
 @Composable
-private fun SentenceRowMarks(row: SentenceRow, roundMark: dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark?, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (roundMark != null) {
-            Text(
-                roundMark.label,
-                Modifier.testTag(SENTENCE_ROUND_LABEL_TAG),
-                color = if (roundMark.outcome == "untried") Lab.colors.muted else roundMarkColor(roundMark.outcome),
-                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            )
-        }
-        if (row.fromCard && row.badge != null) {
-            Text(row.badge, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted, maxLines = 1, modifier = Modifier.testTag(SENTENCE_CARD_BADGE_TAG))
-        }
+private fun CardSentenceBadge(badge: String, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(badge, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted, maxLines = 1, modifier = Modifier.testTag(SENTENCE_CARD_BADGE_TAG))
     }
 }
 

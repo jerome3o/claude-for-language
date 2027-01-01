@@ -26,7 +26,7 @@ import { sentenceStyleOf, sentenceStylePrompt, type SentenceStyle } from '@share
  * one around an easily-confused / similar-sounding word — Jerome found those
  * contrived ("used to build a sentence with some related or similar sounding
  * word"). New sets never ask for them; the old rows (focus shared_character /
- * contrast) stay stored, listed last and kept out of the Sentence round
+ * contrast) stay stored, listed last
  * (shared/study/sentenceFocus.ts).
  *
  * Simple sentences (Nov 2026, Jerome: "some of the sentences are too complicated — relatively simple

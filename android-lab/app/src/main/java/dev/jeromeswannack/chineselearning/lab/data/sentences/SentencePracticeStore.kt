@@ -24,15 +24,14 @@ import java.util.UUID
 /**
  * Practice per example sentence on the phone (the web's services/sentencePractice.ts; rules in core
  * [SentenceHistory]; docs/STUDY_SESSION.md "Sentence practice history"). Every 🎤 take on a sentence (the
- * Sentence round, the answer side's rows) and every "Stop showing this sentence" / "Show again" is an
+ * answer side's rows) and every "Stop showing this sentence" / "Show again" is an
  * event: kept in the JsonCache (`sentences/practice`), uploaded through the Outbox
  * (`POST /api/me/sentence-practice`, one client id each — idempotent), and every device's events come down
- * after a cursor in [Sync]. [events] feeds the round's picks and the hidden rows.
+ * after a cursor in [Sync]. [events] feeds the hidden rows and "Listen in context" (what he has heard).
  *
- * Fresh sentences: the Sentence round asks sentences he has never practised first and keeps a buffer of them
- * (core [SentenceHistory.moreWanted]) — fewer than six fresh (or four left) asks the sentence top-up for more
- * ([requestMore], at most every ten minutes per word, [SentenceTopUps]); the new rows + clips are pulled a little
- * later; offline the ask waits for the next sync. "✨ New sentences coming" only when the round itself is short.
+ * More sentences: "Listen in context" short of fresh or simple ones and "Or say a sentence" short of English examples
+ * ask the sentence top-up ([requestMore], at most every ten minutes per word, [SentenceTopUps]); the new rows + clips
+ * are pulled a little later; offline the ask waits for the next sync.
  */
 object SentencePracticeStore {
     private const val KEY = "sentences/practice"
@@ -171,7 +170,7 @@ object SentencePracticeStore {
 
     /**
      * The new rows come down with the next sync; pull them a little after the ask instead and download their
-     * clips, so the round's buffer plays offline. Best-effort.
+     * clips, so they play offline. Best-effort.
      */
     private fun pullNewSentencesSoon(app: LabApp, noteIds: List<String>) {
         for (wait in PULL_DELAYS_MS) {

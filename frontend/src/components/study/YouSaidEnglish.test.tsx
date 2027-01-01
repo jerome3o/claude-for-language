@@ -152,10 +152,8 @@ describe('YouSaidRow (spoken answer / Say it) — EN', () => {
     expect(q(el, 'you-said-en')).toBeNull();
   });
 
-  it('the Sentence round (word ""): a short sentence take counts; a compact row without the transcript has none', () => {
-    const el = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="exact" compact={{ transcript: true, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
+  it('a card that is a sentence (word ""): a short take counts', () => {
+    const el = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="exact" english={{ online: true, surface: 'practice', word: '' }} />);
     expect(q(el, 'you-said-en')).not.toBeNull();
-    const plain = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="exact" compact={{ transcript: false, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
-    expect(q(plain, 'you-said-en')).toBeNull();
   });
 });

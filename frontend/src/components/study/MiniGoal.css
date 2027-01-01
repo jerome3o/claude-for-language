@@ -3,9 +3,8 @@
 /* The bar: a 3px strip on the top bar's bottom edge (the top bar is position: relative). Its tap area is the top bar's
    empty bottom strip only: it never reaches into the card below, and the counts and buttons sit above it. */
 .study-fullscreen .study-topbar .queue-counts,
-.study-fullscreen .study-topbar-controls > :not(.hard-mode-chip-wrap),
-.study-fullscreen .study-topbar .hard-mode-chip {
-  /* Leaf controls only (never the Hard mode chip's wrap, whose menu must stack above the card). */
+.study-fullscreen .study-topbar-controls > * {
+  /* Leaf controls only: a control that opens a menu of its own must be left out (its menu stacks above the card). */
   position: relative;
   z-index: 2;
 }

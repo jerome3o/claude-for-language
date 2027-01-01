@@ -10,7 +10,6 @@ import { spokenResult } from './spoken-result';
 import { hanziAnswerKey, stripAnswerPunctuation } from '../text/numberHanzi';
 import { practiseSentence } from '../coach/practise';
 import { judgeReadAloud } from '../reader/readAloud';
-import { sameAnswerWords } from '../study/answerDifference';
 
 const PUNCTUATED = [
   '我去。', '我去', '我去！', '我去!', '我去？', '我去?', '我去.', '“我去”', '‘我去’', '"我去"', '「我去」', '『我去』', '〈我去〉',
@@ -57,7 +56,7 @@ describe('a recogniser’s punctuation never makes a spoken answer wrong', () =>
     }
   });
 
-  it('a sentence said with pauses: the Sentence round / Coach practise counts it right', () => {
+  it('a sentence said with pauses: Coach practise counts it right', () => {
     for (const said of ['我不知道。 我妹妹有没有新电脑。', '我不知道，我妹妹有没有新电脑？', '“我不知道我妹妹有没有新电脑”', '我不知道——我妹妹有没有新电脑～']) {
       expect(practiseSentence(said, '我不知道我妹妹有没有新电脑。').result.accepted, said).toBe(true);
     }
@@ -71,11 +70,6 @@ describe('a recogniser’s punctuation never makes a spoken answer wrong', () =>
     const r = judgeReadAloud('我去北京。', '“我去，北京”！');
     expect(r.toCheck).toBe(0);
     expect(r.pct).toBe(100);
-  });
-
-  it('accepted-but-different: punctuation alone is never a difference', () => {
-    expect(sameAnswerWords('“我去”～', '我去。')).toBe(true);
-    expect(sameAnswerWords('我去——北京', '我去北京')).toBe(true);
   });
 
   it('scrubSpokenTranscript: dashes, ⋯, ・ and small-form marks go too', () => {

@@ -46,12 +46,11 @@ fun rememberReduceMotion(): Boolean {
 fun Modifier.rightMoment(
     where: String,
     key: Any,
-    roundDone: Boolean = false,
     celebrated: Boolean = false,
     feel: Boolean = false,
 ): Modifier = composed {
     val reduce = rememberReduceMotion()
-    val moment = remember(key) { RightMoment.of(where, roundDone = roundDone, reduceMotion = reduce, celebrated = celebrated) }
+    val moment = remember(key) { RightMoment.of(where, reduceMotion = reduce, celebrated = celebrated) }
     val studyFeel = rememberStudyFeel()
     val view = LocalView.current
     val wash = remember(key) { Animatable(0f) }

@@ -82,7 +82,7 @@ Setup details: [docs/SETUP.md](./docs/SETUP.md). Deploying is CI's job (see [Dep
 │                      char-dict/ (static dictionary shards served as assets), wrangler.toml
 ├── shared/            Pure TypeScript used by worker + frontend (and ported to the Lab app, parity-tested):
 │                      scheduler/ (FSRS), decks/ (budget, study queue, bumps, up next, holds, order),
-│                      study/ (study day, sessions, Hard mode, sentence round…), cards/ (card standard, answer
+│                      study/ (study day, sessions, sentence rows…), cards/ (card standard, answer
 │                      checks, word tags), lesson/ (mini-lesson spec), reader/, claude/, chats/, calls/,
 │                      homework/, explorer/, chars/, chinese/ (segmenter), pinyin/, analytics/, auth/, …
 ├── frontend/          React + Vite PWA: src/pages/, src/components/, src/services/ (sync, offline stores),
@@ -108,7 +108,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 
 | Topic | Doc | Key code |
 |---|---|---|
-| Study session: queue, budget, card priority, 🔁 Today's revision (mini lesson revisions pooled into one time-boxed run a day, `shared/study/revisionPool.ts`), "Order new cards by", lead cards, ⚡ Study it today (+ 🔍 Find a card → the card actions sheet), Up next, suspend & snooze, leeches / Forget, sentence sets & the Sentence round, Hard mode, pronunciation transcription & "Say the answer" (+ "Or say a sentence" on the English → 汉字 card, `shared/study/productionSentence.ts`; "You said" in English — the EN chip, `shared/study/youSaidEnglish.ts`), the fussy **Tone check** on spoken answers (Azure, live; `shared/pronunciation/toneCheck.ts`), Ask Claude sheet, tutor notes | [docs/STUDY_SESSION.md](./docs/STUDY_SESSION.md) | `shared/decks/`, `shared/study/`, `frontend/src/pages/StudyPage.tsx`, `frontend/src/hooks/useStudySession.ts` |
+| Study session: queue, budget, card priority, 🔁 Today's revision (mini lesson revisions pooled into one time-boxed run a day, `shared/study/revisionPool.ts`), "Order new cards by", lead cards, ⚡ Study it today (+ 🔍 Find a card → the card actions sheet), Up next, suspend & snooze, leeches / Forget, sentence sets & sentence rows, pronunciation transcription & "Say the answer" (+ "Or say a sentence" on the English → 汉字 card, `shared/study/productionSentence.ts`; "You said" in English — the EN chip, `shared/study/youSaidEnglish.ts`), the fussy **Tone check** on spoken answers (Azure, live; `shared/pronunciation/toneCheck.ts`), Ask Claude sheet, tutor notes | [docs/STUDY_SESSION.md](./docs/STUDY_SESSION.md) | `shared/decks/`, `shared/study/`, `frontend/src/pages/StudyPage.tsx`, `frontend/src/hooks/useStudySession.ts` |
 | Offline-first, sync, event sourcing (full), content service, data model, FSRS, code map; **Addresses** (original *.workers.dev / *.pages.dev hosts + jeromelanguage.com — never hard-code a host; every link the app hands out = `FRONTEND_URL`, worker/wrangler.toml) | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | `frontend/src/services/sync.ts`, `shared/scheduler/`, `worker/src/services/hosts.ts`, `frontend/src/api/apiBase.ts` |
 | Database tables & columns (by migration) | [docs/DATABASE.md](./docs/DATABASE.md) | `worker/src/db/migrations/` |
 | Endpoints for decks, folders, notes, cards, stats, AI deck tools, quests, picture hunt, debug reports, admin | [docs/API.md](./docs/API.md) | `worker/src/index.ts`, `worker/src/routes/` |
@@ -116,6 +116,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Model calls (Claude / Gemini), the Claude agent harness in full, Ask Claude, pinyin check, word checks, AI word tags | [docs/AI.md](./docs/AI.md) | `worker/src/services/claude-agent/`, `worker/src/services/structured-call.ts` |
 | TTS providers, limiter, stored clips, private media, conversation voices | [docs/AUDIO.md](./docs/AUDIO.md) | `worker/src/services/audio.ts`, `worker/src/services/tts/` |
 | Chat (people + Claude threads), Chats tab, Coach, live delivery, push, listening mode, read-aloud voice | [docs/CHAT.md](./docs/CHAT.md) | `worker/src/services/chat/`, `worker/src/durable/chat-hub.ts`, `shared/chats/`, `shared/claude/` |
+| 🗒️ Today's plan: what to do after the flashcards, the "Nice, you did 20" pop-up; a new activity = one line in its catalogue | [docs/DAILY_PLAN.md](./docs/DAILY_PLAN.md) | `shared/study/dailyPlan.ts`, `frontend/src/components/plan/` |
 | ＋ Add tab | [docs/ADD_TAB.md](./docs/ADD_TAB.md) | `frontend/src/pages/AddPage.tsx`, `shared/add/` |
 | Language explorer, character sheet, word chips without an LLM | [docs/LANGUAGE_EXPLORER.md](./docs/LANGUAGE_EXPLORER.md) | `shared/explorer/`, `shared/chars/`, `shared/chinese/segment.ts` |
 | Mini lessons, exercise types, lesson library & editor, Anki export | [docs/LESSONS.md](./docs/LESSONS.md) | `shared/lesson/`, `worker/src/routes/lesson-editor.ts` |

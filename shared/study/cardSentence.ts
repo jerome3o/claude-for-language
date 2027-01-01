@@ -1,7 +1,7 @@
 /**
  * The card's own example sentence is ONE OF the note's example sentences (docs/STUDY_SESSION.md "Example
  * sentences — one model", migration 0154): a `note_sentences` row flagged `is_card`, with a deterministic id
- * `<note id>-card`, sorted first (position −1). Every reader — the answer side's list, the Sentence round,
+ * `<note id>-card`, sorted first (position −1). Every reader — the answer side's list,
  * "Listen in context", the practice history, explain / translation caches, ▶ audio, exports — treats it like
  * any other row; "From the card" is just a badge drawn from `is_card`.
  *

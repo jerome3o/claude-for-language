@@ -5,10 +5,9 @@ import dev.jeromeswannack.chineselearning.lab.core.SentenceHistory
 import kotlinx.coroutines.CancellationException
 
 /**
- * The Sentence round's asks for more sentences (the web's `requestMoreSentences` / `flushPendingTopUps` in
- * frontend/src/services/sentencePractice.ts; what to ask in core [SentenceHistory.moreWanted]; docs/STUDY_SESSION.md
- * "Fresh sentences first"): a word asks at most once per [SentenceHistory.TOPUP_RETRY_MS] (one top-up in flight —
- * the round re-checks after every take, so this guard is what dedupes), offline (or a failed ask) waits as
+ * The cards' asks for more sentences (the web's `requestMoreSentences` / `flushPendingTopUps` in
+ * frontend/src/services/sentencePractice.ts; what to ask in core ListenContext.topUpWant / ProductionSentence; docs/STUDY_SESSION.md): a word asks at most once per [SentenceHistory.TOPUP_RETRY_MS] (one top-up in
+ * flight), offline (or a failed ask) waits as
  * PENDING for the next sync. Kept in [prefs]: `asked:<note>` = epoch ms of the last ask, `pending:<note>` =
  * "<reason>:<count>" or "<reason>:<count>:simple" (want simple ones, core ListenContext.topUpWant). Pure bookkeeping — the posting is the caller's ([SentencePracticeStore]).
  */
@@ -62,7 +61,7 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
 
     /**
      * The sync step: the waiting asks, one post per reason ("few" first, then "fresh", "production"; ≤ 50 notes each) with their counts; the
-     * sent ones are marked asked. An entry of another shape is dropped (the round asks again when it opens).
+     * sent ones are marked asked. An entry of another shape is dropped (the card asks again when it shows).
      * Returns the notes sent.
      */
     suspend fun flush(post: suspend (noteIds: List<String>, reason: String, counts: Map<String, Int>, want: String?) -> Unit): List<String> {

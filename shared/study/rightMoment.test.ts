@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rightMoment, RIGHT_MOMENT_WHERE, RIGHT_MOMENT_PIECES, RIGHT_MOMENT_DONE_PIECES } from './rightMoment';
+import { rightMoment, RIGHT_MOMENT_WHERE, RIGHT_MOMENT_PIECES } from './rightMoment';
 import { resultStateOf, RESULT_STATES, RESULT_STATE_ICON, RESULT_SURFACE } from './resultState';
 
 describe('rightMoment', () => {
@@ -15,19 +15,9 @@ describe('rightMoment', () => {
     }
   });
 
-  it('the round\'s last right exercise is a little bigger (round_done)', () => {
-    const done = rightMoment('round_exercise', { roundDone: true });
-    expect(done.feel).toBe('round_done');
-    expect(done.confetti).toBe(RIGHT_MOMENT_DONE_PIECES);
-    expect(done.confetti).toBeGreaterThan(rightMoment('round_exercise').confetti);
-    // Only the round has a "done".
-    expect(rightMoment('question', { roundDone: true })).toEqual(rightMoment('question'));
-  });
-
-  it('feels: success on the question and a typed answer, round_right on an exercise / a sentence row', () => {
+  it('feels: success on the question and a typed answer, round_right on a sentence row', () => {
     expect(rightMoment('question').feel).toBe('success');
     expect(rightMoment('typed_answer').feel).toBe('success');
-    expect(rightMoment('round_exercise').feel).toBe('round_right');
     expect(rightMoment('sentence_row').feel).toBe('round_right');
   });
 
@@ -51,7 +41,7 @@ describe('resultStateOf — every surface\'s verdict word maps to ONE state', ()
     ['correct', 'right'], ['acceptable', 'right'], ['almost', 'close'],
     // sentence_making's needs_work (claude/sentence-making-verdict) is the yellow sibling, never a new orange
     ['needs_work', 'close'],
-    // the round / Hard mode
+    // other surfaces' words
     ['right', 'right'], ['nearly', 'close'], ['tones_off', 'close'],
     // waiting / unknown
     ['checking', 'pending'], ['pending', 'pending'], ['unknown', 'pending'], ['', 'pending'], [null, 'pending'],

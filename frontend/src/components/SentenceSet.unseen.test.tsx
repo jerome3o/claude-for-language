@@ -50,7 +50,6 @@ vi.mock('../services/sentencePractice', () => ({
   hideSentence: vi.fn(),
   unhideSentence: vi.fn(),
   requestMoreSentences: vi.fn(),
-  sentencesComing: () => false,
 }));
 vi.mock('./upNext/UpNextBoard', () => ({ UndoToast: ({ text }: { text: string }) => <div>{text}</div> }));
 const SET = [

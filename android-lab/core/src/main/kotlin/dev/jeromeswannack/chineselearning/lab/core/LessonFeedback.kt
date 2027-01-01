@@ -29,14 +29,14 @@ object LessonFeedback {
     const val SAY_AGAIN_MISS = "say_again_miss"
     val MOMENTS = listOf(CHECKED_RIGHT, CHECKED_WRONG, MATCHED_ANSWER, CLAUDE_RIGHT, CLAUDE_NOT_RIGHT, SAY_AGAIN_RIGHT, SAY_AGAIN_MISS)
 
-    /** A moment's feel ([HardMode] FEEL_*) and whether the small confetti burst shows. */
+    /** A moment's feel ([StudyFeel]) and whether the small confetti burst shows. */
     data class Feel(val feel: String?, val confetti: Boolean)
 
     /** Port of `lessonFeel`: one celebration per answer — Claude agreeing after the device matched adds nothing. */
     fun feel(moment: String, celebrated: Boolean = false): Feel = when (moment) {
-        CHECKED_RIGHT, MATCHED_ANSWER -> Feel(HardMode.FEEL_SUCCESS, true)
-        CLAUDE_RIGHT -> if (celebrated) Feel(null, false) else Feel(HardMode.FEEL_SUCCESS, true)
-        SAY_AGAIN_RIGHT -> Feel(HardMode.FEEL_ROUND_RIGHT, true)
+        CHECKED_RIGHT, MATCHED_ANSWER -> Feel(StudyFeel.SUCCESS, true)
+        CLAUDE_RIGHT -> if (celebrated) Feel(null, false) else Feel(StudyFeel.SUCCESS, true)
+        SAY_AGAIN_RIGHT -> Feel(StudyFeel.ROUND_RIGHT, true)
         else -> Feel(null, false)
     }
 

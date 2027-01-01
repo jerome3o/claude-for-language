@@ -347,9 +347,9 @@ object HomeworkStack {
     data class CardMoment(val face: CardFace, val flip: Boolean, val feel: String?, val confetti: Int, val shake: Boolean)
 
     private fun verdictFeel(verdict: String): String = when (verdict) {
-        RIGHT -> HardMode.FEEL_SUCCESS
-        CLOSE -> HardMode.FEEL_NEARLY
-        else -> HardMode.FEEL_MISS
+        RIGHT -> StudyFeel.SUCCESS
+        CLOSE -> StudyFeel.NEARLY
+        else -> StudyFeel.MISS
     }
 
     /** Port of stackCardMoment. */
@@ -368,7 +368,7 @@ object HomeworkStack {
     }
 
     /** Port of stackAdvanceFeel: a self-assessed ✓ is felt as the card goes; a verdict already felt, or a miss he called, is not. */
-    fun advanceFeel(face: CardFace, correct: Boolean?): String? = if (face.verdict == null && correct == true) HardMode.FEEL_SUCCESS else null
+    fun advanceFeel(face: CardFace, correct: Boolean?): String? = if (face.verdict == null && correct == true) StudyFeel.SUCCESS else null
 
     /** Port of stackSignalOf: any surface's verdict word → right / close / wrong; waiting → null. */
     fun signalOf(verdict: String?): String? = ResultState.of(verdict).takeIf { it != ResultState.PENDING }

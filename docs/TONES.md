@@ -184,7 +184,7 @@ Jerome, Dec 2026: "I'll mishear a sentence during my study, and I'll be like, oh
 is the thing that I thought it was? … I want you to record all the things that I think I misheard … maybe put this in the
 ear training thing." He compares the sentence with what he heard, tests himself on the spot, and practises them later.
 
-**From study.** Long-press (or ⋯) an example sentence — the answer side's list or the Sentence round — → the sentence's
+**From study.** Long-press an example sentence in the answer side's list → the sentence's
 menu has **"👂 I heard something else"** (first in the sheet). It opens the comparison in a bottom sheet:
 
 1. **What did you hear?** The sentence as it is (hanzi, English), and a text box that starts as the same sentence: he

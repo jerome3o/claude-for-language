@@ -59,7 +59,6 @@ import { FirstCardExplainer } from '../components/onboarding/FirstCardExplainer'
 import { useTranscription } from '../hooks/useTranscription';
 import { compareTranscription } from '@shared/recordings/transcript';
 import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
-import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
 import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, restoreTargetWord, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
 import { isSentenceAttempt, readSentenceTask, sentenceTone, type InstantResult, type SentenceTone } from '@shared/instant-feedback';
@@ -68,7 +67,6 @@ import { matchesExampleSentence } from '@shared/instant-feedback/exampleMatch';
 import { InstantFeedbackLine, useInstantFeedback } from '../components/instantFeedback/InstantFeedbackLine';
 import type { InstantRequest } from '../api/instantFeedback';
 import { passSuggestion, type PassAnsweredBy, type PassOutcome } from '@shared/homework/pass-card';
-import { PASS_GAVE_UP_LINE, PASS_GOT_IT_OVERRIDE, passRoundDoneCheer } from '@shared/homework/pass-angles';
 import { getLiveSession, LiveTranscriber, liveSessionUnavailable, prefetchLiveSession } from '../services/liveTranscription';
 import { useNetwork } from '../contexts/NetworkContext';
 import { useManualOfflineMode, resolveOfflineMode } from '../services/offlineMode';
@@ -115,6 +113,7 @@ import { NoteImage } from '../components/noteImage/NoteImage';
 import { useCardPicturesEnabled } from '../services/noteImages';
 import { showNoteImage } from '@shared/cards/note-image';
 import { QueueCountsHeader } from '../components/QueueCountsHeader';
+import { RatingButtons } from '../components/RatingButtons';
 import { PassAnswerButtons } from '../components/homework/PassAnswerButtons';
 import { StudyGrammar } from '../components/StudyGrammar';
 import { SentenceSet } from '../components/SentenceSet';
@@ -166,25 +165,10 @@ import { undoForget, type ForgetOutcome } from '../services/cardForgets';
 import { UndoToast } from '../components/upNext/UpNextBoard';
 import { Toast, useToast } from '../components/Toast';
 import { noteCharactersSeen, useNewCharacters } from '../services/newCharacters';
-import { useHardMode } from '../services/hardModePrefs';
-import { HardModeChip } from '../components/study/HardModeChip';
 import { useTopbarFit } from '../components/study/useTopbarFit';
-import { HardModeFeedback } from '../components/study/HardModeFeedback';
 import { ANSWER_DIFF_YOUR_ANSWER } from '@shared/cards/answer-diff';
 import '../components/study/AnswerDiff.css';
-import {
-  hardModeApplies, goodEasyGate, hardModeQuestionResult, hardModeRoundFollows, hardModeGiveUpInPlace,
-  hardModeGaveUpCheer, hardModeRevealedNextLabel, HARD_MODE_RIGHT_BEAT_MS, type HardMode, type HardModeTake,
-} from '@shared/study/hardMode';
-import { HardModeRatings } from '../components/study/HardModeRatings';
-import { questionDifference } from '@shared/study/answerDifference';
-import { sentenceCheckedVerdict, SENTENCE_CHECKING } from '@shared/study/sentenceAnswerCheck';
-import type { AnswerCheckVerdict } from '@shared/lesson/answerCheck';
-import { useSentenceQuestionCheck } from '../components/study/useSentenceAnswerCheck';
-import { AnswerCheckBody } from '../components/lessons/AnswerCheckCard';
-import { sentenceGate, sentenceGateLabel, SENTENCE_GATE_CARD_TYPES } from '@shared/study/sentencePractise';
-import { listenRoundSentenceCount, roundRowMarks, roundSentenceCount, sentenceRoundOpens, type RoundLogEntry } from '@shared/study/sentenceRound';
-import { SentenceRound, useRoundSentences } from '../components/study/SentenceRound';
+import { useNoteSentenceRows } from '../components/study/useNoteSentenceRows';
 import { ProductionSentencePicker, ProductionSentenceResult, useProductionExamples } from '../components/study/ProductionSentences';
 import { SaySentence } from '../components/study/SaySentence';
 import { saySentenceApplies } from '@shared/study/saySentence';
@@ -223,9 +207,8 @@ function formatAddedDate(createdAt: string | null | undefined): string | null {
  * A SPOKEN answer (🎤) never comes here: the back shows the card's answer once and one compact
  * "You said" row (`YouSaidRow`, shared/cards/spoken-result.ts).
  */
-function AnswerDiff(props: { userAnswer: string; correctAnswer: string; alternatives?: string[]; onCharacterClick?: (text: string, index: number) => void; newChars?: ReadonlySet<string>; claudeVerdict?: AnswerCheckVerdict | null }) {
-  // A sentence Claude judged right (shared/study/sentenceAnswerCheck.ts) shows as accepted + the card's answer.
-  const verdict = sentenceCheckedVerdict(checkTypedAnswer(props.userAnswer, props.correctAnswer, props.alternatives ?? []), props.claudeVerdict);
+function AnswerDiff(props: { userAnswer: string; correctAnswer: string; alternatives?: string[]; onCharacterClick?: (text: string, index: number) => void; newChars?: ReadonlySet<string>}) {
+  const verdict = checkTypedAnswer(props.userAnswer, props.correctAnswer, props.alternatives ?? []);
   return <AnswerDiffBody {...props} verdict={verdict} />;
 }
 
@@ -382,11 +365,6 @@ export interface StudyCardPass {
   onAnswer: (right: boolean, info: PassAnswerInfo) => void;
   /** Where the Sentence Coach's "Back to your card" goes. */
   coachReturn?: string;
-  /**
-   * Hard mode in the pass (shared/homework/pass-angles.ts, docs/HOMEWORK.md §3e): the pass's own setting
-   * (its header chip) and whether the ladder runs on this showing. Giving up locks Got it.
-   */
-  hard?: { mode: HardMode; applies: boolean };
 }
 
 export interface PassAnswerInfo {
@@ -394,8 +372,6 @@ export interface PassAnswerInfo {
   answered: PassAnsweredBy;
   suggested: PassOutcome | null;
   timeMs: number;
-  /** Hard mode ran on this showing (its ladder was passed — or it was given up, which locks Got it). */
-  hard: boolean;
 }
 
 /**
@@ -622,29 +598,8 @@ export function StudyCard({
   // Handwriting practice for this card's hanzi (⋯ → Write it; preview).
   const [showWriting, setShowWriting] = useState(false);
 
-  // Hard mode (Settings → Cards & answers / the header chip; shared/study/hardMode.ts): Off · Red cards only · All
-  // cards — the regular session's reading and meaning cards only. The question's own answer is checked
-  // at once, then the Sentence round, then the answer; the gate counts the sentences afresh each showing.
-  const sessionHardMode = useHardMode();
-  // The homework pass brings its own setting and decides per word (shared/homework/pass-angles.ts).
-  const hardModeSetting = pass?.hard ? pass.hard.mode : sessionHardMode;
-  const hardApplies = pass
-    ? !!pass.hard?.applies && SENTENCE_GATE_CARD_TYPES.includes(card.card_type)
-    : inStudySession && hardModeApplies({ mode: hardModeSetting, cardType: card.card_type, queue: card.queue });
-  // Analytics: the ladder's events say when it ran in the homework pass.
-  const hardWhere = pass ? { where: 'homework' as const } : {};
-  // On the answer side, switching Hard mode ON doesn't lock a card that was revealed without it (OFF frees it).
-  const [hardAtReveal, setHardAtReveal] = useState<boolean | null>(() => (restored.point?.revealed ? hardApplies : null));
-  const gateOn = hardApplies && (hardAtReveal ?? true);
-  // The question's answer was checked and its result is up (✓ Right / ✗ Not quite — Try again).
-  const [feedbackOpen, setFeedbackOpen] = useState(() => hardApplies && !!restored.point?.feedback_open && !restored.point?.revealed && !restored.point?.round_open);
-  // He looked at the answer before getting it right: Good / Easy stay locked on this showing.
-  const [gaveUp, setGaveUp] = useState(() => !!restored.point?.gave_up);
-  // The round's exercises as shown + each one's last result: the answer side outlines those sentences,
-  // opened, at the top (docs/STUDY_SESSION.md "Sentence round"); a resumed round shows the same ones.
-  const [roundLog, setRoundLog] = useState<RoundLogEntry[]>(() => restored.point?.round_log ?? []);
   // A listening card's "Listen in context" rows as this showing offered them (shared/study/listenContext.ts):
-  // kept here so a peek back, the round and a resume show the same ones, and the answer side's list starts
+  // kept here so a peek back and a resume show the same ones, and the answer side's list starts
   // with them in the same order (shared/study/answerOrder.ts, docs/STUDY_SESSION.md).
   const [listenShown, setListenShown] = useState<string[] | null>(() => restored.point?.listen_shown ?? listenOrder ?? null);
   const onListenShown = useCallback((keys: string[]) => {
@@ -657,30 +612,18 @@ export function StudyCard({
     setListenRealShown((prev) => (prev && prev.length === ids.length && prev.every((k, i) => k === ids[i]) ? prev : ids));
   }, []);
   const realFirst = card.card_type === 'audio_to_hanzi' && (listenRealShown?.length ?? 0) > 0;
-  const onRoundPicked = useCallback((ids: string[]) => {
-    setRoundLog((prev) => ids.map((id) => prev.find((e) => e.id === id) ?? { id }));
-  }, []);
-  const onRoundResult = useCallback((id: string, result: 'right' | 'close' | 'wrong') => {
-    setRoundLog((prev) => prev.map((e) => (e.id === id ? { ...e, result } : e)));
-  }, []);
-  const [gateKeys, setGateKeys] = useState<string[]>(() => restored.point?.sentences_right ?? []);
-  // The Sentence round (shared/study/sentenceRound.ts): with the setting on, the question goes to a
-  // round of four sentence exercises before the answer; two right open it with Good / Easy unlocked.
-  const roundCardType = hardApplies && SENTENCE_GATE_CARD_TYPES.includes(card.card_type);
-  const roundSentenceRowsAll = useRoundSentences(card.note, roundCardType, { fetchMissingEnglish: card.card_type === 'audio_to_hanzi' });
-  // His practice history of these sentences: hidden ones never come (docs/STUDY_SESSION.md "Sentence practice history").
-  const roundStats = useSentenceStats(card.note.id);
+  // His practice history of this note's sentences: hidden ones never come (docs/STUDY_SESSION.md "Sentence practice history").
+  const sentenceStats = useSentenceStats(card.note.id);
   // "Or say a sentence" (meaning → hanzi of a word; shared/study/productionSentence.ts): ≤ 5 of the note's example
   // sentences in English under the meaning; a picked one is what the 🎤 records his Chinese for.
   // The list holds still for the showing (frozen keys; a resumed card shows the same list: `production_shown`).
-  const { examples: productionExampleList, shown: productionShown } = useProductionExamples(card.note, card.card_type, roundStats, restored.point?.production_shown ?? null);
+  const { examples: productionExampleList, shown: productionShown } = useProductionExamples(card.note, card.card_type, sentenceStats, restored.point?.production_shown ?? null);
   // A sentence said on a read / English → 汉字 card that IS one of the note's examples (the card's own or a set row)
   // gets no instant read: the green "You said" box alone (docs/INSTANT_FEEDBACK.md "Quiet when clear").
   // 🎤 Say it — the word or a sentence (the listening card's answer side; shared/study/saySentence.ts): practice only.
   const saySentenceOn = saySentenceApplies(card.card_type, card.note.hanzi);
   const exampleMatchCard = card.card_type === 'hanzi_to_meaning' || card.card_type === 'meaning_to_hanzi' || saySentenceOn;
-  const exampleMatchRowsOwn = useRoundSentences(card.note, exampleMatchCard && !roundCardType);
-  const exampleMatchRows = roundCardType ? roundSentenceRowsAll : exampleMatchRowsOwn;
+  const exampleMatchRows = useNoteSentenceRows(card.note, exampleMatchCard);
   /** The note's example sentences (null while the set is read from the device). */
   const exampleSentences = useMemo<string[] | null>(
     () => (!exampleMatchCard ? [] : exampleMatchRows ? [card.note.sentence_clue ?? '', ...exampleMatchRows.map((r) => r.hanzi)] : null),
@@ -688,92 +631,10 @@ export function StudyCard({
   );
   const [chosenExampleKey, setChosenExampleKey] = useState<string | null>(() => restored.spoken?.example ?? null);
   const chosenExample = productionChosenExample(productionExampleList, chosenExampleKey);
-  // (null until both the sentences and the history are read)
-  const roundSentenceRows = roundCardType ? (roundStats ? roundSentenceRowsAll : null) : roundSentenceRowsAll;
-  // The listening card's round asks only for the English sentences that carry the word (shared/study/sentenceRound.ts).
-  const listenRound = card.card_type === 'audio_to_hanzi';
-  const roundVisibleCount = !roundSentenceRows ? null
-    : listenRound ? listenRoundSentenceCount(roundSentenceRows, card.note.hanzi, roundStats ?? undefined)
-      // A row that IS the card's own text never comes in the round (`isCardHanziSentence`).
-      : roundSentenceCount(roundSentenceRows, roundStats ?? undefined, card.note.hanzi);
-  const [roundOpen, setRoundOpen] = useState(() => roundCardType && !!restored.point?.round_open && !restored.point?.revealed);
-  const [sentenceCount, setSentenceCount] = useState<number | null>(null);
-  // In Hard mode the gate never asks for more than the round could offer (it leaves out a row that is the card's
-  // own text), else a round finished 1 / 1 would leave Good / Easy greyed on the answer side.
-  const gateSentenceCount = roundCardType && roundVisibleCount != null && sentenceCount != null
-    ? Math.min(sentenceCount, roundVisibleCount)
-    : sentenceCount ?? roundVisibleCount;
-  const gate = sentenceGate({ enabled: gateOn, cardType: card.card_type, sentenceCount: listenRound ? roundVisibleCount : gateSentenceCount, rightKeys: gateKeys });
-  // Good / Easy: gave up → locked whatever the sentences say; else the sentence gate.
-  const roundMarks = useMemo(() => (roundLog.length ? roundRowMarks(roundLog, gateKeys) : undefined), [roundLog, gateKeys]);
-  // Greyed, never locked: a second tap within 3 s still rates (shared/study/hardMode.ts `overrideTap`).
-  const goodEasy = goodEasyGate(gate, gaveUp && gateOn, sentenceGateLabel(gate));
-  // The pass: Got it is greyed after giving up (the round's sentences don't, skipped or not).
-  const passGotItLocked = !!pass && gaveUp && gateOn;
-  const gateWasLocked = useRef(gate.locked);
-  useEffect(() => {
-    if (gateWasLocked.current && !gate.locked && gate.needed > 0) {
-      track('study.sentence_gate', { action: 'unlocked', unlocked: true, needed: gate.needed, got: gate.got, card_type: card.card_type });
-    }
-    gateWasLocked.current = gate.locked;
-  }, [gate.locked, gate.needed, gate.got, card.card_type]);
-  const onSentenceRight = useCallback((key: string) => {
-    setGateKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
-  }, []);
-  /** On from the question in Hard mode: the Sentence round when there are sentences, else the answer. */
-  const openRoundOrAnswer = () => {
-    if (sentenceRoundOpens({ enabled: gateOn, cardType: card.card_type, sentenceCount: roundVisibleCount })) {
-      setRoundOpen(true);
-      track('study.sentence_round', { action: 'shown', got: 0, needed: Math.min(2, roundVisibleCount ?? 2) });
-      return;
-    }
-    setHardAtReveal(hardApplies);
-    setFlipped(true);
-  };
-  /**
-   * Gave up (Show answer / Skip before a right answer): Good / Easy greyed. The answer shows IN PLACE on
-   * the question, then "Continue to the sentences ›" goes on to the round (`hardModeGiveUpInPlace`); a
-   * card with no sentences goes to the answer side at once.
-   */
-  const giveUp = () => {
-    setRoundOpen(false);
-    setGaveUp(true);
-    setHardAtReveal(true);
-    track('study.hard_mode', { action: 'give_up', mode: hardModeSetting, card_type: card.card_type, ...hardWhere });
-    if (hardModeGiveUpInPlace(gateOn ? roundVisibleCount : 0)) {
-      setFeedbackOpen(true);
-      return;
-    }
-    setFeedbackOpen(false);
-    setFlipped(true);
-  };
-  // The answer is up in place (gave up on the question, the round still to come).
-  const answerInPlace = feedbackOpen && gaveUp && !flipped;
-  /**
-   * The question's Show answer / Check / a spoken or multiple-choice answer. Without Hard mode: the
-   * answer. In Hard mode: the answer checked on the question first (`attempted`), or — nothing tried —
-   * giving up.
-   */
-  const revealOrRound = (attempted = false) => {
-    if (flipped || roundOpen) return;
-    if (!hardApplies) {
-      setHardAtReveal(false);
-      setFlipped(true);
-      return;
-    }
-    if (!attempted) {
-      giveUp();
-      return;
-    }
-    setFeedbackOpen(true);
-  };
-  const revealOrRoundRef = useRef(revealOrRound);
-  revealOrRoundRef.current = revealOrRound;
-  const closeRound = useCallback(() => {
-    setRoundOpen(false);
-    setHardAtReveal(true);
-    setFlipped(true);
-  }, []);
+  /** The question's Show answer / Check / a spoken or multiple-choice answer: the answer side. */
+  const reveal = () => setFlipped(true);
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
   // What the writing sheet practises: the card's hanzi (⋯ → Write it) or one character (character sheet).
   const [writingText, setWritingText] = useState<string | null>(null);
   const { user } = useAuth();
@@ -1004,7 +865,7 @@ export function StudyCard({
         scheduleReplayRef.current();
         return;
       }
-      if (submit) revealOrRoundRef.current(!!text.trim());
+      if (submit) revealRef.current();
       else {
         // ✏️ Edit: the transcript in the box, focused, keyboard up; Check / Enter submits it.
         setTypingMode(true);
@@ -1048,11 +909,6 @@ export function StudyCard({
       revealed: flipped,
       answer: userAnswer,
       elapsed_ms: Date.now() - startTime,
-      ...(roundOpen ? { round_open: true } : {}),
-      ...(gateKeys.length ? { sentences_right: gateKeys } : {}),
-      ...(feedbackOpen ? { feedback_open: true } : {}),
-      ...(gaveUp ? { gave_up: true } : {}),
-      ...(roundLog.length ? { round_log: roundLog } : {}),
       ...(listenShown?.length ? { listen_shown: listenShown } : {}),
       ...(productionShown?.length ? { production_shown: productionShown } : {}),
       // How the answer was given + what its answer side shows (a spoken answer's / a take's "You said"), so a
@@ -1067,7 +923,7 @@ export function StudyCard({
         takeTranscript: hasTake ? transcriptionComparison?.transcribedHanzi : null,
       }),
     });
-  }, [scope, card.id, card.card_type, flipped, userAnswer, startTime, roundOpen, gateKeys, feedbackOpen, gaveUp, roundLog, listenShown, productionShown, spokenText, chosenExampleKey, practiceSaid, hasTake, transcriptionComparison]);
+  }, [scope, card.id, card.card_type, flipped, userAnswer, startTime, listenShown, productionShown, spokenText, chosenExampleKey, practiceSaid, hasTake, transcriptionComparison]);
   const savePointRef = useRef(savePoint);
   savePointRef.current = savePoint;
   useEffect(() => { savePoint(); }, [savePoint]);
@@ -1388,10 +1244,7 @@ export function StudyCard({
   }, [audioBlob, flipped]);
 
   const handleFlip = () => {
-    if (!flipped) {
-      // Something was tried: a typed / spoken / picked answer, or a read card's take.
-      revealOrRound(isTypingCard ? !!userAnswer.trim() : !!audioBlob);
-    }
+    if (!flipped) reveal();
   };
 
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1726,11 +1579,6 @@ export function StudyCard({
   };
 
   const handleRate = (rating: Rating) => {
-    // Good / Easy greyed while the sentences wait reach here only on their second tap (HardModeRatings,
-    // `overrideTap` — Jerome: "I don't like the locked answers … but I can still override it").
-    if (gate.needed > 0) {
-      track('study.sentence_gate', { action: 'rated', unlocked: !gate.locked, needed: gate.needed, got: gate.got, card_type: card.card_type });
-    }
     doneWithCardRef.current = true;
     const timeSpent = Date.now() - startTime;
     // The tutor's note was on screen for this review — show it once only.
@@ -1854,8 +1702,8 @@ export function StudyCard({
               <NoteImage imageKey={card.note.image_key} side="front" cardType={card.card_type} testId="study-picture-front" />
             )}
             <div style={{ fontSize: '1.5rem', fontWeight: 500 }}>{card.note.english}</div>
-            {/* Or say a sentence: English examples to say in Chinese (needs the 🎤, so online; hidden under a grid / a check). */}
-            {(!flipped || sayingAgain) && aiAvailable && !feedbackOpen && !(showMultipleChoice && shuffledMcOptions) && (
+            {/* Or say a sentence: English examples to say in Chinese (needs the 🎤, so online; hidden under a grid). */}
+            {(!flipped || sayingAgain) && aiAvailable && !(showMultipleChoice && shuffledMcOptions) && (
               <ProductionSentencePicker
                 examples={productionExampleList}
                 chosenKey={chosenExample?.key ?? null}
@@ -1942,7 +1790,7 @@ export function StudyCard({
           checking={readCheck.checking}
           claude={readCheck.claude}
           expected={card.note.hanzi}
-          celebrate={{ celebrated: questionResult === 'right' }}
+          celebrate
           onCoach={() => openYouSaidInCoach(transcribedHanzi, 'read')}
           sentence={sentenceAttempt}
           sentenceTone={readSentenceTone}
@@ -2050,7 +1898,7 @@ export function StudyCard({
 
   // The tone check of the spoken answer / 🎤 Say it practice (shared/pronunciation/toneCheck.ts): the check of the take
   // the card keeps, when it speaks for what he said. A failed one turns an accepted spoken answer ✗ (close / wrong)
-  // everywhere the verdict counts — the answer's colour, Hard mode, the pass suggestion — never a rating by itself.
+  // everywhere the verdict counts — the answer's colour, the pass suggestion — never a rating by itself.
   useToneCheckTick();
   const answerTone = (() => {
     if (!isTypingCard || mcAnswered) return null;
@@ -2073,7 +1921,6 @@ export function StudyCard({
     return { state, fits, take, verdict, source, exampleHanzi, reference: toneCheckReference(card.note.hanzi, exampleHanzi) };
   })();
   const answerToneResult = answerTone?.source === 'spoken' && answerTone.state?.status === 'done' ? answerTone.state.result : null;
-  const answerToneChecking = answerTone?.source === 'spoken' && answerTone.state?.status === 'checking';
   const answerToneSyllables = useMemo(
     () => (answerTone ? toneCheckSyllables(answerTone.reference, answerTone.exampleHanzi ? chosenExample?.pinyin : card.note.pinyin, (t) => autoPinyin(t)) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2113,30 +1960,6 @@ export function StudyCard({
     else playRecordingAtIndex(0);
   };
 
-  // The typed / said answer as the device judges it (null = nothing typed, or a grid).
-  const localAnswerVerdict: AnswerVerdict | null = (() => {
-    if (!isTypingCard || mcAnswered) return null;
-    const answer = userAnswer.trim();
-    if (!answer) return null;
-    const alts: string[] = card.note.alternatives ? (() => { try { return JSON.parse(card.note.alternatives!) as string[]; } catch { return []; } })() : [];
-    return answerWasSpoken ? checkSpokenAnswer(answer, card.note.hanzi, alts, card.note.pinyin) : checkTypedAnswer(answer, card.note.hanzi, alts);
-  })();
-  // Sentence answers checked by Claude (shared/study/sentenceAnswerCheck.ts): a sentence the device didn't
-  // accept is asked of the lesson answer check while Hard mode's check is up; its verdict then decides.
-  const sentenceCheck = useSentenceQuestionCheck({
-    showingKey: card.id,
-    cardType: card.card_type,
-    hanzi: card.note.hanzi,
-    pinyin: card.note.pinyin,
-    english: card.note.english,
-    answer: userAnswer,
-    spoken: answerWasSpoken,
-    localVerdict: localAnswerVerdict,
-    multipleChoice: mcAnswered,
-    active: feedbackOpen && hardApplies && !gaveUp && !flipped,
-    online: aiAvailable,
-    where: pass ? 'homework' : 'session',
-  });
   // The homework pass (shared/homework/pass-card.ts): what was tried before the reveal suggests
   // Got it / Not yet — the same verdicts the back shows (AnswerDiff, the grid, "You said").
   const passAnswered: PassAnsweredBy = isSpeakingCard
@@ -2146,16 +1969,14 @@ export function StudyCard({
       : 'none';
   const passSuggested: PassOutcome | null = (() => {
     if (!pass || !flipped) return null;
-    // Hard mode, given up: Not yet (Got it is locked).
-    if (passGotItLocked) return 'wrong';
     if (isTypingCard && userAnswer.trim()) {
       if (mcBackSlots) return 'wrong';
       const alts: string[] = card.note.alternatives ? (() => { try { return JSON.parse(card.note.alternatives!) as string[]; } catch { return []; } })() : [];
       const verdict = answerWasSpoken
         ? checkSpokenAnswer(userAnswer.trim(), card.note.hanzi, alts, card.note.pinyin)
         : checkTypedAnswer(userAnswer.trim(), card.note.hanzi, alts);
-      // A sentence Claude checked: its verdict (correct / acceptable = Got it). A failed tone check: Not yet.
-      return passSuggestion({ answerVerdict: toneCheckedVerdict(sentenceCheckedVerdict(verdict, sentenceCheck.check?.verdict), answerWasSpoken ? answerToneResult : null) });
+      // A failed tone check: Not yet.
+      return passSuggestion({ answerVerdict: toneCheckedVerdict(verdict, answerWasSpoken ? answerToneResult : null) });
     }
     return passSuggestion({ take: isSpeakingCard && audioBlob ? takeComparison : null });
   })();
@@ -2165,8 +1986,7 @@ export function StudyCard({
     for (const note of tutorNotes) markRecordingNoteSeen(note.id).catch(() => {});
     // A "Say it again" under way is dropped. The take itself goes nowhere: no review, no upload.
     if (sayingAgain) spoken.cancel();
-    if (right && passGotItLocked) return;
-    pass.onAnswer(right, { cardType: card.card_type, answered: passAnswered, suggested: passSuggested, timeMs: Date.now() - startTime, hard: gateOn });
+    pass.onAnswer(right, { cardType: card.card_type, answered: passAnswered, suggested: passSuggested, timeMs: Date.now() - startTime });
   };
 
   // A SPOKEN answer (🎤 on a typing card) or 🎤 Say it practice: the card's answer once, big, with
@@ -2182,7 +2002,6 @@ export function StudyCard({
     if (canSayPractice && practiceSaid && practiceVerdict) return { transcript: practiceSaid, verdict: practiceVerdict, source: 'practice' };
     return null;
   })();
-  // (A sentence Claude checked counts by its verdict: the "You said" row still compares the words with the card.)
   // The word used in a sentence of his own (shared/study/productionSentence.ts): ✓ Used in a sentence + the instant read.
   const productionAttempt = !!spokenBack && isProductionSentenceAttempt({ cardType: card.card_type, hanzi: card.note.hanzi, transcript: spokenBack.transcript, verdict: spokenBack.verdict });
   // The sentence's own verdict on this card too: one of the note's examples said (the picked one first) = ✓ without a
@@ -2207,137 +2026,11 @@ export function StudyCard({
     reading: aiAvailable && (productionInstant.status === 'loading' || (productionInstant.status === 'idle' && !productionIsExample)),
   });
   const spokenAnswerAccepted = !!spokenBack && spokenBack.source === 'spoken'
-    && isAcceptedVerdict(toneCheckedVerdict(sentenceCheckedVerdict(spokenBack.verdict, sentenceCheck.check?.verdict), answerToneResult));
+    && isAcceptedVerdict(toneCheckedVerdict(spokenBack.verdict, answerToneResult));
 
-  // Hard mode: the question's own answer, checked on the question (shared/study/hardMode.ts) — the same
-  // checks the answer side uses: typed / spoken verdict, the grid all right, a read card's "You said".
-  // A typing card's verdict on the question (null = not a typing card / nothing typed).
-  const questionVerdict: AnswerVerdict | null = (() => {
-    if (!feedbackOpen || !isTypingCard) return null;
-    if (!userAnswer.trim()) return null;
-    if (mcAnswered) return mcBackSlots ? 'wrong' : 'exact';
-    // A spoken answer: its tone check too (a failed one = ≈ / ✗).
-    return answerWasSpoken && sentenceCheck.verdict ? toneCheckedVerdict(sentenceCheck.verdict, answerToneResult) : sentenceCheck.verdict;
-  })();
-  const questionResult = (() => {
-    if (!feedbackOpen) return null;
-    // The tone check is at most a few seconds behind the take (then "Tones not checked"): Hard mode's verdict waits for it.
-    if (isTypingCard && questionVerdict && (sentenceCheck.checking || (answerWasSpoken && answerToneChecking))) return 'checking' as const;
-    if (isTypingCard) return questionVerdict ? hardModeQuestionResult({ answerVerdict: questionVerdict }) : null;
-    if (!hasTake) return null;
-    const take: HardModeTake = takeComparison && !isTranscribing && !readCheck.checking
-      ? { status: 'done', isMatch: takeComparison.isMatch, containsExpected: takeComparison.containsExpected, tonesOff: !!takeComparison.tonesOff }
-      : transcriptionOffline || transcriptionError ? { status: 'unknown' } : { status: 'checking' };
-    return hardModeQuestionResult({ take });
-  })();
-  const questionSaid = !feedbackOpen ? null
-    : isTypingCard ? userAnswer.trim() || null
-      : transcriptionComparison ? tidySpokenTranscript(transcriptionComparison.transcribedHanzi, card.note.hanzi) || null : null;
-  const roundFollows = hardModeRoundFollows(questionResult, roundVisibleCount);
-  // Right but not the card's hanzi (a homophone / a listed alternative): the check holds with the
-  // difference until Next (shared/study/answerDifference.ts).
-  const questionHeld = questionResult === 'right' ? (sentenceCheck.check ? sentenceCheck.difference : questionDifference(questionVerdict)) : null;
-  /** Right (or not checkable): on to the Sentence round, or the answer. */
-  const hardNext = () => {
-    if (!feedbackOpen) return;
-    setFeedbackOpen(false);
-    track('study.hard_mode', { action: 'next', mode: hardModeSetting, result: questionResult ?? undefined, card_type: card.card_type, ...hardWhere });
-    openRoundOrAnswer();
-  };
-  const hardNextRef = useRef(hardNext);
-  hardNextRef.current = hardNext;
-  // A result is tracked once; ✓ Right goes on by itself after a short beat.
-  const trackedResult = useRef<string | null>(null);
-  useEffect(() => {
-    if (!questionResult || questionResult === 'checking') { if (!feedbackOpen) trackedResult.current = null; return; }
-    if (trackedResult.current === questionResult) return;
-    trackedResult.current = questionResult;
-    if (gaveUp) return;
-    if (questionResult === 'right') {
-      track('study.hard_mode', { action: 'right', mode: hardModeSetting, card_type: card.card_type, ...hardWhere });
-      if (questionHeld) {
-        track('study.round_difference_shown', { kind: 'question', reason: questionHeld, verdict: sentenceCheck.check?.verdict ?? questionVerdict ?? undefined, where: pass ? 'homework' : 'session', held: true });
-        return;
-      }
-      const id = window.setTimeout(() => hardNextRef.current(), HARD_MODE_RIGHT_BEAT_MS);
-      return () => window.clearTimeout(id);
-    }
-    if (questionResult !== 'unknown') track('study.hard_mode', { action: 'miss', mode: hardModeSetting, result: questionResult, card_type: card.card_type, ...hardWhere });
-  }, [questionResult, feedbackOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Reopened with nothing to judge (the take didn't survive a reload): back to the question.
-  useEffect(() => {
-    if (feedbackOpen && questionResult === null && !gaveUp) setFeedbackOpen(false);
-  }, [feedbackOpen, questionResult, gaveUp]);
-  // Hard mode switched off (header chip / Settings) while the check or the round is up: the answer.
-  useEffect(() => {
-    if (!hardApplies && !flipped && (feedbackOpen || roundOpen)) {
-      setFeedbackOpen(false);
-      setRoundOpen(false);
-      setHardAtReveal(false);
-      setFlipped(true);
-    }
-  }, [hardApplies, flipped, feedbackOpen, roundOpen]);
-  /** 🔁 Try again: the same question again — record again / say again / type again / pick again. */
-  const hardTryAgain = () => {
-    track('study.hard_mode', { action: 'retry', mode: hardModeSetting, result: questionResult ?? undefined, card_type: card.card_type, ...hardWhere });
-    trackedResult.current = null;
-    setFeedbackOpen(false);
-    stopAudio();
-    if (!isTypingCard) {
-      clearRecording();
-      setTakeOnly(false);
-      if (aiAvailable) startRecordingWithDelay();
-      return;
-    }
-    const wasSpoken = answerWasSpoken;
-    setUserAnswer('');
-    setSpokenText(null);
-    if (mcAnswered) {
-      setMcAnswered(false);
-      setMcSelections([]);
-      return;
-    }
-    if (wasSpoken && aiAvailable && !typingMode) {
-      spoken.start();
-      return;
-    }
-    setTypingMode(true);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  };
-  /**
-   * On from a sentence answer whose answer is already on screen (shared/study/sentenceAnswerCheck.ts
-   * `sentenceCheckView`): giving up, as 👁 Show answer — Good / Easy greyed, Got it locked — but straight on to
-   * the round (or the answer side): the answer was shown in place already.
-   */
-  const sentenceMoveOn = () => {
-    setGaveUp(true);
-    setHardAtReveal(true);
-    track('study.hard_mode', { action: 'give_up', mode: hardModeSetting, card_type: card.card_type, ...hardWhere });
-    setFeedbackOpen(false);
-    stopAudio();
-    openRoundOrAnswer();
-  };
-  /**
-   * ✏️ Type it — a spoken sentence Claude checked: the box, holding what was said, to fix it by hand
-   * (then Check: a typed answer, checked afresh).
-   */
-  const hardTypeInstead = () => {
-    track('study.hard_mode', { action: 'retry', mode: hardModeSetting, result: questionResult ?? undefined, card_type: card.card_type, ...hardWhere });
-    trackedResult.current = null;
-    setFeedbackOpen(false);
-    stopAudio();
-    setSpokenText(null);
-    setTypingMode(true);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  };
-
-  // A typed answer judged right on the answer side (an exact / equivalent / alternative / punctuation-only match, or
-  // Claude's sentence check said right).
+  // A typed answer judged right on the answer side (an exact / equivalent / alternative / punctuation-only match).
   const typedAnswerRight = isTypingCard && !!userAnswer.trim() && !mcBackSlots && !(spokenBack?.source === 'spoken')
-    && isAcceptedVerdict(sentenceCheckedVerdict(
-      checkTypedAnswer(userAnswer.trim(), card.note.hanzi, card.note.alternatives ? JSON.parse(card.note.alternatives) : []),
-      sentenceCheck.check?.verdict,
-    ));
+    && isAcceptedVerdict(checkTypedAnswer(userAnswer.trim(), card.note.hanzi, card.note.alternatives ? JSON.parse(card.note.alternatives) : []));
   // The typed-answer diff ("✗ N extra characters · YOUR ANSWER") belongs to the typing cards only: a read card's
   // answer is a take, shown as its "You said" box — never as a typed answer, whatever came back from a resume point.
   const typedDiffAllowed = isTypingCard && card.card_type !== READ_CARD_TYPE;
@@ -2351,16 +2044,15 @@ export function StudyCard({
           </div>
         ) : typedDiffAllowed && userAnswer && !(spokenBack?.source === 'spoken') ? (
           // Show character-by-character diff for typed answers; a right one gets the "right" moment (wash, ✓, a small
-          // burst, the feel — once: Hard mode's check of the question already celebrated it).
+          // burst, the feel).
           <div className={`mb-3${typedAnswerRight ? ' right-moment-host result-surface result-surface--right study-back-right' : ''}`}>
-            {typedAnswerRight && <RightMoment where="typed_answer" celebrated={questionResult === 'right'} feel />}
+            {typedAnswerRight && <RightMoment where="typed_answer" feel />}
             <AnswerDiff
                 userAnswer={userAnswer.trim()}
                 correctAnswer={card.note.hanzi}
                 alternatives={card.note.alternatives ? JSON.parse(card.note.alternatives) : undefined}
                 onCharacterClick={handleCharacterClick}
                 newChars={newChars}
-                claudeVerdict={sentenceCheck.check?.verdict}
               />
           </div>
         ) : (
@@ -2392,7 +2084,7 @@ export function StudyCard({
         {spokenBack && (
           <div className={spokenBack.source === 'spoken' && spokenAnswerAccepted ? 'right-moment-host study-back-right-row' : undefined}>
           {spokenBack.source === 'spoken' && spokenAnswerAccepted && (
-            <RightMoment where="typed_answer" celebrated={questionResult === 'right'} feel key={spokenBack.transcript} />
+            <RightMoment where="typed_answer" feel key={spokenBack.transcript} />
           )}
           <YouSaidRow
             transcript={spokenBack.transcript}
@@ -2433,12 +2125,6 @@ export function StudyCard({
               exampleInRow
             />
           )}
-          </div>
-        )}
-        {/* Claude's check of this sentence answer (Hard mode's question): its verdict stays on the answer side. */}
-        {sentenceCheck.check && userAnswer.trim() && (
-          <div className="study-back-sentence-check" data-testid="study-sentence-check" style={{ textAlign: 'left' }}>
-            <AnswerCheckBody check={sentenceCheck.check} answer={userAnswer.trim()} compact speak={(text) => playAudio(null, text, API_BASE)} />
           </div>
         )}
         {/* Word tags: part of speech · register · measure word · HSK… (Settings → Cards & answers turns them off) */}
@@ -3330,7 +3016,7 @@ export function StudyCard({
       const answer = mcSubmittedAnswer(options, mcSelections);
       setUserAnswer(answer);
       setMcAnswered(true);
-      if (!flipped) revealOrRound(!!answer.trim());
+      if (!flipped) reveal();
     };
 
     // A long answer (a whole sentence: a dozen rows) scrolls inside the grid while the
@@ -3613,12 +3299,12 @@ export function StudyCard({
     );
   };
 
-  // The counts never wrap or get cut: the chips go icon-only, then the numbers get smaller (useTopbarFit).
+  // The counts never wrap or get cut: the offline chip goes icon-only, then the numbers get smaller (useTopbarFit).
   const topbarRef = useRef<HTMLDivElement>(null);
-  const topbarFit = useTopbarFit(topbarRef, `${counts.new}+${counts.secondaryNew}+${counts.learning}+${counts.review}|${hardModeSetting}|${effectiveOffline}|${!!pass}`);
+  const topbarFit = useTopbarFit(topbarRef, `${counts.new}+${counts.secondaryNew}+${counts.learning}+${counts.review}|${effectiveOffline}|${!!pass}`);
 
   // 💬 Ask Claude about an answer the check didn't explain (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"):
-  // every AnswerDiff on this card (Hard mode, the Sentence round, the homework pass) opens THIS card's Claude thread with
+  // every AnswerDiff on this card (the session and the homework pass) opens THIS card's Claude thread with
   // the question already sent. Online only — offline nothing is offered.
   const answerAsk = useMemo<AnswerAskValue | null>(() => (isOnline && !effectiveOffline ? {
     ask: (question: string) => {
@@ -3647,10 +3333,6 @@ export function StudyCard({
             >
               ↺
             </button>
-            {/* Hard mode: Off · Red cards only · All cards (the regular session only) */}
-            {inStudySession && !pass && <HardModeChip />}
-            {/* The pass's own Hard mode (default All): All words · Words I miss · Off */}
-            {pass?.hard && <HardModeChip pass />}
             {/* D3: automatic from NetworkContext, manual override kept; label says which */}
             <OfflineModeToggle />
             <button
@@ -3707,34 +3389,14 @@ export function StudyCard({
           onPointerDown={handleCardPointerDown}
           onClick={handleCardClick}
         >
-          {!flipped && roundOpen ? (
-            <SentenceRound
-              showingKey={card.id}
-              noteId={card.note.id}
-              question={card.card_type === 'meaning_to_hanzi' ? card.note.english : card.note.hanzi}
-              questionIsChinese={card.card_type !== 'meaning_to_hanzi'}
-              sentences={roundSentenceRows}
-              kind={listenRound ? 'listen' : 'card'}
-              stats={roundStats}
-              word={card.note.hanzi}
-              right={gateKeys}
-              onRight={onSentenceRight}
-              onDone={closeRound}
-              onSkip={closeRound}
-              doneCheer={pass ? passRoundDoneCheer : gaveUp ? hardModeGaveUpCheer : undefined}
-              initialIds={roundLog.map((e) => e.id)}
-              onPicked={onRoundPicked}
-              onResult={onRoundResult}
-              where={pass ? 'homework' : 'session'}
-            />
-          ) : !flipped ? (
+          {!flipped ? (
             <>
               <div className={`study-card-main ${isTypingCard ? 'study-card-main--typing' : ''}`}>
                 {renderFront()}
               </div>
 
               {/* Sentence clue section */}
-              {!flipped && !feedbackOpen && (
+              {!flipped && (
                 <div className="mt-3 mb-3" style={{ textAlign: 'center' }}>
                   {!showSentenceClue ? (
                     <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -3827,42 +3489,7 @@ export function StudyCard({
               )}
 
               <div className="study-card-actions text-center">
-                {answerInPlace ? (
-                  <HardModeFeedback
-                    result="revealed"
-                    said={questionSaid}
-                    spoken={!isTypingCard || answerWasSpoken}
-                    roundFollows={hardModeGiveUpInPlace(roundVisibleCount)}
-                    answer={{ hanzi: card.note.hanzi, pinyin: card.note.pinyin, english: card.note.english }}
-                    onPlayAnswer={() => playAudio(card.note.audio_url || null, card.note.hanzi, API_BASE)}
-                    onTryAgain={hardTryAgain}
-                    onShowAnswer={giveUp}
-                    onNext={hardNext}
-                    readAgain={{ hanzi: card.note.hanzi, pinyin: card.note.pinyin, cardType: card.card_type, where: pass ? 'homework' : 'session', onStart: stopAudio }}
-                  />
-                ) : feedbackOpen && questionResult ? (
-                  <HardModeFeedback
-                    result={questionResult}
-                    said={questionSaid}
-                    spoken={!isTypingCard || answerWasSpoken}
-                    roundFollows={roundFollows}
-                    difference={questionHeld && questionSaid ? { reason: questionHeld, said: questionSaid, model: card.note.hanzi, modelPinyin: card.note.pinyin } : null}
-                    onTryAgain={hardTryAgain}
-                    onShowAnswer={giveUp}
-                    onNext={hardNext}
-                    check={sentenceCheck.check ?? (isSpeakingCard ? readCheck.check : null)}
-                    checkingLabel={sentenceCheck.checking ? SENTENCE_CHECKING : isSpeakingCard && readCheck.checking ? READ_TAKE_CHECKING : undefined}
-                    onTypeInstead={sentenceCheck.check && answerWasSpoken && questionResult !== 'right' ? hardTypeInstead : undefined}
-                    speak={(text) => playAudio(null, text, API_BASE)}
-                    sentenceView={sentenceCheck.view}
-                    diffOnQuestion={isSpeakingCard}
-                    answer={{ hanzi: card.note.hanzi, pinyin: card.note.pinyin, english: card.note.english }}
-                    onPlayAnswer={() => playAudio(card.note.audio_url || null, card.note.hanzi, API_BASE)}
-                    onMoveOn={sentenceMoveOn}
-                    readAgain={{ hanzi: card.note.hanzi, pinyin: card.note.pinyin, cardType: card.card_type, where: pass ? 'homework' : 'session', onStart: stopAudio }}
-                    moveOnLabel={hardModeRevealedNextLabel(hardModeGiveUpInPlace(gateOn ? roundVisibleCount : 0))}
-                  />
-                ) : isTypingCard ? (
+                {isTypingCard ? (
                   renderTypingActions()
                 ) : isSpeakingCard ? (
                   renderSpeakingCardButtons()
@@ -3906,11 +3533,8 @@ export function StudyCard({
                     {...(pass ? { variant: 'pass' as const } : { compact: true })}
                     practise
                     showingKey={card.id}
-                    onPractiseRight={onSentenceRight}
-                    onRowCount={setSentenceCount}
-                    roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
-                    markUnseen={listenRound}
+                    markUnseen={card.card_type === 'audio_to_hanzi'}
                   />
                   {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
                       with the text and the source now the answer is out — every card type, the study session and the
@@ -3934,20 +3558,9 @@ export function StudyCard({
                 suggested={passSuggested}
                 onAnswer={handlePassAnswer}
                 disabled={isRating}
-                gotItLocked={passGotItLocked ? { line: PASS_GAVE_UP_LINE, overridePrompt: PASS_GOT_IT_OVERRIDE } : undefined}
               />
             ) : (
-              <>
-                <HardModeRatings
-                  goodEasy={goodEasy}
-                  intervalPreviews={intervalPreviews}
-                  onRate={handleRate}
-                  disabled={isRating}
-                  resetKey={gate.got}
-                  onArmed={() => track('study.sentence_gate', { action: 'blocked', unlocked: false, needed: gate.needed, got: gate.got, card_type: card.card_type })}
-                  onOverride={(rating) => track('study.hard_mode_override', { rating: rating === 3 ? 'easy' : 'good', reason: goodEasy.reason ?? 'sentences', card_type: card.card_type })}
-                />
-              </>
+              <RatingButtons intervalPreviews={intervalPreviews} onRate={handleRate} disabled={isRating} />
             )}
           />
         )}

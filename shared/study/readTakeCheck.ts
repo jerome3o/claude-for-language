@@ -2,7 +2,7 @@
  * A read card's take checked by Claude when the device can't accept it (docs/STUDY_SESSION.md "You said" →
  * "Read takes checked by Claude").
  *
- * Jerome, Nov 2026 (Hard mode, a sentence card 我越学中文，越觉得英文很繁琐。 read aloud): the box said
+ * Jerome, Nov 2026 (a sentence card 我越学中文，越觉得英文很繁琐。 read aloud): the box said
  * "✕ Didn't match" for 我越学中文，越觉得英语很"繁琐"。 — "can you update the logic of matching here to be more
  * like the other more advanced answer checking?". Two differences: the recogniser's quote marks (never
  * matter now — `compareTranscription` drops every punctuation mark, `tidySpokenTranscript` hides them) and
@@ -15,9 +15,9 @@
  * machinery as the sentence answers — cached for everyone, cost guard `ai`) as a READ-ALOUD check
  * (`exercise_type: 'read_aloud'`, spoken; model = the card's hanzi, answer = his tidied transcript). Its
  * verdict replaces the bare ✗:
- * - correct → ✓ Right (as a device match: Good / Easy, Hard mode's ✓, the pass's Got it);
+ * - correct → ✓ Right (as a device match: the pass's Got it);
  * - acceptable / almost → ≈ Close with Claude's one-line reason ("You said 英语 — the card has 英文 (same
- *   meaning)") — as the device's ≈ Close today (Hard mode ≈ Nearly). A same-meaning word is never ✗;
+ *   meaning)") — as the device's ≈ Close today. A same-meaning word is never ✗;
  * - wrong → ✗ Didn't match with Claude's tip.
  * While it runs the box says "Checking…"; offline or failed → the device's verdict stays.
  *
@@ -97,8 +97,7 @@ export function readTakeClaudeState(verdict: AnswerCheckVerdict): Exclude<ReadTa
 }
 
 /**
- * The take as every rule downstream reads it (the box, Hard mode's question result, the pass's
- * suggestion): the device's, or — for a take Claude checked — Claude's verdict as match / tones off / miss.
+ * The take as every rule downstream reads it (the box, the pass's suggestion): the device's, or — for a take Claude checked — Claude's verdict as match / tones off / miss.
  */
 export function readTakeChecked<T extends ReadTakeComparison>(c: T, claude: AnswerCheckVerdict | null | undefined): T {
   if (!claude || readTakeDeviceState(c) !== 'miss') return c;

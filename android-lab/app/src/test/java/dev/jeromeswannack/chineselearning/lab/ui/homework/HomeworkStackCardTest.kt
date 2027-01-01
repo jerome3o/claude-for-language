@@ -9,7 +9,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.ChoiceExercise
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.core.LessonSentence
 import dev.jeromeswannack.chineselearning.lab.fx.LocalStudyFeel
 import dev.jeromeswannack.chineselearning.lab.fx.StudyFeelPlayer
@@ -64,12 +64,12 @@ class HomeworkStackCardTest : LabScreenshotTest() {
         compose.onNodeWithTag(STACK_VERDICT_TAG).assertTextEquals("✓")
         assertEquals(1, compose.onAllNodesWithTag(STACK_BURST_TAG).fetchSemanticsNodes().size)
         compose.mainClock.advanceTimeBy(2_000)
-        assertEquals(listOf(HardMode.FEEL_SUCCESS), felt)
+        assertEquals(listOf(StudyFeel.SUCCESS), felt)
         // Continue: on at once, nothing felt again.
         compose.onNodeWithText("Continue").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(listOf<Boolean?>(true), answers)
-        assertEquals(listOf(HardMode.FEEL_SUCCESS), felt)
+        assertEquals(listOf(StudyFeel.SUCCESS), felt)
     }
 
     @Test fun wrongShakesWithTheMissFeel() {
@@ -80,10 +80,10 @@ class HomeworkStackCardTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(2_000)
         compose.onNodeWithTag(STACK_VERDICT_TAG).assertTextEquals("✗")
         assertEquals(0, compose.onAllNodesWithTag(STACK_BURST_TAG).fetchSemanticsNodes().size)
-        assertEquals(listOf(HardMode.FEEL_MISS), felt)
+        assertEquals(listOf(StudyFeel.MISS), felt)
         compose.onNodeWithText("Continue").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(listOf<Boolean?>(false), answers)
-        assertEquals(listOf(HardMode.FEEL_MISS), felt)
+        assertEquals(listOf(StudyFeel.MISS), felt)
     }
 }

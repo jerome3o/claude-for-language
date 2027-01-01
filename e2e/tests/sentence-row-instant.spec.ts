@@ -136,10 +136,6 @@ function holdChecks(page: Page, replyWith?: unknown) {
 
 test.beforeEach(async ({ context, page }) => {
   await skipFirstCardExplainer(context);
-  // The plain card: no Hard mode, no sentence gate.
-  await page.addInitScript(() => {
-    try { localStorage.setItem('sentence-gate-v1', 'off'); } catch { /* ignore */ }
-  });
   await routeTakes(page);
 });
 

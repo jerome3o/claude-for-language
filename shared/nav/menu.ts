@@ -144,8 +144,8 @@ export interface SettingsCategory {
 /** Settings, in order; each opens `/settings/<id>`. */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
   { id: 'study', icon: '📆', label: 'Study', hint: 'New cards a day · Order · Today’s plan' },
-  { id: 'cards', icon: '🃏', label: 'Cards & answers', hint: 'Hard mode · Tones · Sentences' },
-  { id: 'lessons', icon: '📒', label: 'Lessons & homework', hint: 'Revision · Hard mode · Handwriting' },
+  { id: 'cards', icon: '🃏', label: 'Cards & answers', hint: 'Spoken answers · Tones · Sentences' },
+  { id: 'lessons', icon: '📒', label: 'Lessons & homework', hint: 'Revision · Stack · Handwriting' },
   { id: 'listening', icon: '🔊', label: 'Listening & voices', hint: 'Speed · Voices · Podcast feed' },
   { id: 'chat', icon: '💬', label: 'Claude & chat', hint: 'Answer language · Checks · Privacy' },
   { id: 'notifications', icon: '🔔', label: 'Notifications', hint: 'Messages · Calls · E-mails' },
@@ -173,8 +173,6 @@ export const SETTINGS = [
   setting({ id: 'mini-goal', category: 'study', label: 'Mini goal', show: 'studies', keywords: 'celebrate milestone confetti chunk' }),
   setting({ id: 'bury-siblings', category: 'study', label: 'One card type per word a day', show: 'studies', keywords: 'bury siblings same word other card types' }),
 
-  setting({ id: 'hard-mode', category: 'cards', label: 'Hard mode', show: 'studies', keywords: 'difficult sentence round check answer' }),
-  setting({ id: 'sentences-by-ear', category: 'cards', label: 'Sentences by ear', show: 'studies', keywords: 'hard mode listening' }),
   setting({ id: 'spoken-answers', category: 'cards', label: 'Spoken answers', show: 'studies', keywords: 'microphone skip review submit speak say voice answer' }),
   setting({ id: 'tone-check', category: 'cards', label: 'Tone check', show: 'studies', keywords: 'tones pronunciation fussy strict 声调' }),
   setting({ id: 'sentence-style', category: 'cards', label: 'Example sentence style', show: 'studies', keywords: 'everyday casual formal examples' }),
@@ -184,7 +182,6 @@ export const SETTINGS = [
   setting({ id: 'study-feel', category: 'cards', label: 'Haptics and sounds on right answers', show: 'studies', app: 'web', keywords: 'vibrate buzz chime sound mute' }),
   setting({ id: 'card-check', category: 'cards', label: 'Check new words for mistakes', keywords: 'errors correct typo pinyin' }),
 
-  setting({ id: 'homework-hard-mode', category: 'lessons', label: 'Hard mode in homework', show: 'studies', keywords: 'difficult pass one-off' }),
   setting({ id: 'revision', category: 'lessons', label: 'Revision a day', show: 'studies', keywords: 'minutes lessons today repeat' }),
   setting({ id: 'stack-revisions', category: 'lessons', label: 'Revisions in the homework stack', show: 'studies', keywords: 'exercises a day' }),
   setting({ id: 'handwriting', category: 'lessons', label: 'Skip handwriting exercises', show: 'studies', keywords: 'write strokes draw characters' }),

@@ -1,6 +1,5 @@
 /**
- * 🎤 on the study card's example sentence rows (docs/STUDY_SESSION.md "Practise a sentence aloud")
- * and the optional "Get two sentences right before Good / Easy" gate built on it.
+ * 🎤 on the study card's example sentence rows (docs/STUDY_SESSION.md "Practise a sentence aloud").
  *
  * A row's 🎤 sits left of its ▶ once something is open:
  * - **read** — the row shows its Chinese (normal mode, or English-first with the Chinese revealed):
@@ -12,11 +11,10 @@
  *   that sentence may still be a right translation, so (online) it goes to Claude's lesson answer
  *   check (`POST /api/lessons/answer-check`, exercise_type translate, input spoken — cached, an exact
  *   match never reaches the model) and its verdict decides. Offline / no check → "You said" vs the
- *   sentence plus "Check online for other ways to say it". The row then reveals its Chinese.
+ *   sentence alone. The row then reveals its Chinese.
  * - nothing open yet (a blank listen-first row) → no 🎤.
  *
- * Practice only: nothing is recorded, no review event, the card's rating is never touched — except
- * through the gate below, which only decides whether Good / Easy are greyed (a second tap still rates).
+ * Practice only: nothing is recorded, no review event, the card's rating is never touched.
  *
  * Lab port: core `SentencePractise.kt`, parity-tested (parity/fixtures/sentence-practise.ts).
  */
@@ -59,8 +57,6 @@ export const SENTENCE_PRACTISE_LISTENING: Record<SentencePractiseMode, string> =
 };
 export const SENTENCE_PRACTISE_STOP = 'Stop — check what I said';
 export const SENTENCE_PRACTISE_CHECKING = 'Checking your translation…';
-/** A translate take that isn't the sentence and couldn't be checked by Claude (offline / failed). */
-export const SENTENCE_PRACTISE_CHECK_ONLINE = 'Check online for other ways to say it';
 
 /**
  * Stopping a take is INTENTIONAL (Jerome: "when I tap anywhere on the screen it finishes the audio recording,
@@ -76,10 +72,8 @@ export function sentenceStopBar(listening: boolean, finishing: boolean): 'stop' 
 export const SENTENCE_PRACTISE_STOP_RECORDING = TAKE_LOCK_STOP;
 export const SENTENCE_PRACTISE_CHECKING_TAKE = TAKE_LOCK_CHECKING;
 
-/** right = counts (the gate); close = nearly; wrong; failed / empty = no take to judge. */
+/** right; close = nearly; wrong; failed / empty = no take to judge. */
 export type SentencePractiseResult = 'right' | 'close' | 'wrong' | 'failed' | 'empty';
-/** How the result was decided: on the device, by Claude's check, or on the device for want of one. */
-export type SentencePractiseVia = 'local' | 'claude' | 'offline';
 
 /** The device's own judgement counts as right: said as written, or the same sounds (homophones). */
 export function isLocalRight(state: SpokenResultState): boolean {
@@ -144,17 +138,6 @@ export function sentencePractiseResult(
   return state === 'wrong' ? 'wrong' : 'close';
 }
 
-/** `study.sentence_practise { via }`: read and a right translate take are local; else Claude, or offline without a check. */
-export function sentencePractiseVia(take: SentenceTake, claudeAnswered: boolean): SentencePractiseVia {
-  if (!take.askClaude) return 'local';
-  return claudeAnswered ? 'claude' : 'offline';
-}
-
-/** Show "Check online for other ways to say it" (a translate take Claude never judged). */
-export function showCheckOnline(take: SentenceTake, claudeAnswered: boolean, checking: boolean): boolean {
-  return take.askClaude && !claudeAnswered && !checking;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Instant read first (docs/STUDY_SESSION.md "Practise a sentence aloud" → "Instant read first")
 // ---------------------------------------------------------------------------------------------
@@ -164,17 +147,15 @@ export function showCheckOnline(take: SentenceTake, claudeAnswered: boolean, che
 // sentence row's translate take that isn't the sentence fires BOTH at once: Jev's instant read (surface `translate`,
 // ~0.1–0.5 s) and Claude's answer check (asked to skip itself when the server's own read is quiet — `skip_if_quiet`).
 //
-// - A quiet read (nothing wrong — `isQuietInstant`) decides: green "✓ Natural" at once, the row counts as right for the
-//   gate, and Claude's verdict is DROPPED when it lands (kept only for "Explain more ›").
+// - A quiet read (nothing wrong — `isQuietInstant`) decides: green "✓ Natural" at once, and Claude's
+//   verdict is DROPPED when it lands (kept only for "Explain more ›").
 // - Anything else: the instant line at once — "≈ Could be better" (yellow) or "✗ Meaning off / Hard to follow" (red) with
 //   the issue pills — and Claude's verdict REPLACES it when it lands (the Coach's hand-over: never an instant chip
-//   beside Claude's grade). Yellow / red never count for the gate until Claude says right.
+//   beside Claude's grade).
 // - Whichever is final first wins and never flips: a Claude verdict that lands before any quiet read (a cached check)
 //   decides as before; a later quiet read doesn't turn it green.
 // - Claude unavailable (offline, a failure): the device's judgement, the instant line if there is one, and "Checking
 //   needs a connection" offline.
-//
-// The Sentence round keeps Claude as the judge (its exercises are Hard mode's) — only the rows use this.
 
 /** Jev's read of the take: on its way, in, or none to be had (offline, a failure, no key). */
 export type SentenceRowInstant = { status: 'waiting' } | { status: 'done'; result: InstantResult } | { status: 'none' };
@@ -239,15 +220,6 @@ export function sentenceRowResult(practised: PractisedSentence, check: SentenceR
   if (!check.decided) return null;
   if (check.decided === 'instant') return 'right';
   return sentencePractiseResult(practised, check.decided === 'claude' && check.claude.status === 'done' ? check.claude.verdict : null);
-}
-
-/**
- * Does this take count toward "Get two sentences right before Good / Easy"? Only a DECIDED right: an instant green
- * (a quiet read) counts at once; a yellow / red instant line never does by itself — only Claude's correct / acceptable
- * after it (or a device match, which never reaches here).
- */
-export function sentenceRowCountsForGate(practised: PractisedSentence, check: SentenceRowCheck): boolean {
-  return sentenceRowResult(practised, check) === 'right';
 }
 
 /** `study.sentence_practise { via }` for a decided row: instant (Jev's quiet read) | claude | offline (the device's). */
@@ -338,54 +310,4 @@ export function sentenceRowView(check: SentenceRowCheck, opts: { online: boolean
     return { kind: 'device', line, checking: false, note: opts.online ? SENTENCE_ROW_CHECK_FAILED : SENTENCE_ROW_NEEDS_CONNECTION };
   }
   return { kind: 'waiting', line, checking: true, note: null };
-}
-
-// ---------------------------------------------------------------------------------------------
-// The gate — Good / Easy wait (greyed, not locked) for two sentences (part of Hard mode)
-// ---------------------------------------------------------------------------------------------
-
-/** How many example sentences must be said right with 🎤 before Good / Easy stop being greyed. */
-export const SENTENCE_GATE_TARGET = 2;
-/**
- * The cards it gates in Hard mode: the reading and meaning cards, and the listening card (its round is
- * "say it in Chinese" — `pickListenRoundExercises` in sentenceRound.ts).
- */
-export const SENTENCE_GATE_CARD_TYPES: readonly string[] = ['hanzi_to_meaning', 'meaning_to_hanzi', 'audio_to_hanzi'];
-
-export interface SentenceGate {
-  /** Sentences to get right on this showing (0 = no gate). */
-  needed: number;
-  /** Got right so far (distinct sentences, capped at `needed`). */
-  got: number;
-  /** Not enough right yet: Good / Easy are greyed (a second tap still rates — `goodEasyGate` in hardMode.ts). */
-  locked: boolean;
-}
-
-/**
- * The gate on one showing of a card. `sentenceCount` = the card's sentence + its set (null while
- * the list is still loading — the gate then asks for the full target); fewer than the target → as
- * many as exist; none → no gate. `rightKeys` = the rows said right on this showing (each once).
- */
-export function sentenceGate(args: {
-  enabled: boolean;
-  cardType: string;
-  sentenceCount: number | null;
-  rightKeys: readonly string[];
-}): SentenceGate {
-  const applies = args.enabled && SENTENCE_GATE_CARD_TYPES.includes(args.cardType);
-  const count = args.sentenceCount == null ? SENTENCE_GATE_TARGET : Math.max(0, Math.floor(args.sentenceCount));
-  const needed = applies ? Math.min(SENTENCE_GATE_TARGET, count) : 0;
-  const got = Math.min(needed, new Set(args.rightKeys).size);
-  return { needed, got, locked: got < needed };
-}
-
-/**
- * Why Good / Easy are greyed, for screen readers only (the buttons' accessible label — there is NO line above
- * the ratings: Jerome, Nov 2026, "we don't need that extra bar above the ratings at all"; the greyed buttons, the
- * ringed Hard and "tap twice" say it on screen): "Try the sentences first · 1/2 right". null = nothing greyed
- * (no gate, or enough right — the old "✓ 2/2 right — Good and Easy unlocked" banner is gone).
- */
-export function sentenceGateLabel(gate: SentenceGate): string | null {
-  if (gate.needed === 0 || !gate.locked) return null;
-  return `Try the sentences first · ${gate.got}/${gate.needed} right`;
 }

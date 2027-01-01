@@ -74,7 +74,7 @@ export async function getLocalNoteSentences(noteId: string): Promise<LocalNoteSe
 }
 
 /**
- * A note's sentences as ONE list for every reader (the card's list, the Sentence round, Listen in context):
+ * A note's sentences as ONE list for every reader (the card's list, Listen in context):
  * the card's own sentence row first, then the set — the card row made from the note when this device has
  * none for it yet (shared/study/cardSentence.ts `withCardSentence`), so it shows offline right after a sync.
  */

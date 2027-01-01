@@ -4,8 +4,8 @@ import java.text.Normalizer
 
 /*
  * Port of shared/lesson/heardCheck.ts — what the ear can't tell (Nov 2026: Jerome heard 她责怪我, said "He blames me."
- * and got "≈ Nearly · Wrong subject"). A check where the learner only HEARD the Chinese (listen_translate: the
- * Sentence round's listen slot, a mini lesson's "Listen and translate") never counts against them he / she / it
+ * and got "≈ Nearly · Wrong subject"). A check where the learner only HEARD the Chinese (listen_translate:
+ * a mini lesson's "Listen and translate") never counts against them he / she / it
  * (他 / 她 / 它 are one sound, tā), a tense the Chinese doesn't mark, or singular vs plural; [HeardCheck.forgive]
  * makes sure of it after the model, conservatively. Applied to every check the app receives or reads from its cache
  * (data/api/AnswerCheckApi.kt). Parity-tested by HeardCheckParityTest (parity/fixtures/heard-check.ts).

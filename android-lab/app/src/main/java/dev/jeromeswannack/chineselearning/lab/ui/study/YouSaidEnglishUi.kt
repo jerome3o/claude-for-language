@@ -53,9 +53,9 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 data class YouSaidEnglishArgs(
     /** Online with AI (the study card's `aiAvailable`). */
     val online: Boolean,
-    /** The card's type (analytics); null where the take isn't a card's (the Sentence round's rows). */
+    /** The card's type (analytics); null where the take isn't a card's (a practice row). */
     val cardType: String?,
-    /** read | spoken | practice | say_sentence | sentence_round */
+    /** read | spoken | practice | say_sentence */
     val surface: String,
     val where: String? = null,
     /** The word the sentence rule counts against (default the box's own answer; "" = any take of 3+ characters). */

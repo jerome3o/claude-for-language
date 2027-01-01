@@ -405,7 +405,7 @@ class StudyViewModel(
 
     // ---- the homework pass on the study card (ui/homework; web HomeworkPassPage DeckPass) ----
     /** The word on screen and how many times it was answered before (a "Not yet" word coming back is a new attempt). */
-    private var passShown: Triple<String, Int, String>? = null
+    private var passShown: Pair<String, Int>? = null
 
     private suspend fun loadPassMode() {
         cutoff = StudyQueue.cutoff(System.currentTimeMillis(), zone, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.rolloverHour)
@@ -425,19 +425,19 @@ class StudyViewModel(
     private var passWentBack = false
 
     /**
-     * The pass shows [noteId] on [cardType]: the first angle is its read card (core PassAngles.firstAngleType —
-     * hanzi → meaning), a second angle in Hard mode another of its cards (docs/HOMEWORK.md §3e); when the
-     * note's cards aren't on the phone, a NEW card of that type for it (nothing is ever written for it).
+     * The pass shows [noteId] on its read card (core Homework.passCardId — hanzi → meaning, docs/HOMEWORK.md); when the
+     * note's cards aren't on the phone, a NEW read card for it (nothing is ever written for it).
      */
-    fun showPassCard(noteId: String, attempt: Int, cardType: String = dev.jeromeswannack.chineselearning.lab.core.Homework.PASS_CARD_TYPE) {
-        if (pass == null || passShown == Triple(noteId, attempt, cardType)) return
-        passShown = Triple(noteId, attempt, cardType)
+    fun showPassCard(noteId: String, attempt: Int) {
+        if (pass == null || passShown == noteId to attempt) return
+        passShown = noteId to attempt
         val back = passWentBack
         viewModelScope.launch {
             val card = withContext(Dispatchers.IO) {
                 val own = repo.dao.cardsOfNotes(listOf(noteId)).map { it.toQueueCard() }
-                own.firstOrNull { it.cardType == cardType } ?: repo.dao.note(noteId)?.let { n ->
-                    QueueCard(if (cardType == dev.jeromeswannack.chineselearning.lab.core.Homework.PASS_CARD_TYPE) "pass:$noteId" else "pass:$noteId:$cardType", noteId, n.deckId, cardType, CardScheduler.initialCardState())
+                val id = dev.jeromeswannack.chineselearning.lab.core.Homework.passCardId(own.map { it.id to it.cardType })
+                own.firstOrNull { it.id == id } ?: repo.dao.note(noteId)?.let { n ->
+                    QueueCard("pass:$noteId", noteId, n.deckId, dev.jeromeswannack.chineselearning.lab.core.Homework.PASS_CARD_TYPE, CardScheduler.initialCardState())
                 }
             }
             if (card == null) {
@@ -554,7 +554,7 @@ class StudyViewModel(
                 // read card's take with its "You said" (and the take file when it's still there) — never typed.
                 val restored = dev.jeromeswannack.chineselearning.lab.core.StudyResume.restoredAnswer(point, card.cardType)
                 resumeTake = restored.takeTranscript?.let { t -> ResumedTake(dayStore.resumeTakePath()?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 0 }, t) }
-                present(card, CardStartState(flipped = point.revealed, answer = restored.answer, elapsedMs = dev.jeromeswannack.chineselearning.lab.core.StudyResume.elapsedMs(point), roundOpen = point.roundOpen && !point.revealed, sentencesRight = point.sentencesRight, feedbackOpen = point.feedbackOpen && !point.revealed, gaveUp = point.gaveUp, roundLog = point.roundLog,
+                present(card, CardStartState(flipped = point.revealed, answer = restored.answer, elapsedMs = dev.jeromeswannack.chineselearning.lab.core.StudyResume.elapsedMs(point),
                     // A key saved before the card's sentence was a row (`clue:<note>`) is that row's id now.
                     listenShown = point.listenShown.map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, card.noteId) },
                     spokenText = restored.spokenText, spokenReviewed = restored.spokenReviewed, practiceSaid = restored.practiceSaid, exampleKey = restored.exampleKey,
@@ -689,8 +689,6 @@ class StudyViewModel(
         val p = CardStartState(
             flipped = revealed, answer = answer, mcSlots = mcSlots, showClue = v.start.showClue, elapsedMs = v.start.elapsedMs,
             spokenText = prev.spokenText, spokenReviewed = prev.spokenReviewed, practiceSaid = prev.practiceSaid,
-            roundOpen = prev.roundOpen && !revealed, sentencesRight = prev.sentencesRight,
-            feedbackOpen = prev.feedbackOpen && !revealed, gaveUp = prev.gaveUp, roundLog = prev.roundLog,
             listenShown = prev.listenShown, exampleKey = prev.exampleKey, productionShown = prev.productionShown,
         )
         progress = p
@@ -746,32 +744,6 @@ class StudyViewModel(
         saveResumePoint()
     }
 
-    /** CardStage reports the Sentence round (up or not) and what was said right on this showing (the resume point carries both). */
-    fun onCardRound(presentation: Int, roundOpen: Boolean, sentencesRight: List<String>) {
-        val v = currentView() ?: return
-        if (v.presentation != presentation) return
-        val prev = (if (progressPresentation == presentation) progress else null) ?: v.start
-        val p = prev.copy(roundOpen = roundOpen, sentencesRight = sentencesRight)
-        if (p == prev) return
-        progress = p
-        progressPresentation = presentation
-        setViewStart(presentation, p)
-        saveResumePoint()
-    }
-
-    /** Hard mode's state of the card (core HardMode): the question's check up, gave up, the round's log — resume point. */
-    fun onCardHard(presentation: Int, feedbackOpen: Boolean, gaveUp: Boolean, roundLog: List<dev.jeromeswannack.chineselearning.lab.core.SentenceRound.LogEntry>) {
-        val v = currentView() ?: return
-        if (v.presentation != presentation) return
-        val prev = (if (progressPresentation == presentation) progress else null) ?: v.start
-        val p = prev.copy(feedbackOpen = feedbackOpen, gaveUp = gaveUp, roundLog = roundLog)
-        if (p == prev) return
-        progress = p
-        progressPresentation = presentation
-        setViewStart(presentation, p)
-        saveResumePoint()
-    }
-
     /** A listening card's "Listen in context" rows as this showing offered them (resume point; core AnswerOrder). */
     fun onCardListen(presentation: Int, listenShown: List<String>) {
         val v = currentView() ?: return
@@ -800,7 +772,7 @@ class StudyViewModel(
         val v = currentView() ?: return
         val p = (if (progressPresentation == v.presentation) progress else null) ?: v.start
         val end = leftAt ?: System.currentTimeMillis()
-        val point = dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.roundOpen && !p.flipped, p.sentencesRight, p.feedbackOpen && !p.flipped, p.gaveUp, p.roundLog, p.listenShown, productionShown = p.productionShown)
+        val point = dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.listenShown, productionShown = p.productionShown)
         // How the answer was given + what its answer side shows (a spoken answer's / a read card's take's "You said"),
         // so a process the system killed brings the card back the same — never a spoken answer as a typed one.
         val takeUi = _ui.value.extras.take

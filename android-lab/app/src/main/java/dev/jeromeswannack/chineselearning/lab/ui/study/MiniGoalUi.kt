@@ -42,8 +42,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
  * 🎯 Mini goals in the study session (core MiniGoal; docs/STUDY_SESSION.md "Mini goals"; web components/study/MiniGoal.tsx).
  *
  * - [MiniGoalRing]: a small ring at the end of the top bar's progress row, filling toward the next milestone (cards
- *   finished for the day). A tap on the row shows "Mini goal · 7 / 20" ([MiniGoalTipChip]; no 🎯 there — the Hard mode
- *   chip beside it wears one); it reads "Mini goal: 7 of 20 cards" aloud.
+ *   finished for the day). A tap on the row shows "Mini goal · 7 / 20" ([MiniGoalTipChip]; no 🎯
+ *   there); it reads "Mini goal: 7 of 20 cards" aloud.
  * - [MiniGoalBanner]: at a milestone the next card is already up and fully usable — this small pill rides over the top
  *   bar (never over the card's prompt or its answer / rating buttons): a confetti burst, "🎯 20 done · 47 left today"
  *   and a small "Take a break". Only that link takes taps; the pill itself lets them through to the top bar. It fades by

@@ -23,7 +23,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.AnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.CoachPractise
 import dev.jeromeswannack.chineselearning.lab.core.ExerciseAnswer
-import dev.jeromeswannack.chineselearning.lab.core.HardMode
+import dev.jeromeswannack.chineselearning.lab.core.StudyFeel
 import dev.jeromeswannack.chineselearning.lab.core.LessonFeedback
 import dev.jeromeswannack.chineselearning.lab.core.LessonSentence
 import dev.jeromeswannack.chineselearning.lab.core.LessonWord
@@ -112,7 +112,7 @@ class LessonFeedbackScreenshots : LabScreenshotTest() {
         exercise { ExerciseView(brother, env, null) { _, a, _ -> answer = a } }
         answerWith("你哥哥怎么突然回伦敦了？")
         compose.mainClock.advanceTimeBy(1_000)
-        assertEquals(listOf(HardMode.FEEL_SUCCESS), feels)
+        assertEquals(listOf(StudyFeel.SUCCESS), feels)
         compose.onAllNodesWithTag(LessonFeedbackTags.BURST).onFirst().assertExists()
         compose.onAllNodesWithTag(LessonFeedbackTags.sayAgain("answer")).onFirst().assertExists()
         compose.onRoot().captureRoboImage("screenshots/lesson-feedback-03-exact-felt.png")

@@ -16,8 +16,8 @@ data class CountsStyle(val fontSp: Float, val padDp: Float, val plusSp: Float, v
 
 /**
  * How the study top bar fits on this width (Jerome, Pixel Fold folded, 412 dp: "132" broke onto two
- * lines once the 🎯 chip joined 📖 1 and ✈ Auto). The counts NEVER wrap: the chips give way first
- * (🎯 / ✈ become 44 dp icon buttons with the state as a dot / colour, the label in their content
+ * lines once another chip joined 📖 1 and ✈ Auto). The counts NEVER wrap: the chips give way first
+ * (✈ becomes a 44 dp icon button with the state as a dot / colour, the label in their content
  * description), then the numbers get smaller, then the "📖 1" chip steps aside. The widest level that
  * fits wins; the last one is used whatever (and the numbers are single-line text regardless).
  */
@@ -41,14 +41,14 @@ object StudyTopBarFit {
 
     /**
      * The first level whose widths fit [availableDp] (the bar's whole width). [countsDp] = the numbers' row at
-     * that level, [chipsDp] = everything else on the right at that level (today chip, 🎯, ✈ and their gaps).
+     * that level, [chipsDp] = everything else on the right at that level (today chip, ✈ and their gaps).
      */
     fun choose(availableDp: Float, countsDp: (Level) -> Float, chipsDp: (Level) -> Float): Level =
         LEVELS.firstOrNull { level -> SLACK_DP + 2 * ICON_BUTTON_DP + countsDp(level) + chipsDp(level) <= availableDp } ?: LEVELS.last()
 }
 
 /** What the top bar's right-hand chips say, for measuring (null = not shown). */
-data class TopBarChips(val todayLeft: String?, val hardModeLabel: String?, val offlineLabel: String)
+data class TopBarChips(val todayLeft: String?, val offlineLabel: String)
 
 /** [StudyTopBarFit.choose] with the real text widths of this device (font scale included). */
 @Composable
@@ -70,13 +70,8 @@ fun rememberTopBarLevel(maxWidth: Dp, counts: QueueCounts, chips: TopBarChips): 
             },
             chipsDp = { level ->
                 val today = if (chips.todayLeft != null && level.showTodayLeft) widthDp(chips.todayLeft, 12f, bold = false) + 20f else 0f
-                val hard = when {
-                    chips.hardModeLabel == null -> 0f
-                    level.compactChips -> StudyTopBarFit.COMPACT_CHIP_DP + 2f
-                    else -> widthDp(chips.hardModeLabel, 13f, bold = false) + 20f + 6f
-                }
                 val offline = if (level.compactChips) StudyTopBarFit.COMPACT_CHIP_DP else widthDp("✈", 13f, bold = false) + 4f + widthDp(chips.offlineLabel, 13f, bold = false) + 20f
-                today + hard + offline
+                today + offline
             },
         )
     }

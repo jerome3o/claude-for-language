@@ -3678,12 +3678,12 @@ export async function getNoteSentenceTexts(
 }
 
 /**
- * The Sentence round's top-up (shared/study/sentenceHistory.ts moreSentencesWanted): the caller's notes
+ * The 'fresh' top-up ("Listen in context", shared/study/listenContext.ts listenTopUpWant): the caller's notes
  * with their sentence total (card sentence + set), skipping a note whose sentence job is already queued
  * in the last 10 minutes (one in flight is enough) or that failed three times today. No once-a-day rule:
- * the fresh buffer is refilled as the rounds use it.
+ * the fresh sentences are refilled as the listening cards use them.
  */
-export async function getNotesForRoundTopUp(
+export async function getNotesForFreshTopUp(
   db: D1Database,
   userId: string,
   noteIds: string[],

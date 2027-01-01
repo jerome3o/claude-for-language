@@ -2,37 +2,28 @@ package dev.jeromeswannack.chineselearning.lab.core
 
 /**
  * The "right" moment on the study card — port of shared/study/rightMoment.ts (parity-tested, `moments` in
- * parity/fixtures/hard-mode.ts). ONE moment everywhere a study-card answer is judged right: Hard mode's question,
- * each Sentence round exercise, a 🎤 take on a sentence row, a typed answer judged right on the answer side. A soft
- * green wash that settles to the green result surface ([ResultState]), a SMALL confetti burst, the StudyFeel. Small
- * each time; the round's last right exercise a little bigger. Reduce motion: no confetti, no animation.
+ * parity/fixtures/study-feel.ts). ONE moment everywhere an answer is judged right: a typed / spoken answer on the
+ * answer side, a 🎤 take on a sentence row, a small game's question. A soft green wash that settles to the green result
+ * surface ([ResultState]), a SMALL confetti burst, the [StudyFeel]. Small each time. Reduce motion: no confetti, no
+ * animation.
  */
 object RightMoment {
     const val QUESTION = "question"
-    const val ROUND_EXERCISE = "round_exercise"
     const val SENTENCE_ROW = "sentence_row"
     const val TYPED_ANSWER = "typed_answer"
-    val WHERE = listOf(QUESTION, ROUND_EXERCISE, SENTENCE_ROW, TYPED_ANSWER)
+    val WHERE = listOf(QUESTION, SENTENCE_ROW, TYPED_ANSWER)
 
     const val PIECES = 12
     const val MS = 700
-    const val DONE_PIECES = 20
-    const val DONE_MS = 850
 
     data class Moment(val feel: String?, val confetti: Int, val durationMs: Int, val animate: Boolean)
 
-    fun of(where: String, roundDone: Boolean = false, reduceMotion: Boolean = false, celebrated: Boolean = false): Moment {
-        val done = where == ROUND_EXERCISE && roundDone
-        val feel = when {
-            where == QUESTION || where == TYPED_ANSWER -> HardMode.FEEL_SUCCESS
-            done -> HardMode.FEEL_ROUND_DONE
-            else -> HardMode.FEEL_ROUND_RIGHT
-        }
-        val pieces = if (done) DONE_PIECES else if (where == SENTENCE_ROW) PIECES - 2 else PIECES
-        val ms = if (done) DONE_MS else MS
-        if (celebrated) return Moment(null, 0, ms, false)
-        if (reduceMotion) return Moment(feel, 0, ms, false)
-        return Moment(feel, pieces, ms, true)
+    fun of(where: String, reduceMotion: Boolean = false, celebrated: Boolean = false): Moment {
+        val row = where == SENTENCE_ROW
+        val feel = if (row) StudyFeel.ROUND_RIGHT else StudyFeel.SUCCESS
+        if (celebrated) return Moment(null, 0, MS, false)
+        if (reduceMotion) return Moment(feel, 0, MS, false)
+        return Moment(feel, if (row) PIECES - 2 else PIECES, MS, true)
     }
 }
 

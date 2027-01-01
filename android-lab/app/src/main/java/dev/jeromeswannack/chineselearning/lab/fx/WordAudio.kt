@@ -78,9 +78,9 @@ class WordAudio(private val context: Context, private val repo: Repository) : Pl
     }
 
     /**
-     * The clip itself and nothing else (Hard mode's "Sentences by ear": a listening exercise in the device voice
+     * The clip itself and nothing else (Tone ear, the audio pick: a listening exercise in the device voice
      * teaches nothing): the downloaded file, else streamed when online, at [speed] with the pitch kept. No source,
-     * or the player fails before it ever played → [onUnavailable] (the exercise becomes a read one).
+     * or the player fails before it ever played → [onUnavailable].
      */
     fun playClip(key: String?, online: Boolean, speed: Double = 1.0, onUnavailable: () -> Unit = {}, listening: Boolean = true) {
         stop()
@@ -120,9 +120,6 @@ class WordAudio(private val context: Context, private val repo: Repository) : Pl
             onUnavailable()
         }
     }
-
-    /** The clip is on this device (offline it can play). */
-    fun hasClip(key: String?): Boolean = repo.cachedAudio(key) != null
 
     /**
      * Plays a local file under [key] (lights the ▶ whose key matches) — a clip the app keeps

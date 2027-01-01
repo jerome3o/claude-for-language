@@ -49,7 +49,7 @@ import { exerciseKey, lessonSteps, type LessonStepOptions } from '../study/lesso
 import { fnv1a32, runOutcome, type LessonRunOutcome } from '../study/lessonRevision';
 import { poolLessonEndLine } from '../study/revisionPool';
 import { compareDue } from './due';
-import type { StudyFeel } from '../study/hardMode';
+import type { StudyFeel } from '../study/studyFeel';
 import type { LessonFeelMoment } from '../lesson/feedback';
 import { resultStateOf } from '../study/resultState';
 import { RIGHT_MOMENT_PIECES } from '../study/rightMoment';
