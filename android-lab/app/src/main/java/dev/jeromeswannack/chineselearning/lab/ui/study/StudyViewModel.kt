@@ -159,41 +159,17 @@ class StudyViewModel(
     private val backgroundFilled = HashSet<String>()
     private var extrasJob: Job? = null
 
-    // ---- Package B: mini lessons and today's reader after the cards (ui/lessons/StudyExtras.kt) ----
-    private val extras = dev.jeromeswannack.chineselearning.lab.ui.lessons.StudyExtras(app, deckId)
     private val todayData = dev.jeromeswannack.chineselearning.lab.ui.today.TodayData(app)
 
-    /**
-     * Lab "today split": Continue was pressed on the "Flashcards done" pause — lessons and the
-     * reader are shown now. Until then the session is flashcards only (no lesson every 8
-     * reviews); a new load (next visit, another day) starts with the cards again.
-     */
-    private var extrasMode = false
-
-    private fun todayLeft() = TodayLeft(0, extras.readerLeft)
-
-    /** Shows what [StudyExtras.next] picked: a card, a lesson, or nothing. */
-    private suspend fun presentNext(item: dev.jeromeswannack.chineselearning.lab.core.SessionItem?) {
-        // Moving on (a card, the story, the end): every clip of the last card stops (PlaybackBus).
+    /** Shows [card] (null = the end: today's cards are done). */
+    private suspend fun presentNext(card: QueueCard?) {
+        // Moving on (a card, the end): every clip of the last card stops (PlaybackBus).
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
-        if (practice == null && !extrasMode && (item is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Lesson || item is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Reader)) {
-            // The cards come first: a learning card still due today that fell out of the queue
-            // is shown before the pause, so "Flashcards done" really means done.
-            findDelayedLearningCard()?.let { queue.add(it); return present(it) }
-            return showExtrasBreak()
-        }
-        when (item) {
-            is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Reader -> {
-                val reader = extras.presentReader(item.reader) ?: return present(null)
-                _ui.update { it.copy(phase = StudyPhase.Reader(reader), counts = StudyQueue.counts(queue, reviewedNoteIds)) }
-            }
-            is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Card -> present(item.card)
-            else -> present(null)
-        }
+        present(card)
     }
 
-    private fun nextItem(lastRatedCardId: String?) =
-        extras.next(queue, reviewedNoteIds, recentNoteIds, lastRatedCardId, System.currentTimeMillis(), cutoff, random, bumpedCardIds, leadCards, newWordsByEar, freshNow())
+    private fun nextCard(lastRatedCardId: String?): QueueCard? =
+        StudyQueue.selectNext(queue, reviewedNoteIds, recentNoteIds, lastRatedCardId, System.currentTimeMillis(), cutoff, random, bumpedCardIds, leadCards, newWordsByEar, freshNow())
 
     /** The notes fresh right now (core FreshCards). */
     private fun freshNow(): Map<String, Long> = dev.jeromeswannack.chineselearning.lab.core.FreshCards.freshNotes(
@@ -240,55 +216,6 @@ class StudyViewModel(
         freshReviews = reviews.mapNotNull { r -> parse(r.reviewedAt)?.takeIf { now - it < window }?.let { r.id to dev.jeromeswannack.chineselearning.lab.core.FreshCards.Review(r.noteId, it) } }
         freshShown = HashSet()
     }
-
-    /** "Flashcards done ✓ — Today's story left · Continue / Later" (celebrates the cards once a day). */
-    private fun showExtrasBreak() {
-        val wasBreak = _ui.value.phase is StudyPhase.Extras
-        val left = todayLeft()
-        _ui.update { it.copy(phase = StudyPhase.Extras(left.lessons, left.reader, extras.titles()), counts = StudyQueue.counts(queue, reviewedNoteIds), todayLeft = left) }
-        dayStore.clearResumePoint()
-        if (!wasBreak || _ui.value.today == null) celebrate()
-    }
-
-    /** Continue on the pause: the leftover lessons, then today's story (the usual order). */
-    fun continueToExtras() {
-        if (busy || _ui.value.phase !is StudyPhase.Extras) return
-        extrasMode = true
-        _ui.update { it.copy(today = null) } // the Done screen works today's numbers out again
-        app.haptics.tick()
-        viewModelScope.launch { presentNext(nextItem(null)) }
-    }
-
-    /** Today's reader was finished (Finish, or listened to the end): record it, count it, move on. Read once — never again. */
-    fun finishReader(timeSpentMs: Long, how: String = "finish") {
-        val reader = (_ui.value.phase as? StudyPhase.Reader)?.reader ?: return
-        if (busy) return
-        busy = true
-        undo = null
-        val before = _ui.value.stats
-        _ui.update {
-            it.copy(lastRating = dev.jeromeswannack.chineselearning.lab.core.Rating.GOOD, canUndo = false, stats = before.copy(
-                reviews = before.reviews + 1, correct = before.correct + 1,
-            ))
-        }
-        app.haptics.rated(dev.jeromeswannack.chineselearning.lab.core.Rating.GOOD)
-        viewModelScope.launch {
-            extras.finishReader(reader.reader.id, timeSpentMs, how)
-            _ui.update { it.copy(todayLeft = todayLeft()) }
-            var next = nextItem(null)
-            if (next == null) next = findDelayedLearningCard()?.also { queue.add(it) }?.let { dev.jeromeswannack.chineselearning.lab.core.SessionItem.Card(it) }
-            presentNext(next)
-            busy = false
-        }
-    }
-
-    /** Today's reader finished generating mid-session: if the session had run dry, show it now. */
-    private fun onReaderArrived() {
-        _ui.update { it.copy(todayLeft = todayLeft()) }
-        val phase = _ui.value.phase
-        if ((phase is StudyPhase.Done || phase is StudyPhase.Extras) && !busy) viewModelScope.launch { presentNext(nextItem(null)) }
-    }
-    // ---- end Package B ----
 
     // Declared above `init`, which starts `load` on Main.immediate: that can reach `present` (it stops a running take)
     // before anything declared below has been set — a lazy's own delegate included — and crashed the session start.
@@ -388,7 +315,7 @@ class StudyViewModel(
     /** A card left the queue (orphaned / its note deleted): the next practice card, or the session's next item. */
     private suspend fun presentAfterRemoval() {
         if (pass != null) { _ui.update { it.copy(phase = StudyPhase.Loading) }; return }
-        if (practice == null) return presentNext(nextItem(null))
+        if (practice == null) return presentNext(nextCard(null))
         practiceQueue = practiceQueue.filter { id -> queue.any { it.id == id } }
         present(practiceQueue.firstOrNull()?.let { practiceCards[it] })
     }
@@ -538,10 +465,12 @@ class StudyViewModel(
         }
         if (resetRecent) recentNoteIds = emptyList()
         loadedDay = today()
-        extrasMode = false // every visit starts with the cards (Lab today split)
         _ui.update { it.copy(hasMoreNew = built.hasMoreNew, bonus = bonus, deckName = deckId?.let { id -> deckNames[id] }, today = null, cardControls = true) }
-        extras.load(cutoff, queue.map { it.noteId }.distinct(), viewModelScope, ::onReaderArrived) // Package B
-        _ui.update { it.copy(todayLeft = todayLeft()) }
+        // The day's story is written when a session starts, and waits in Today's plan (docs/DAILY_PLAN.md).
+        if (deckId == null && practice == null && app.online.value) {
+            val due = queue.map { it.noteId }.distinct()
+            app.scope.launch { todayData.ensureDailyReader(due) }
+        }
         loadMiniGoal()
         // The card left on screen (even by a process that's gone) comes back first, as it was.
         if (!resumeChecked && practice == null) {
@@ -562,7 +491,7 @@ class StudyViewModel(
                 return
             }
         }
-        presentNext(nextItem(null)) // Package B (was StudyQueue.selectNext)
+        presentNext(nextCard(null))
     }
 
     // ---------------- leaving and coming back ----------------
@@ -596,7 +525,7 @@ class StudyViewModel(
         currentView()?.let { v -> setViewStart(v.presentation, ((if (progressPresentation == v.presentation) progress else null) ?: v.start).copy(elapsedMs = (now - shownAt).coerceAtLeast(0))) }
         saveResumePoint()
         app.audio.stop()
-        extras.stopAudio() // Package B
+        dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app).audio.stop()
         dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.LEFT)
         // A spoken answer being said is dropped (the box keeps what it had); a read card's take is kept.
         if (_ui.value.extras.spoken.busy) cancelSpokenAnswer()
@@ -623,7 +552,7 @@ class StudyViewModel(
             if (busy) return@launch
             when {
                 today() != loadedDay -> { resumeChecked = false; _ui.update { it.copy(phase = StudyPhase.Loading) }; load(resetRecent = true) }
-                _ui.value.phase is StudyPhase.Done || _ui.value.phase is StudyPhase.Extras -> load(resetRecent = true)
+                _ui.value.phase is StudyPhase.Done -> load(resetRecent = true)
                 else -> refreshKeepingCard()
             }
             loadMiniGoal()
@@ -662,14 +591,11 @@ class StudyViewModel(
         bumpedCardIds = built.bumped.mapTo(HashSet()) { it.id }
         leadCards = built.leadCards
         newWordsByEar = built.newWordsByEar
-        // Lessons / the story may have been done from Home meanwhile (Lab today split).
-        val phase = _ui.value.phase
-        if (phase is StudyPhase.Showing) extras.reload()
-        _ui.update { it.copy(hasMoreNew = built.hasMoreNew, counts = StudyQueue.counts(queue, reviewedNoteIds), todayLeft = todayLeft()) }
-        if (showing == null) return // a reader stays as it is
+        _ui.update { it.copy(hasMoreNew = built.hasMoreNew, counts = StudyQueue.counts(queue, reviewedNoteIds)) }
+        if (showing == null) return
         if (queue.none { it.id == showing.card.id }) {
             dayStore.clearResumePoint(showing.card.id)
-            presentNext(nextItem(null))
+            presentNext(nextCard(null))
             return
         }
         // Same presentation, so the card isn't re-dealt; it starts from how it was left.
@@ -2311,11 +2237,10 @@ class StudyViewModel(
             recentNoteIds = recentNoteIds.takeLast(4) + card.noteId
             _ui.update { it.copy(canUndo = true) }
 
-            var chosen = nextItem(card.id) // Package B (was StudyQueue.selectNext)
-            if (chosen == null) chosen = findDelayedLearningCard()?.also { queue.add(it) }?.let { dev.jeromeswannack.chineselearning.lab.core.SessionItem.Card(it) }
+            val chosen = nextCard(card.id) ?: findDelayedLearningCard()?.also { queue.add(it) }
             presentNext(chosen)
             // 🎯 A milestone: a banner over the top bar while the next card is already up and usable — never when this
-            // rating emptied today's cards (Done / "Flashcards done": the session-end celebration wins).
+            // rating emptied today's cards (Done: the session-end celebration wins).
             if (miniGoalReached != null && _ui.value.phase is StudyPhase.Showing) showMiniGoal(miniGoalReached)
             busy = false
             schedulePush()
@@ -2414,19 +2339,9 @@ class StudyViewModel(
                 app.sounds.play(Sounds.Sfx.FANFARE, 0.8f)
                 app.haptics.celebrate()
             }
-            // Lab today split: the story read today, and — the session over with everything done —
-            // the second, smaller celebration (once a day; never on top of the first).
-            val snap = if (deckId == null) runCatching { todayData.snapshot() }.getOrNull() else null
-            val readerDone = snap?.reader == dev.jeromeswannack.chineselearning.lab.core.TodayPlan.Reader.Done
-            val finished = _ui.value.phase is StudyPhase.Done && snap != null && snap.readerEntry == null
-            val allClear = finished && readerDone && dayStore.claimAllClear() && !celebrate
-            if (allClear) {
-                app.sounds.play(Sounds.Sfx.MILESTONE, 0.7f)
-                app.haptics.correct()
-            }
             // "Speed up slowly" (Settings → Listening & voices → Listening speed) moved the audio up: one quiet line, once per step.
             val speedNote = dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.claimStepNote(app)
-            _ui.update { it.copy(today = TodaySummary(dayStore.activeToday(), summary.reviews, summary.correct, celebrate, readerDone, allClear, speedNote)) }
+            _ui.update { it.copy(today = TodaySummary(dayStore.activeToday(), summary.reviews, summary.correct, celebrate, speedNote)) }
             if (app.online.value) {
                 dayStore.report(repo.api, force = true)
                 _ui.update { u -> u.copy(today = u.today?.copy(activeMs = dayStore.activeToday())) }
@@ -2487,7 +2402,7 @@ class StudyViewModel(
         liveStream?.abort()
         recorder.release()
         take?.delete()
-        extras.stopAudio() // Package B
+        dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app).audio.stop()
         app.scope.launch { if (app.online.value) repo.pushEvents() }
         if (_ui.value.stats.reviews > 0) app.scheduleBackgroundUpload()
     }

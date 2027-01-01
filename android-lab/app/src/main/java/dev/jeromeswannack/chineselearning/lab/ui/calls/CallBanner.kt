@@ -132,15 +132,8 @@ fun LiveCallBanner(nav: LabNav, variant: CallBannerVariant, path: String, relati
  */
 @Composable
 fun CallTopBar(nav: LabNav, path: String) {
-    if (NavRules.isImmersiveRoute(path) || path == "/") return
     val alerts = nav.app.callAlerts
-    val calls by alerts.live.collectAsStateWithLifecycle()
-    val dismissed by alerts.dismissed.collectAsStateWithLifecycle()
-    val me by alerts.myId.collectAsStateWithLifecycle()
-    if (me.isEmpty()) return
-    val banner = CallAlerts.pickCallBanner(calls, me, path, System.currentTimeMillis(), dismissed) ?: return
-    val rel = banner.relationshipId
-    if (rel != null && (path == "/connections/$rel" || path.startsWith("/connections/$rel/"))) return
+    val banner = callTopBanner(nav, path) ?: return
     Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.TopCenter) {
         CallBannerView(
             banner, CallBannerVariant.TOP,
@@ -148,4 +141,19 @@ fun CallTopBar(nav: LabNav, path: String) {
             onDismiss = { alerts.dismiss(banner.callId) },
         )
     }
+}
+
+/** What [CallTopBar] shows on [path] (null = no bar). */
+@Composable
+fun callTopBanner(nav: LabNav, path: String): CallAlerts.Banner? {
+    if (NavRules.isImmersiveRoute(path) || path == "/") return null
+    val alerts = nav.app.callAlerts
+    val calls by alerts.live.collectAsStateWithLifecycle()
+    val dismissed by alerts.dismissed.collectAsStateWithLifecycle()
+    val me by alerts.myId.collectAsStateWithLifecycle()
+    if (me.isEmpty()) return null
+    val banner = CallAlerts.pickCallBanner(calls, me, path, System.currentTimeMillis(), dismissed) ?: return null
+    val rel = banner.relationshipId
+    if (rel != null && (path == "/connections/$rel" || path.startsWith("/connections/$rel/"))) return null
+    return banner
 }

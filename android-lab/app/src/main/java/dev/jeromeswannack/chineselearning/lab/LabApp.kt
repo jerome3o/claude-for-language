@@ -102,6 +102,7 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
         dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.prefs = prefs
         dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesPrefetch.app = this
         analytics = dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsSetup.create(this)
+        analytics.onTracked = dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore::event // 🗒️ Today's plan ticks itself
         repo.session.track = { event, props -> analytics.track(event, props) } // auth.signed_out_detected (data/auth/SessionHealth.kt)
         FeatureSyncs.registerAll(repo.platform)
         runCatching { dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsSetup.install(this, analytics) }

@@ -48,7 +48,7 @@ class ColdStartTest {
         app.prefs.landingPage = "study"
         runBlocking {
             seed()
-            dev.jeromeswannack.chineselearning.lab.ui.today.TodaySplitStudyTest.seedExtras(app, 3)
+            dev.jeromeswannack.chineselearning.lab.ui.study.StoryNotInSessionTest.seedExtras(app, 3)
         }
     }
 
@@ -170,7 +170,7 @@ class ColdStartTest {
             repeat(400) {
                 shadowOf(Looper.getMainLooper()).idle()
                 u = vm.ui.value
-                if (u.phase is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Showing || u.phase is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Extras || u.phase is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Done) return@repeat
+                if (u.phase is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Showing || u.phase is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Done) return@repeat
                 Thread.sleep(10)
             }
             if (u.phase !is dev.jeromeswannack.chineselearning.lab.ui.study.StudyPhase.Showing) return@repeat

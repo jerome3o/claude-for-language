@@ -78,11 +78,22 @@ class Analytics(
      * Records [event] with [props] (ids, enums, counts, booleans — anything else is dropped by
      * the privacy filter). Unknown or server-only names are ignored. Never throws, never blocks.
      */
-    fun track(event: String, props: Map<String, Any?> = emptyMap()) = safe("track") {
-        if (!shareUsage()) return@safe
+    fun track(event: String, props: Map<String, Any?> = emptyMap()) {
+        safe("listener") { onTracked?.invoke(event) }
+        safe("track") { record(event, props) }
+    }
+
+    /**
+     * Every [track] call's event name, on the phone — also with usage sharing off, so nothing is sent from here
+     * (🗒️ Today's plan ticks its steps with it, data/study/DailyPlanStore.kt).
+     */
+    @Volatile var onTracked: ((String) -> Unit)? = null
+
+    private fun record(event: String, props: Map<String, Any?>) {
+        if (!shareUsage()) return
         if (!AnalyticsEvents.isClientEvent(event)) {
             debugLog("ignored unknown analytics event $event")
-            return@safe
+            return
         }
         synchronized(recent) {
             recent.addLast(event)

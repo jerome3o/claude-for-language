@@ -7,7 +7,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.conversation.conversationGraph
 import dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.heldCardsGraph
 import androidx.navigation.NavGraphBuilder
 import dev.jeromeswannack.chineselearning.lab.ui.catalogue.catalogueGraph
-import dev.jeromeswannack.chineselearning.lab.ui.today.todayGraph
+import dev.jeromeswannack.chineselearning.lab.ui.plan.planGraph
 import dev.jeromeswannack.chineselearning.lab.ui.cards.cardsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.chat.chatGraph
 import dev.jeromeswannack.chineselearning.lab.ui.chats.chatsGraph
@@ -67,6 +67,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     tutorNotesGraph(nav)    // "/tutor-notes", "/tutor-notes/practice"  A
     decksGraph(nav)         // "/decks"       C
     upNextGraph(nav)        // "/up-next", "/connections/:relId/up-next"  (Up next)
+    planGraph(nav)          // "/plan"        🗒️ Today's plan
     heldCardsGraph(nav)     // "/cards/held"  (Suspend & snooze)
     progressGraph(nav)      // "/progress"    D
     connectionsGraph(nav)   // "/connections" E (+ F dashboard)
@@ -97,7 +98,6 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     mahjongGraph(nav)       // "/mahjong" — 🀄 solo practice against bots (docs/MAHJONG.md)
     profileGraph(nav)       // "/profile"     D
     pictureHuntGraph(nav)   // "/picture-hunt", "/picture-hunt/:id"  H
-    todayGraph(nav)         // "/today/lessons[/:id]", "/today/reader" — Lab-only today split
     materialsGraph(nav)     // "/materials", "/materials/:id"  J (calls round 4 PR 5)
     chatsGraph(nav)         // "/chats"       the Chats tab inbox
     addGraph(nav)           // "/add"         the learner's ＋ Add tab (docs/ADD_TAB.md)

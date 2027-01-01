@@ -1490,8 +1490,7 @@ Claude, but it is aware of the context you're invoking it from." Two more contex
 harness (`contexts/reader.ts`, `contexts/exercise.ts`; CLAUDE.md "Claude agent harness"):
 
 - **`reader`** `{ reader_id, page_id?, page?, looked_up?, said_wrong? }`, ref `reader:page`. The reading view's **💬** (end
-  of the "📖 GRADED READER" row — every reading view: `/readers/:id`, the session's reader, a homework pass, the Lab's
-  Today's story) opens the PAGE's thread in a sheet (web `components/claude/ContextClaudeSheet.tsx`, Lab
+  of the "📖 GRADED READER" row — every reading view: `/readers/:id`, a homework pass) opens the PAGE's thread in a sheet (web `components/claude/ContextClaudeSheet.tsx`, Lab
   `ui/claude/ContextClaudeSheet.kt` via `ui/readers/ReaderClaude.kt`), with the words of this reading's word recap run on
   that page (`readerPageWords`). Chips: (The words I looked up) · What does this page mean? · Explain the grammar in this
   sentence · Quiz me on this page. Badge "📖 Reader · 成都 p.3" → `/readers/:id?page=3`.

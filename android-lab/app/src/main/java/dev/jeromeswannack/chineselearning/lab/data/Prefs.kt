@@ -285,6 +285,14 @@ class Prefs(context: Context) {
             dev.jeromeswannack.chineselearning.lab.data.homework.StackRevisions.state.value = v
         }
 
+    /** 🗒️ Today's plan (data/study/DailyPlanStore.kt): the account's plan, and what was done on this phone today, as JSON. */
+    var dailyPlan: String?
+        get() = sp.getString("daily_plan", null)
+        set(v) = sp.edit().putString("daily_plan", v).apply()
+    var dailyPlanDay: String?
+        get() = sp.getString("daily_plan_day", null)
+        set(v) = sp.edit().putString("daily_plan_day", v).apply()
+
     /**
      * 🎯 "Mini goal" (core MiniGoal; Settings → Study, every 20 cards by default, 0 = Off). From /api/auth/me,
      * /api/sync/changes or a save; the study session reads it (data/study/MiniGoalStore.kt).
@@ -374,6 +382,7 @@ class Prefs(context: Context) {
         dev.jeromeswannack.chineselearning.lab.data.homework.StackRevisions.state.value = stackRevisionsADay
         dev.jeromeswannack.chineselearning.lab.data.study.MiniGoalStore.state.value = miniGoal
         StudyDayClock.hour.value = dayRolloverHour
+        dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.load(this) // after the rollover hour: its day is a study day
         SentenceStyleStore.style.value = sentenceStyle
         ToneCheckStore.mode.value = toneCheck
         ListeningSpeedStore.setting.value = listeningSpeed
@@ -436,11 +445,13 @@ class Prefs(context: Context) {
         val email = lastSignInEmail
         sp.edit().clear().putString(OWNER_ID, ownerId).putString(OWNER_EMAIL, ownerEmail)
             .putString(LAST_METHOD, method).putString(LAST_EMAIL, email).apply()
+        dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.load(this)
     }
 
     /** A different account signs in: nothing of the previous one is kept. */
     fun clearEverything() {
         sp.edit().clear().apply()
+        dev.jeromeswannack.chineselearning.lab.data.study.DailyPlanStore.load(this)
     }
 
     private companion object {

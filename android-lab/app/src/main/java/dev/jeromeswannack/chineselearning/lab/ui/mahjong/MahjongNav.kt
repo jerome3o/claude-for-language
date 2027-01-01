@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -104,7 +103,7 @@ class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Lon
         val seat = MahjongEngine.seatsToAct(g).firstOrNull { it != MAHJONG_ME } ?: return false
         val a = MahjongBot.action(g, seat) ?: return false
         val next = MahjongEngine.apply(g, seat, a, System.currentTimeMillis()) ?: return false
-        set(state.copy(game = next))
+        play(g, next)
         return true
     }
 
@@ -120,14 +119,18 @@ class MahjongSoloViewModel(private val app: LabApp?, private val botDelayMs: Lon
     fun act(seat: Int, action: MahjongAction) {
         val g = state.game ?: return
         val next = MahjongEngine.apply(g, seat, action, System.currentTimeMillis()) ?: return
+        play(g, next)
+    }
+
+    /** The move that ends the hand reports it — never a finished hand looked at again (it would tick Today's plan). */
+    private fun play(before: MahjongGame, next: MahjongGame) {
         set(state.copy(game = next))
+        if (next.phase == "over" && before.phase != "over") trackHandEnd(app, MahjongViews.viewFor(next, listOf(MAHJONG_ME)), inCall = false)
     }
 
     fun toLobby() = set(state.copy(game = null))
 
     fun tileName() = app?.analytics?.track("mahjong.tile_name", mapOf("in_call" to false))
-
-    fun handEnded(v: MahjongView) = trackHandEnd(app, v, inCall = false)
 
     class Factory(private val app: LabApp) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -155,7 +158,6 @@ fun MahjongSoloScreen(vm: MahjongSoloViewModel, onBack: () -> Unit) {
     val names = listOf("You") + MAHJONG_BOTS.take(s.seats - 1)
     val g = s.game
     val view = g?.let { MahjongViews.viewFor(it, listOf(MAHJONG_ME)) }
-    LaunchedEffect(view?.id, view?.handNo, view?.phase) { if (view?.phase == "over") vm.handEnded(view) }
     LabScreenFrame {
         ScreenTitle("麻将 Mahjong", if (g == null) "Practise against bots — works offline" else null, onBack) {}
         Box(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {

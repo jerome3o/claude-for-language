@@ -67,10 +67,12 @@ class TakeLockState(private val screen: String = "lesson") {
     fun report(key: Any, phase: String, stop: () -> Unit) {
         val cur = takes[key]
         if (cur == null || cur.phase != phase || cur.stop !== stop) takes[key] = Entry(phase, stop)
+        TakeLocks.setScreen(this, !mayProceed())
     }
 
     fun remove(key: Any) {
         takes.remove(key)
+        TakeLocks.setScreen(this, !mayProceed())
     }
 
     /** Stops every take that is recording; via = footer | leave | back | advance (analytics). */
@@ -167,6 +169,8 @@ object TakeLocks {
 
     private val entries = mutableStateMapOf<String, Entry>()
     private val pinnedBars = mutableStateMapOf<String, Boolean>()
+    /** The screens with a lock of their own ([LocalTakeLock]) whose take is under way. */
+    private val lockedScreens = mutableStateMapOf<TakeLockState, Boolean>()
 
     /** All takes on screen combined: idle | recording | checking (snapshot state — composables recompose on it). */
     val phase: String get() = TakeLock.combine(entries.values.map { it.phase })
@@ -174,6 +178,13 @@ object TakeLocks {
     val backPhase: String get() = TakeLock.combine(entries.values.filter { !it.ownBack }.map { it.phase })
     val locked: Boolean get() = !TakeLock.mayProceed(phase)
     val recording: Boolean get() = phase == TakeLock.RECORDING
+    /** A take is under way anywhere, a lesson's or the homework stack's own lock included: nothing may ride over its controls. */
+    val anywhere: Boolean get() = locked || lockedScreens.isNotEmpty()
+
+    fun setScreen(screen: TakeLockState, locked: Boolean) {
+        if (locked) lockedScreens[screen] = true else lockedScreens.remove(screen)
+    }
+
     /** A pinned "■ Stop recording" bar is on screen ([PinnedStopBar]): rows of buttons are then held, not a second stop. */
     val pinned: Boolean get() = pinnedBars.isNotEmpty()
     /** What a row of advancing buttons shows (core TakeLock.row): proceed | stop | checking | held. */
@@ -213,6 +224,7 @@ object TakeLocks {
     fun reset() {
         entries.clear()
         pinnedBars.clear()
+        lockedScreens.clear()
     }
 }
 

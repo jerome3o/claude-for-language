@@ -68,7 +68,7 @@ import java.io.File
 fun sampleClipAnalysis(durationMs: Int, blocks: List<AudioBlocks.Block>, peaks: List<Float>) = ClipAnalysis(durationMs, peaks, blocks)
 
 /**
- * The web's ReaderAudioScrubber, for the in-session reader: the page's narration as a
+ * The web's ReaderAudioScrubber, for the reading view: the page's narration as a
  * waveform split into phrase BLOCKS at its pauses (ticks, the current block highlighted),
  * with a restart point (the anchor) that moves with the audio — core `BlockPlayback`, the
  * same rules as the web, parity-tested:

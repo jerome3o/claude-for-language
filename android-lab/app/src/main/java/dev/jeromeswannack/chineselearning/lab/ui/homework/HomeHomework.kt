@@ -98,6 +98,8 @@ data class HomeHomeworkUi(
     val runBars: Map<String, dev.jeromeswannack.chineselearning.lab.core.RetryBar?> = emptyMap(),
     /** 📚 Exercises in the homework stack (core HomeworkStack; 0 = no entry). */
     val stackCount: Int = 0,
+    /** Worked out from the phone's stores (false = nothing read yet: [stackCount] 0 means nothing). */
+    val loaded: Boolean = false,
 )
 
 class HomeHomeworkActions(
@@ -366,6 +368,7 @@ class HomeHomeworkSource(private val app: LabApp) {
             unreadFrom = p?.tutorName,
             lessonRows = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars).filter(HomeHomework::isLessonRow),
             runBars = runBars,
+            loaded = true,
             stackCount = runCatching {
                 val clock = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
                 val perDay = app.prefs.stackRevisionsADay
