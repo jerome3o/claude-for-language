@@ -309,7 +309,7 @@ fun CardStage(
         }
     }
     // 💬 Context mode (ContextSceneUi.kt): the card's conversation instead of the sentences, when it has one.
-    val contextCard = rememberContextCard(view, ui, playingKey, regular = pass == null && ui.practice == null, revealed = revealed, flipped = flipped, autoplay = autoplay, onAutoplayWord = { actions.onPlayWord(false) })
+    val contextCard = rememberContextCard(view, ui, playingKey, regular = pass == null && ui.practice == null, revealed = revealed, flipped = flipped, autoplay = autoplay)
     LaunchedEffect(view.presentation) {
         if (!autoplay) return@LaunchedEffect
         if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !revealed) {

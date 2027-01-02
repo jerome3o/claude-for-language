@@ -2213,7 +2213,8 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
 `audio_to_hanzi` cards, only the daily session (not the homework pass).
 
 - **Question** (`ContextSceneQuestion`): the lines are sound only, one bubble each with the speaker's name; ★ marks the
-  line(s) with the word. It plays through by itself as the card shows, then the word alone (`SCENE_WORD_GAP_MS`).
+  line(s) with the word. It plays through by itself as the card shows and stops there: the word alone only when ▶ The word is
+  tapped (Jerome, Jan 2027: "I'd like to take an action to play it if I want to").
   Tap a bubble = that line; ↻ = the whole; ▶ The word = the card's clip. No Chinese, pinyin or line English on screen
   or in labels; the situation line and the picture must not name the word either (`sceneGiveaways`).
 - **Answer** (`ContextSceneAnswer`, above the sentences): each line opens like an example sentence — ▶ with the text hidden

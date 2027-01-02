@@ -4,7 +4,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.jeromeswannack.chineselearning.lab.core.ContextScenes
 import dev.jeromeswannack.chineselearning.lab.core.ConversationVoices
 import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import kotlinx.coroutines.CoroutineScope
@@ -13,8 +12,8 @@ import kotlinx.coroutines.launch
 
 /**
  * A scene's sound (💬 Context mode; the web's `useSceneAudio`): every line in turn, or one on its own. ONE thing plays at
- * a time: starting stops every other player (PlaybackBus.stopAll), and a run ends — the gaps between lines and before
- * the word included — as soon as something else starts ([stop]), everything is stopped (moving on) or a microphone opens.
+ * a time: starting stops every other player (PlaybackBus.stopAll), and a run ends — the gaps between lines
+ * included — as soon as something else starts ([stop]), everything is stopped (moving on) or a microphone opens.
  */
 @Stable
 class ScenePlayer(
@@ -59,8 +58,8 @@ class ScenePlayer(
         line = null
     }
 
-    /** Every line in turn, then — when it played to the end — [thenWord] after a short gap (false = nothing may play now). */
-    fun playAll(thenWord: (() -> Unit)? = null): Boolean {
+    /** Every line in turn (false = nothing may play now). */
+    fun playAll(): Boolean {
         val mine = begin() ?: return false
         playing = true
         scope.launch {
@@ -76,9 +75,6 @@ class ScenePlayer(
             }
             failed = missed == lineCount
             end(mine)
-            if (thenWord == null) return@launch
-            delay(ContextScenes.WORD_GAP_MS)
-            if (!over(mine)) thenWord()
         }
         return true
     }

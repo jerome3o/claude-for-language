@@ -1764,7 +1764,6 @@ export function StudyCard({
                 autoplay={!flipped && playedAudioForRef.current !== card.id}
                 onAutoplayed={() => { playedAudioForRef.current = card.id; }}
                 onPlayWord={cycleAndPlay}
-                onAutoplayWord={() => playRecordingAtIndex(0)}
                 wordNote={wordNote}
                 onStats={(stats) => { contextStatsRef.current = { cardId: card.id, stats }; }}
               />

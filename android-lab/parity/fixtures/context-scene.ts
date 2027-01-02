@@ -6,7 +6,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CONTEXT_MODE_COPY, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_WORD_GAP_MS,
+  CONTEXT_MODE_COPY, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES,
   sceneFits, sceneLessonSpec, sceneLineParts, sceneWordLines, sceneWordOf, type ContextScene,
 } from '../../../shared/context-scene';
 import { lessonAudioClips } from '../../../shared/lesson/audioClips';
@@ -53,7 +53,7 @@ const ctxs = [
 const clips = scenes.flatMap((s, i) => ctxs.map((ctx) => ({ scene: i, ctx, clips: lessonAudioClips(sceneLessonSpec(s), (ex) => resolveConversationAudio(ex, ctx)) })));
 
 writeFileSync(join(OUT, 'context-scene.json'), JSON.stringify({
-  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, gap: SCENE_WORD_GAP_MS, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS },
+  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS },
   copy: CONTEXT_MODE_COPY,
   scenes, words, lines, parts, fits, clips,
 }));

@@ -45,8 +45,6 @@ export const SCENE_MIN_LINES = 3;
 export const SCENE_MAX_LINES = 6;
 /** The longest a line may be (Chinese characters), so it can be followed by ear; a long word adds its own length. */
 export const SCENE_LINE_MAX_HAN = 20;
-/** The pause between the conversation and the word on its own. */
-export const SCENE_WORD_GAP_MS = 600;
 /** A line on the answer side opens one tap at a time: the Chinese, the pinyin, the English. One more tap closes it. */
 export const SCENE_LINE_STEPS = 3;
 /** Cards coming up in this many days get a scene. */

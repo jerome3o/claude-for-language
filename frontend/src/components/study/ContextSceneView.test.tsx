@@ -1,5 +1,6 @@
 /**
- * 💬 Context mode's answer side (docs/STUDY_SESSION.md "Context mode"): each line of the conversation opens a tap at a time
+ * 💬 Context mode: the question plays the conversation alone, the word only on a tap. The answer side (docs/STUDY_SESSION.md
+ * "Context mode"): each line of the conversation opens a tap at a time
  * (sound → Chinese → pinyin → English → closed), Show all / Hide all, and 🎤 from the Chinese on: a take is judged under
  * its own line, goes when the line closes, and never starts a second microphone.
  */
@@ -10,7 +11,7 @@ import type { ContextScene } from '@shared/context-scene';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const fake = vi.hoisted(() => ({ land: (_: string) => {}, said: 0 }));
+const fake = vi.hoisted(() => ({ land: (_: string) => {}, said: 0, played: [] as string[] }));
 vi.mock('../../hooks/useVoiceDictation', async () => {
   const React = await import('react');
   return {
@@ -26,12 +27,12 @@ vi.mock('../../hooks/useVoiceDictation', async () => {
     },
   };
 });
-vi.mock('../../hooks/useLessonClips', () => ({ useLessonClips: () => ({ playLine: async () => true, stop: () => {} }) }));
+vi.mock('../../hooks/useLessonClips', () => ({ useLessonClips: () => ({ playLine: async (c: { text: string }) => { fake.played.push(c.text); return true; }, stop: () => {} }) }));
 vi.mock('../noteImage/NoteImage', () => ({ NoteImage: () => null }));
 const track = vi.fn();
 vi.mock('../../services/analytics', () => ({ track: (...a: unknown[]) => track(...a), trackError: vi.fn() }));
 
-import { ContextSceneAnswer } from './ContextSceneView';
+import { ContextSceneAnswer, ContextSceneQuestion } from './ContextSceneView';
 import { resetTakeLock, setTake } from '../../services/takeLock';
 
 const scene: ContextScene = {
@@ -54,6 +55,7 @@ beforeEach(async () => {
   resetTakeLock();
   track.mockClear();
   fake.said = 0;
+  fake.played = [];
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -110,5 +112,22 @@ describe('ContextSceneAnswer', () => {
     await act(async () => mic(0)!.click());
     expect(stop).toHaveBeenCalledOnce();
     expect(fake.said).toBe(0);
+  });
+});
+
+describe('ContextSceneQuestion', () => {
+  it('plays the conversation as the card shows and never the word by itself', async () => {
+    vi.useFakeTimers();
+    try {
+      const onPlayWord = vi.fn();
+      await act(async () => { root.render(<ContextSceneQuestion scene={scene} word="合作" autoplay onPlayWord={onPlayWord} />); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(fake.played).toEqual(scene.lines.map((l) => l.hanzi));
+      expect(onPlayWord).not.toHaveBeenCalled();
+      await act(async () => host.querySelector<HTMLElement>('[data-testid="context-word"]')!.click());
+      expect(onPlayWord).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
