@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sceneFits, sceneGiveaways, sceneLineParts, sceneProblems, sceneWordLines, sceneWordOf, type SceneText } from '.';
+import { readSceneId, sceneFits, sceneGiveaways, sceneIds, sceneLineParts, sceneOrder, sceneProblems, sceneWordLines, sceneWordOf, type SceneText } from '.';
 
 const scene = (over: Partial<SceneText> = {}): SceneText => ({
   situation: 'A couple in the hallway, about to leave for the airport',
@@ -44,5 +44,35 @@ describe('context scenes', () => {
     expect(sceneFits({ word: '锁', lines: scene().lines }, '锁')).toBe(true);
     expect(sceneFits({ word: '锁', lines: scene().lines }, '锁门')).toBe(false);
     expect(sceneFits(null, '锁')).toBe(false);
+  });
+});
+
+describe('a different conversation each day', () => {
+  const [a, b, c] = sceneIds('n').map((id) => ({ id }));
+  const first = (scenes: Array<{ id: string }>, shown: Record<string, string>, today: string) => sceneOrder(scenes, shown, today)[0].id;
+
+  it('the same one all day, then a new one, then the one heard longest ago', () => {
+    const shown: Record<string, string> = {};
+    const play = (scenes: Array<{ id: string }>, day: string) => {
+      const id = first(scenes, shown, day);
+      shown[id] = day;
+      return id;
+    };
+    expect(play([a], '2027-01-01')).toBe('n');
+    expect(play([a, b], '2027-01-01')).toBe('n');
+    expect(play([a, b], '2027-01-03')).toBe('n~2');
+    expect(play([a, b, c], '2027-01-08')).toBe('n~3');
+    expect([9, 10, 11, 12].map((d) => play([a, b, c], `2027-01-${String(d).padStart(2, '0')}`))).toEqual(['n', 'n~2', 'n~3', 'n']);
+    // Only one there is: that one again.
+    expect(play([a], '2027-02-01')).toBe('n');
+  });
+
+  it('a second one comes before a first that carries no mark (heard before the marks were kept)', () => {
+    expect(first([a, b], {}, '2027-01-03')).toBe('n~2');
+  });
+
+  it('ids read back', () => {
+    expect(sceneIds('n')).toEqual(['n', 'n~2', 'n~3']);
+    expect(sceneIds('n').map(readSceneId)).toEqual([{ noteId: 'n', n: 1 }, { noteId: 'n', n: 2 }, { noteId: 'n', n: 3 }]);
   });
 });

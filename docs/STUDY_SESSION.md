@@ -2231,6 +2231,13 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   `scenesWaiting` / Lab `ContextSceneStore.waiting` joins `freshNoteIds`) until the conversation and its picture are here.
   It never gets stuck: it comes anyway after `SCENE_WAIT_MS` = 4 min, when nothing else is left, when the server isn't
   writing it (`coming` leaves it out), and offline. Only the order changes; counts don't. Mode off: nothing waits.
+- **A different one each time** (Jerome, Jan 2027: "maybe just make 3 or so, and then every time the card shows up … it shows
+  a different one"): up to `SCENES_PER_CARD` = 3 a card. All of a study day it is the same one (a card that comes back after
+  Again keeps it); the next day it comes up, one he hasn't heard, and once he has heard all three the one heard longest ago
+  (`sceneOrder`, Lab `ContextScenes.order`; the day each was last played is kept per device: Dexie `contextDialoguesShown` /
+  `context-scenes/shown`). Offline the next one that is whole on the device. They are written one at a time: the next only
+  when he has met the newest and the card is due again within the five days (`nextScene` in the worker), so nothing is paid
+  for a card that is months away. The model is shown the earlier ones and told to write another situation.
 - **No conversation** → Listen in context as usual + one quiet line, and the card asks for its own. Offline a scene counts
   only when all its clips are here.
 - **Rules** `shared/context-scene` (Lab `ContextScene.kt`, parity-tested): `sceneProblems` (the word in a line exactly,
@@ -2247,7 +2254,8 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   speaker and mends lines that don't follow or nobody says (`editScene`; the draft stays if the edit breaks a rule). The picture through `lesson_images`, the
   lines' clips as a mini lesson conversation's (`tts-queue`, `kind: 'scene_audio'`). After the trial nothing new is
   written; the scenes made stay usable. Extend: a new `ends_at`.
-- **On the device**: Dexie `contextScenes` / the Lab store, pulled in each sync (a version string, `scenes: null` =
+- **Stored** in `context_dialogues` (migration 0208), `id` = the note's id for its first, `<note id>~2`, `~3` (`sceneId`).
+- **On the device**: Dexie `contextDialogues` / the Lab store, pulled in each sync (a version string, `scenes: null` =
   unchanged), then pictures and clips downloaded ahead.
 - **Checking them**: MCP `get_my_context_scenes`, `prepare_context_scenes` (now instead of within the hour, or named
   cards again with what was wrong).

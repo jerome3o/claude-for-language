@@ -41,6 +41,7 @@ class ContextSceneParityTest {
         assertEquals(c.getValue("poll").jsonPrimitive.int.toLong(), ContextScenes.POLL_MS)
         assertEquals(c.getValue("askMax").jsonPrimitive.int, ContextScenes.ASK_MAX)
         assertEquals(c.getValue("askBatch").jsonPrimitive.int, ContextScenes.ASK_BATCH)
+        assertEquals(c.getValue("perCard").jsonPrimitive.int, ContextScenes.PER_CARD)
         assertEquals(data.getValue("copy").jsonObject.mapValues { it.value.jsonPrimitive.content }, ContextScenes.Copy.ALL)
     }
 
@@ -79,6 +80,22 @@ class ContextSceneParityTest {
             )
             assertEquals(ContextScenes.Asks(strings("ask"), strings("wait")), got)
         }
+    }
+
+    @Test
+    fun todaysSceneMatches() {
+        val orders = data.rows("orders")
+        assertEquals(5 + 25 + 125, orders.size)
+        for (o in orders) o.jsonObject.let {
+            val ids = it.rows("ids").map { s -> s.jsonPrimitive.content }
+            val shown = it.getValue("shown").jsonObject.mapValues { d -> d.value.jsonPrimitive.content }
+            assertEquals(
+                it.rows("order").map { s -> s.jsonPrimitive.content },
+                ContextScenes.order(ids.map { id -> ContextScene("n1", "w", id = id) }, shown, "2027-01-03").map { s -> s.id }, "$shown",
+            )
+            assertEquals(ids, ContextScenes.sceneIds("n1").take(ids.size))
+        }
+        for (i in data.rows("ids")) i.jsonObject.let { assertEquals(it.str("note"), ContextScenes.noteIdOf(it.str("id")), it.str("id")) }
     }
 
     @Test

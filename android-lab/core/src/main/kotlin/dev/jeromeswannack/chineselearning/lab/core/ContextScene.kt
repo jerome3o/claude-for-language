@@ -11,7 +11,7 @@ data class SceneSpeaker(val name: String = "", val voice: String? = null)
 @Serializable
 data class SceneLine(val speaker: Int = 0, val hanzi: String = "", val pinyin: String = "", val english: String = "")
 
-/** One note's scene as a device gets it (`GET /api/me/context-scenes`). */
+/** One of a note's scenes as a device gets it (`GET /api/me/context-scenes`). */
 @Serializable
 data class ContextScene(
     @SerialName("note_id") val noteId: String,
@@ -23,6 +23,8 @@ data class ContextScene(
     val lines: List<SceneLine> = emptyList(),
     /** The picture (an R2 key, public); null while it is being drawn or when it couldn't be. */
     @SerialName("image_key") val imageKey: String? = null,
+    /** [ContextScenes.sceneId]; the phone's copies from before there were several a note have none: each is its note's first. */
+    val id: String = noteId,
 )
 
 /**
@@ -45,6 +47,32 @@ object ContextScenes {
     /** `SCENE_ASK_MAX` / `SCENE_ASK_BATCH`: the most notes one session asks for at a time, and per request. */
     const val ASK_MAX = 40
     const val ASK_BATCH = 20
+
+    /** `SCENES_PER_CARD`: a card gets this many, one at a time, a different one each day it comes up. */
+    const val PER_CARD = 3
+
+    /** `sceneId`: the n-th scene of a note (1 …); the first has the note's own id. */
+    fun sceneId(noteId: String, n: Int): String = if (n <= 1) noteId else "$noteId~$n"
+
+    fun sceneIds(noteId: String): List<String> = (1..PER_CARD).map { sceneId(noteId, it) }
+
+    /** `readSceneId(…).noteId`. */
+    fun noteIdOf(id: String): String {
+        val at = id.lastIndexOf('~')
+        val n = if (at < 0) null else id.substring(at + 1).toIntOrNull()
+        return if (n != null && n > 1) id.substring(0, at) else id
+    }
+
+    /**
+     * `sceneOrder`: a card's scenes (given first to last) in the order to offer them; the first one usable is played.
+     * [shown] = the study day each was last played on this phone: today's again, else one not heard yet (the newest first),
+     * else the one heard longest ago.
+     */
+    fun order(scenes: List<ContextScene>, shown: Map<String, String>, today: String): List<ContextScene> {
+        val (now, others) = scenes.partition { shown[it.id] == today }
+        val (heard, unheard) = others.partition { !shown[it.id].isNullOrEmpty() }
+        return now + unheard.reversed() + heard.sortedBy { shown.getValue(it.id) }
+    }
 
     data class Asks(val ask: List<String>, val wait: List<String>)
 

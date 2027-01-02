@@ -62,6 +62,7 @@ class ContextSceneStoreTest {
     private val here = HashSet<String>()
     private var onTheWay = true
     private var nowMs = 1_000_000L
+    private var day = "2027-01-01"
     private val waited = ArrayList<Triple<Boolean, Boolean, Int>>()
     private var canFetch = true
     private var answer: () -> ContextScenesDto = { ContextScenesDto(active = true, version = "v1", scenes = listOf(scene("n1"), scene("n2"))) }
@@ -80,10 +81,11 @@ class ContextSceneStoreTest {
             pull = { v -> asked += v; answer() },
             ensure = { ids -> ensured += ids; if (onTheWay) ids else emptyList() },
             media = object : ContextSceneStore.Media {
-                override suspend fun isHere(scene: ContextScene) = scene.noteId in here
+                override suspend fun isHere(scene: ContextScene) = scene.id in here
                 override suspend fun fetch(scene: ContextScene): Boolean { fetched += scene.noteId; return canFetch }
             },
             now = { nowMs },
+            today = { day },
             onWaited = { ready, picture, seconds -> waited += Triple(ready, picture, seconds) },
         )
     }
@@ -153,6 +155,43 @@ class ContextSceneStoreTest {
         here += "n1"
         assertEquals("n1", store.forCard("n1", "打扫", isOnline = false)?.noteId)
         assertEquals(emptyList(), ensured) // it has one: nothing to ask for
+    }
+
+    @Test fun aDifferentConversationEachDay() = runBlocking {
+        fun nth(n: Int, word: String = "打扫") = scene("n1", word).copy(id = ContextScenes.sceneId("n1", n))
+        suspend fun take(online: Boolean = true) = store.forCard("n1", "打扫", isOnline = online)?.id
+        store.sync() // one so far
+        assertEquals("n1", take())
+        answer = { ContextScenesDto(active = true, version = "v2", scenes = listOf(nth(1), nth(2), scene("n2"))) }
+        store.sync()
+        assertEquals("n1", take()) // the same one all day
+        day = "2027-01-02"
+        assertEquals("n1~2", take())
+        answer = { ContextScenesDto(active = true, version = "v3", scenes = listOf(nth(1), nth(2), nth(3))) }
+        store.sync()
+        day = "2027-01-05"
+        assertEquals("n1~3", take())
+        day = "2027-01-06"
+        here += "n1~2"
+        assertEquals("n1~2", take(online = false)) // offline: the next one that is whole on the phone
+        day = "2027-01-07"
+        assertEquals("n1", take())
+        // Written for the card's old text: never, and one that is gone from the server goes here too.
+        answer = { ContextScenesDto(active = true, version = "v4", scenes = listOf(nth(1), nth(2, "油"))) }
+        store.sync()
+        day = "2027-01-08"
+        assertEquals("n1", take())
+        assertNull(store.scene("n1~3"))
+        store.askForSession(listOf(card("n1", CardTypes.AUDIO_TO_HANZI, 0)))
+        assertEquals(emptyMap(), store.waiting())
+        assertEquals(emptyList(), ensured)
+    }
+
+    /** A copy from before there were several a card has no id: it is the card's first. */
+    @Test fun anOlderCopyIsTheFirstOne() {
+        val old = Json { ignoreUnknownKeys = true }.decodeFromString(ContextScene.serializer(), """{"note_id":"n1","word":"打扫","situation":"s"}""")
+        assertEquals("n1", old.id)
+        assertEquals(listOf("n1"), Json { ignoreUnknownKeys = true }.decodeFromString(ContextSceneStore.Head.serializer(), """{"version":"v","active":true,"notes":["n1"]}""").ids)
     }
 
     @Test fun aCardWithoutOneAsksOnceAndLooksUntilItIsHere() = runBlocking {

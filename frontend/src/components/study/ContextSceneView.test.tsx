@@ -36,7 +36,7 @@ import { ContextSceneAnswer, ContextSceneQuestion } from './ContextSceneView';
 import { resetTakeLock, setTake } from '../../services/takeLock';
 
 const scene: ContextScene = {
-  note_id: 'n1', word: '合作', situation: 'Two business owners after a meeting', image_key: null,
+  id: 'n1', note_id: 'n1', word: '合作', situation: 'Two business owners after a meeting', image_key: null,
   speakers: [{ name: 'Ms. Wang', voice: 'female' }, { name: 'Mr. Li', voice: 'male' }],
   lines: [
     { speaker: 0, hanzi: '你觉得怎么样？', pinyin: 'nǐ juéde zěnmeyàng?', english: 'What do you think?' },

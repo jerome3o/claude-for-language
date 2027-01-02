@@ -1,11 +1,11 @@
 /**
  * 💬 Context mode on the device (shared/context-scene; docs/STUDY_SESSION.md "Context mode"): the conversations written
- * for this account's listening cards (Dexie `contextScenes`, pulled in every sync, their pictures and clips downloaded
+ * for this account's listening cards, up to three each (Dexie `contextDialogues`, pulled in every sync, their pictures and clips downloaded
  * ahead, so the mode works on the train), the per-device switch, and asking for one when a card has none.
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { SCENE_ASK_BATCH, SCENE_POLL_MS, SCENE_WAIT_MS, sceneFits, sceneLessonSpec, scenesToAsk, type ContextScene } from '@shared/context-scene';
+import { SCENE_ASK_BATCH, SCENE_POLL_MS, SCENE_WAIT_MS, sceneFits, sceneIds, sceneLessonSpec, sceneOrder, scenesToAsk, type ContextScene } from '@shared/context-scene';
 import { lessonAudioClips } from '@shared/lesson';
 import { API_BASE, authEvents, getAuthHeaders } from '../api/client';
 import { db } from '../db/database';
@@ -14,6 +14,7 @@ import { track } from './analytics';
 import { audioForConversation } from './conversationAudio';
 import { createClipPrefetcher } from './lessonAudio';
 import { isEffectivelyOffline } from './offlineMode';
+import { studyToday } from './studyDay';
 import { getLessonClip, isLessonClipCached } from './ttsCache';
 
 const MODE_KEY = 'context-mode-v1';
@@ -92,7 +93,7 @@ export function forgetContextScenes(): void {
 /** Only an account that has (or is getting) conversations sees the switch. */
 export function useContextModeAvailable(): boolean {
   const active = useContextScenesActive();
-  const count = useLiveQuery(() => db.contextScenes.count(), [], 0);
+  const count = useLiveQuery(() => db.contextDialogues.count(), [], 0);
   return active || count > 0;
 }
 
@@ -113,22 +114,27 @@ async function call<T>(path: string, body?: unknown): Promise<T | null> {
   }
 }
 
+/** A note's conversations here, first to last. */
+async function scenesOf(noteId: string): Promise<ContextScene[]> {
+  return (await db.contextDialogues.bulkGet(sceneIds(noteId))).filter((s): s is ContextScene => !!s);
+}
+
 const online = () => navigator.onLine !== false && !isEffectivelyOffline();
 
 /** What's new on the server, then (in the background) the pictures and clips still missing here. Never throws. */
 export async function syncContextScenes(): Promise<void> {
   if (!online()) return;
   const state = readState();
-  const have = await db.contextScenes.count().catch(() => 0);
+  const have = await db.contextDialogues.count().catch(() => 0);
   const version = have > 0 ? state.version : null;
   const res = await call<{ active: boolean; version: string; scenes: ContextScene[] | null }>(version ? `?version=${encodeURIComponent(version)}` : '');
   if (!res) return;
   if (res.scenes) {
-    const scenes = res.scenes;
+    const scenes = res.scenes.map((s) => ({ ...s, id: s.id ?? s.note_id }));
     try {
-      await db.transaction('rw', db.contextScenes, async () => {
-        await db.contextScenes.clear();
-        await db.contextScenes.bulkPut(scenes);
+      await db.transaction('rw', db.contextDialogues, async () => {
+        await db.contextDialogues.clear();
+        await db.contextDialogues.bulkPut(scenes);
       });
     } catch {
       return;
@@ -144,7 +150,7 @@ async function prefetchScenes(): Promise<void> {
   if (prefetching) return;
   prefetching = true;
   try {
-    for (const scene of await db.contextScenes.toArray()) {
+    for (const scene of await db.contextDialogues.toArray()) {
       if (!online()) return;
       await createClipPrefetcher({
         clips: lessonAudioClips(sceneLessonSpec(scene), audioForConversation),
@@ -187,11 +193,11 @@ let polling: ReturnType<typeof setTimeout> | null = null;
 /** Takes out what has arrived (or took too long: the card comes without it). */
 async function settleComing(): Promise<void> {
   for (const [id, c] of [...coming]) {
-    const scene = await db.contextScenes.get(id).catch(() => undefined);
-    const here = !!scene && scene.word !== c.old && !!scene.image_key;
+    const scene = (await scenesOf(id).catch(() => [])).find((s) => s.word !== c.old);
+    const here = !!scene?.image_key;
     if (!here && Date.now() - c.at < SCENE_WAIT_MS) continue;
     coming.delete(id);
-    if (c.waits) track('study.context_wait', { ready: !!scene && scene.word !== c.old, picture: here, seconds: Math.round((Date.now() - c.at) / 1000) });
+    if (c.waits) track('study.context_wait', { ready: !!scene, picture: here, seconds: Math.round((Date.now() - c.at) / 1000) });
   }
 }
 
@@ -214,7 +220,7 @@ async function request(noteIds: string[], waits: ReadonlySet<string>): Promise<v
   const ids = noteIds.filter((id) => !asked.has(id));
   if (!ids.length) return;
   ids.forEach((id) => asked.add(id));
-  const scenes = await db.contextScenes.bulkGet(ids).catch(() => []);
+  const scenes = await db.contextDialogues.bulkGet(ids).catch(() => []);
   ids.forEach((id, i) => coming.set(id, { at: Date.now(), waits: waits.has(id), old: scenes[i]?.word ?? null }));
   void (async () => {
     for (let i = 0; i < ids.length; i += SCENE_ASK_BATCH) {
@@ -240,7 +246,7 @@ export async function askForScenes(cards: ReadonlyArray<{ note_id: string; card_
   if (!readContextMode() || !online() || !readState().active) return;
   try {
     const ids = [...new Set(cards.filter((c) => c.card_type === 'audio_to_hanzi').map((c) => c.note_id))];
-    const have = new Set((await db.contextScenes.bulkGet(ids)).filter((s) => !!s).map((s) => s!.note_id));
+    const have = new Set((await db.contextDialogues.bulkGet(ids.flatMap(sceneIds))).filter((s) => !!s).map((s) => s!.note_id));
     const { ask, wait } = scenesToAsk(cards, have);
     await request(ask, new Set(wait));
   } catch (err) {
@@ -264,6 +270,19 @@ export function _resetContextScenes(): void {
   polling = null;
 }
 
+/** Today's conversation for this card (`sceneOrder`), marked as played today; null = none to play here. `has` = there is one. */
+export async function takeScene(noteId: string, hanzi: string, isOnline: boolean): Promise<{ scene: ContextScene | null; has: boolean }> {
+  const fits = (await scenesOf(noteId)).filter((s) => sceneFits(s, hanzi));
+  const today = studyToday();
+  const shown = Object.fromEntries((await db.contextDialoguesShown.bulkGet(fits.map((s) => s.id))).flatMap((m) => (m ? [[m.id, m.day]] : [])));
+  for (const scene of sceneOrder(fits, shown, today)) {
+    if (!isOnline && !(await sceneIsHere(scene).catch(() => false))) continue;
+    await db.contextDialoguesShown.put({ id: scene.id, day: today }).catch(() => {});
+    return { scene, has: true };
+  }
+  return { scene: null, has: fits.length > 0 };
+}
+
 /**
  * The card's conversation. undefined = still looking, null = none to play here. Frozen per card: one that arrives while
  * the card is up waits for its next showing.
@@ -275,12 +294,10 @@ export function useContextScene(card: { noteId: string; hanzi: string } | null, 
     if (!card || !key) return;
     let live = true;
     void (async () => {
-      const scene = await db.contextScenes.get(card.noteId).catch(() => undefined);
-      const fits = scene && sceneFits(scene, card.hanzi) ? scene : null;
-      const usable = fits && (isOnline || (await sceneIsHere(fits).catch(() => false))) ? fits : null;
+      const { scene, has } = await takeScene(card.noteId, card.hanzi, isOnline).catch(() => ({ scene: null, has: false }));
       if (!live) return;
-      setFound({ key, scene: usable });
-      if (!fits) void requestContextScene(card.noteId);
+      setFound({ key, scene });
+      if (!has) void requestContextScene(card.noteId);
     })();
     return () => {
       live = false;

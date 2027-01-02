@@ -5,7 +5,7 @@ import type { ToolContext } from './context';
 
 type Handler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 const scene = (word: string) => ({
-  note_id: `n-${word}`, word, image_key: null, situation: 'A kitchen', speakers: [{ name: 'Mum', voice: 'female' }, { name: 'Son', voice: 'male' }],
+  id: `n-${word}~2`, note_id: `n-${word}`, word, image_key: null, situation: 'A kitchen', speakers: [{ name: 'Mum', voice: 'female' }, { name: 'Son', voice: 'male' }],
   lines: [{ speaker: 1, hanzi: `${word}呢？`, pinyin: 'ne?', english: 'Where is it?' }],
 });
 
@@ -32,7 +32,7 @@ describe('context scene tools', () => {
     const { call } = setUp();
     const all = await call('get_my_context_scenes', { limit: 1, offset: 1 });
     expect(all).toMatchObject({ active: true, counts: { ready: 2 }, total: 2 });
-    expect(all.scenes).toEqual([{ note_id: 'n-饮料', word: '饮料', situation: 'A kitchen', lines: ['Son: 饮料呢？ (ne?) Where is it?'], picture: null }]);
+    expect(all.scenes).toEqual([{ id: 'n-饮料~2', note_id: 'n-饮料', word: '饮料', situation: 'A kitchen', lines: ['Son: 饮料呢？ (ne?) Where is it?'], picture: null }]);
     expect((await call('get_my_context_scenes', { word: '锁' })).scenes).toHaveLength(1);
   });
 

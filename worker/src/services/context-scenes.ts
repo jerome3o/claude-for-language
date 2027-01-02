@@ -1,6 +1,7 @@
 /**
- * 💬 Context mode's scenes (an experiment; rules in shared/context-scene, docs/STUDY_SESSION.md "Context mode"): one
- * short two-person conversation per note in which its word is said, with a picture of the situation.
+ * 💬 Context mode's scenes (an experiment; rules in shared/context-scene, docs/STUDY_SESSION.md "Context mode"): short
+ * two-person conversations in which a note's word is said, with a picture of the situation; up to SCENES_PER_CARD a note,
+ * the next one written once he has met the last (`nextScene`).
  *
  * Only accounts with a running trial (`context_mode_trials`, migration 0205) get any. Written ahead: the hourly cron
  * (`runContextSceneCron`) picks the listening cards coming up in the next SCENE_DAYS_AHEAD days and queues them on
@@ -9,7 +10,7 @@
  * to the lesson-picture queue (services/lesson-images.ts, by prompt hash) and the lines' clips to tts-queue.
  */
 import {
-  SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_WAIT_MS, sceneLessonSpec, sceneProblems, sceneWordOf,
+  SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_WAIT_MS, SCENES_PER_CARD, readSceneId, sceneId, sceneLessonSpec, sceneProblems, sceneWordOf,
   type ContextScene, type SceneText,
 } from '@shared/context-scene';
 import { chinesePunctuation } from '@shared/chinese/punctuation';
@@ -27,7 +28,7 @@ import type { Env } from '../types';
 const DAY_MS = 86_400_000;
 /** Scenes one cron run queues (each ~25 s, two at a time): few, so a card he adds meanwhile isn't stuck behind them. */
 export const SCENES_PER_RUN = 8;
-/** The same when they are asked for by hand (MCP `prepare_context_scenes`). */
+/** The same when they are asked for by hand (MCP `prepare_context_dialogues`). */
 const SCENES_PER_PREPARE = 60;
 /** The most scenes one account's trial may have (about 8 cents each). */
 export const SCENES_MAX = 600;
@@ -45,6 +46,8 @@ const PENDING_STALE = "datetime('now', '-60 minutes')";
 export interface ContextSceneMessage {
   kind: 'context_scene';
   noteId: string;
+  /** Which of the note's scenes (absent = the first). */
+  n?: number;
   /** Written again: what was wrong with the last one. */
   wish?: string;
   /** How often the API has been too busy for it. */
@@ -53,7 +56,7 @@ export interface ContextSceneMessage {
 
 export interface SceneAudioMessage {
   kind: 'scene_audio';
-  note_id: string;
+  scene_id: string;
   attempt?: number;
 }
 
@@ -90,47 +93,93 @@ export function upcomingListeningNotes(inputs: StudyQueueInputs, untilMs: number
   return [...new Set([...due, ...ahead].map((c) => c.note_id))];
 }
 
-/** Of these notes of the user's, the ones with no usable scene and none on its way, in the order given. */
-async function notesWanting(db: D1Database, userId: string, noteIds: string[], again = false): Promise<string[]> {
-  const wanting = new Set<string>();
+interface SceneRow {
+  n: number;
+  word: string;
+  status: string;
+  updated_at: string;
+  stale: number;
+}
+
+/** From its second scene on, a review this soon after the newest was written was still the one before it (same day, same scene). */
+const SAME_SHOWING_H = 4;
+
+/**
+ * Which scene of a card to write now (null = none): the first when it has none, a lost one again, and with `more` the
+ * next one once he has met the newest (`lastReview` = the listening card's, UTC like the rows' times).
+ */
+export function nextScene(rows: SceneRow[], hanzi: string, lastReview: string | null, more: boolean): number | null {
+  const fit = rows.filter((r) => r.word === hanzi);
+  const pending = fit.find((r) => r.status === 'pending');
+  if (pending) return pending.stale ? pending.n : null;
+  const free = Array.from({ length: SCENES_PER_CARD }, (_, i) => i + 1).find((n) => !fit.some((r) => r.n === n)) ?? null;
+  const ready = fit.filter((r) => r.status === 'ready');
+  if (!ready.length) return fit.length ? null : free;
+  if (!more || !lastReview) return null;
+  const ms = (t: string) => Date.parse(`${t.replace(' ', 'T')}Z`);
+  const newest = Math.max(...ready.map((r) => ms(r.updated_at)));
+  return ms(lastReview) > newest + (ready.length > 1 ? SAME_SHOWING_H * 3_600_000 : 0) ? free : null;
+}
+
+/** Of these notes of the user's, the scenes to write now, in the order given. */
+async function scenesWanted(db: D1Database, userId: string, noteIds: string[], more: boolean): Promise<Array<{ noteId: string; n: number }>> {
+  const wanted = new Map<string, number>();
   for (let i = 0; i < noteIds.length; i += 80) {
     const chunk = noteIds.slice(i, i + 80);
     const { results } = await db.prepare(
-      `SELECT n.id FROM notes n JOIN decks d ON d.id = n.deck_id LEFT JOIN context_scenes s ON s.note_id = n.id
-        WHERE d.user_id = ? AND n.id IN (${chunk.map(() => '?').join(',')})
-          AND (${again ? 1 : 0} OR s.note_id IS NULL OR s.word != n.hanzi OR (s.status = 'pending' AND s.updated_at < ${PENDING_STALE}))`,
-    ).bind(userId, ...chunk).all<{ id: string }>();
-    for (const r of results ?? []) wanting.add(r.id);
+      `SELECT n.id, n.hanzi, s.n, s.word, s.status, s.updated_at, s.updated_at < ${PENDING_STALE} AS stale,
+              (SELECT datetime(MAX(r.reviewed_at)) FROM cards c JOIN review_events r ON r.card_id = c.id
+                WHERE c.note_id = n.id AND c.card_type = 'audio_to_hanzi') AS last_review
+         FROM notes n JOIN decks d ON d.id = n.deck_id LEFT JOIN context_dialogues s ON s.note_id = n.id
+        WHERE d.user_id = ? AND n.id IN (${chunk.map(() => '?').join(',')})`,
+    ).bind(userId, ...chunk).all<{ id: string; hanzi: string; last_review: string | null } & SceneRow>();
+    for (const id of chunk) {
+      const rows = (results ?? []).filter((r) => r.id === id);
+      const n = rows.length ? nextScene(rows.filter((r) => r.n !== null), rows[0].hanzi, rows[0].last_review, more) : null;
+      if (n) wanted.set(id, n);
+    }
   }
-  return noteIds.filter((id) => wanting.has(id));
+  return noteIds.flatMap((noteId) => (wanted.has(noteId) ? [{ noteId, n: wanted.get(noteId)! }] : []));
+}
+
+/** The scenes with these ids (a note's id = its first) that the user has. */
+async function scenesNamed(db: D1Database, userId: string, ids: string[]): Promise<Array<{ noteId: string; n: number }>> {
+  if (!ids.length) return [];
+  const { results } = await db.prepare(
+    `SELECT n.id FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.user_id = ? AND n.id IN (${ids.map(() => '?').join(',')})`,
+  ).bind(userId, ...ids.map((id) => readSceneId(id).noteId)).all<{ id: string }>();
+  const own = new Set((results ?? []).map((r) => r.id));
+  return ids.map(readSceneId).filter((s) => own.has(s.noteId) && s.n <= SCENES_PER_CARD);
 }
 
 /**
- * Queue the scenes these notes lack (at most `limit`, and `most` for the account); `again` = also the ones they
- * have, written anew. E2E writes them at once.
+ * Queue the scenes these notes lack (at most `limit`, and `most` for the account); `more` = also the next one of a card
+ * whose newest he has met. `again` = these scenes (by id) written anew, `wish` = what was wrong. E2E writes them at once.
  */
 export async function ensureScenes(
-  env: Env, userId: string, noteIds: string[], limit = SCENES_PER_RUN, again?: { wish?: string }, most = SCENES_MAX,
+  env: Env, userId: string, noteIds: string[], limit = SCENES_PER_RUN,
+  { again = false, wish, more = false, most = SCENES_MAX }: { again?: boolean; wish?: string; more?: boolean; most?: number } = {},
 ): Promise<number> {
-  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM context_scenes WHERE user_id = ?').bind(userId).first<{ n: number }>();
+  const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM context_dialogues WHERE user_id = ?').bind(userId).first<{ n: number }>();
   const room = again ? limit : Math.min(limit, most - (have?.n ?? 0));
   if (room <= 0) {
     console.warn('[context-scenes] no room for more conversations', { have: have?.n, most });
     return 0;
   }
-  const notes = (await notesWanting(env.DB, userId, [...new Set(noteIds)], !!again)).slice(0, room);
+  const ids = [...new Set(noteIds)];
+  const wanted = (again ? await scenesNamed(env.DB, userId, ids) : await scenesWanted(env.DB, userId, ids, more)).slice(0, room);
   let queued = 0;
-  for (const noteId of notes) {
+  for (const { noteId, n } of wanted) {
     // A ⚡ and the phone's own ask come at the same moment: only the one that changes the row queues it.
     const claimed = await env.DB.prepare(
-      `INSERT INTO context_scenes (note_id, user_id, word) SELECT id, ?2, hanzi FROM notes WHERE id = ?1
-       ON CONFLICT(note_id) DO UPDATE SET status = 'pending', word = excluded.word, updated_at = datetime('now'),
-         attempts = CASE WHEN context_scenes.word = excluded.word AND ?3 = 0 THEN context_scenes.attempts ELSE 0 END
-       WHERE ?3 = 1 OR context_scenes.word != excluded.word OR (context_scenes.status = 'pending' AND context_scenes.updated_at < ${PENDING_STALE})`,
-    ).bind(noteId, userId, again ? 1 : 0).run();
+      `INSERT INTO context_dialogues (id, note_id, n, user_id, word) SELECT ?4, id, ?5, ?2, hanzi FROM notes WHERE id = ?1
+       ON CONFLICT(id) DO UPDATE SET status = 'pending', word = excluded.word, updated_at = datetime('now'),
+         attempts = CASE WHEN context_dialogues.word = excluded.word AND ?3 = 0 THEN context_dialogues.attempts ELSE 0 END
+       WHERE ?3 = 1 OR context_dialogues.word != excluded.word OR (context_dialogues.status = 'pending' AND context_dialogues.updated_at < ${PENDING_STALE})`,
+    ).bind(noteId, userId, again ? 1 : 0, sceneId(noteId, n), n).run();
     if (!claimed.meta.changes) continue;
     queued++;
-    const msg: ContextSceneMessage = { kind: 'context_scene', noteId, ...(again?.wish ? { wish: again.wish } : {}) };
+    const msg: ContextSceneMessage = { kind: 'context_scene', noteId, ...(n > 1 ? { n } : {}), ...(wish ? { wish } : {}) };
     if (env.E2E_TEST_MODE === 'true') await runSceneJob(env, msg);
     else await env.SENTENCE_SET_QUEUE.send(msg);
   }
@@ -141,7 +190,7 @@ export async function ensureScenes(
 export async function scenesComing(db: D1Database, userId: string, noteIds: string[]): Promise<string[]> {
   if (!noteIds.length) return [];
   const { results } = await db.prepare(
-    `SELECT s.note_id FROM context_scenes s JOIN notes n ON n.id = s.note_id
+    `SELECT DISTINCT s.note_id FROM context_dialogues s JOIN notes n ON n.id = s.note_id
       WHERE s.user_id = ? AND s.note_id IN (${noteIds.map(() => '?').join(',')}) AND s.word = n.hanzi
         AND (s.status = 'ready' OR (s.status = 'pending' AND s.updated_at > datetime('now', '-${SCENE_WAIT_MS / 1000} seconds')))`,
   ).bind(userId, ...noteIds).all<{ note_id: string }>();
@@ -151,7 +200,7 @@ export async function scenesComing(db: D1Database, userId: string, noteIds: stri
 /** He put these words into today's session (⚡): their conversations are wanted now. Never throws. */
 export async function scenesForBumps(env: Env, userId: string, noteIds: string[]): Promise<void> {
   try {
-    if (noteIds.length && (await contextTrial(env, userId)).active) await ensureScenes(env, userId, noteIds, 20);
+    if (noteIds.length && (await contextTrial(env, userId)).active) await ensureScenes(env, userId, noteIds, 20, { more: true });
   } catch (err) {
     console.error('[context-scenes] bumped cards not queued', err instanceof Error ? err.message : err);
   }
@@ -162,12 +211,12 @@ async function upcomingFor(db: D1Database, userId: string, endsAt: string | null
   return upcomingListeningNotes(await loadStudyQueueInputs(db, userId, { nowMs }), until);
 }
 
-/** The same for one account at once (MCP `prepare_context_scenes`): how many cards are coming up, how many were queued. */
+/** The same for one account at once (MCP `prepare_context_dialogues`): how many cards are coming up, how many were queued. */
 export async function prepareScenes(env: Env, userId: string, nowMs = Date.now()): Promise<{ upcoming: number; queued: number }> {
   const trial = await contextTrial(env, userId);
   if (!trial.active) return { upcoming: 0, queued: 0 };
   const notes = await upcomingFor(env.DB, userId, trial.ends_at, nowMs);
-  return { upcoming: notes.length, queued: await ensureScenes(env, userId, notes, SCENES_PER_PREPARE) };
+  return { upcoming: notes.length, queued: await ensureScenes(env, userId, notes, SCENES_PER_PREPARE, { more: true }) };
 }
 
 /** Hourly: every running trial's next days of listening cards. */
@@ -179,7 +228,7 @@ export async function runContextSceneCron(env: Env, nowMs = Date.now()): Promise
     const notes = await upcomingFor(env.DB, t.user_id, t.ends_at, nowMs);
     out.users++;
     out.upcoming += notes.length;
-    out.queued += await ensureScenes(env, t.user_id, notes, SCENES_PER_RUN, undefined, SCENES_MAX - SCENES_KEPT_FOR_ASKED);
+    out.queued += await ensureScenes(env, t.user_id, notes, SCENES_PER_RUN, { more: true, most: SCENES_MAX - SCENES_KEPT_FOR_ASKED });
   }
   return out;
 }
@@ -304,17 +353,19 @@ interface SceneNote {
   sentence_clue: string | null;
 }
 
-export function sceneUserPrompt(note: SceneNote, known: string[], wish?: string): string {
+/** `others` = the conversations the card already has: the new one is another situation. */
+export function sceneUserPrompt(note: SceneNote, known: string[], wish?: string, others: SceneText[] = []): string {
   return [
     `The card's word: ${sceneWordOf(note.hanzi)} (${note.pinyin}), meaning "${note.english}".`,
     note.sentence_clue ? `An example sentence on the card, to pin the meaning down (don't copy it): ${note.sentence_clue}` : '',
     note.fun_facts ? `The card's explanation, for how it is used: ${note.fun_facts.slice(0, 700)}` : '',
     known.length ? `Words the learner knows: ${known.join('、')}` : '',
+    others.length ? `The learner has already heard these conversations for this word. Write a clearly different one: another place, other people who know each other in another way, another reason to say the word, and other words around it. Same meaning.\n${others.map((o) => `- ${o.situation}: ${o.lines.map((l) => l.hanzi).join(' / ')}`).join('\n')}` : '',
     wish ? `An earlier conversation for this word wasn't good: ${wish}. Write a different one without that.` : '',
   ].filter(Boolean).join('\n\n');
 }
 
-export type WriteScene = (env: Env, note: SceneNote, wish?: string) => Promise<SceneText & { image_prompt: string }>;
+export type WriteScene = (env: Env, note: SceneNote, wish?: string, others?: SceneText[]) => Promise<SceneText & { image_prompt: string }>;
 
 type Draft = SceneText & { image_prompt: string };
 
@@ -345,8 +396,8 @@ export async function editScene(env: Pick<Env, 'ANTHROPIC_API_KEY'>, note: Scene
   }
 }
 
-const writeScene: WriteScene = async (env, note, wish) => {
-  if (env.E2E_TEST_MODE === 'true') return fakeScene(note);
+const writeScene: WriteScene = async (env, note, wish, others = []) => {
+  if (env.E2E_TEST_MODE === 'true') return fakeScene(note, others.length);
   const known = await sampleKnownWords(env.DB, note.user_id, 120);
   const draft = await structuredCall({
     apiKey: env.ANTHROPIC_API_KEY,
@@ -354,7 +405,7 @@ const writeScene: WriteScene = async (env, note, wish) => {
     fallbackModel: null,
     system: SYSTEM_PROMPT,
     cacheSystem: true,
-    user: sceneUserPrompt(note, known, wish),
+    user: sceneUserPrompt(note, known, wish, others),
     tool: TOOL,
     maxTokens: 2000,
     timeoutMs: 90_000,
@@ -365,11 +416,11 @@ const writeScene: WriteScene = async (env, note, wish) => {
   return { ...scene, lines: await checkGeneratedSentencesPinyin(scene.lines, pinyinSources(env)) };
 };
 
-/** E2E_TEST_MODE's scene: always the same four lines around the card's word. */
-function fakeScene(note: Pick<SceneNote, 'hanzi' | 'pinyin'>): SceneText & { image_prompt: string } {
+/** E2E_TEST_MODE's scene: always the same four lines around the card's word; a card's second and third are set elsewhere. */
+function fakeScene(note: Pick<SceneNote, 'hanzi' | 'pinyin'>, before = 0): SceneText & { image_prompt: string } {
   const word = sceneWordOf(note.hanzi);
   return {
-    situation: 'Two friends at a table by the window on a rainy afternoon',
+    situation: ['Two friends at a table by the window on a rainy afternoon', 'Two friends waiting for a bus', 'Two friends on a walk by the river'][before] ?? 'Two friends',
     speakers: [{ name: 'Xiao Li', voice: 'female' }, { name: 'Da Wei', voice: 'male' }],
     lines: [
       { speaker: 0, hanzi: '你今天怎么这么高兴？', pinyin: 'Nǐ jīntiān zěnme zhème gāoxìng?', english: 'Why are you so happy today?' },
@@ -386,40 +437,44 @@ const isBusy = (error: string) => /^(429|529)\b|rate_limit_error|overloaded_erro
 
 /** One scene: written, checked, stored; its picture and clips queued. Never throws (the row keeps why it failed). */
 export async function runSceneJob(env: Env, msg: ContextSceneMessage, write: WriteScene = writeScene): Promise<'ready' | 'failed' | 'busy' | 'gone' | 'current'> {
+  const id = sceneId(msg.noteId, msg.n ?? 1);
   const note = await env.DB.prepare(
     `SELECT n.id, d.user_id, n.hanzi, n.pinyin, n.english, n.fun_facts, n.sentence_clue, s.status, s.word, s.attempts
-       FROM notes n JOIN decks d ON d.id = n.deck_id JOIN context_scenes s ON s.note_id = n.id WHERE n.id = ?`,
-  ).bind(msg.noteId).first<SceneNote & { status: string; word: string; attempts: number }>();
+       FROM notes n JOIN decks d ON d.id = n.deck_id JOIN context_dialogues s ON s.note_id = n.id WHERE s.id = ?`,
+  ).bind(id).first<SceneNote & { status: string; word: string; attempts: number }>();
   if (!note) return 'gone';
   if (note.status === 'ready' && note.word === note.hanzi) return 'current';
   if (note.attempts >= SCENE_MAX_ATTEMPTS) {
-    await env.DB.prepare("UPDATE context_scenes SET status = 'failed', updated_at = datetime('now') WHERE note_id = ?").bind(note.id).run();
+    await env.DB.prepare("UPDATE context_dialogues SET status = 'failed', updated_at = datetime('now') WHERE id = ?").bind(id).run();
     return 'failed';
   }
   try {
-    const { image_prompt, ...scene } = await write(env, note, msg.wish);
+    const { results: others } = await env.DB.prepare(
+      "SELECT scene FROM context_dialogues WHERE note_id = ? AND id != ? AND word = ? AND status = 'ready' ORDER BY n",
+    ).bind(note.id, id, note.hanzi).all<{ scene: string }>();
+    const { image_prompt, ...scene } = await write(env, note, msg.wish, (others ?? []).map((o) => JSON.parse(o.scene) as SceneText));
     const hash = await lessonImageHash(image_prompt);
     await env.DB.prepare(
-      `UPDATE context_scenes SET status = 'ready', word = ?, scene = ?, image_prompt = ?, image_hash = ?, attempts = attempts + 1, error = NULL,
-         updated_at = datetime('now') WHERE note_id = ?`,
-    ).bind(note.hanzi, JSON.stringify(scene), normalizeImagePrompt(image_prompt), hash, note.id).run();
+      `UPDATE context_dialogues SET status = 'ready', word = ?, scene = ?, image_prompt = ?, image_hash = ?, attempts = attempts + 1, error = NULL,
+         updated_at = datetime('now') WHERE id = ?`,
+    ).bind(note.hanzi, JSON.stringify(scene), normalizeImagePrompt(image_prompt), hash, id).run();
     await drawScene(env, image_prompt, hash);
-    await queueSceneAudio(env, note.id);
+    await queueSceneAudio(env, id);
     return 'ready';
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    console.error('[context-scene] failed', note.id, error);
+    console.error('[context-scene] failed', id, error);
     const busy = (msg.busy ?? 0) + 1;
     if (isBusy(error) && busy <= BUSY_RETRIES) {
-      await env.DB.prepare("UPDATE context_scenes SET error = ?, updated_at = datetime('now') WHERE note_id = ?").bind(error.slice(0, 500), note.id).run();
+      await env.DB.prepare("UPDATE context_dialogues SET error = ?, updated_at = datetime('now') WHERE id = ?").bind(error.slice(0, 500), id).run();
       await env.SENTENCE_SET_QUEUE.send({ ...msg, busy }, { delaySeconds: BUSY_RETRY_S });
       return 'busy';
     }
     // Left 'pending' below the limit: tried again at once the first time, then the next hour takes it as lost.
     await env.DB.prepare(
-      `UPDATE context_scenes SET attempts = attempts + 1, error = ?, updated_at = datetime('now'),
-         status = CASE WHEN attempts + 1 >= ${SCENE_MAX_ATTEMPTS} THEN 'failed' ELSE 'pending' END WHERE note_id = ?`,
-    ).bind(error.slice(0, 500), note.id).run();
+      `UPDATE context_dialogues SET attempts = attempts + 1, error = ?, updated_at = datetime('now'),
+         status = CASE WHEN attempts + 1 >= ${SCENE_MAX_ATTEMPTS} THEN 'failed' ELSE 'pending' END WHERE id = ?`,
+    ).bind(error.slice(0, 500), id).run();
     if (note.attempts === 0) await env.SENTENCE_SET_QUEUE.send(msg, { delaySeconds: RETRY_AFTER_S }).catch(() => {});
     return 'failed';
   }
@@ -441,21 +496,23 @@ async function drawScene(env: Env, prompt: string, hash: string): Promise<void> 
 
 // ---------------------------------------------------------------- its clips (tts-queue)
 
-async function queueSceneAudio(env: Env, noteId: string, opts: { attempt?: number; delaySeconds?: number } = {}): Promise<void> {
+async function queueSceneAudio(env: Env, id: string, opts: { attempt?: number; delaySeconds?: number } = {}): Promise<void> {
   if (!env.TTS_QUEUE || env.E2E_TEST_MODE === 'true') return;
   try {
-    await env.TTS_QUEUE.send({ kind: 'scene_audio', note_id: noteId, ...(opts.attempt ? { attempt: opts.attempt } : {}) }, opts.delaySeconds ? { delaySeconds: opts.delaySeconds } : undefined);
+    await env.TTS_QUEUE.send({ kind: 'scene_audio', scene_id: id, ...(opts.attempt ? { attempt: opts.attempt } : {}) }, opts.delaySeconds ? { delaySeconds: opts.delaySeconds } : undefined);
   } catch (err) {
-    console.error('[context-scene] clips not queued', noteId, err instanceof Error ? err.message : err);
+    console.error('[context-scene] clips not queued', id, err instanceof Error ? err.message : err);
   }
 }
 
 /** The lines in the owner's conversation voices, into R2 `tts-cache/`: exactly the clips their devices ask for. */
 export async function runSceneAudioJob(env: Env, msg: SceneAudioMessage, deps: { ensure?: EnsureClip } = {}): Promise<ClipsRun> {
-  const row = await env.DB.prepare("SELECT user_id, scene FROM context_scenes WHERE note_id = ? AND status = 'ready'").bind(msg.note_id).first<{ user_id: string; scene: string }>();
+  // A message from before there were several a card names its note.
+  const id = msg.scene_id ?? (msg as unknown as { note_id: string }).note_id;
+  const row = await env.DB.prepare("SELECT user_id, scene FROM context_dialogues WHERE id = ? AND status = 'ready'").bind(id).first<{ user_id: string; scene: string }>();
   if (!row) return { clips: 0, made: 0, cached: 0, failed: 0, next: 'gone' };
   const clips = await lessonClipsForUser(env, row.user_id, sceneLessonSpec(JSON.parse(row.scene) as SceneText));
-  return makeClips(env, clips, { attempt: msg.attempt, again: (o) => queueSceneAudio(env, msg.note_id, o), ...deps });
+  return makeClips(env, clips, { attempt: msg.attempt, again: (o) => queueSceneAudio(env, id, o), ...deps });
 }
 
 // ---------------------------------------------------------------- to the devices
@@ -469,15 +526,15 @@ export interface SceneList {
   scenes: ContextScene[] | null;
 }
 
-/** Where the writing stands (MCP `get_my_context_scenes`). */
+/** Where the writing stands (MCP `get_my_context_dialogues`). */
 export async function sceneStatus(env: Env, userId: string): Promise<{ ends_at: string | null; counts: Record<string, number>; pictures: Record<string, number>; failed: Array<{ word: string; error: string | null }> }> {
   const [trial, counts, pictures, failed] = await Promise.all([
     contextTrial(env, userId),
-    env.DB.prepare('SELECT status AS k, COUNT(*) AS n FROM context_scenes WHERE user_id = ? GROUP BY status').bind(userId).all<{ k: string; n: number }>(),
+    env.DB.prepare('SELECT status AS k, COUNT(*) AS n FROM context_dialogues WHERE user_id = ? GROUP BY status').bind(userId).all<{ k: string; n: number }>(),
     env.DB.prepare(
-      "SELECT COALESCE(i.status, 'none') AS k, COUNT(*) AS n FROM context_scenes s LEFT JOIN lesson_images i ON i.prompt_hash = s.image_hash WHERE s.user_id = ? AND s.status = 'ready' GROUP BY 1",
+      "SELECT COALESCE(i.status, 'none') AS k, COUNT(*) AS n FROM context_dialogues s LEFT JOIN lesson_images i ON i.prompt_hash = s.image_hash WHERE s.user_id = ? AND s.status = 'ready' GROUP BY 1",
     ).bind(userId).all<{ k: string; n: number }>(),
-    env.DB.prepare('SELECT word, error FROM context_scenes WHERE user_id = ? AND error IS NOT NULL LIMIT 50').bind(userId).all<{ word: string; error: string | null }>(),
+    env.DB.prepare('SELECT word, error FROM context_dialogues WHERE user_id = ? AND error IS NOT NULL LIMIT 50').bind(userId).all<{ word: string; error: string | null }>(),
   ]);
   const tally = (rows: Array<{ k: string; n: number }>) => Object.fromEntries(rows.map((r) => [r.k, r.n]));
   return { ends_at: trial.active ? trial.ends_at : null, counts: tally(counts.results ?? []), pictures: tally(pictures.results ?? []), failed: failed.results ?? [] };
@@ -487,19 +544,19 @@ export async function listScenes(env: Pick<Env, 'DB' | 'E2E_TEST_MODE'>, userId:
   const [trial, v] = await Promise.all([
     contextTrial(env, userId),
     env.DB.prepare(
-      `SELECT COUNT(*) AS n, MAX(s.updated_at) AS s, SUM(i.image_key IS NOT NULL) AS pictures FROM context_scenes s
+      `SELECT COUNT(*) AS n, MAX(s.updated_at) AS s, SUM(i.image_key IS NOT NULL) AS pictures FROM context_dialogues s
          LEFT JOIN lesson_images i ON i.prompt_hash = s.image_hash WHERE s.user_id = ? AND s.status = 'ready'`,
     ).bind(userId).first<{ n: number; s: string | null; pictures: number | null }>(),
   ]);
   const version = `${v?.n ?? 0}|${v?.s ?? ''}|${v?.pictures ?? 0}`;
   if (since === version) return { active: trial.active, version, scenes: null };
   const { results } = await env.DB.prepare(
-    `SELECT s.note_id, s.word, s.scene, i.image_key FROM context_scenes s LEFT JOIN lesson_images i ON i.prompt_hash = s.image_hash
+    `SELECT s.id, s.note_id, s.word, s.scene, i.image_key FROM context_dialogues s LEFT JOIN lesson_images i ON i.prompt_hash = s.image_hash
       WHERE s.user_id = ? AND s.status = 'ready' ORDER BY s.created_at`,
-  ).bind(userId).all<{ note_id: string; word: string; scene: string; image_key: string | null }>();
+  ).bind(userId).all<{ id: string; note_id: string; word: string; scene: string; image_key: string | null }>();
   return {
     active: trial.active,
     version,
-    scenes: (results ?? []).map((r) => ({ note_id: r.note_id, word: r.word, image_key: r.image_key, ...(JSON.parse(r.scene) as SceneText) })),
+    scenes: (results ?? []).map((r) => ({ id: r.id, note_id: r.note_id, word: r.word, image_key: r.image_key, ...(JSON.parse(r.scene) as SceneText) })),
   };
 }

@@ -94,7 +94,7 @@ describe('context scenes', () => {
     expect(await runSceneJob(env, scenes[0], write)).toBe('ready');
     expect(await runSceneJob(env, scenes[0], write)).toBe('current');
     expect(pictures).toHaveLength(1);
-    expect(clips).toEqual([{ kind: 'scene_audio', note_id: 'a' }]);
+    expect(clips).toEqual([{ kind: 'scene_audio', scene_id: 'a' }]);
 
     const first = await listScenes(env, 'u1', null);
     expect(first.scenes).toMatchObject([{ note_id: 'a', word: '锁', image_key: null, situation: 'Two flatmates in the kitchen' }]);
@@ -106,7 +106,7 @@ describe('context scenes', () => {
     expect((await listScenes(env, 'u2', null)).scenes).toEqual([]);
 
     const made: string[] = [];
-    const audio = await runSceneAudioJob(env, { kind: 'scene_audio', note_id: 'a' }, { ensure: async (_e, c) => { made.push(`${c.voice}|${c.text}`); return { status: 'made' }; } });
+    const audio = await runSceneAudioJob(env, { kind: 'scene_audio', scene_id: 'a' }, { ensure: async (_e, c) => { made.push(`${c.voice}|${c.text}`); return { status: 'made' }; } });
     expect(audio).toMatchObject({ clips: 3, made: 3, next: 'done' });
     expect(new Set(made.map((m) => m.split('|')[0])).size).toBe(2);
   });
@@ -120,7 +120,7 @@ describe('context scenes', () => {
     expect(await runSceneJob(env, scenes[1], write)).toBe('ready');
     expect((await listScenes(env, 'u1', null)).scenes?.[0].word).toBe('锁门');
     run("DELETE FROM notes WHERE id = 'a'");
-    expect(db.rows('SELECT * FROM context_scenes')).toEqual([]);
+    expect(db.rows('SELECT * FROM context_dialogues')).toEqual([]);
   });
 
   it('written again on request, with what was wrong; prepared at once for the next days', async () => {
@@ -130,7 +130,7 @@ describe('context scenes', () => {
     await runSceneJob(env, scenes[0], write);
     expect(await prepareScenes(env, 'u1', NOW)).toEqual({ upcoming: 1, queued: 0 });
     expect(await prepareScenes(env, 'u2', NOW)).toEqual({ upcoming: 0, queued: 0 });
-    expect(await ensureScenes(env, 'u1', ['a'], 20, { wish: 'too stiff' })).toBe(1);
+    expect(await ensureScenes(env, 'u1', ['a'], 20, { again: true, wish: 'too stiff' })).toBe(1);
     const wishes: Array<string | undefined> = [];
     expect(await runSceneJob(env, scenes[1], async (e, n, wish) => { wishes.push(wish); return write(e, n); })).toBe('ready');
     expect(wishes).toEqual(['too stiff']);
@@ -141,7 +141,7 @@ describe('context scenes', () => {
     for (const id of ['a', 'b', 'c', 'old']) addNote(id, `锁${id}`, [['audio_to_hanzi', 0, null]]);
     await ensureScenes(env, 'u1', ['a', 'b', 'old']);
     await runSceneJob(env, scenes[0], write);
-    run("UPDATE context_scenes SET updated_at = datetime('now', '-20 minutes') WHERE note_id = 'old'");
+    run("UPDATE context_dialogues SET updated_at = datetime('now', '-20 minutes') WHERE note_id = 'old'");
     expect((await scenesComing(db, 'u1', ['a', 'b', 'c', 'old'])).sort()).toEqual(['a', 'b']);
     expect(await scenesComing(db, 'u2', ['a', 'b'])).toEqual([]);
     run("UPDATE notes SET hanzi = '门' WHERE id = 'a'");
@@ -171,7 +171,7 @@ describe('context scenes', () => {
     addNote('filler', '门', []);
     for (let i = 0; i < SCENES_MAX - SCENES_KEPT_FOR_ASKED; i++) {
       run("INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES (?, 'd1', '门', 'mén', 'door')", `f${i}`);
-      run("INSERT INTO context_scenes (note_id, user_id, word, status) VALUES (?, 'u1', '门', 'ready')", `f${i}`);
+      run("INSERT INTO context_dialogues (id, note_id, user_id, word, status) VALUES (?, ?, 'u1', '门', 'ready')", `f${i}`, `f${i}`);
     }
     expect(await runContextSceneCron(env)).toMatchObject({ users: 1, upcoming: 1, queued: 0 });
     expect(await ensureScenes(env, 'u1', ['a'])).toBe(1);
@@ -183,10 +183,10 @@ describe('context scenes', () => {
     const busy: WriteScene = async () => { throw new Error('429 {"type":"error","error":{"type":"rate_limit_error"}}'); };
     for (let i = 0; i < 4; i++) expect(await runSceneJob(env, scenes[i], busy)).toBe('busy');
     expect(scenes[4]).toEqual({ kind: 'context_scene', noteId: 'a', busy: 4 });
-    expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'pending', attempts: 0 }]);
+    expect(db.rows('SELECT status, attempts FROM context_dialogues')).toEqual([{ status: 'pending', attempts: 0 }]);
     expect(await scenesComing(db, 'u1', ['a'])).toEqual(['a']);
     expect(await runSceneJob(env, scenes[4], write)).toBe('ready');
-    expect(db.rows('SELECT status, error FROM context_scenes')).toEqual([{ status: 'ready', error: null }]);
+    expect(db.rows('SELECT status, error FROM context_dialogues')).toEqual([{ status: 'ready', error: null }]);
     // Never for ever.
     addNote('b', '门', [['audio_to_hanzi', 0, null]]);
     await ensureScenes(env, 'u1', ['b']);
@@ -200,9 +200,71 @@ describe('context scenes', () => {
     for (let i = 0; i < 3; i++) expect(await runSceneJob(env, scenes[0], bad)).toBe('failed');
     // The first failure is tried again at once, the second waits for the hourly run.
     expect(scenes).toHaveLength(2);
-    expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'failed', attempts: 3 }]);
-    expect(db.rows<{ error: string }>('SELECT error FROM context_scenes')[0].error).toMatch(/no line contains 锁/);
+    expect(db.rows('SELECT status, attempts FROM context_dialogues')).toEqual([{ status: 'failed', attempts: 3 }]);
+    expect(db.rows<{ error: string }>('SELECT error FROM context_dialogues')[0].error).toMatch(/no line contains 锁/);
     expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);
+  });
+});
+
+describe('a different conversation each time', () => {
+  const at = (sql: string) => db.rows<{ t: string }>(`SELECT datetime('now', '${sql}') AS t`)[0].t;
+  const review = (id: string, when: string, card = 'a-audio_to_hanzi') =>
+    run('INSERT INTO review_events (id, card_id, user_id, rating, reviewed_at) VALUES (?, ?, ?, 2, ?)', id, card, 'u1', `${at(when).replace(' ', 'T')}.000Z`);
+  const age = (id: string, when: string) => run(`UPDATE context_dialogues SET updated_at = datetime('now', '${when}') WHERE id = ?`, id);
+  const more = { more: true };
+
+  it('writes the next one only once he has met the last, up to three', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 2, NOW], ['hanzi_to_meaning', 2, NOW]]);
+    await ensureScenes(env, 'u1', ['a'], 20, more);
+    await runSceneJob(env, scenes[0], write);
+    age('a', '-3 days');
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(0);
+    review('before', '-4 days');
+    review('reading', '-1 days', 'a-hanzi_to_meaning');
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(0);
+    review('r1', '-2 days');
+    // A device that meets a card without one only asks for the first.
+    expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(1);
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(0);
+    expect(scenes[1]).toEqual({ kind: 'context_scene', noteId: 'a', n: 2 });
+
+    const told: unknown[] = [];
+    const other: WriteScene = async (_e, note, _w, others) => { told.push(others?.map((o) => o.situation)); return readScene({ ...good(note.hanzi), situation: 'Two people on a bus' }, note); };
+    expect(await runSceneJob(env, scenes[1], other)).toBe('ready');
+    expect(told).toEqual([['Two flatmates in the kitchen']]);
+    expect(clips).toEqual([{ kind: 'scene_audio', scene_id: 'a' }, { kind: 'scene_audio', scene_id: 'a~2' }]);
+    expect((await listScenes(env, 'u1', null)).scenes?.map((s) => [s.id, s.note_id, s.situation])).toEqual([
+      ['a', 'a', 'Two flatmates in the kitchen'], ['a~2', 'a', 'Two people on a bus'],
+    ]);
+
+    // The card again the same day plays the first still: that doesn't use up the second.
+    age('a~2', '-30 hours');
+    review('r2', '-29 hours');
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(0);
+    review('r3', '-10 hours');
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(1);
+    await runSceneJob(env, scenes[2], write);
+    age('a~3', '-3 days');
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(0);
+    expect(db.rows('SELECT id, n FROM context_dialogues ORDER BY n')).toEqual([{ id: 'a', n: 1 }, { id: 'a~2', n: 2 }, { id: 'a~3', n: 3 }]);
+  });
+
+  it('an edited card starts again with one; one named conversation is written again', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
+    addNote('theirs', '锁', [['audio_to_hanzi', 2, NOW]], 'd2');
+    for (const [id, n] of [['a', 1], ['a~2', 2]] as const) {
+      run("INSERT INTO context_dialogues (id, note_id, n, user_id, word, status, scene) VALUES (?, 'a', ?, 'u1', '锁', 'ready', ?)", id, n, JSON.stringify(good('锁')));
+    }
+    expect(await ensureScenes(env, 'u1', ['a~2', 'theirs', 'a~9'], 20, { again: true, wish: 'stiff' })).toBe(1);
+    expect(scenes).toEqual([{ kind: 'context_scene', noteId: 'a', n: 2, wish: 'stiff' }]);
+    expect(await runSceneJob(env, scenes[0], write)).toBe('ready');
+    run("UPDATE notes SET hanzi = '锁门' WHERE id = 'a'");
+    expect(await ensureScenes(env, 'u1', ['a'], 20, more)).toBe(1);
+    expect(scenes[1]).toEqual({ kind: 'context_scene', noteId: 'a' });
+    const told: unknown[] = [];
+    await runSceneJob(env, scenes[1], async (e, n, _w, others) => { told.push(others); return write(e, n); });
+    expect(told).toEqual([[]]);
   });
 });
 
