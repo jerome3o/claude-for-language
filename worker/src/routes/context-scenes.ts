@@ -9,7 +9,7 @@
  *        with note_ids those cards' conversations written again (`wish` = what was wrong); cost guard `jobs`
  */
 import { Hono } from 'hono';
-import { contextTrial, ensureScenes, listScenes, prepareScenes, sceneStatus } from '../services/context-scenes';
+import { contextTrial, ensureScenes, listScenes, prepareScenes, sceneStatus, scenesComing } from '../services/context-scenes';
 import type { Env } from '../types';
 
 const contextScenes = new Hono<{ Bindings: Env }>();
@@ -21,8 +21,9 @@ contextScenes.post('/me/context-scenes/ensure', async (c) => {
   const ids = Array.isArray(body?.note_ids) ? body.note_ids.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
   if (!ids.length) return c.json({ error: 'note_ids is required' }, 400);
   const userId = c.get('user').id;
-  if (!(await contextTrial(c.env, userId)).active) return c.json({ queued: 0 });
-  return c.json({ queued: await ensureScenes(c.env, userId, ids, 20) });
+  if (!(await contextTrial(c.env, userId)).active) return c.json({ queued: 0, coming: [] });
+  const queued = await ensureScenes(c.env, userId, ids, 20);
+  return c.json({ queued, coming: await scenesComing(c.env.DB, userId, ids) });
 });
 
 contextScenes.get('/me/context-scenes/status', async (c) => c.json(await sceneStatus(c.env, c.get('user').id)));

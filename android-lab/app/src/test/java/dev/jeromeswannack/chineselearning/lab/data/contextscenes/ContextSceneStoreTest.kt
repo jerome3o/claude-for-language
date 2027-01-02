@@ -3,7 +3,11 @@ package dev.jeromeswannack.chineselearning.lab.data.contextscenes
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
+import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.core.ContextScene
+import dev.jeromeswannack.chineselearning.lab.core.ContextScenes
+import dev.jeromeswannack.chineselearning.lab.core.QueueCard
 import dev.jeromeswannack.chineselearning.lab.core.SceneLine
 import dev.jeromeswannack.chineselearning.lab.core.SceneSpeaker
 import dev.jeromeswannack.chineselearning.lab.data.Api
@@ -42,7 +46,7 @@ import kotlin.test.assertTrue
 /**
  * 💬 Context mode's conversations on the phone: the version is sent only while there are scenes here, null scenes keep
  * them, a new list replaces the old one whole, offline only a scene with every clip counts, a card without one asks once
- * and looks again twice, and the download ahead gives up when nothing can be had.
+ * and looks until it is here, a new one waits for it (not for long, not offline), and the download ahead gives up when nothing can be had.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = LabApp::class)
@@ -56,7 +60,9 @@ class ContextSceneStoreTest {
     private val ensured = ArrayList<String>()
     private val fetched = ArrayList<String>()
     private val here = HashSet<String>()
-    private var queued = 1
+    private var onTheWay = true
+    private var nowMs = 1_000_000L
+    private val waited = ArrayList<Triple<Boolean, Boolean, Int>>()
     private var canFetch = true
     private var answer: () -> ContextScenesDto = { ContextScenesDto(active = true, version = "v1", scenes = listOf(scene("n1"), scene("n2"))) }
     private lateinit var store: ContextSceneStore
@@ -72,11 +78,13 @@ class ContextSceneStoreTest {
         store = ContextSceneStore(
             cache, scope, { online },
             pull = { v -> asked += v; answer() },
-            ensure = { id -> ensured += id; queued },
+            ensure = { ids -> ensured += ids; if (onTheWay) ids else emptyList() },
             media = object : ContextSceneStore.Media {
                 override suspend fun isHere(scene: ContextScene) = scene.noteId in here
                 override suspend fun fetch(scene: ContextScene): Boolean { fetched += scene.noteId; return canFetch }
             },
+            now = { nowMs },
+            onWaited = { ready, picture, seconds -> waited += Triple(ready, picture, seconds) },
         )
     }
 
@@ -147,9 +155,8 @@ class ContextSceneStoreTest {
         assertEquals(emptyList(), ensured) // it has one: nothing to ask for
     }
 
-    @Test fun aCardWithoutOneAsksOnceAndLooksAgainTwice() = runBlocking {
+    @Test fun aCardWithoutOneAsksOnceAndLooksUntilItIsHere() = runBlocking {
         store.sync()
-        val pulls = asked.size
         assertNull(store.forCard("n9", "油", isOnline = true))
         waitFor("the ask") { ensured == listOf("n9") }
         // The card's text was edited since: the same as none. Asked once per note, whatever comes.
@@ -157,15 +164,60 @@ class ContextSceneStoreTest {
         waitFor("the second ask") { ensured == listOf("n9", "n1") }
         store.forCard("n9", "油", isOnline = true)
         store.forCard("n9", "油", isOnline = false)
-        Thread.sleep(100)
-        assertEquals(listOf("n9", "n1"), ensured)
-        clock.advanceTimeBy(39_000)
-        assertEquals(pulls, asked.size)
-        clock.advanceTimeBy(1_500)
-        waitFor("the look after 40 s") { asked.size == pulls + 2 }
         Thread.sleep(200)
-        clock.advanceTimeBy(81_000)
-        waitFor("the look after 120 s") { asked.size == pulls + 4 }
+        assertEquals(listOf("n9", "n1"), ensured)
+        val pulls = asked.size
+        answer = { ContextScenesDto(active = true, version = "v2", scenes = listOf(scene("n1", "打扫卫生"), scene("n2"), scene("n9", "油"))) }
+        clock.advanceTimeBy(ContextScenes.POLL_MS + 100)
+        waitFor("the next look") { asked.size == pulls + 1 }
+        waitFor("both here") { runBlocking { store.scene("n9") != null } }
+        Thread.sleep(200)
+        clock.advanceTimeBy(120_000)
+        Thread.sleep(100)
+        assertEquals(pulls + 1, asked.size) // here: nothing more to look for
+        assertEquals(emptyMap(), store.waiting()) // a card on screen waits for nothing
+    }
+
+    private fun card(note: String, type: String, queue: Int) = QueueCard("$note-$type", note, "d1", type, CardScheduler.computeCardState(emptyList()).copy(queue = queue))
+
+    @Test fun newListeningCardsWaitForTheirConversationWithItsPicture() = runBlocking {
+        store.sync()
+        store.askForSession(
+            listOf(card("n1", CardTypes.AUDIO_TO_HANZI, 0), card("due", CardTypes.AUDIO_TO_HANZI, 2), card("new", CardTypes.AUDIO_TO_HANZI, 0), card("read", CardTypes.HANZI_TO_MEANING, 0)),
+        )
+        // Decided at once: the new one waits, the one he has met before doesn't, and both are written.
+        assertEquals(mapOf("new" to nowMs), store.waiting())
+        waitFor("the ask") { ensured == listOf("new", "due") }
+        // Its text is here, the picture isn't yet.
+        answer = { ContextScenesDto(active = true, version = "v2", scenes = listOf(scene("n1"), scene("due"), scene("new").copy(imageKey = null))) }
+        clock.advanceTimeBy(ContextScenes.POLL_MS + 100)
+        waitFor("the text") { runBlocking { store.scene("new") != null } }
+        assertEquals(setOf("new"), store.waiting().keys)
+        online = false
+        assertEquals(emptyMap(), store.waiting()) // never held back without a connection
+        online = true
+        nowMs += 30_000
+        answer = { ContextScenesDto(active = true, version = "v3", scenes = listOf(scene("n1"), scene("due"), scene("new"))) }
+        Thread.sleep(200)
+        clock.advanceTimeBy(ContextScenes.POLL_MS + 100)
+        waitFor("the picture") { store.waiting().isEmpty() }
+        assertEquals(listOf(Triple(true, true, 30)), waited)
+    }
+
+    @Test fun aNewCardNeverWaitsLongOrForNothing() = runBlocking {
+        store.sync()
+        store.askForSession(listOf(card("slow", CardTypes.AUDIO_TO_HANZI, 0)))
+        assertEquals(setOf("slow"), store.waiting().keys)
+        nowMs += ContextScenes.WAIT_MS
+        assertEquals(emptyMap(), store.waiting())
+        onTheWay = false // the server writes no more
+        store.askForSession(listOf(card("none", CardTypes.AUDIO_TO_HANZI, 0)))
+        waitFor("the ask") { "none" in ensured && store.waiting().isEmpty() }
+        answer = { ContextScenesDto(active = false, version = "v9", scenes = null) }
+        store.sync()
+        store.askForSession(listOf(card("over", CardTypes.AUDIO_TO_HANZI, 0)))
+        assertEquals(emptyMap(), store.waiting())
+        assertTrue("over" !in ensured)
     }
 
     @Test fun neverAskedOfflineOrForAnAccountWithoutTheMode() = runBlocking {
@@ -177,7 +229,7 @@ class ContextSceneStoreTest {
     }
 
     @Test fun nothingQueuedMeansNoSecondLook() = runBlocking {
-        queued = 0
+        onTheWay = false
         store.sync()
         val pulls = asked.size
         store.forCard("n9", "油", isOnline = true)
@@ -212,8 +264,8 @@ class ContextSceneStoreTest {
         server.enqueue(MockResponse().setBody("""{"active":true,"version":"3:a b","scenes":null}"""))
         assertNull(api.contextScenes("3:a b").scenes)
         assertEquals("/api/me/context-scenes?version=3%3Aa+b", server.takeRequest().path)
-        server.enqueue(MockResponse().setBody("""{"queued":1}"""))
-        assertEquals(1, api.ensureContextScenes(listOf("n1")).queued)
+        server.enqueue(MockResponse().setBody("""{"queued":1,"coming":["n1"]}"""))
+        assertEquals(listOf("n1"), api.ensureContextScenes(listOf("n1")).coming)
         val post = server.takeRequest()
         assertEquals("POST /api/me/context-scenes/ensure", "${post.method} ${post.path}")
         assertEquals("""{"note_ids":["n1"]}""", post.body.readUtf8())

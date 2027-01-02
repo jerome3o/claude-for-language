@@ -1,7 +1,7 @@
 /** 💬 Context mode's scenes against a real SQLite: who gets them, which cards, one job's life, and what devices receive. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
-import { contextTrial, editScene, ensureScenes, prepareScenes, sceneStatus, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
+import { SCENES_KEPT_FOR_ASKED, SCENES_MAX, scenesComing, scenesForBumps, contextTrial, editScene, ensureScenes, prepareScenes, sceneStatus, listScenes, readScene, runContextSceneCron, runSceneAudioJob, runSceneJob, upcomingListeningNotes, type ContextSceneMessage, type WriteScene } from '../context-scenes';
 import { loadStudyQueueInputs } from '../study-queue';
 import type { Env } from '../../types';
 
@@ -137,11 +137,53 @@ describe('context scenes', () => {
     expect(await sceneStatus(env, 'u1')).toMatchObject({ counts: { ready: 1 }, pictures: { pending: 1 }, failed: [] });
   });
 
+  it('tells a device which ones to wait for: being written just now, or ready', async () => {
+    for (const id of ['a', 'b', 'c', 'old']) addNote(id, `锁${id}`, [['audio_to_hanzi', 0, null]]);
+    await ensureScenes(env, 'u1', ['a', 'b', 'old']);
+    await runSceneJob(env, scenes[0], write);
+    run("UPDATE context_scenes SET updated_at = datetime('now', '-20 minutes') WHERE note_id = 'old'");
+    expect((await scenesComing(db, 'u1', ['a', 'b', 'c', 'old'])).sort()).toEqual(['a', 'b']);
+    expect(await scenesComing(db, 'u2', ['a', 'b'])).toEqual([]);
+    run("UPDATE notes SET hanzi = '门' WHERE id = 'a'");
+    expect(await scenesComing(db, 'u1', ['a', 'b'])).toEqual(['b']);
+  });
+
+  it('a ⚡ bump has its conversation written at once, only with a running trial', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 0, null]]);
+    addNote('theirs', '锁', [['audio_to_hanzi', 0, null]], 'd2');
+    await scenesForBumps(env, 'u2', ['theirs']);
+    await scenesForBumps(env, 'u1', []);
+    expect(scenes).toEqual([]);
+    await scenesForBumps(env, 'u1', ['a']);
+    expect(scenes).toEqual([{ kind: 'context_scene', noteId: 'a' }]);
+  });
+
+  it('asked for twice at the same moment, it is written once', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 0, null]]);
+    const queued = await Promise.all([ensureScenes(env, 'u1', ['a']), ensureScenes(env, 'u1', ['a'])]);
+    expect(queued.sort()).toEqual([0, 1]);
+    expect(scenes).toHaveLength(1);
+  });
+
+  it('the hourly run leaves room for the cards he adds', async () => {
+    run("UPDATE decks SET new_cards_per_day = 1 WHERE id = 'd1'");
+    addNote('a', '锁', [['audio_to_hanzi', 0, null]]);
+    addNote('filler', '门', []);
+    for (let i = 0; i < SCENES_MAX - SCENES_KEPT_FOR_ASKED; i++) {
+      run("INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES (?, 'd1', '门', 'mén', 'door')", `f${i}`);
+      run("INSERT INTO context_scenes (note_id, user_id, word, status) VALUES (?, 'u1', '门', 'ready')", `f${i}`);
+    }
+    expect(await runContextSceneCron(env)).toMatchObject({ users: 1, upcoming: 1, queued: 0 });
+    expect(await ensureScenes(env, 'u1', ['a'])).toBe(1);
+  });
+
   it('gives up after three failures', async () => {
     addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
     await ensureScenes(env, 'u1', ['a']);
     const bad: WriteScene = async (_e, note) => readScene({ ...good('关'), situation: 'x' }, note);
     for (let i = 0; i < 3; i++) expect(await runSceneJob(env, scenes[0], bad)).toBe('failed');
+    // The first failure is tried again at once, the second waits for the hourly run.
+    expect(scenes).toHaveLength(2);
     expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'failed', attempts: 3 }]);
     expect(db.rows<{ error: string }>('SELECT error FROM context_scenes')[0].error).toMatch(/no line contains 锁/);
     expect(await ensureScenes(env, 'u1', ['a'])).toBe(0);

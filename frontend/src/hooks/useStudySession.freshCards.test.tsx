@@ -13,6 +13,7 @@ import { useStudySession } from './useStudySession';
 import { _resetStudyResume } from '../services/studyResume';
 import { bumpNotes } from '../services/studyBumps';
 import { writeStudyBudget } from '../services/studyBudget';
+import { _resetContextScenes, scenesWaiting, syncContextScenes, writeContextMode } from '../services/contextScenes';
 
 vi.mock('../services/sentence-sets', () => ({ ensureSentenceSetForNote: vi.fn(async () => {}) }));
 vi.mock('../services/sync', () => ({ syncService: { syncEvents: vi.fn(async () => {}), syncInBackground: vi.fn(), addSyncListener: vi.fn(() => () => true) } }));
@@ -180,5 +181,72 @@ describe('⚡ during a session: the word just seen waits (fresh-cards.ts)', () =
     });
     await mount();
     expect(latest.currentCard!.note_id).toBe('n-w1');
+  });
+
+  describe('💬 Context mode: a new listening card waits for its conversation (docs/STUDY_SESSION.md)', () => {
+    let ready: boolean;
+    let coming: boolean;
+    let asked: string[][];
+    beforeEach(async () => {
+      _resetContextScenes();
+      await db.contextScenes.clear();
+      [ready, coming, asked] = [false, true, []];
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      localStorage.setItem('context-scenes-v1', JSON.stringify({ version: null, active: true }));
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        if (!String(url).includes('/context-scenes')) throw new Error('offline');
+        if (String(url).endsWith('/ensure')) {
+          const { note_ids } = JSON.parse(String(init?.body)) as { note_ids: string[] };
+          asked.push(note_ids);
+          return new Response(JSON.stringify({ queued: 1, coming: coming ? note_ids : [] }));
+        }
+        return new Response(JSON.stringify({
+          active: true, version: ready ? 'v2' : 'v1',
+          scenes: ready ? [{ note_id: 'n-w1', word: '右侧', situation: 's', speakers: [], lines: [], image_key: 'p.png' }] : [],
+        }));
+      }));
+      // Added and bumped an hour ago, so not fresh: without Context mode it comes first (the draws are 0).
+      await db.studyBumps.put({
+        id: 'b-old', note_id: 'n-w1', created_at: new Date(Date.now() - 3_600_000).toISOString(), source: 'explorer',
+        bumped_by_name: null, card_types: ['audio_to_hanzi'], planned: true, pending: null,
+      });
+    });
+    afterEach(() => _resetContextScenes());
+
+    it('on: it stays back while it is being written, and comes once it is here', async () => {
+      writeContextMode(true);
+      await mount();
+      expect(asked).toEqual([['n-w1']]);
+      expect(latest.currentCard!.note_id).not.toBe('n-w1');
+      expect(await rate()).not.toBe('n-w1');
+      expect(await rate()).not.toBe('n-w1');
+      ready = true;
+      await syncContextScenes();
+      expect(scenesWaiting().size).toBe(0);
+      expect(await rate()).toBe('n-w1');
+    });
+
+    it('on, but none is on its way: it comes as it is', async () => {
+      coming = false;
+      writeContextMode(true);
+      await mount();
+      await vi.waitFor(() => expect(scenesWaiting().size).toBe(0));
+      // The answer may be in before the first card is dealt or just after.
+      const first = latest.currentCard!.note_id;
+      expect([first, await rate()]).toContain('n-w1');
+    });
+
+    it('on, nothing else left: it comes rather than ending the session', async () => {
+      await db.cards.bulkDelete(NOTES.map((n) => `c-${n}`));
+      writeContextMode(true);
+      await mount();
+      expect(latest.currentCard!.note_id).toBe('n-w1');
+    });
+
+    it('off: straight in, and nothing is asked for', async () => {
+      await mount();
+      expect(latest.currentCard!.note_id).toBe('n-w1');
+      expect(asked).toEqual([]);
+    });
   });
 });

@@ -37,6 +37,10 @@ class ContextSceneParityTest {
         assertEquals(c.getValue("han").jsonPrimitive.int, ContextScenes.LINE_MAX_HAN)
         assertEquals(c.getValue("days").jsonPrimitive.int, ContextScenes.DAYS_AHEAD)
         assertEquals(c.getValue("steps").jsonPrimitive.int, ContextScenes.LINE_STEPS)
+        assertEquals(c.getValue("wait").jsonPrimitive.int.toLong(), ContextScenes.WAIT_MS)
+        assertEquals(c.getValue("poll").jsonPrimitive.int.toLong(), ContextScenes.POLL_MS)
+        assertEquals(c.getValue("askMax").jsonPrimitive.int, ContextScenes.ASK_MAX)
+        assertEquals(c.getValue("askBatch").jsonPrimitive.int, ContextScenes.ASK_BATCH)
         assertEquals(data.getValue("copy").jsonObject.mapValues { it.value.jsonPrimitive.content }, ContextScenes.Copy.ALL)
     }
 
@@ -60,6 +64,20 @@ class ContextSceneParityTest {
             assertEquals(line, want.joinToString("") { part -> part.text })
             // The answer side's marks: one flag per character (a surrogate pair is one).
             assertEquals(line.codePointCount(0, line.length), ContextScenes.wordMarks(line, it.str("word")).size)
+        }
+    }
+
+    @Test
+    fun theNotesToAskForMatch() {
+        val asks = data.rows("asks")
+        assertTrue(asks.any { it.jsonObject.rows("wait").isNotEmpty() } && asks.any { it.jsonObject.rows("ask").size == ContextScenes.ASK_MAX })
+        for (a in asks) a.jsonObject.let {
+            val strings = { key: String -> it.rows(key).map { s -> s.jsonPrimitive.content } }
+            val got = ContextScenes.toAsk(
+                it.rows("cards").map { c -> c.jsonObject }, strings("have").toSet(),
+                { c -> c.str("note_id") }, { c -> c.str("card_type") }, { c -> c.getValue("queue").jsonPrimitive.int },
+            )
+            assertEquals(ContextScenes.Asks(strings("ask"), strings("wait")), got)
         }
     }
 

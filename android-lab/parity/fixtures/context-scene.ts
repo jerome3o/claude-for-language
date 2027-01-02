@@ -6,8 +6,8 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CONTEXT_MODE_COPY, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES,
-  sceneFits, sceneLessonSpec, sceneLineParts, sceneWordLines, sceneWordOf, type ContextScene,
+  CONTEXT_MODE_COPY, SCENE_ASK_BATCH, SCENE_ASK_MAX, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_POLL_MS, SCENE_WAIT_MS,
+  sceneFits, sceneLessonSpec, sceneLineParts, sceneWordLines, sceneWordOf, scenesToAsk, type ContextScene,
 } from '../../../shared/context-scene';
 import { lessonAudioClips } from '../../../shared/lesson/audioClips';
 import { DEFAULT_CONVERSATION_AUDIO_PREFS, resolveConversationAudio } from '../../../shared/lesson/conversationAudio';
@@ -52,8 +52,19 @@ const ctxs = [
 ];
 const clips = scenes.flatMap((s, i) => ctxs.map((ctx) => ({ scene: i, ctx, clips: lessonAudioClips(sceneLessonSpec(s), (ex) => resolveConversationAudio(ex, ctx)) })));
 
+// Which notes of a session ask for a conversation, and which wait for it.
+const TYPES = ['hanzi_to_meaning', 'audio_to_hanzi', 'meaning_to_hanzi', 'audio_to_hanzi'];
+const sessionCards = (n: number, seed: number) => Array.from({ length: n }, (_, i) => ({
+  note_id: `s${(i * 7 + seed) % Math.max(1, Math.floor(n * 0.7))}`, card_type: TYPES[(i + seed) % 4], queue: [0, 2, 1, 0, 3, 2][(i * 5 + seed) % 6],
+}));
+const asks = [0, 1, 4, 9, 30, 90, 260].flatMap((n) => [0, 1, 2].map((seed) => {
+  const cards = sessionCards(n, seed);
+  const have = [...new Set(cards.map((c) => c.note_id))].filter((_, i) => seed > 0 && i % (seed + 2) === 0);
+  return { cards, have, ...scenesToAsk(cards, new Set(have)) };
+}));
+
 writeFileSync(join(OUT, 'context-scene.json'), JSON.stringify({
-  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS },
+  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS, wait: SCENE_WAIT_MS, poll: SCENE_POLL_MS, askMax: SCENE_ASK_MAX, askBatch: SCENE_ASK_BATCH },
   copy: CONTEXT_MODE_COPY,
-  scenes, words, lines, parts, fits, clips,
+  scenes, words, lines, parts, fits, clips, asks,
 }));

@@ -5,11 +5,12 @@
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { sceneFits, sceneLessonSpec, type ContextScene } from '@shared/context-scene';
+import { SCENE_ASK_BATCH, SCENE_POLL_MS, SCENE_WAIT_MS, sceneFits, sceneLessonSpec, scenesToAsk, type ContextScene } from '@shared/context-scene';
 import { lessonAudioClips } from '@shared/lesson';
 import { API_BASE, authEvents, getAuthHeaders } from '../api/client';
 import { db } from '../db/database';
 import { getAudioWithCache, isAudioCached } from './audioCache';
+import { track } from './analytics';
 import { audioForConversation } from './conversationAudio';
 import { createClipPrefetcher } from './lessonAudio';
 import { isEffectivelyOffline } from './offlineMode';
@@ -18,8 +19,6 @@ import { getLessonClip, isLessonClipCached } from './ttsCache';
 const MODE_KEY = 'context-mode-v1';
 const STATE_KEY = 'context-scenes-v1';
 const CHANGED = 'context-mode-change';
-/** A card that asked for its conversation looks for it after this long, then once more. */
-const CHECK_AFTER_MS = [40_000, 120_000];
 
 interface SceneState {
   version: string | null;
@@ -85,6 +84,8 @@ export const useContextScenesActive = (): boolean => useStored(() => readState()
 
 /** Someone else signs in: what the last account had is not theirs (the conversations themselves go with the database). */
 export function forgetContextScenes(): void {
+  asked.clear();
+  coming.clear();
   store(STATE_KEY, '{}');
 }
 
@@ -133,6 +134,7 @@ export async function syncContextScenes(): Promise<void> {
       return;
     }
   }
+  await settleComing();
   if (res.version !== state.version || res.active !== state.active) store(STATE_KEY, JSON.stringify({ version: res.version, active: res.active }));
   void prefetchScenes();
 }
@@ -170,13 +172,96 @@ async function sceneIsHere(scene: ContextScene): Promise<boolean> {
 
 const asked = new Set<string>();
 
-/** This card has no conversation: ask the server for one (once per note and visit) and look for it a little later. */
-export async function requestContextScene(noteId: string): Promise<void> {
-  if (asked.has(noteId) || !online() || !readState().active) return;
-  asked.add(noteId);
-  const res = await call<{ queued: number }>('/ensure', { note_ids: [noteId] });
-  if (!res?.queued) return;
-  for (const ms of CHECK_AFTER_MS) setTimeout(() => void syncContextScenes(), ms);
+interface Coming {
+  at: number;
+  /** Its new cards wait for it (`scenesToAsk`). */
+  waits: boolean;
+  /** The text an older conversation here was written for (the card was edited since): that one isn't it. */
+  old: string | null;
+}
+
+/** The conversations asked for and not here yet, with their picture. */
+const coming = new Map<string, Coming>();
+let polling: ReturnType<typeof setTimeout> | null = null;
+
+/** Takes out what has arrived (or took too long: the card comes without it). */
+async function settleComing(): Promise<void> {
+  for (const [id, c] of [...coming]) {
+    const scene = await db.contextScenes.get(id).catch(() => undefined);
+    const here = !!scene && scene.word !== c.old && !!scene.image_key;
+    if (!here && Date.now() - c.at < SCENE_WAIT_MS) continue;
+    coming.delete(id);
+    if (c.waits) track('study.context_wait', { ready: !!scene && scene.word !== c.old, picture: here, seconds: Math.round((Date.now() - c.at) / 1000) });
+  }
+}
+
+function pollSoon(ms: number): void {
+  if (polling || coming.size === 0) return;
+  polling = setTimeout(() => {
+    void syncContextScenes()
+      .then(settleComing)
+      .catch(() => {})
+      .finally(() => {
+        polling = null;
+        pollSoon(SCENE_POLL_MS);
+      });
+  }, ms);
+}
+
+/** Ask the server to write these (once per note and visit), then look for them until they are here. */
+async function request(noteIds: string[], waits: ReadonlySet<string>): Promise<void> {
+  if (!online() || !readState().active) return;
+  const ids = noteIds.filter((id) => !asked.has(id));
+  if (!ids.length) return;
+  ids.forEach((id) => asked.add(id));
+  const scenes = await db.contextScenes.bulkGet(ids).catch(() => []);
+  ids.forEach((id, i) => coming.set(id, { at: Date.now(), waits: waits.has(id), old: scenes[i]?.word ?? null }));
+  void (async () => {
+    for (let i = 0; i < ids.length; i += SCENE_ASK_BATCH) {
+      const batch = ids.slice(i, i + SCENE_ASK_BATCH);
+      const res = await call<{ queued: number; coming?: string[] }>('/ensure', { note_ids: batch });
+      const onTheWay = new Set(res?.coming ?? []);
+      // None on its way (no connection, no more to be had): the card comes as it is.
+      for (const id of batch) if (!onTheWay.has(id)) coming.delete(id);
+      if (!res) batch.forEach((id) => asked.delete(id));
+    }
+    pollSoon(0);
+  })();
+}
+
+/** This card has no conversation: ask for one. */
+export const requestContextScene = (noteId: string): Promise<void> => request([noteId], new Set());
+
+/**
+ * The session's cards (at its start, and those that join it): with Context mode on, the listening cards without a
+ * conversation get one written now, and the NEW ones wait for it (`scenesWaiting`). Returns once that is decided here.
+ */
+export async function askForScenes(cards: ReadonlyArray<{ note_id: string; card_type: string; queue: number }>): Promise<void> {
+  if (!readContextMode() || !online() || !readState().active) return;
+  try {
+    const ids = [...new Set(cards.filter((c) => c.card_type === 'audio_to_hanzi').map((c) => c.note_id))];
+    const have = new Set((await db.contextScenes.bulkGet(ids)).filter((s) => !!s).map((s) => s!.note_id));
+    const { ask, wait } = scenesToAsk(cards, have);
+    await request(ask, new Set(wait));
+  } catch (err) {
+    console.warn('[contextScenes] asking for the session failed:', err);
+  }
+}
+
+/** The notes whose new cards wait for their conversation right now → since when. Empty with Context mode off or offline. */
+export function scenesWaiting(nowMs = Date.now()): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!coming.size || !readContextMode() || !online()) return out;
+  for (const [id, c] of coming) if (c.waits && nowMs - c.at < SCENE_WAIT_MS) out.set(id, c.at);
+  return out;
+}
+
+/** Tests. */
+export function _resetContextScenes(): void {
+  asked.clear();
+  coming.clear();
+  if (polling) clearTimeout(polling);
+  polling = null;
 }
 
 /**

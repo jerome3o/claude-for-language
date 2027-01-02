@@ -16,8 +16,9 @@ data class ContextScenesDto(val active: Boolean = false, val version: String? = 
 @Serializable
 data class EnsureContextScenesBody(val note_ids: List<String>)
 
+/** [coming] = of the notes asked for, those being written now or there to be fetched. */
 @Serializable
-data class EnsureContextScenesDto(val queued: Int = 0)
+data class EnsureContextScenesDto(val queued: Int = 0, val coming: List<String> = emptyList())
 
 suspend fun Api.contextScenes(version: String?): ContextScenesDto =
     get("/api/me/context-scenes" + if (version == null) "" else "?version=" + java.net.URLEncoder.encode(version, "UTF-8"))

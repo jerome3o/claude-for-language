@@ -43,7 +43,7 @@ test('a listening card plays a conversation with a picture, and the answer shows
   });
   const deck = await api<{ id: string }>(request, '/api/decks', token, { name: 'Food' });
   const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, token, { hanzi: '蛋糕', pinyin: 'dàngāo', english: 'cake' });
-  expect(await api(request, '/api/me/context-scenes/ensure', token, { note_ids: [note.id] })).toEqual({ queued: 1 });
+  expect(await api(request, '/api/me/context-scenes/ensure', token, { note_ids: [note.id] })).toEqual({ queued: 1, coming: [note.id] });
 
   await page.goto(`/decks?session_token=${token}`);
   await expect(page.locator('.deck-card-title', { hasText: 'Food' })).toBeVisible({ timeout: 30_000 });

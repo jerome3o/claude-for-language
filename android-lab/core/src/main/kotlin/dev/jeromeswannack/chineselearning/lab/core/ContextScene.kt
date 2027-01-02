@@ -38,6 +38,27 @@ object ContextScenes {
     /** `SCENE_LINE_STEPS`: a line on the answer side opens one tap at a time (Chinese, pinyin, English); one more closes it. */
     const val LINE_STEPS = 3
 
+    /** `SCENE_WAIT_MS`: a new listening card steps aside this long at most for its conversation, counted from the ask. */
+    const val WAIT_MS = 4 * 60_000L
+    /** `SCENE_POLL_MS`: while one is awaited the phone looks for it this often. */
+    const val POLL_MS = 15_000L
+    /** `SCENE_ASK_MAX` / `SCENE_ASK_BATCH`: the most notes one session asks for at a time, and per request. */
+    const val ASK_MAX = 40
+    const val ASK_BATCH = 20
+
+    data class Asks(val ask: List<String>, val wait: List<String>)
+
+    /**
+     * `scenesToAsk`: which notes of the session's cards to ask a conversation for ([have] = the notes that have one here),
+     * the new cards first, and which of them wait for it (their NEW / REVIEW cards come after everything else, like a
+     * fresh word's, [FreshCards]). Only a NEW listening card waits.
+     */
+    fun <C> toAsk(cards: List<C>, have: Set<String>, noteId: (C) -> String, cardType: (C) -> String, queue: (C) -> Int): Asks {
+        val without = cards.filter { cardType(it) == CardTypes.AUDIO_TO_HANZI && noteId(it) !in have }
+        val wait = without.filter { queue(it) == CardQueue.NEW }.map(noteId).distinct().take(ASK_MAX)
+        return Asks((wait + without.map(noteId)).distinct().take(ASK_MAX), wait)
+    }
+
     /** `CONTEXT_MODE_COPY`. */
     object Copy {
         const val CHIP = "Context"

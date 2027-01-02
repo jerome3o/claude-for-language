@@ -171,10 +171,24 @@ class StudyViewModel(
     private fun nextCard(lastRatedCardId: String?): QueueCard? =
         StudyQueue.selectNext(queue, reviewedNoteIds, recentNoteIds, lastRatedCardId, System.currentTimeMillis(), cutoff, random, bumpedCardIds, leadCards, newWordsByEar, freshNow())
 
-    /** The notes fresh right now (core FreshCards). */
-    private fun freshNow(): Map<String, Long> = dev.jeromeswannack.chineselearning.lab.core.FreshCards.freshNotes(
+    /** The notes fresh right now (core FreshCards), and with Context mode on the new words still waiting for their conversation. */
+    private fun freshNow(): Map<String, Long> = (if (studyPrefs.contextMode.value) contextScenes.waiting() else emptyMap()) + dev.jeromeswannack.chineselearning.lab.core.FreshCards.freshNotes(
         freshMarks.map { (note, at) -> dev.jeromeswannack.chineselearning.lab.core.FreshCards.Mark(note, at) }, freshReviews.map { it.second }, System.currentTimeMillis(),
     )
+
+    private val contextScenes get() = dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore.of(app)
+
+    /** With 💬 Context mode on: the conversations these cards lack are written now, and the new ones wait for theirs. */
+    private suspend fun askForScenes(cards: List<QueueCard>) {
+        if (!studyPrefs.contextMode.value) return
+        try {
+            contextScenes.askForSession(cards)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("StudyViewModel", "context scenes", e)
+        }
+    }
 
     /** He has just seen [noteId] (a bump of his, a card added): it waits like any fresh word. */
     private fun markFresh(noteId: String, sinceMs: Long) {
@@ -458,6 +472,7 @@ class StudyViewModel(
         seenBumps = withContext(Dispatchers.IO) { dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.active(repo.dao) }
             .associateTo(HashMap()) { it.noteId to Js.parseDate(it.createdAt) }
         runCatching { loadFresh(now) }.onFailure { android.util.Log.w("StudyViewModel", "fresh words", it) }
+        askForScenes(queue)
         // Usage analytics: once per visit to Study with cards to do.
         if (analyticsStartedAt == null && queue.isNotEmpty()) {
             analyticsStartedAt = now
@@ -2095,6 +2110,7 @@ class StudyViewModel(
         if (rows.isEmpty()) return
         // He just looked at the word: it waits like any fresh word (core FreshCards).
         val at = System.currentTimeMillis()
+        askForScenes(rows)
         for (c in rows) {
             bumpedCardIds += c.id
             markFresh(c.noteId, at)
@@ -2138,6 +2154,7 @@ class StudyViewModel(
                 spans.associate { it.cardId to Js.parseDate(it.firstAt) },
                 cutoff.ts,
             ).filter { it.id !in held }
+            askForScenes(pocket)
             for (c in pocket) {
                 bumpedCardIds += c.id
                 if (queue.none { it.id == c.id }) queue += c

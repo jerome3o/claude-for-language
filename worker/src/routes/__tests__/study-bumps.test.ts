@@ -36,6 +36,8 @@ function seed(db: SqliteD1) {
   card('c-x', 'n-x', 'hanzi_to_meaning');
 }
 
+const ctx = { waitUntil: (p: Promise<unknown>) => void p.catch(() => {}), passThroughOnException: () => {} } as unknown as ExecutionContext;
+
 function client(env: Env, userId: string) {
   const app = new Hono<{ Bindings: Env }>();
   app.use('/api/*', async (c, next) => {
@@ -44,7 +46,7 @@ function client(env: Env, userId: string) {
   });
   app.route('/api', studyBumps);
   return async (method: string, path: string, body?: unknown) => {
-    const res = await app.request(`/api${path}`, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+    const res = await app.request(`/api${path}`, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env, ctx);
     return { status: res.status, json: (await res.json()) as any };
   };
 }
