@@ -35,6 +35,11 @@ export interface DisplayCaptureOptions {
     | {
         /** Keep playing the tab's sound for the sharer too (she hears what he hears). */
         suppressLocalAudioPlayback: boolean;
+        /**
+         * Leave the call page's own sound out of a whole computer's sound: it holds the OTHER person's
+         * voice, and they heard themselves come back (Jerome's lesson, 2 Jan 2027). Chrome 140+.
+         */
+        restrictOwnAudio: boolean;
         /** Music and recordings, not a voice: no voice processing on the shared sound. */
         echoCancellation: boolean;
         noiseSuppression: boolean;
@@ -55,14 +60,16 @@ export const SHARE_FRAME_RATE = 15;
 /**
  * The options for `navigator.mediaDevices.getDisplayMedia`. `withAudio` false = the
  * picture only (the retry for a browser that refuses an audio request outright).
+ * `leavesOutOwnSound` false = this browser can't keep the call itself out of the computer's sound
+ * (`getSupportedConstraints().restrictOwnAudio`): then only a tab's sound is offered, never an echo.
  */
-export function displayCaptureOptions(withAudio = true): DisplayCaptureOptions {
+export function displayCaptureOptions(withAudio = true, leavesOutOwnSound = true): DisplayCaptureOptions {
   const video = { frameRate: { ideal: SHARE_FRAME_RATE } };
   if (!withAudio) return { video, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' };
   return {
     video,
-    audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    systemAudio: 'include',
+    audio: { suppressLocalAudioPlayback: false, restrictOwnAudio: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    systemAudio: leavesOutOwnSound ? 'include' : 'exclude',
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',

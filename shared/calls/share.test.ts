@@ -17,11 +17,17 @@ import {
 describe('share: asking for the sound', () => {
   it('asks for the tab / system sound, keeps it playing for the sharer, no voice processing', () => {
     const o = displayCaptureOptions();
-    expect(o.audio).toEqual({ suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+    expect(o.audio).toEqual({ suppressLocalAudioPlayback: false, restrictOwnAudio: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
     expect(o.systemAudio).toBe('include');
     expect(o.preferCurrentTab).toBe(false);
     expect(o.selfBrowserSurface).toBe('exclude');
     expect(o.video.frameRate.ideal).toBe(15);
+  });
+
+  it('a browser that can\'t keep the call out of the computer\'s sound offers only a tab\'s: no echo', () => {
+    const o = displayCaptureOptions(true, false);
+    expect(o.systemAudio).toBe('exclude');
+    expect(o.audio).toBeTruthy();
   });
 
   it('the retry for a browser that refuses an audio request asks for the picture only', () => {
