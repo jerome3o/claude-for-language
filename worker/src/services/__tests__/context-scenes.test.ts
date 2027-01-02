@@ -177,6 +177,22 @@ describe('context scenes', () => {
     expect(await ensureScenes(env, 'u1', ['a'])).toBe(1);
   });
 
+  it('a busy API does not count as a failure: asked again later, and the device keeps waiting', async () => {
+    addNote('a', '锁', [['audio_to_hanzi', 0, null]]);
+    await ensureScenes(env, 'u1', ['a']);
+    const busy: WriteScene = async () => { throw new Error('429 {"type":"error","error":{"type":"rate_limit_error"}}'); };
+    for (let i = 0; i < 4; i++) expect(await runSceneJob(env, scenes[i], busy)).toBe('busy');
+    expect(scenes[4]).toEqual({ kind: 'context_scene', noteId: 'a', busy: 4 });
+    expect(db.rows('SELECT status, attempts FROM context_scenes')).toEqual([{ status: 'pending', attempts: 0 }]);
+    expect(await scenesComing(db, 'u1', ['a'])).toEqual(['a']);
+    expect(await runSceneJob(env, scenes[4], write)).toBe('ready');
+    expect(db.rows('SELECT status, error FROM context_scenes')).toEqual([{ status: 'ready', error: null }]);
+    // Never for ever.
+    addNote('b', '门', [['audio_to_hanzi', 0, null]]);
+    await ensureScenes(env, 'u1', ['b']);
+    expect(await runSceneJob(env, { kind: 'context_scene', noteId: 'b', busy: 15 }, busy)).toBe('failed');
+  });
+
   it('gives up after three failures', async () => {
     addNote('a', '锁', [['audio_to_hanzi', 2, NOW]]);
     await ensureScenes(env, 'u1', ['a']);
