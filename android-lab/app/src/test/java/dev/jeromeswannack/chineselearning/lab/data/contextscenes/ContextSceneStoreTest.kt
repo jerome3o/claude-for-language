@@ -97,6 +97,9 @@ class ContextSceneStoreTest {
         error("timed out waiting for $what (asked $asked, ensured $ensured, fetched $fetched)")
     }
 
+    /** Look after look: the store's wait starts on another thread, so one step of the clock could come before it. */
+    private fun lookUntil(what: String, ok: () -> Boolean) = waitFor(what) { clock.advanceTimeBy(ContextScenes.POLL_MS + 100); ok() }
+
     @Test fun theVersionIsSentOnlyWithScenesHere() = runBlocking {
         answer = { ContextScenesDto(active = true, version = "v0", scenes = emptyList()) }
         store.sync()
@@ -229,17 +232,14 @@ class ContextSceneStoreTest {
         waitFor("the ask") { ensured == listOf("new", "due") }
         // Its text is here, the picture isn't yet.
         answer = { ContextScenesDto(active = true, version = "v2", scenes = listOf(scene("n1"), scene("due"), scene("new").copy(imageKey = null))) }
-        clock.advanceTimeBy(ContextScenes.POLL_MS + 100)
-        waitFor("the text") { runBlocking { store.scene("new") != null } }
+        lookUntil("the text") { runBlocking { store.scene("new") != null } }
         assertEquals(setOf("new"), store.waiting().keys)
         online = false
         assertEquals(emptyMap(), store.waiting()) // never held back without a connection
         online = true
         nowMs += 30_000
         answer = { ContextScenesDto(active = true, version = "v3", scenes = listOf(scene("n1"), scene("due"), scene("new"))) }
-        Thread.sleep(200)
-        clock.advanceTimeBy(ContextScenes.POLL_MS + 100)
-        waitFor("the picture") { store.waiting().isEmpty() }
+        lookUntil("the picture") { store.waiting().isEmpty() }
         assertEquals(listOf(Triple(true, true, 30)), waited)
     }
 
