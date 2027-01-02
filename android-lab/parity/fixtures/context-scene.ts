@@ -55,9 +55,9 @@ const clips = scenes.flatMap((s, i) => ctxs.map((ctx) => ({ scene: i, ctx, clips
 // Which notes of a session ask for a conversation, and which wait for it.
 const TYPES = ['hanzi_to_meaning', 'audio_to_hanzi', 'meaning_to_hanzi', 'audio_to_hanzi'];
 const sessionCards = (n: number, seed: number) => Array.from({ length: n }, (_, i) => ({
-  note_id: `s${(i * 7 + seed) % Math.max(1, Math.floor(n * 0.7))}`, card_type: TYPES[(i + seed) % 4], queue: [0, 2, 1, 0, 3, 2][(i * 5 + seed) % 6],
+  note_id: `s${(i * 11 + seed) % Math.max(1, Math.floor(n * 0.7))}`, card_type: TYPES[(i + seed) % 4], queue: [0, 2, 1, 0, 3, 2][(i * 5 + seed) % 6],
 }));
-const asks = [0, 1, 4, 9, 30, 90, 260].flatMap((n) => [0, 1, 2].map((seed) => {
+const asks = [0, 1, 4, 9, 30, 90, 400].flatMap((n) => [0, 1, 2].map((seed) => {
   const cards = sessionCards(n, seed);
   const have = [...new Set(cards.map((c) => c.note_id))].filter((_, i) => seed > 0 && i % (seed + 2) === 0);
   return { cards, have, ...scenesToAsk(cards, new Set(have)) };
