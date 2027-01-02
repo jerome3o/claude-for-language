@@ -37,6 +37,7 @@ class ContextSceneParityTest {
         assertEquals(c.getValue("han").jsonPrimitive.int, ContextScenes.LINE_MAX_HAN)
         assertEquals(c.getValue("gap").jsonPrimitive.int.toLong(), ContextScenes.WORD_GAP_MS)
         assertEquals(c.getValue("days").jsonPrimitive.int, ContextScenes.DAYS_AHEAD)
+        assertEquals(c.getValue("steps").jsonPrimitive.int, ContextScenes.LINE_STEPS)
         assertEquals(data.getValue("copy").jsonObject.mapValues { it.value.jsonPrimitive.content }, ContextScenes.Copy.ALL)
     }
 

@@ -70,11 +70,25 @@ test('a listening card plays a conversation with a picture, and the answer shows
 
   await page.getByRole('button', { name: /Show answer|Check Answer/i }).first().click();
   const answer = page.getByTestId('context-scene-answer');
-  await expect(answer).toContainText('你看，蛋糕！');
-  await expect(answer.locator('.context-word')).toHaveText('蛋糕');
-  await expect(answer).toContainText('Look at this!');
+  // Sound first, then a tap each: the Chinese (with 🎤), the pinyin, the English.
+  await expect(answer).not.toContainText('蛋糕');
+  const line = answer.getByTestId('context-answer-line').nth(1);
+  const reveal = line.getByTestId('context-line-reveal');
+  await expect(line.getByTestId('sentence-practise-mic')).toHaveCount(0);
+  await reveal.click();
+  await expect(line.locator('.context-word')).toHaveText('蛋糕');
+  await expect(line.getByTestId('sentence-practise-mic')).toBeVisible();
+  await expect(line).toContainText('Tap for pinyin');
+  await reveal.click();
+  await expect(line.locator('.context-line-pinyin')).toBeVisible();
+  await expect(line).not.toContainText('Look at this!');
+  await reveal.click({ position: { x: 10, y: 8 } });
+  await expect(line).toContainText('Look at this!');
+  await answer.getByTestId('context-line-reveal').nth(2).click();
   await answer.scrollIntoViewIfNeeded();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-answer.png` });
+  await answer.getByTestId('context-show-all').click();
+  await expect(answer).toContainText('你看，蛋糕！');
 
   // The switch stays on for this device.
   await page.reload();

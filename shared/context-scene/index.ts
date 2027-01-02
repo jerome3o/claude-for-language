@@ -47,6 +47,8 @@ export const SCENE_MAX_LINES = 6;
 export const SCENE_LINE_MAX_HAN = 20;
 /** The pause between the conversation and the word on its own. */
 export const SCENE_WORD_GAP_MS = 600;
+/** A line on the answer side opens one tap at a time: the Chinese, the pinyin, the English. One more tap closes it. */
+export const SCENE_LINE_STEPS = 3;
 /** Cards coming up in this many days get a scene. */
 export const SCENE_DAYS_AHEAD = 5;
 
@@ -64,7 +66,12 @@ export const CONTEXT_MODE_COPY = {
   missing: 'No conversation for this word yet. One is on its way.',
   missingOffline: 'No conversation for this word on this phone yet.',
   answer: 'The conversation',
-  english: 'English',
+  showAll: 'Show all',
+  hideAll: 'Hide all',
+  /** What the next tap on a line of the answer brings, by how much of it is open (`SCENE_LINE_STEPS`). */
+  tapHanzi: 'Tap to reveal',
+  tapPinyin: 'Tap for pinyin',
+  tapEnglish: 'Tap for English',
 } as const;
 
 const HAN = /\p{Script=Han}/u;

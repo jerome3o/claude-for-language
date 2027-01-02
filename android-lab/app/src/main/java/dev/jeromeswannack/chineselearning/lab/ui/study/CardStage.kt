@@ -378,7 +378,8 @@ fun CardStage(
     SideEffect {
         practise.onResult = if (!history || labApp == null) null else { key, mode, result ->
             val rowKey = key.removePrefix("${SentencePractise.READ}:").removePrefix("${SentencePractise.TRANSLATE}:")
-            dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.recordAttempt(labApp, note.id, rowKey, mode, result)
+            // A line of the conversation (💬 Context mode) is no example sentence: no history.
+            if (!key.startsWith(SCENE_ROW_PREFIX)) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.recordAttempt(labApp, note.id, rowKey, mode, result)
         }
     }
     val listHistory = if (history && labApp != null && noteStats != null) SentenceListHistory(
@@ -1469,7 +1470,7 @@ private fun CardBack(
             // (Dec 2026: he reaches for the sentences first); the lines a listening question just played lead inside it.
             val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
             contextCard?.playing?.let { scene ->
-                ContextSceneAnswer(contextCard, scene, note.hanzi, Modifier.keepTaps(), picture = view.picturePreview)
+                ContextSceneAnswer(contextCard, scene, note.hanzi, practise, Modifier.keepTaps(), picture = view.picturePreview)
                 Spacer(Modifier.height(12.dp))
             }
             if (pass != null) {

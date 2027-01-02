@@ -3578,7 +3578,7 @@ export function StudyCard({
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
                 {/* 💬 Context mode: the conversation the question played, now with its text. */}
-                {contextOn && contextScene && <ContextSceneAnswer key={card.id} scene={contextScene} word={card.note.hanzi} />}
+                {contextOn && contextScene && <ContextSceneAnswer key={card.id} showingKey={card.id} scene={contextScene} word={card.note.hanzi} />}
                 <div className="study-sentences" data-testid="study-sentences">
                   <SentenceSet
                     noteId={card.note.id}

@@ -30,6 +30,7 @@ import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.QueueCard
 import dev.jeromeswannack.chineselearning.lab.core.SceneLine
 import dev.jeromeswannack.chineselearning.lab.core.SceneSpeaker
+import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
 import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
@@ -95,11 +96,11 @@ class ContextSceneUiTest : LabScreenshotTest() {
 
     private fun screen(
         autoplay: Boolean = false, online: Boolean = true, practice: PracticeUi? = null, type: String = CardTypes.AUDIO_TO_HANZI,
-        picture: ImageBitmap? = null, dark: Boolean = false, start: CardStartState? = null,
+        picture: ImageBitmap? = null, dark: Boolean = false, start: CardStartState? = null, practise: SentencePractiseState? = null,
     ) {
         val ui = StudyUi(StudyPhase.Showing(view(type, picture)), Samples.counts, SessionStats(reviews = 5, correct = 4), canUndo = true, online = online, practice = practice)
         val actions = StudyActions(onPlayWord = { advance -> words += advance; log += "word" to compose.mainClock.currentTime })
-        compose.setContent { LabTheme(dark = dark) { StudyScreen(ui, playingKey = playingKey, actions = actions, autoplay = autoplay, cardStart = start) } }
+        compose.setContent { LabTheme(dark = dark) { StudyScreen(ui, playingKey = playingKey, actions = actions, autoplay = autoplay, cardStart = start, sentencePractisePreview = practise) } }
         compose.mainClock.advanceTimeBy(if (autoplay) 100 else 600)
     }
 
@@ -199,13 +200,15 @@ class ContextSceneUiTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(6_000)
         assertEquals(listOf("0", "1", "word"), heard) // the reveal plays the word, as on every card
         assertEquals(1, count(ContextTags.ANSWER))
-        val said = everythingSaid()
-        for (l in scene.lines) for (t in listOf(l.hanzi, l.pinyin, l.english)) assertTrue(t in said, "the answer doesn't say \"$t\"")
-        // The English goes and comes back.
-        compose.onNodeWithTag(ContextTags.ANSWER_ENGLISH).performScrollTo().assertIsOn().performClick()
-        compose.onNodeWithTag(ContextTags.ANSWER_ENGLISH).assertIsOff()
-        compose.onNodeWithText(scene.lines[1].english).assertDoesNotExist()
-        compose.onNodeWithText(scene.lines[1].pinyin).assertExists()
+        // Show all, hide all.
+        val texts = scene.lines.flatMap { listOf(it.hanzi, it.pinyin, it.english) }
+        everythingSaid().let { said -> for (t in texts) assertTrue(t !in said, "the answer starts with \"$t\"") }
+        compose.onNodeWithTag(ContextTags.ANSWER_ALL).performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(300)
+        everythingSaid().let { said -> for (t in texts) assertTrue(t in said, "the answer doesn't say \"$t\"") }
+        compose.onNodeWithTag(ContextTags.ANSWER_ALL).performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(300)
+        everythingSaid().let { said -> for (t in texts) assertTrue(t !in said, "\"$t\" stayed") }
         // ▶ per line and for all; no word after it here.
         log.clear()
         compose.onNodeWithContentDescription("Play line 3").performScrollTo().performClick()
@@ -215,6 +218,43 @@ class ContextSceneUiTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(8_000)
         assertEquals(listOf("2", "0", "1", "2", "3"), heard)
     }
+
+    private fun tapLine(i: Int) {
+        compose.onAllNodesWithTag(ContextTags.ANSWER_LINE)[i].performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(300)
+    }
+    private val mics get() = count(SentencePractiseTags.MIC)
+
+    /** Sound, then a tap each: Chinese, pinyin, English; one more closes it. 🎤 from the Chinese on. */
+    @Test fun aLineOpensOneTapAtATime() {
+        val practise = previewSentencePractise()
+        screen(practise = practise)
+        showAnswer()
+        val l = scene.lines[1]
+        fun says() = everythingSaid().let { said -> listOf(l.hanzi, l.pinyin, l.english).map { it in said } }
+        assertEquals(listOf(false, false, false), says())
+        assertEquals(0, mics)
+        tapLine(1)
+        assertEquals(listOf(true, false, false), says())
+        assertEquals(1, mics)
+        tapLine(1)
+        assertEquals(listOf(true, true, false), says())
+        tapLine(1)
+        assertEquals(listOf(true, true, true), says())
+        compose.onNodeWithTag(SentencePractiseTags.MIC, useUnmergedTree = true).performScrollTo().performClick()
+        assertEquals("${SCENE_ROW_PREFIX}1", practise.activeKey)
+        assertEquals(SentencePractise.READ, practise.activeMode)
+        // Closing it takes its result along.
+        practise.takes["${SCENE_ROW_PREFIX}1"] = take(1, "你周末打算做什么")
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText(l.pinyin).performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(listOf(false, false, false), says())
+        assertTrue(practise.takes.isEmpty())
+    }
+
+    private fun take(line: Int, said: String) =
+        SentenceRowTake(SentencePractise.READ, SentencePractise.take(SentencePractise.READ, said, scene.lines[line].hanzi), null)
 
     @Test fun aCardWithoutOneHasItsSentencesAndTheLine() {
         ContextSceneStore.preview = emptyMap()
@@ -346,9 +386,12 @@ class ContextSceneUiTest : LabScreenshotTest() {
     }
 
     @Test fun shotAnswer() {
-        screen(picture = picture())
+        screen(picture = picture(), dark = true, practise = previewSentencePractise(takes = mapOf("${SCENE_ROW_PREFIX}1" to take(1, "是啊你周末打算做什么"))))
         showAnswer()
-        compose.onNodeWithContentDescription("Play line 3").performScrollTo()
+        tapLine(0)
+        repeat(3) { tapLine(1) }
+        repeat(2) { tapLine(2) }
+        compose.onNodeWithContentDescription("Play line 4").performScrollTo()
         compose.mainClock.advanceTimeBy(1_500)
         shot("study-context-03-answer")
     }

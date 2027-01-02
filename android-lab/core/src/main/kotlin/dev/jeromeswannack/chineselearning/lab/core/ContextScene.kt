@@ -37,6 +37,8 @@ object ContextScenes {
     /** The pause between the conversation and the word on its own. */
     const val WORD_GAP_MS = 600L
     const val DAYS_AHEAD = 5
+    /** `SCENE_LINE_STEPS`: a line on the answer side opens one tap at a time (Chinese, pinyin, English); one more closes it. */
+    const val LINE_STEPS = 3
 
     /** `CONTEXT_MODE_COPY`. */
     object Copy {
@@ -53,12 +55,18 @@ object ContextScenes {
         const val MISSING = "No conversation for this word yet. One is on its way."
         const val MISSING_OFFLINE = "No conversation for this word on this phone yet."
         const val ANSWER = "The conversation"
-        const val ENGLISH = "English"
+        const val SHOW_ALL = "Show all"
+        const val HIDE_ALL = "Hide all"
+        /** What the next tap on a line of the answer brings, by how much of it is open ([LINE_STEPS]). */
+        const val TAP_HANZI = "Tap to reveal"
+        const val TAP_PINYIN = "Tap for pinyin"
+        const val TAP_ENGLISH = "Tap for English"
 
         /** By their web names, for the parity test. */
         val ALL: Map<String, String> = mapOf(
             "chip" to CHIP, "title" to TITLE, "hint" to HINT, "on" to ON, "off" to OFF, "play" to PLAY, "again" to AGAIN, "stop" to STOP,
-            "word" to WORD, "wordLine" to WORD_LINE, "missing" to MISSING, "missingOffline" to MISSING_OFFLINE, "answer" to ANSWER, "english" to ENGLISH,
+            "word" to WORD, "wordLine" to WORD_LINE, "missing" to MISSING, "missingOffline" to MISSING_OFFLINE, "answer" to ANSWER,
+            "showAll" to SHOW_ALL, "hideAll" to HIDE_ALL, "tapHanzi" to TAP_HANZI, "tapPinyin" to TAP_PINYIN, "tapEnglish" to TAP_ENGLISH,
         )
     }
 
