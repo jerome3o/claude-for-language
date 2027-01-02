@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,8 +56,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +67,7 @@ import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.core.ContextScene
 import dev.jeromeswannack.chineselearning.lab.core.ContextScenes
+import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
 import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore
@@ -79,8 +84,8 @@ import kotlinx.coroutines.delay
  * 💬 Context mode (docs/STUDY_SESSION.md "Context mode"; the web's components/study/ContextSceneView.tsx +
  * ContextModeChip.tsx; rules in core [ContextScenes], parity-tested): a listening card's conversation. The QUESTION shows
  * the picture, the line that sets the scene and who is talking; the lines are sound only, the one with the card's word
- * carries a star. It plays through by itself as the card shows, then the word on its own. The ANSWER shows the lines:
- * the word marked, every word tappable, each line playable.
+ * carries a star. It plays through by itself as the card shows, then the word on its own. The ANSWER opens each line a tap at
+ * a time (Chinese with the word marked, pinyin, English), each line playable and, with 🎤, practisable.
  */
 object ContextTags {
     const val CHIP = "context-mode-chip"
@@ -94,7 +99,8 @@ object ContextTags {
     const val FAILED = "context-failed"
     const val ANSWER = "context-scene-answer"
     const val ANSWER_PLAY = "context-answer-play"
-    const val ANSWER_ENGLISH = "context-answer-english"
+    const val ANSWER_ALL = "context-answer-all"
+    const val ANSWER_LINE = "context-answer-line"
 }
 
 private val Star = Color(0xFFD97706)
@@ -131,6 +137,8 @@ class ContextCard {
     internal var answer: ScenePlayer? = null
     /** The conversation was started on this showing (the button says ↻ Play again). */
     internal var started by mutableStateOf(false)
+    /** The answer: how much of each line is open (0 = sound only … [ContextScenes.LINE_STEPS]). */
+    internal val open = mutableStateMapOf<Int, Int>()
 
     var plays = 0
         internal set
@@ -366,21 +374,35 @@ internal fun ContextMissingLine(text: String) {
 
 // ---------------------------------------------------------------- the answer
 
-/** The same conversation with its text: the word marked, every word opens the explorer, ▶ per line and for all. */
+/** The key of a conversation line's 🎤 take ([SentencePractiseState] is shared with the example sentences): never in the sentences' history. */
+internal const val SCENE_ROW_PREFIX = "scene:"
+
+private val TAP_NEXT = listOf(ContextScenes.Copy.TAP_HANZI, ContextScenes.Copy.TAP_PINYIN, ContextScenes.Copy.TAP_ENGLISH)
+
+/**
+ * The same conversation, its lines opened like the example sentences (Jerome, Jan 2027: "the slow reveal … you get the audio,
+ * then the Hans, then the Pinyin, and then the English"): ▶ first, then a tap each; words open the explorer once a line is
+ * fully open. 🎤 (from the Chinese on) is the sentence rows' own: practice only, nothing recorded.
+ */
 @Composable
-internal fun ContextSceneAnswer(card: ContextCard, scene: ContextScene, word: String, modifier: Modifier = Modifier, picture: ImageBitmap? = null) {
+internal fun ContextSceneAnswer(card: ContextCard, scene: ContextScene, word: String, practise: SentencePractiseState?, modifier: Modifier = Modifier, picture: ImageBitmap? = null) {
     val player = card.answer ?: return
-    var english by remember(scene) { mutableStateOf(true) }
+    val wordLines = remember(scene, word) { ContextScenes.wordLines(scene.lines, word).toSet() }
+    val steps = ContextScenes.LINE_STEPS
+    val allOpen = scene.lines.indices.all { (card.open[it] ?: 0) >= steps }
     Column(modifier.fillMaxWidth().testTag(ContextTags.ANSWER), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 ContextScenes.Copy.ANSWER, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            SmallPill(
-                ContextScenes.Copy.ENGLISH, selected = english,
-                Modifier.semantics { toggleableState = ToggleableState(english) }.testTag(ContextTags.ANSWER_ENGLISH),
-            ) { english = !english }
+            SmallPill(if (allOpen) ContextScenes.Copy.HIDE_ALL else ContextScenes.Copy.SHOW_ALL, selected = false, Modifier.testTag(ContextTags.ANSWER_ALL)) {
+                val to = if (allOpen) 0 else steps
+                for (i in scene.lines.indices) {
+                    card.open[i] = to
+                    if (to == 0) practise?.clear("$SCENE_ROW_PREFIX$i")
+                }
+            }
             SmallPill(if (player.playing) ContextScenes.Copy.STOP else "▶ Play", selected = player.playing, Modifier.testTag(ContextTags.ANSWER_PLAY)) {
                 if (player.playing) player.stop() else player.playAll()
             }
@@ -393,31 +415,58 @@ internal fun ContextSceneAnswer(card: ContextCard, scene: ContextScene, word: St
             val second = l.speaker == 1
             val shape = bubbleShape(second)
             val playing = player.line == i
+            val step = card.open[i] ?: 0
+            val row = remember(l, i) { SentenceRow("$SCENE_ROW_PREFIX$i", null, l.hanzi, l.pinyin, l.english, null, null) }
             // As wide as its text, at most 94 % of the card, against its speaker's side.
             Box(Modifier.fillMaxWidth(0.94f).align(if (second) Alignment.End else Alignment.Start)) {
-                Row(
+                Column(
                     Modifier
                         .align(if (second) Alignment.CenterEnd else Alignment.CenterStart)
                         .clip(shape)
                         .background(bubbleColor(second))
                         .border(if (playing) 2.dp else 1.dp, if (playing) Lab.colors.accent else Lab.colors.cardBorder, shape)
-                        .padding(start = 2.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+                        .padding(start = 2.dp, end = if (step >= 1) 4.dp else 12.dp, top = 4.dp, bottom = 6.dp),
                 ) {
-                    Box(
-                        Modifier.size(44.dp).bouncyClickable { if (playing && !player.playing) player.stop() else player.playOne(i) }
-                            .semantics { contentDescription = "Play line ${i + 1}" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (playing && !player.playing) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, Modifier.size(24.dp), tint = Lab.colors.accent)
+                    Row {
+                        Box(
+                            Modifier.size(44.dp).bouncyClickable { if (playing && !player.playing) player.stop() else player.playOne(i) }
+                                .semantics { contentDescription = "Play line ${i + 1}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(if (playing && !player.playing) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, Modifier.size(24.dp), tint = Lab.colors.accent)
+                        }
+                        Column(
+                            Modifier.weight(1f, fill = false).heightIn(min = 44.dp)
+                                .clickable(onClickLabel = TAP_NEXT.getOrNull(step) ?: "Hide again") {
+                                    if (step >= steps) practise?.clear(row.key) else Analytics.track("study.sentence_reveal", mapOf("step" to step + 1))
+                                    card.open[i] = if (step >= steps) 0 else step + 1
+                                }
+                                .testTag(ContextTags.ANSWER_LINE)
+                                .padding(top = 4.dp),
+                        ) {
+                            Row {
+                                Text(scene.speakers.getOrNull(l.speaker)?.name.orEmpty(), color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+                                if (step == 0 && i in wordLines) Text(" ★", color = Star, fontSize = 13.sp, modifier = Modifier.semantics { contentDescription = ContextScenes.Copy.WORD_LINE })
+                            }
+                            if (step >= steps) {
+                                ExplorableText(
+                                    l.hanzi, source = "study", context = word, fontSize = 20.sp, lineHeight = 28.sp,
+                                    marks = remember(l.hanzi, word) { ContextScenes.wordMarks(l.hanzi, word) }, markStyle = WordMark,
+                                )
+                            } else if (step >= 1) {
+                                val text = remember(l.hanzi, word) {
+                                    buildAnnotatedString { for (p in ContextScenes.lineParts(l.hanzi, word)) if (p.word) withStyle(WordMark) { append(p.text) } else append(p.text) }
+                                }
+                                Text(text, color = Lab.colors.ink, fontSize = 20.sp, lineHeight = 28.sp)
+                            }
+                            if (step >= 2) Text(l.pinyin, color = Lab.colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
+                            if (step >= steps) Text(l.english, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 20.sp)
+                            else Text(TAP_NEXT[step], color = Lab.colors.muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        }
+                        if (step >= 1 && practise != null) SentenceMicButton(practise, row, SentencePractise.READ)
                     }
-                    Column(Modifier.weight(1f, fill = false).padding(top = 4.dp)) {
-                        Text(scene.speakers.getOrNull(l.speaker)?.name.orEmpty(), color = Lab.colors.muted, fontSize = 13.sp)
-                        ExplorableText(
-                            l.hanzi, source = "study", context = word, fontSize = 20.sp, lineHeight = 28.sp,
-                            marks = remember(l.hanzi, word) { ContextScenes.wordMarks(l.hanzi, word) }, markStyle = WordMark,
-                        )
-                        Text(l.pinyin, color = Lab.colors.muted, fontSize = 14.sp, lineHeight = 19.sp)
-                        if (english) Text(l.english, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 20.sp)
+                    if (practise != null && practise.hasOutcome(row.key)) {
+                        Box(Modifier.padding(start = 10.dp, end = 6.dp, top = 2.dp)) { SentencePractiseOutcome(practise, row) }
                     }
                 }
             }

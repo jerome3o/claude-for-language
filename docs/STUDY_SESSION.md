@@ -2216,7 +2216,12 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   line(s) with the word. It plays through by itself as the card shows, then the word alone (`SCENE_WORD_GAP_MS`).
   Tap a bubble = that line; ↻ = the whole; ▶ The word = the card's clip. No Chinese, pinyin or line English on screen
   or in labels; the situation line and the picture must not name the word either (`sceneGiveaways`).
-- **Answer** (`ContextSceneAnswer`, above the sentences): the lines with the word marked, pinyin, English (toggle), ▶.
+- **Answer** (`ContextSceneAnswer`, above the sentences): each line opens like an example sentence — ▶ with the text hidden
+  (★ still on the word's line), then a tap each for the Chinese (the word marked), the pinyin, the English
+  (`SCENE_LINE_STEPS`); one more tap closes it. Words open the explorer once a line is fully open. **Show all / Hide all**
+  in the header. **🎤** from the Chinese on: read the line aloud, judged like a sentence row's read mode ("Practise a
+  sentence aloud"); practice only, not in the sentences' history. One microphone per card: a 🎤 pressed while another
+  take records only stops that take.
 - **No conversation yet** → Listen in context as usual + one quiet line; the card asks for its own
   (`POST /api/me/context-scenes/ensure`, once per visit). Offline a scene counts only when all its clips are here.
 - **Rules** `shared/context-scene` (Lab `ContextScene.kt`, parity-tested): `sceneProblems` (the word in a line exactly,

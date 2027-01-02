@@ -61,7 +61,7 @@ import { AnswerDiff } from './AnswerDiff';
 import { ANSWER_DIFF_VERDICT } from '@shared/cards/answer-diff';
 import { answerMore, answerWhy, ANSWER_WHY_ALTERNATIVE, ANSWER_WHY_CORRECTED, ANSWER_WHY_LESS, ANSWER_WHY_MORE } from '@shared/cards/answer-why';
 import { StopRecordingFooter } from '../reader/StopRecordingFooter';
-import { usePinnedStop } from '../../services/takeLock';
+import { takeTap, usePinnedStop } from '../../services/takeLock';
 import '../lessons/AnswerCheckCard.css';
 import './SentencePractise.css';
 
@@ -231,6 +231,8 @@ export function useSentencePractise({ enabled = true, showingKey, onTranslated, 
   const toggle = (row: PractiseRow, mode: SentencePractiseMode) => {
     if (listening) return dictation.stop();
     if (finishing) return;
+    // Another take on the card (the other list's 🎤): this tap only stops it — never two microphones.
+    if (takeTap() !== 'run') return;
     setTakes((prev) => {
       if (!prev[row.key]) return prev;
       const next = { ...prev };
