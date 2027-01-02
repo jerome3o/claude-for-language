@@ -2238,9 +2238,11 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   hanzi was edited.
 - **Who gets it**: accounts with a row in `context_mode_trials` whose `ends_at` is ahead (migration 0205 gives the admin
   six days). `worker/src/services/context-scenes.ts` runs hourly (`37 * * * *`): every listening card due within
-  `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 20 a run and 600 an account, the last
+  `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 8 a run and 600 an account, the last
   100 of them only for cards a device or a ⚡ asks for (`SCENES_KEPT_FOR_ASKED`: the run once used up all there were, and
-  new cards got none). A ⚡ bump has its word's written at once (`scenesForBumps`). A first failure is tried again after 10 s.
+  new cards got none). A ⚡ bump has its word's written at once (`scenesForBumps`). A first failure is tried again after 10 s;
+  "too busy" (429 / 529) doesn't count as one and is tried again every 20 s. Two are written at a time: five went over the
+  API's limit on calls at once.
   Two Claude calls per card (`sentence-set-queue`, `kind: 'context_scene'`): one writes, the second reads it as a native
   speaker and mends lines that don't follow or nobody says (`editScene`; the draft stays if the edit breaks a rule). The picture through `lesson_images`, the
   lines' clips as a mini lesson conversation's (`tts-queue`, `kind: 'scene_audio'`). After the trial nothing new is

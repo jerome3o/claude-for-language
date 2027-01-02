@@ -25,8 +25,8 @@ import { SONNET_MODEL } from './models';
 import type { Env } from '../types';
 
 const DAY_MS = 86_400_000;
-/** Scenes one cron run queues (each ~25 s, a few at a time): few, so a card he adds meanwhile isn't stuck behind them. */
-export const SCENES_PER_RUN = 20;
+/** Scenes one cron run queues (each ~25 s, two at a time): few, so a card he adds meanwhile isn't stuck behind them. */
+export const SCENES_PER_RUN = 8;
 /** The same when they are asked for by hand (MCP `prepare_context_scenes`). */
 const SCENES_PER_PREPARE = 60;
 /** The most scenes one account's trial may have (about 8 cents each). */
@@ -36,6 +36,9 @@ export const SCENES_KEPT_FOR_ASKED = 100;
 export const SCENE_MAX_ATTEMPTS = 3;
 /** The first failure is tried again after this; a second one waits for the hourly run. */
 const RETRY_AFTER_S = 10;
+/** The API was too busy to answer: not the scene's fault, so it isn't counted; asked again after this, at most so often. */
+const BUSY_RETRY_S = 20;
+const BUSY_RETRIES = 15;
 /** A pending scene older than this was lost (its message dropped): queued again. */
 const PENDING_STALE = "datetime('now', '-60 minutes')";
 
@@ -44,6 +47,8 @@ export interface ContextSceneMessage {
   noteId: string;
   /** Written again: what was wrong with the last one. */
   wish?: string;
+  /** How often the API has been too busy for it. */
+  busy?: number;
 }
 
 export interface SceneAudioMessage {
@@ -376,8 +381,11 @@ function fakeScene(note: Pick<SceneNote, 'hanzi' | 'pinyin'>): SceneText & { ima
   };
 }
 
+/** 429 (too many calls at once) and 529 (overloaded), as the SDK words them. */
+const isBusy = (error: string) => /^(429|529)\b|rate_limit_error|overloaded_error/.test(error);
+
 /** One scene: written, checked, stored; its picture and clips queued. Never throws (the row keeps why it failed). */
-export async function runSceneJob(env: Env, msg: ContextSceneMessage, write: WriteScene = writeScene): Promise<'ready' | 'failed' | 'gone' | 'current'> {
+export async function runSceneJob(env: Env, msg: ContextSceneMessage, write: WriteScene = writeScene): Promise<'ready' | 'failed' | 'busy' | 'gone' | 'current'> {
   const note = await env.DB.prepare(
     `SELECT n.id, d.user_id, n.hanzi, n.pinyin, n.english, n.fun_facts, n.sentence_clue, s.status, s.word, s.attempts
        FROM notes n JOIN decks d ON d.id = n.deck_id JOIN context_scenes s ON s.note_id = n.id WHERE n.id = ?`,
@@ -401,6 +409,12 @@ export async function runSceneJob(env: Env, msg: ContextSceneMessage, write: Wri
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     console.error('[context-scene] failed', note.id, error);
+    const busy = (msg.busy ?? 0) + 1;
+    if (isBusy(error) && busy <= BUSY_RETRIES) {
+      await env.DB.prepare("UPDATE context_scenes SET error = ?, updated_at = datetime('now') WHERE note_id = ?").bind(error.slice(0, 500), note.id).run();
+      await env.SENTENCE_SET_QUEUE.send({ ...msg, busy }, { delaySeconds: BUSY_RETRY_S });
+      return 'busy';
+    }
     // Left 'pending' below the limit: tried again at once the first time, then the next hour takes it as lost.
     await env.DB.prepare(
       `UPDATE context_scenes SET attempts = attempts + 1, error = ?, updated_at = datetime('now'),

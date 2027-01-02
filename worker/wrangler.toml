@@ -108,8 +108,9 @@ max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 1
 # Its clips go to tts-queue; this only bounds the Claude calls. Context mode's conversations come this way too, and a
-# card added during a session waits for its own.
-max_concurrency = 5
+# card added during a session waits for its own. Not more than 2: at 5 the API refused calls (429, too many connections
+# at once), and the learner's own Ask Claude shares that limit.
+max_concurrency = 2
 
 # Queue for background quest generation. A quest world is one big Claude call
 # plus up to two repair rounds, which outlives a waitUntil() — the isolate gets
