@@ -50,6 +50,31 @@ export const SCENE_LINE_STEPS = 3;
 /** Cards coming up in this many days get a scene. */
 export const SCENE_DAYS_AHEAD = 5;
 
+// ---------------------------------------------------------------- new cards wait for theirs
+
+/** A new listening card steps aside this long at most for its conversation, counted from the ask. */
+export const SCENE_WAIT_MS = 4 * 60_000;
+/** While one is awaited the device looks for it this often. */
+export const SCENE_POLL_MS = 15_000;
+/** The most notes one session asks for at a time, and per request. */
+export const SCENE_ASK_MAX = 40;
+export const SCENE_ASK_BATCH = 20;
+
+/**
+ * With Context mode on: which notes of the session's cards to ask a conversation for (`have` = the notes that have one
+ * here), the new cards first, and which of them wait for it (`wait`: their NEW / REVIEW cards come after everything
+ * else, like a fresh word's, shared/decks/fresh-cards.ts). Only a NEW listening card waits: one he has met before is
+ * shown when it is due. Jerome, Jan 2027: "delay shuffling those cards in until they've got the context cards".
+ */
+export function scenesToAsk(
+  cards: ReadonlyArray<{ note_id: string; card_type: string; queue: number }>, have: ReadonlySet<string>,
+): { ask: string[]; wait: string[] } {
+  const without = cards.filter((c) => c.card_type === 'audio_to_hanzi' && !have.has(c.note_id));
+  const wait = [...new Set(without.filter((c) => c.queue === 0).map((c) => c.note_id))].slice(0, SCENE_ASK_MAX);
+  const ask = [...new Set([...wait, ...without.map((c) => c.note_id)])].slice(0, SCENE_ASK_MAX);
+  return { ask, wait };
+}
+
 export const CONTEXT_MODE_COPY = {
   chip: 'Context',
   title: 'Context mode',

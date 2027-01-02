@@ -6,6 +6,7 @@
  * re-renders that happened with the previous useLiveQuery-based approach.
  */
 
+import { askForScenes, scenesWaiting } from '../services/contextScenes';
 import { primeSeenCharacters } from '../services/newCharacters';
 import { primeNoteWords } from '../services/noteWords';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -506,10 +507,10 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       freshShownRef.current.delete(noteId);
     }
   }, []);
-  /** The fresh notes right now (selectNextItem's `freshNoteIds`). */
+  /** The fresh notes right now, and with Context mode on the new words still waiting for their conversation (selectNextItem's `freshNoteIds`). */
   const freshNow = useCallback(() => {
     const marks: FreshMark[] = [...freshMarksRef.current].map(([note_id, since_ms]) => ({ note_id, since_ms }));
-    return freshNotes(marks, freshReviewsRef.current, Date.now());
+    return new Map([...scenesWaiting(), ...freshNotes(marks, freshReviewsRef.current, Date.now())]);
   }, []);
 
   // Single-level undo (like Anki): snapshot of the state before the last rating. Kept for
@@ -566,6 +567,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       freshMarksRef.current = freshAtLoad.marks;
       freshReviewsRef.current = freshAtLoad.reviews;
       freshShownRef.current = new Set();
+      await askForScenes(dueCards);
       leadCardsRef.current = leadCards ?? new Map();
       newWordsByEarRef.current = !!newWordsByEar;
       // The new-character shimmer reads the same seen set (services/newCharacters.ts).
@@ -1402,6 +1404,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       bumpedCardIdsRef.current.add(c.id);
       markFresh(c.note_id, at);
     }
+    await askForScenes(rows);
     setBumpedCardIds(new Set(bumpedCardIdsRef.current));
     setQueue(prev => {
       const have = new Set(prev.map(c => c.id));
@@ -1456,6 +1459,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       changed = changed || pocket.length > 0;
     }
     if (!changed) return;
+    await askForScenes(addCards);
     setBumpedCardIds(new Set(bumpedCardIdsRef.current));
     setQueue((prev) => {
       const have = new Set(prev.map((c) => c.id));

@@ -18,6 +18,7 @@
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
+import { scenesForBumps } from '../services/context-scenes';
 import { addBumps, clearBumps, listActiveBumps, MAX_BUMPS_PER_REQUEST, type BumpInputItem } from '../services/study-bumps';
 import { guardTutorOf } from './student-profile';
 import { trackServer } from '../services/analytics/server-events';
@@ -60,6 +61,7 @@ studyBumps.post('/me/bumps', async (c) => {
   if (result.added.length === 0 && result.already.length === 0) {
     return c.json({ error: 'None of those words are in your decks', ...result }, 404);
   }
+  c.executionCtx.waitUntil(scenesForBumps(c.env, userId, result.added.map((a) => a.note_id)));
   const source = parsed.items[0]?.source ?? parsed.source ?? 'other';
   if (result.added.length && SERVER_SIDE_SOURCES.has(source)) {
     void trackServer('study.bump_added', { source, count: result.added.length, already: result.already.length }, { env: c.env, userId });

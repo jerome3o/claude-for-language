@@ -2223,14 +2223,24 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   in the header. **🎤** from the Chinese on: read the line aloud, judged like a sentence row's read mode ("Practise a
   sentence aloud"); practice only, not in the sentences' history. One microphone per card: a 🎤 pressed while another
   take records only stops that take.
-- **No conversation yet** → Listen in context as usual + one quiet line; the card asks for its own
-  (`POST /api/me/context-scenes/ensure`, once per visit). Offline a scene counts only when all its clips are here.
+- **New cards wait for theirs** (Jerome, Jan 2027: "delay shuffling those cards in until they've got the context cards. If
+  I've got context mode on, delay them. If I don't, then we can just shuffle them straight in"): when a session starts, and
+  when a card joins it (⚡), the device asks for every listening card in it without a conversation (`scenesToAsk`;
+  `POST /api/me/context-scenes/ensure { note_ids }` → `{ queued, coming }`, once per note and visit) and looks for them every
+  15 s (`SCENE_POLL_MS`). A word whose listening card is NEW steps aside meanwhile like a fresh word ("Fresh words wait":
+  `scenesWaiting` / Lab `ContextSceneStore.waiting` joins `freshNoteIds`) until the conversation and its picture are here.
+  It never gets stuck: it comes anyway after `SCENE_WAIT_MS` = 4 min, when nothing else is left, when the server isn't
+  writing it (`coming` leaves it out), and offline. Only the order changes; counts don't. Mode off: nothing waits.
+- **No conversation** → Listen in context as usual + one quiet line, and the card asks for its own. Offline a scene counts
+  only when all its clips are here.
 - **Rules** `shared/context-scene` (Lab `ContextScene.kt`, parity-tested): `sceneProblems` (the word in a line exactly,
   both people speak, lengths) decides whether what Claude wrote is kept; `sceneFits` drops a scene once the card's
   hanzi was edited.
 - **Who gets it**: accounts with a row in `context_mode_trials` whose `ends_at` is ahead (migration 0205 gives the admin
   six days). `worker/src/services/context-scenes.ts` runs hourly (`37 * * * *`): every listening card due within
-  `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 60 a run and 250 an account.
+  `SCENE_DAYS_AHEAD` = 5 days, plus the new cards the daily budget will bring in, at most 20 a run and 600 an account, the last
+  100 of them only for cards a device or a ⚡ asks for (`SCENES_KEPT_FOR_ASKED`: the run once used up all there were, and
+  new cards got none). A ⚡ bump has its word's written at once (`scenesForBumps`). A first failure is tried again after 10 s.
   Two Claude calls per card (`sentence-set-queue`, `kind: 'context_scene'`): one writes, the second reads it as a native
   speaker and mends lines that don't follow or nobody says (`editScene`; the draft stays if the edit breaks a rule). The picture through `lesson_images`, the
   lines' clips as a mini lesson conversation's (`tts-queue`, `kind: 'scene_audio'`). After the trial nothing new is
@@ -2239,7 +2249,7 @@ short conversation (3–6 lines) in which its word is said**, instead of Listen 
   unchanged), then pictures and clips downloaded ahead.
 - **Checking them**: MCP `get_my_context_scenes`, `prepare_context_scenes` (now instead of within the hour, or named
   cards again with what was wrong).
-- Analytics: `study.context_mode`, `study.context_scene`.
+- Analytics: `study.context_mode`, `study.context_scene`, `study.context_wait` (how long a new word waited).
 
 ### The answer side keeps the question's order
 

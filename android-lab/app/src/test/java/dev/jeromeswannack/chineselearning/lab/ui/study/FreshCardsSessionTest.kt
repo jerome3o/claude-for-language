@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
+import dev.jeromeswannack.chineselearning.lab.core.ContextScene
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.Rating
 import dev.jeromeswannack.chineselearning.lab.core.ReviewEventInput
@@ -12,7 +13,9 @@ import dev.jeromeswannack.chineselearning.lab.data.CardEntity
 import dev.jeromeswannack.chineselearning.lab.data.DeckEntity
 import dev.jeromeswannack.chineselearning.lab.data.NoteEntity
 import dev.jeromeswannack.chineselearning.lab.data.ReviewEventEntity
+import dev.jeromeswannack.chineselearning.lab.data.api.ContextScenesDto
 import dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore
+import dev.jeromeswannack.chineselearning.lab.data.contextscenes.ContextSceneStore
 import dev.jeromeswannack.chineselearning.lab.data.study.StudyDayStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -122,5 +125,51 @@ class FreshCardsSessionTest {
         runBlocking { BumpStore.bumpNotes(app, listOf("n-w1"), "explorer") }
         awaitUi(vm, "the bump in the session") { it.counts.new + it.counts.secondaryNew == 1 }
         assertTrue(rateAndNext(vm, first.presentation).startsWith("w1-"))
+    }
+
+    /** 💬 Context mode on: a new listening card stays back while its conversation is written; off: straight in. */
+    @Test
+    fun aNewListeningCardWaitsForItsConversation() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var ready = false
+        val prefs = StudyPrefs.get(app)
+        runBlocking {
+            app.cache.put(ContextSceneStore.HEAD, ContextSceneStore.HEAD_KIND, ContextSceneStore.Head("v1", active = true), ContextSceneStore.Head.serializer())
+            // Everything else done but one word: w1's listening card (bumped an hour ago, so not fresh) and the reviews.
+            app.repo.dao.deleteCards(listOf("w1-h", "w1-m", "w2-h", "w2-m", "w2-a"))
+        }
+        val store = ContextSceneStore(
+            app.cache, app.scope, { true },
+            pull = { ContextScenesDto(true, if (ready) "v2" else "v1", if (ready) listOf(ContextScene("n-w1", "右侧", imageKey = "p.png")) else emptyList()) },
+            ensure = { asked += it; it },
+            media = object : ContextSceneStore.Media {
+                override suspend fun isHere(scene: ContextScene) = true
+                override suspend fun fetch(scene: ContextScene) = true
+            },
+        )
+        ContextSceneStore.forTest(app, store)
+        prefs.setContextMode(true)
+        try {
+            val vm = StudyViewModel(app, null)
+            val first = showing(vm)
+            runBlocking { BumpStore.bumpNotes(app, listOf("n-w1"), "explorer") }
+            awaitUi(vm, "the bump in the session") { it.counts.new + it.counts.secondaryNew == 1 }
+            // Held back from the moment it joined; the request itself goes out in the background.
+            assertEquals(setOf("n-w1"), store.waiting().keys)
+            awaitUi(vm, "the ask") { asked.isNotEmpty() }
+            assertEquals(listOf("n-w1"), asked.toList())
+            // 10 of the 12 reviews: past the 8 a fresh word waits, and it still isn't there.
+            val shown = ArrayList<String>()
+            var at = first.presentation
+            repeat(10) { shown += rateAndNext(vm, at); at = showing(vm).presentation }
+            assertTrue(shown.none { it.startsWith("w1-") }, "came without its conversation: $shown")
+            ready = true
+            runBlocking { store.sync() }
+            assertEquals(emptyMap(), store.waiting())
+            repeat(2) { shown += rateAndNext(vm, at); at = showing(vm).presentation }
+            assertTrue(shown.takeLast(2).any { it.startsWith("w1-") }, "never came: $shown")
+        } finally {
+            prefs.setContextMode(false)
+        }
     }
 }

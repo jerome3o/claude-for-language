@@ -6,6 +6,7 @@ import dev.jeromeswannack.chineselearning.lab.core.ContextScenes
 import dev.jeromeswannack.chineselearning.lab.core.ConversationClip
 import dev.jeromeswannack.chineselearning.lab.core.LessonAudioClip
 import dev.jeromeswannack.chineselearning.lab.core.LessonAudioClips
+import dev.jeromeswannack.chineselearning.lab.core.QueueCard
 import dev.jeromeswannack.chineselearning.lab.data.api.ContextScenesDto
 import dev.jeromeswannack.chineselearning.lab.data.api.contextScenes
 import dev.jeromeswannack.chineselearning.lab.data.api.ensureContextScenes
@@ -42,9 +43,12 @@ class ContextSceneStore(
     /** Online and not "Forced offline". */
     private val online: () -> Boolean,
     private val pull: suspend (version: String?) -> ContextScenesDto,
-    /** Ask for a note's conversation: how many were queued. */
-    private val ensure: suspend (noteId: String) -> Int,
+    /** Ask for these notes' conversations: those on their way. */
+    private val ensure: suspend (noteIds: List<String>) -> List<String>,
     private val media: Media,
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Analytics `study.context_wait`: the conversation came, with its picture, after so many seconds. */
+    private val onWaited: (ready: Boolean, picture: Boolean, seconds: Int) -> Unit = { _, _, _ -> },
 ) {
     /** A scene's clips and picture on this phone. */
     interface Media {
@@ -64,6 +68,13 @@ class ContextSceneStore(
     private val syncing = Mutex()
     private val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var prefetching: Job? = null
+
+    /** [waits]: its new cards wait for it; [old]: the text an older conversation here was written for (the card was edited since). */
+    private data class Coming(val at: Long, val waits: Boolean, val old: String?)
+
+    /** The conversations asked for and not here yet, with their picture. */
+    private val coming = ConcurrentHashMap<String, Coming>()
+    private var polling: Job? = null
 
     suspend fun head(): Head = cache.get(HEAD, Head.serializer()) ?: Head()
 
@@ -91,6 +102,7 @@ class ContextSceneStore(
             val next = Head(res.version, res.active, scenes?.map { it.noteId } ?: have.notes)
             if (next != have) cache.put(HEAD, HEAD_KIND, next, Head.serializer())
         }
+        settleComing()
         prefetchSoon()
     }
 
@@ -130,31 +142,80 @@ class ContextSceneStore(
         return scene.takeIf { isOnline || media.isHere(it) }
     }
 
-    /** Once per note and app run: ask the server to write one, then look for it a little later, twice. */
+    /** A card has none: ask for one. */
     fun request(noteId: String) {
+        scope.launch { request(listOf(noteId), emptySet()) }
+    }
+
+    /** Ask the server to write these (once per note and app run), then look for them until they are here. */
+    private suspend fun request(noteIds: List<String>, waits: Set<String>) {
+        if (!online() || !head().active) return
+        val ids = noteIds.filter { asked.add(it) }
+        if (ids.isEmpty()) return
+        for (id in ids) coming[id] = Coming(now(), id in waits, scene(id)?.word)
         scope.launch {
-            if (!online() || !head().active || !asked.add(noteId)) return@launch
-            val queued = try {
-                ensure(noteId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                0
+            for (batch in ids.chunked(ContextScenes.ASK_BATCH)) {
+                val onTheWay = try {
+                    ensure(batch).toSet()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    asked.removeAll(batch.toSet())
+                    emptySet()
+                }
+                // None on its way (no connection, no more to be had): the card comes as it is.
+                for (id in batch) if (id !in onTheWay) coming.remove(id)
             }
-            if (queued <= 0) return@launch
-            var waited = 0L
-            for (at in CHECK_AFTER_MS) {
-                delay(at - waited)
-                waited = at
+            pollSoon()
+        }
+    }
+
+    @Synchronized
+    private fun pollSoon() {
+        if (polling?.isActive == true || coming.isEmpty()) return
+        polling = scope.launch {
+            while (true) {
                 try {
                     sync()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // The next sync brings it.
+                    // The next look brings it.
                 }
+                settleComing()
+                if (coming.isEmpty()) break
+                delay(ContextScenes.POLL_MS)
             }
         }
+    }
+
+    /** Takes out what has arrived (or took too long: the card comes without it). */
+    private suspend fun settleComing() {
+        for ((id, c) in coming.toMap()) {
+            val scene = scene(id)?.takeIf { it.word != c.old }
+            val whole = scene?.imageKey != null
+            if (!whole && now() - c.at < ContextScenes.WAIT_MS) continue
+            if (coming.remove(id) != null && c.waits) onWaited(scene != null, whole, ((now() - c.at) / 1000).toInt())
+        }
+    }
+
+    /**
+     * The session's cards (at its start, and those that join it), with Context mode on: the listening cards without a
+     * conversation get one written now, and the NEW ones wait for it ([waiting]). Returns once that is decided here.
+     */
+    suspend fun askForSession(cards: List<QueueCard>) {
+        if (!online()) return
+        val head = head()
+        if (!head.active) return
+        val asks = ContextScenes.toAsk(cards, head.notes.toSet(), { it.noteId }, { it.cardType }, { it.queue })
+        request(asks.ask, asks.wait.toSet())
+    }
+
+    /** The notes whose new cards wait for their conversation right now → since when. Empty offline. */
+    fun waiting(): Map<String, Long> {
+        if (coming.isEmpty() || !online()) return emptyMap()
+        val at = now()
+        return coming.filterValues { it.waits && at - it.at < ContextScenes.WAIT_MS }.mapValues { it.value.at }
     }
 
     /** The real files: a mini lesson conversation's clips (the same keys, so stored ones are found) and the card pictures' folder. */
@@ -196,8 +257,6 @@ class ContextSceneStore(
         const val HEAD_KIND = "context-scenes"
         const val SCENE_KIND = "context-scene"
         private const val GIVE_UP_AFTER = 3
-        /** A card that asked for its conversation looks for it after this long, then once more. */
-        val CHECK_AFTER_MS = listOf(40_000L, 120_000L)
 
         fun key(noteId: String) = "context-scene/$noteId"
 
@@ -209,11 +268,17 @@ class ContextSceneStore(
                 ContextSceneStore(
                     app.cache, app.scope, online,
                     pull = { app.repo.api.contextScenes(it) },
-                    ensure = { app.repo.api.ensureContextScenes(listOf(it)).queued },
+                    ensure = { app.repo.api.ensureContextScenes(it).coming },
                     media = AppMedia(app, online),
+                    onWaited = { ready, picture, seconds ->
+                        app.analytics.track("study.context_wait", mapOf("ready" to ready, "picture" to picture, "seconds" to seconds))
+                    },
                 ).also { instance = app to it }
             }
         }
+
+        /** Tests: this app's store. */
+        internal fun forTest(app: LabApp, store: ContextSceneStore) { instance = app to store }
 
         /** One line of a scene as the lesson player speaks it. */
         suspend fun clip(app: LabApp, scene: ContextScene, line: Int): ConversationClip? {

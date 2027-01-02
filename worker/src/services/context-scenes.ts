@@ -4,12 +4,12 @@
  *
  * Only accounts with a running trial (`context_mode_trials`, migration 0205) get any. Written ahead: the hourly cron
  * (`runContextSceneCron`) picks the listening cards coming up in the next SCENE_DAYS_AHEAD days and queues them on
- * sentence-set-queue; a device that meets a card without one asks for it (`ensureScenes`). One job = one Sonnet call,
+ * sentence-set-queue; a device whose session has cards without one asks for them, and a ⚡ bump does (`ensureScenes`). One job = one Sonnet call,
  * checked by `sceneProblems` (the model sees what was wrong and tries again), the pinyin check, then the picture goes
  * to the lesson-picture queue (services/lesson-images.ts, by prompt hash) and the lines' clips to tts-queue.
  */
 import {
-  SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_MAX_LINES, SCENE_MIN_LINES, sceneLessonSpec, sceneProblems, sceneWordOf,
+  SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_WAIT_MS, sceneLessonSpec, sceneProblems, sceneWordOf,
   type ContextScene, type SceneText,
 } from '@shared/context-scene';
 import { chinesePunctuation } from '@shared/chinese/punctuation';
@@ -25,11 +25,17 @@ import { SONNET_MODEL } from './models';
 import type { Env } from '../types';
 
 const DAY_MS = 86_400_000;
-/** Scenes one cron run queues (each ~10–20 s on a two-at-a-time queue; the next hour takes the rest). */
-export const SCENES_PER_RUN = 60;
-/** The most scenes one account's trial may have. */
-export const SCENES_MAX = 250;
+/** Scenes one cron run queues (each ~25 s, a few at a time): few, so a card he adds meanwhile isn't stuck behind them. */
+export const SCENES_PER_RUN = 20;
+/** The same when they are asked for by hand (MCP `prepare_context_scenes`). */
+const SCENES_PER_PREPARE = 60;
+/** The most scenes one account's trial may have (about 8 cents each). */
+export const SCENES_MAX = 600;
+/** Of those, the last ones are only for cards a device asks for: the cron once used them all up and new cards got none. */
+export const SCENES_KEPT_FOR_ASKED = 100;
 export const SCENE_MAX_ATTEMPTS = 3;
+/** The first failure is tried again after this; a second one waits for the hourly run. */
+const RETRY_AFTER_S = 10;
 /** A pending scene older than this was lost (its message dropped): queued again. */
 const PENDING_STALE = "datetime('now', '-60 minutes')";
 
@@ -95,27 +101,55 @@ async function notesWanting(db: D1Database, userId: string, noteIds: string[], a
 }
 
 /**
- * Queue the scenes these notes lack (at most `limit`, and SCENES_MAX for the account); `again` = also the ones they
+ * Queue the scenes these notes lack (at most `limit`, and `most` for the account); `again` = also the ones they
  * have, written anew. E2E writes them at once.
  */
 export async function ensureScenes(
-  env: Env, userId: string, noteIds: string[], limit = SCENES_PER_RUN, again?: { wish?: string },
+  env: Env, userId: string, noteIds: string[], limit = SCENES_PER_RUN, again?: { wish?: string }, most = SCENES_MAX,
 ): Promise<number> {
   const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM context_scenes WHERE user_id = ?').bind(userId).first<{ n: number }>();
-  const room = again ? limit : Math.min(limit, SCENES_MAX - (have?.n ?? 0));
-  if (room <= 0) return 0;
+  const room = again ? limit : Math.min(limit, most - (have?.n ?? 0));
+  if (room <= 0) {
+    console.warn('[context-scenes] no room for more conversations', { have: have?.n, most });
+    return 0;
+  }
   const notes = (await notesWanting(env.DB, userId, [...new Set(noteIds)], !!again)).slice(0, room);
+  let queued = 0;
   for (const noteId of notes) {
-    await env.DB.prepare(
+    // A ⚡ and the phone's own ask come at the same moment: only the one that changes the row queues it.
+    const claimed = await env.DB.prepare(
       `INSERT INTO context_scenes (note_id, user_id, word) SELECT id, ?2, hanzi FROM notes WHERE id = ?1
        ON CONFLICT(note_id) DO UPDATE SET status = 'pending', word = excluded.word, updated_at = datetime('now'),
-         attempts = CASE WHEN context_scenes.word = excluded.word AND ?3 = 0 THEN context_scenes.attempts ELSE 0 END`,
+         attempts = CASE WHEN context_scenes.word = excluded.word AND ?3 = 0 THEN context_scenes.attempts ELSE 0 END
+       WHERE ?3 = 1 OR context_scenes.word != excluded.word OR (context_scenes.status = 'pending' AND context_scenes.updated_at < ${PENDING_STALE})`,
     ).bind(noteId, userId, again ? 1 : 0).run();
+    if (!claimed.meta.changes) continue;
+    queued++;
     const msg: ContextSceneMessage = { kind: 'context_scene', noteId, ...(again?.wish ? { wish: again.wish } : {}) };
     if (env.E2E_TEST_MODE === 'true') await runSceneJob(env, msg);
     else await env.SENTENCE_SET_QUEUE.send(msg);
   }
-  return notes.length;
+  return queued;
+}
+
+/** Of these notes, the ones whose conversation is being written now or is there to be fetched: a device waits for them. */
+export async function scenesComing(db: D1Database, userId: string, noteIds: string[]): Promise<string[]> {
+  if (!noteIds.length) return [];
+  const { results } = await db.prepare(
+    `SELECT s.note_id FROM context_scenes s JOIN notes n ON n.id = s.note_id
+      WHERE s.user_id = ? AND s.note_id IN (${noteIds.map(() => '?').join(',')}) AND s.word = n.hanzi
+        AND (s.status = 'ready' OR (s.status = 'pending' AND s.updated_at > datetime('now', '-${SCENE_WAIT_MS / 1000} seconds')))`,
+  ).bind(userId, ...noteIds).all<{ note_id: string }>();
+  return (results ?? []).map((r) => r.note_id);
+}
+
+/** He put these words into today's session (⚡): their conversations are wanted now. Never throws. */
+export async function scenesForBumps(env: Env, userId: string, noteIds: string[]): Promise<void> {
+  try {
+    if (noteIds.length && (await contextTrial(env, userId)).active) await ensureScenes(env, userId, noteIds, 20);
+  } catch (err) {
+    console.error('[context-scenes] bumped cards not queued', err instanceof Error ? err.message : err);
+  }
 }
 
 async function upcomingFor(db: D1Database, userId: string, endsAt: string | null, nowMs: number): Promise<string[]> {
@@ -128,7 +162,7 @@ export async function prepareScenes(env: Env, userId: string, nowMs = Date.now()
   const trial = await contextTrial(env, userId);
   if (!trial.active) return { upcoming: 0, queued: 0 };
   const notes = await upcomingFor(env.DB, userId, trial.ends_at, nowMs);
-  return { upcoming: notes.length, queued: await ensureScenes(env, userId, notes) };
+  return { upcoming: notes.length, queued: await ensureScenes(env, userId, notes, SCENES_PER_PREPARE) };
 }
 
 /** Hourly: every running trial's next days of listening cards. */
@@ -140,7 +174,7 @@ export async function runContextSceneCron(env: Env, nowMs = Date.now()): Promise
     const notes = await upcomingFor(env.DB, t.user_id, t.ends_at, nowMs);
     out.users++;
     out.upcoming += notes.length;
-    out.queued += await ensureScenes(env, t.user_id, notes);
+    out.queued += await ensureScenes(env, t.user_id, notes, SCENES_PER_RUN, undefined, SCENES_MAX - SCENES_KEPT_FOR_ASKED);
   }
   return out;
 }
@@ -367,11 +401,12 @@ export async function runSceneJob(env: Env, msg: ContextSceneMessage, write: Wri
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     console.error('[context-scene] failed', note.id, error);
-    // Left 'pending' below the limit: the next hour takes it as lost and tries again.
+    // Left 'pending' below the limit: tried again at once the first time, then the next hour takes it as lost.
     await env.DB.prepare(
       `UPDATE context_scenes SET attempts = attempts + 1, error = ?, updated_at = datetime('now'),
          status = CASE WHEN attempts + 1 >= ${SCENE_MAX_ATTEMPTS} THEN 'failed' ELSE 'pending' END WHERE note_id = ?`,
     ).bind(error.slice(0, 500), note.id).run();
+    if (note.attempts === 0) await env.SENTENCE_SET_QUEUE.send(msg, { delaySeconds: RETRY_AFTER_S }).catch(() => {});
     return 'failed';
   }
 }
