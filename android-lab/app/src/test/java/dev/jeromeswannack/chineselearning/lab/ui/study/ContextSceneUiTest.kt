@@ -46,7 +46,7 @@ import kotlin.test.assertTrue
 
 /**
  * 💬 Context mode on the study card (docs/STUDY_SESSION.md "Context mode"): the question says nothing of the Chinese — on
- * screen or to TalkBack —, ★ on the word's line, the conversation then the word, what stops it, a card without one, the
+ * screen or to TalkBack —, ★ on the word's line, the conversation alone (the word only on a tap), what stops it, a card without one, the
  * answer's text, and when the 💬 chip is there.
  */
 class ContextSceneUiTest : LabScreenshotTest() {
@@ -135,20 +135,21 @@ class ContextSceneUiTest : LabScreenshotTest() {
         compose.onNodeWithContentDescription("Play line 3, Xiao Lin").assertExists()
     }
 
-    @Test fun theConversationPlaysThroughThenTheWord() {
+    @Test fun theConversationPlaysThroughWithoutTheWord() {
         screen(autoplay = true)
         assertEquals(emptyList(), heard)
-        compose.mainClock.advanceTimeBy(6_000)
-        assertEquals(listOf("0", "1", "2", "3", "word"), heard)
-        assertEquals(listOf(false), words) // the first recording, like every auto-play
+        compose.mainClock.advanceTimeBy(9_000)
+        assertEquals(listOf("0", "1", "2", "3"), heard)
+        assertEquals(emptyList(), words) // his to ask for: ▶ The word
         val at = log.map { it.second }
         for (i in 1..3) assertTrue(at[i] - at[i - 1] in 1_200L..1_260L, "line $i after ${at[i] - at[i - 1]} ms")
-        assertTrue(at[4] - at[3] in 1_600L..1_660L, "the word after ${at[4] - at[3]} ms")
         compose.onNodeWithText(ContextScenes.Copy.AGAIN).assertExists()
         // ↻ Play again: the conversation alone.
         compose.onNodeWithTag(ContextTags.PLAY).performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(6_000)
-        assertEquals(listOf("0", "1", "2", "3", "word", "0", "1", "2", "3"), heard)
+        assertEquals(listOf("0", "1", "2", "3", "0", "1", "2", "3"), heard)
+        compose.onNodeWithTag(ContextTags.WORD).performScrollTo().performClick()
+        assertEquals(listOf(true), words)
     }
 
     @Test fun stopAndALineOnItsOwn() {
@@ -166,14 +167,15 @@ class ContextSceneUiTest : LabScreenshotTest() {
         assertEquals(listOf(true), words)
     }
 
-    /** The microphone, moving on and any other play end it — in the gap before the word too. */
+    /** The microphone, moving on and any other play end it — in the gap between two lines too. */
     @Test fun theMicrophoneEndsItInTheGapToo() {
         screen(autoplay = true)
-        compose.mainClock.advanceTimeBy(5_000) // after the last line, before the word
-        assertEquals(listOf("0", "1", "2", "3"), heard)
+        while (heard.isEmpty()) compose.mainClock.advanceTimeBy(16)
+        compose.mainClock.advanceTimeBy(lineMs + 50) // after the first line, before the second
+        assertEquals(listOf("0"), heard)
         PlaybackBus.holdMic().close()
         compose.mainClock.advanceTimeBy(3_000)
-        assertEquals(listOf("0", "1", "2", "3"), heard)
+        assertEquals(listOf("0"), heard)
     }
 
     @Test fun anotherSoundEndsIt() {

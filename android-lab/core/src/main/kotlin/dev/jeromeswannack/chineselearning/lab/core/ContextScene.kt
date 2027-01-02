@@ -34,8 +34,6 @@ object ContextScenes {
     const val MIN_LINES = 3
     const val MAX_LINES = 6
     const val LINE_MAX_HAN = 20
-    /** The pause between the conversation and the word on its own. */
-    const val WORD_GAP_MS = 600L
     const val DAYS_AHEAD = 5
     /** `SCENE_LINE_STEPS`: a line on the answer side opens one tap at a time (Chinese, pinyin, English); one more closes it. */
     const val LINE_STEPS = 3

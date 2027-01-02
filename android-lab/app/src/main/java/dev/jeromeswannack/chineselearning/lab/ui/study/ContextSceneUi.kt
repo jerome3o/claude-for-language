@@ -84,7 +84,7 @@ import kotlinx.coroutines.delay
  * 💬 Context mode (docs/STUDY_SESSION.md "Context mode"; the web's components/study/ContextSceneView.tsx +
  * ContextModeChip.tsx; rules in core [ContextScenes], parity-tested): a listening card's conversation. The QUESTION shows
  * the picture, the line that sets the scene and who is talking; the lines are sound only, the one with the card's word
- * carries a star. It plays through by itself as the card shows, then the word on its own. The ANSWER opens each line a tap at
+ * carries a star. It plays through by itself as the card shows; the word on its own only when ▶ The word is tapped. The ANSWER opens each line a tap at
  * a time (Chinese with the word marked, pinyin, English), each line playable and, with 🎤, practisable.
  */
 object ContextTags {
@@ -152,9 +152,9 @@ class ContextCard {
     /** The sentences ("Listen in context") stay away: a conversation is up, or it is still being looked for. */
     val hidesSentences: Boolean get() = waiting || (on && (!done || scene != null))
 
-    internal fun playAll(thenWord: (() -> Unit)?) {
+    internal fun playAll() {
         val p = question ?: return
-        if (!p.playAll(thenWord)) return
+        if (!p.playAll()) return
         plays++
         started = true
     }
@@ -189,7 +189,6 @@ internal fun rememberContextCard(
     revealed: Boolean,
     flipped: Boolean,
     autoplay: Boolean,
-    onAutoplayWord: () -> Unit,
 ): ContextCard {
     val context = LocalContext.current.applicationContext
     val app = context as? LabApp
@@ -204,7 +203,6 @@ internal fun rememberContextCard(
     card.missing = if (!on || !card.done || card.scene != null) null
         else if (ui.aiAvailable && status?.active == true) ContextScenes.Copy.MISSING else ContextScenes.Copy.MISSING_OFFLINE
     val scope = rememberCoroutineScope()
-    val word by rememberUpdatedState(onAutoplayWord)
     val isRevealed by rememberUpdatedState(revealed)
     LaunchedEffect(card, on) {
         if (!on) {
@@ -222,7 +220,7 @@ internal fun rememberContextCard(
         }
         if (card.scene == null || !autoplay || isRevealed) return@LaunchedEffect
         delay(250)
-        if (!isRevealed) card.playAll { word() }
+        if (!isRevealed) card.playAll()
     }
     // The card's other sounds (the word, a sentence, a word in the explorer) and turning the card end it.
     LaunchedEffect(card, playingKey) { if (playingKey != null) card.stop() }
@@ -300,7 +298,7 @@ internal fun ContextSceneQuestion(
             SecondaryPill(
                 if (player.playing) ContextScenes.Copy.STOP else if (card.started) ContextScenes.Copy.AGAIN else ContextScenes.Copy.PLAY,
                 Modifier.testTag(ContextTags.PLAY), horizontalPadding = 14.dp, fontSize = 15.sp,
-            ) { if (player.playing) player.stop() else card.playAll(null) }
+            ) { if (player.playing) player.stop() else card.playAll() }
             SecondaryPill(ContextScenes.Copy.WORD, Modifier.testTag(ContextTags.WORD), horizontalPadding = 14.dp, fontSize = 15.sp) {
                 player.stop()
                 card.wordPlays++

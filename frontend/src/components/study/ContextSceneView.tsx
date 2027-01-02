@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CONTEXT_MODE_COPY as COPY, SCENE_LINE_STEPS, SCENE_WORD_GAP_MS, sceneConversation, sceneLineParts, sceneWordLines, type ContextScene } from '@shared/context-scene';
+import { CONTEXT_MODE_COPY as COPY, SCENE_LINE_STEPS, sceneConversation, sceneLineParts, sceneWordLines, type ContextScene } from '@shared/context-scene';
 import { CONVERSATION_LINE_GAP_MS } from '@shared/lesson';
 import { useLessonClips } from '../../hooks/useLessonClips';
 import { audioForConversation } from '../../services/conversationAudio';
@@ -13,7 +13,7 @@ import './contextScene.css';
 /**
  * 💬 Context mode (docs/STUDY_SESSION.md "Context mode"): a listening card's conversation. The QUESTION shows the picture,
  * the line that sets the scene and who is talking; the lines are sound only, the one with the card's word carries a star.
- * It plays through by itself as the card shows, then the word on its own. The ANSWER opens each
+ * It plays through by itself as the card shows; the word on its own only when ▶ The word is tapped. The ANSWER opens each
  * line a tap at a time (Chinese with the word marked, pinyin, English), each line playable and, with 🎤, practisable.
  */
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -68,9 +68,7 @@ function useSceneAudio(scene: ContextScene) {
     void clip(i).then(() => { if (run.current === mine) setLine(null); });
   }, [clip]);
 
-  /** Nothing started after `token` was taken. */
-  const token = () => run.current;
-  return { playing, line, failed, playAll, playOne, stop, token };
+  return { playing, line, failed, playAll, playOne, stop };
 }
 
 export interface ContextSceneStats {
@@ -80,18 +78,17 @@ export interface ContextSceneStats {
   wordPlays: number;
 }
 
-export function ContextSceneQuestion({ scene, word, autoplay, onAutoplayed, onPlayWord, onAutoplayWord, wordNote, onStats }: {
+export function ContextSceneQuestion({ scene, word, autoplay, onAutoplayed, onPlayWord, wordNote, onStats }: {
   scene: ContextScene;
   word: string;
   autoplay: boolean;
   onAutoplayed?: () => void;
   /** ▶ The word (the card's own clip, through the card's player). */
   onPlayWord: () => void;
-  onAutoplayWord: () => void;
   wordNote?: React.ReactNode;
   onStats?: (stats: ContextSceneStats) => void;
 }) {
-  const { playing, line, failed, playAll, playOne, stop, token } = useSceneAudio(scene);
+  const { playing, line, failed, playAll, playOne, stop } = useSceneAudio(scene);
   const wordLines = useMemo(() => sceneWordLines(scene, word), [scene, word]);
   const [started, setStarted] = useState(false);
   const stats = useRef<ContextSceneStats>({ plays: 0, lineTaps: 0, wordPlays: 0 });
@@ -99,21 +96,15 @@ export function ContextSceneQuestion({ scene, word, autoplay, onAutoplayed, onPl
     stats.current = { ...stats.current, [key]: stats.current[key] + 1 };
     onStats?.(stats.current);
   };
-  const autoWord = useRef(onAutoplayWord);
-  autoWord.current = onAutoplayWord;
-  const play = async (thenWord: boolean) => {
+  const play = () => {
     count('plays');
     setStarted(true);
-    if (!(await playAll()) || !thenWord) return;
-    const mine = token();
-    const generation = playbackGeneration();
-    await wait(SCENE_WORD_GAP_MS);
-    if (token() === mine && playbackGeneration() === generation) autoWord.current();
+    void playAll();
   };
   useEffect(() => {
     if (!autoplay) return;
     onAutoplayed?.();
-    void play(true);
+    play();
     // Once, as the card shows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -140,7 +131,7 @@ export function ContextSceneQuestion({ scene, word, autoplay, onAutoplayed, onPl
       </div>
       {failed && <p className="context-scene-note" role="status">The sound isn’t on this device yet.</p>}
       <div className="context-scene-actions">
-        <button type="button" className="context-action" onClick={() => (playing ? stop() : void play(false))} data-testid="context-play">
+        <button type="button" className="context-action" onClick={() => (playing ? stop() : play())} data-testid="context-play">
           {playing ? COPY.stop : started ? COPY.again : COPY.play}
         </button>
         <button type="button" className="context-action" onClick={() => { stop(); count('wordPlays'); onPlayWord(); }} data-testid="context-word">
