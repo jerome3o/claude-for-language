@@ -189,7 +189,7 @@ describe('⚡ during a session: the word just seen waits (fresh-cards.ts)', () =
     let asked: string[][];
     beforeEach(async () => {
       _resetContextScenes();
-      await db.contextScenes.clear();
+      await db.contextDialogues.clear();
       [ready, coming, asked] = [false, true, []];
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
       localStorage.setItem('context-scenes-v1', JSON.stringify({ version: null, active: true }));

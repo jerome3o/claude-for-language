@@ -32,8 +32,10 @@ export interface SceneText {
   lines: SceneLine[];
 }
 
-/** One note's scene as a device gets it. */
+/** One of a note's scenes as a device gets it. */
 export interface ContextScene extends SceneText {
+  /** `sceneId(note_id, n)`. */
+  id: string;
   note_id: string;
   /** The note's hanzi the scene was written for: once the card's text was edited, the scene no longer fits. */
   word: string;
@@ -49,6 +51,45 @@ export const SCENE_LINE_MAX_HAN = 20;
 export const SCENE_LINE_STEPS = 3;
 /** Cards coming up in this many days get a scene. */
 export const SCENE_DAYS_AHEAD = 5;
+
+// ---------------------------------------------------------------- a different one each time
+
+/**
+ * A card gets this many, one at a time: the next is written once he has met the last and the card is coming up again
+ * (worker services/context-scenes.ts). Jerome, Jan 2027: "maybe just make 3 or so, and then every time the card shows up
+ * … it shows a different one".
+ */
+export const SCENES_PER_CARD = 3;
+
+/** The n-th scene of a note (1 …); the first has the note's own id. */
+export function sceneId(noteId: string, n: number): string {
+  return n <= 1 ? noteId : `${noteId}~${n}`;
+}
+
+export function sceneIds(noteId: string): string[] {
+  return Array.from({ length: SCENES_PER_CARD }, (_, i) => sceneId(noteId, i + 1));
+}
+
+/** The note and the n of a scene's id. */
+export function readSceneId(id: string): { noteId: string; n: number } {
+  const at = id.lastIndexOf('~');
+  const n = at < 0 ? NaN : Number(id.slice(at + 1));
+  return Number.isInteger(n) && n > 1 ? { noteId: id.slice(0, at), n } : { noteId: id, n: 1 };
+}
+
+/**
+ * A card's scenes (given first to last) in the order to offer them; the first one usable is played. `shown` = the study
+ * day (YYYY-MM-DD) each was last played on this device. All day it is the same one, so a card that comes back after
+ * Again can be learned from it; the next day one he hasn't heard, the newest first (an older one without a mark may have
+ * been heard before the marks were kept), then the one heard longest ago.
+ */
+export function sceneOrder<S extends { id: string }>(scenes: readonly S[], shown: Readonly<Record<string, string>>, today: string): S[] {
+  const at = (s: S) => shown[s.id] ?? '';
+  const now = scenes.filter((s) => at(s) === today);
+  const unheard = scenes.filter((s) => !at(s)).reverse();
+  const heard = scenes.filter((s) => at(s) && at(s) !== today).sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+  return [...now, ...unheard, ...heard];
+}
 
 // ---------------------------------------------------------------- new cards wait for theirs
 

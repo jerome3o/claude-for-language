@@ -6,8 +6,8 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CONTEXT_MODE_COPY, SCENE_ASK_BATCH, SCENE_ASK_MAX, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_POLL_MS, SCENE_WAIT_MS,
-  sceneFits, sceneLessonSpec, sceneLineParts, sceneWordLines, sceneWordOf, scenesToAsk, type ContextScene,
+  CONTEXT_MODE_COPY, SCENE_ASK_BATCH, SCENE_ASK_MAX, SCENE_DAYS_AHEAD, SCENE_LINE_MAX_HAN, SCENE_LINE_STEPS, SCENE_MAX_LINES, SCENE_MIN_LINES, SCENE_POLL_MS, SCENE_WAIT_MS, SCENES_PER_CARD,
+  readSceneId, sceneFits, sceneId, sceneIds, sceneOrder, sceneLessonSpec, sceneLineParts, sceneWordLines, sceneWordOf, scenesToAsk, type ContextScene,
 } from '../../../shared/context-scene';
 import { lessonAudioClips } from '../../../shared/lesson/audioClips';
 import { DEFAULT_CONVERSATION_AUDIO_PREFS, resolveConversationAudio } from '../../../shared/lesson/conversationAudio';
@@ -17,6 +17,7 @@ if (!OUT) throw new Error('usage: context-scene <out-dir>');
 mkdirSync(OUT, { recursive: true });
 
 const scene = (note_id: string, word: string, hanzi: string[], image_key: string | null = null): ContextScene => ({
+  id: note_id,
   note_id,
   word,
   situation: 'Two friends meet after work.',
@@ -63,8 +64,22 @@ const asks = [0, 1, 4, 9, 30, 90, 400].flatMap((n) => [0, 1, 2].map((seed) => {
   return { cards, have, ...scenesToAsk(cards, new Set(have)) };
 }));
 
+// Which of a card's scenes plays today: every mix of never / today / earlier days, for one, two and three of them.
+const DAYS = ['', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04'];
+const orders = [1, 2, 3].flatMap((count) => {
+  const ids = sceneIds('n1').slice(0, count);
+  return Array.from({ length: DAYS.length ** count }, (_, k) => {
+    const shown = Object.fromEntries(ids.flatMap((id, i) => {
+      const day = DAYS[Math.floor(k / DAYS.length ** i) % DAYS.length];
+      return day ? [[id, day]] : [];
+    }));
+    return { ids, shown, order: sceneOrder(ids.map((id) => ({ id })), shown, '2027-01-03').map((s) => s.id) };
+  });
+});
+const ids = ['n1', 'a-b', 'n~1', 'n~x', 'n~2', 'n~2~3', '~2', ''].flatMap((n) => [{ id: n, note: readSceneId(n).noteId }, ...[1, 2, 3].map((i) => ({ id: sceneId(n, i), note: readSceneId(sceneId(n, i)).noteId }))]);
+
 writeFileSync(join(OUT, 'context-scene.json'), JSON.stringify({
-  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS, wait: SCENE_WAIT_MS, poll: SCENE_POLL_MS, askMax: SCENE_ASK_MAX, askBatch: SCENE_ASK_BATCH },
+  constants: { min: SCENE_MIN_LINES, max: SCENE_MAX_LINES, han: SCENE_LINE_MAX_HAN, days: SCENE_DAYS_AHEAD, steps: SCENE_LINE_STEPS, wait: SCENE_WAIT_MS, poll: SCENE_POLL_MS, askMax: SCENE_ASK_MAX, askBatch: SCENE_ASK_BATCH, perCard: SCENES_PER_CARD },
   copy: CONTEXT_MODE_COPY,
-  scenes, words, lines, parts, fits, clips, asks,
+  scenes, words, lines, parts, fits, clips, asks, orders, ids,
 }));

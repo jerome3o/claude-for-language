@@ -845,7 +845,9 @@ export class ChineseLearningDB extends Dexie {
   /** 🎧 Tone ear answers waiting to upload (services/toneEar.ts `flushToneEarOutbox`; POST /api/me/tone-ear/answers). */
   toneEarOutbox!: Table<import('@shared/tones').ToneEarAnswer, string>;
   /** 💬 Context mode's conversations, one per listening card's note (services/contextScenes.ts). */
-  contextScenes!: Table<import('@shared/context-scene').ContextScene, string>;
+  /** Context mode's conversations, up to three a note (`sceneId`), and the study day each was last played here. */
+  contextDialogues!: Table<import('@shared/context-scene').ContextScene, string>;
+  contextDialoguesShown!: Table<{ id: string; day: string }, string>;
   /** 👂 Things you misheard (services/misheard.ts): unsent = 1 until the server has this version. */
   misheardPairs!: Table<import('@shared/misheard').MisheardPair & { unsent: 0 | 1 }, string>;
   /** New recordings for "Which one is it?" (services/misheardTakes.ts), this device's own. */
@@ -1396,6 +1398,15 @@ export class ChineseLearningDB extends Dexie {
     // v45: 💬 Context mode's conversations (docs/STUDY_SESSION.md "Context mode").
     this.version(45).stores({
       contextScenes: 'note_id',
+    });
+    // v46: several conversations a card. The old ones are each note's first (no wait for a sync: he may be offline).
+    this.version(46).stores({
+      contextDialogues: 'id',
+      contextDialoguesShown: 'id',
+    }).upgrade(async (tx) => {
+      const old = await tx.table('contextScenes').toArray();
+      await tx.table('contextDialogues').bulkPut(old.map((s) => ({ ...s, id: s.note_id })));
+      await tx.table('contextScenes').clear();
     });
   }
 }

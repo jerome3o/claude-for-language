@@ -7,6 +7,7 @@ import dev.jeromeswannack.chineselearning.lab.core.ConversationClip
 import dev.jeromeswannack.chineselearning.lab.core.LessonAudioClip
 import dev.jeromeswannack.chineselearning.lab.core.LessonAudioClips
 import dev.jeromeswannack.chineselearning.lab.core.QueueCard
+import dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
 import dev.jeromeswannack.chineselearning.lab.data.api.ContextScenesDto
 import dev.jeromeswannack.chineselearning.lab.data.api.contextScenes
 import dev.jeromeswannack.chineselearning.lab.data.api.ensureContextScenes
@@ -28,13 +29,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 💬 Context mode on this phone (the web's services/contextScenes.ts; docs/STUDY_SESSION.md "Context mode"): the
- * conversations written for the account's listening cards, pulled in every sync and kept as one JSON document per note
- * (so a card reads only its own) plus a small [Head]; their clips and pictures are downloaded ahead in the background, so
+ * conversations written for the account's listening cards (up to three each), pulled in every sync and kept as one JSON
+ * document each (so a card reads only its own) plus a small [Head]; their clips and pictures are downloaded ahead in the background, so
  * the mode works on the train. Everything lives in [JsonCache]: a sign-out or another account clears it with the rest.
  */
 class ContextSceneStore(
@@ -49,6 +53,8 @@ class ContextSceneStore(
     private val now: () -> Long = System::currentTimeMillis,
     /** Analytics `study.context_wait`: the conversation came, with its picture, after so many seconds. */
     private val onWaited: (ready: Boolean, picture: Boolean, seconds: Int) -> Unit = { _, _, _ -> },
+    /** The study day (YYYY-MM-DD). */
+    private val today: () -> String = { StudyDayClock.todayKey() },
 ) {
     /** A scene's clips and picture on this phone. */
     interface Media {
@@ -58,11 +64,11 @@ class ContextSceneStore(
         suspend fun fetch(scene: ContextScene): Boolean
     }
 
-    /** What the phone knows about the account: [active] = the server writes scenes for it. */
+    /** What the phone knows about the account: [active] = the server writes scenes for it; [ids] = the scenes here. */
     @Serializable
-    data class Head(val version: String? = null, val active: Boolean = false, val notes: List<String> = emptyList()) {
+    data class Head(val version: String? = null, val active: Boolean = false, @SerialName("notes") val ids: List<String> = emptyList()) {
         /** Only an account that has (or is getting) conversations sees the switch. */
-        val available: Boolean get() = active || notes.isNotEmpty()
+        val available: Boolean get() = active || ids.isNotEmpty()
     }
 
     private val syncing = Mutex()
@@ -84,22 +90,26 @@ class ContextSceneStore(
     val status: StateFlow<Status?> = cache.observe(HEAD, Head.serializer()).map { h -> Status(h?.available == true, h?.active == true) }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
-    suspend fun scene(noteId: String): ContextScene? = cache.get(key(noteId), ContextScene.serializer())
+    /** One scene by its id (a note's id = its first). */
+    suspend fun scene(id: String): ContextScene? = cache.get(key(id), ContextScene.serializer())
+
+    /** A note's scenes here, first to last. */
+    private suspend fun scenesOf(noteId: String): List<ContextScene> = ContextScenes.sceneIds(noteId).mapNotNull { scene(it) }
 
     /** What's new on the server, then (in the background) the clips and pictures still missing here. Throws like any API call. */
     suspend fun sync(full: Boolean = false) {
         if (!online()) return
         syncing.withLock {
             val have = head()
-            val res = pull(have.version.takeIf { !full && have.notes.isNotEmpty() })
+            val res = pull(have.version.takeIf { !full && have.ids.isNotEmpty() })
             val scenes = res.scenes
             if (scenes != null) {
-                cache.putAll(SCENE_KIND, scenes.associateBy { key(it.noteId) }, ContextScene.serializer())
-                val kept = scenes.mapTo(HashSet()) { it.noteId }
-                have.notes.filter { it !in kept }.forEach { cache.delete(key(it)) }
+                cache.putAll(SCENE_KIND, scenes.associateBy { key(it.id) }, ContextScene.serializer())
+                val kept = scenes.mapTo(HashSet()) { it.id }
+                have.ids.filter { it !in kept }.forEach { cache.delete(key(it)) }
             }
             // Last: a pull cut off half way is pulled again whole.
-            val next = Head(res.version, res.active, scenes?.map { it.noteId } ?: have.notes)
+            val next = Head(res.version, res.active, scenes?.map { it.id } ?: have.ids)
             if (next != have) cache.put(HEAD, HEAD_KIND, next, Head.serializer())
         }
         settleComing()
@@ -115,9 +125,9 @@ class ContextSceneStore(
     /** Scene by scene in the server's order; stops offline and when several in a row couldn't be had (the next sync goes on). */
     suspend fun prefetch() {
         var failed = 0
-        for (noteId in head().notes) {
+        for (id in head().ids) {
             if (!online() || failed >= GIVE_UP_AFTER) return
-            val scene = scene(noteId) ?: continue
+            val scene = scene(id) ?: continue
             val ok = try {
                 media.fetch(scene)
             } catch (e: CancellationException) {
@@ -130,16 +140,21 @@ class ContextSceneStore(
     }
 
     /**
-     * The conversation a card plays now, or null. Offline only one whose every clip is on the phone. A card that has none
-     * (or one written for its old text) asks for one.
+     * The conversation a card plays now ([ContextScenes.order]: a different one each day), or null; it is marked as played
+     * today. Offline only one whose every clip is on the phone. A card that has none (or only ones written for its old
+     * text) asks for one.
      */
     suspend fun forCard(noteId: String, hanzi: String, isOnline: Boolean): ContextScene? {
-        val scene = scene(noteId)?.takeIf { ContextScenes.fits(it, hanzi) }
-        if (scene == null) {
+        val fits = scenesOf(noteId).filter { ContextScenes.fits(it, hanzi) }
+        if (fits.isEmpty()) {
             if (isOnline) request(noteId)
             return null
         }
-        return scene.takeIf { isOnline || media.isHere(it) }
+        val shown = cache.get(SHOWN, DAYS) ?: emptyMap()
+        val day = today()
+        val scene = ContextScenes.order(fits, shown, day).firstOrNull { isOnline || media.isHere(it) } ?: return null
+        if (shown[scene.id] != day) cache.put(SHOWN, HEAD_KIND, shown + (scene.id to day), DAYS)
+        return scene
     }
 
     /** A card has none: ask for one. */
@@ -192,7 +207,7 @@ class ContextSceneStore(
     /** Takes out what has arrived (or took too long: the card comes without it). */
     private suspend fun settleComing() {
         for ((id, c) in coming.toMap()) {
-            val scene = scene(id)?.takeIf { it.word != c.old }
+            val scene = scenesOf(id).firstOrNull { it.word != c.old }
             val whole = scene?.imageKey != null
             if (!whole && now() - c.at < ContextScenes.WAIT_MS) continue
             if (coming.remove(id) != null && c.waits) onWaited(scene != null, whole, ((now() - c.at) / 1000).toInt())
@@ -207,7 +222,7 @@ class ContextSceneStore(
         if (!online()) return
         val head = head()
         if (!head.active) return
-        val asks = ContextScenes.toAsk(cards, head.notes.toSet(), { it.noteId }, { it.cardType }, { it.queue })
+        val asks = ContextScenes.toAsk(cards, head.ids.mapTo(HashSet()) { ContextScenes.noteIdOf(it) }, { it.noteId }, { it.cardType }, { it.queue })
         request(asks.ask, asks.wait.toSet())
     }
 
@@ -256,9 +271,12 @@ class ContextSceneStore(
         const val HEAD = "context-scenes/head"
         const val HEAD_KIND = "context-scenes"
         const val SCENE_KIND = "context-scene"
+        /** Scene id → the study day it was last played on this phone. */
+        const val SHOWN = "context-scenes/shown"
+        private val DAYS = MapSerializer(String.serializer(), String.serializer())
         private const val GIVE_UP_AFTER = 3
 
-        fun key(noteId: String) = "context-scene/$noteId"
+        fun key(id: String) = "context-scene/$id"
 
         @Volatile private var instance: Pair<LabApp, ContextSceneStore>? = null
 
