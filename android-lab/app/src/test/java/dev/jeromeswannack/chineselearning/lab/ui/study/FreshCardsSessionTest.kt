@@ -154,8 +154,10 @@ class FreshCardsSessionTest {
             val first = showing(vm)
             runBlocking { BumpStore.bumpNotes(app, listOf("n-w1"), "explorer") }
             awaitUi(vm, "the bump in the session") { it.counts.new + it.counts.secondaryNew == 1 }
-            assertEquals(listOf("n-w1"), asked.toList())
+            // Held back from the moment it joined; the request itself goes out in the background.
             assertEquals(setOf("n-w1"), store.waiting().keys)
+            awaitUi(vm, "the ask") { asked.isNotEmpty() }
+            assertEquals(listOf("n-w1"), asked.toList())
             // 10 of the 12 reviews: past the 8 a fresh word waits, and it still isn't there.
             val shown = ArrayList<String>()
             var at = first.presentation
