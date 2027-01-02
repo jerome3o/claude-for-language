@@ -783,6 +783,10 @@ screen". Rules + words in `shared/calls/share.ts` (Lab `core/…/calls/CallShare
   `systemAudio: 'include'`, `preferCurrentTab: false`, `selfBrowserSurface: 'exclude'` (never the call's
   own tab), `surfaceSwitching: 'include'`. A browser that refuses an audio request outright (TypeError)
   is asked again for the picture only; a cancelled picker is left alone.
+- **Never the other person's own voice** — a whole computer's sound holds the call itself, so they heard an echo of
+  themselves (2 Jan 2027, Chrome on a Mac). `restrictOwnAudio: true` has Chrome leave this page's sound out (140+,
+  Windows / macOS); a browser without it (`getSupportedConstraints()`) gets `systemAudio: 'exclude'`, so only a tab's
+  sound is offered. Not checked in the desktop app, whose Windows loopback is Electron's own.
 - **Its own channel** — the share's sound rides a SECOND audio transceiver: the offerer now creates
   audio, camera, screen, **screen sound** (four m-lines); the answerer adopts the second audio m-line.
   It never mixes with the microphone (the recorder keeps recording the mic only, the transcript stays

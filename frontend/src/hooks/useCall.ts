@@ -903,8 +903,10 @@ export function useCall(callId: string, myUserId: string) {
       // recordings in a shared tab and neither heard them. A browser that refuses an audio request
       // outright (TypeError) is asked again for the picture only; a cancelled picker is not.
       let stream: MediaStream;
+      // Not in every TypeScript DOM lib yet.
+      const known = navigator.mediaDevices.getSupportedConstraints?.() as (MediaTrackSupportedConstraints & { restrictOwnAudio?: boolean }) | undefined;
       try {
-        stream = await navigator.mediaDevices.getDisplayMedia(displayCaptureOptions(true) as DisplayMediaStreamOptions);
+        stream = await navigator.mediaDevices.getDisplayMedia(displayCaptureOptions(true, !!known?.restrictOwnAudio) as DisplayMediaStreamOptions);
       } catch (err) {
         if (!(err instanceof TypeError)) throw err;
         stream = await navigator.mediaDevices.getDisplayMedia(displayCaptureOptions(false) as DisplayMediaStreamOptions);

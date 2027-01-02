@@ -124,7 +124,7 @@ test('a shared tab\'s sound reaches the other person; the sharer sees her share,
   await expect(tp.getByTestId('share-bar')).toBeVisible({ timeout: 10000 });
   // She asked for the tab's sound (and kept it playing for herself).
   const asked = await tp.evaluate(() => (window as unknown as { __displayOptions: { audio: unknown; systemAudio?: string } }).__displayOptions);
-  expect(asked.audio).toMatchObject({ suppressLocalAudioPlayback: false });
+  expect(asked.audio).toMatchObject({ suppressLocalAudioPlayback: false, restrictOwnAudio: true });
   expect(asked.systemAudio).toBe('include');
 
   // The sharer: her shared tab is on her stage (round 7), with the drawing tools offered.
